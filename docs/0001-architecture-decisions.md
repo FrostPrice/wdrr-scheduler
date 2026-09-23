@@ -1,4 +1,6 @@
-# WDRR scheduler architecture decisions
+# 0001 — WDRR scheduler architecture decisions
+
+Status: Active baseline. Superseded by: none.
 
 This document records the decisions made before implementation. It complements
 the scheduler design and is the source for Milestone 0 product-contract work.

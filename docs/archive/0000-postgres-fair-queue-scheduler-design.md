@@ -1,8 +1,8 @@
-# Archived PostgreSQL fair queue design
+# 0000 — Archived PostgreSQL fair queue design
 
 > Historical design kept for context. It does not define the current product
 > contract and must not be used for implementation. See the active
-> [WDRR scheduler design](../wdrr-scheduler-design.md).
+> [WDRR scheduler design](../0002-wdrr-scheduler-design.md).
 
 ## Historical status
 

@@ -1,12 +1,14 @@
-# WDRR scheduler design
+# 0002 — WDRR scheduler design
+
+Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 
 ## Status and scope
 
 This is the active technical design for the proposed `wdrr-scheduler`. No
 implementation is claimed in this repository. Product limits, service levels,
 WDRR edge cases, and the initial workload profile are to be finalized in
-[Milestone 0](wdrr-scheduler-implementation-plan.md). The
-[architecture decisions](wdrr-scheduler-architecture-decisions.md) record the
+[Milestone 0](0003-implementation-plan.md). The
+[architecture decisions](0001-architecture-decisions.md) record the
 agreed boundaries; the milestone plan tracks delivery.
 
 The scheduler is a reusable work queue. Applications provide stable job IDs,

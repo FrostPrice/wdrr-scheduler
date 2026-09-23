@@ -1,4 +1,6 @@
-# WDRR scheduler implementation plan
+# 0003 — WDRR scheduler implementation plan
+
+Status: Active roadmap. Superseded by: none.
 
 ## Outcome
 
