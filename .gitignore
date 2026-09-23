@@ -1,0 +1,16 @@
+# Rust build output and editor backups
+/target/
+**/*.rs.bk
+
+# devenv and direnv state
+/.devenv/
+/.direnv/
+
+# Nix build result symlinks
+/result
+/result-*
+
+# Local environment overrides
+.env
+.env.*
+!.env.example
