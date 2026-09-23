@@ -1,6 +1,6 @@
-# WDRR Throttle
+# WDRR Scheduler
 
-`wdrr-throttle` is a reusable, durable scheduler for provider work. It uses
+`wdrr-scheduler` is a reusable, durable scheduler for provider work. It uses
 **weighted deficit round robin (WDRR)** over per-user FIFO queues, so an
 application can control both a user's maximum throughput and its relative
 priority under contention.
@@ -20,11 +20,12 @@ application/tenant + provider
 └── user C: [c1]          weight=1, deficit=...
 ```
 
-On each provider opportunity, the scheduler visits the next eligible queue,
-adds its configured quantum to its persisted deficit, and leases its FIFO head
-when that job's cost fits. It atomically reserves provider and user capacity,
-then advances the ring. A user that is rate-limited, retry-waiting, paused, or
-empty does not block another eligible user.
+On each provider opportunity, the scheduler visits an eligible queue, adds its
+configured quantum once per visit to its persisted deficit, and leases its FIFO
+head when that job's cost fits. It atomically reserves provider and user
+capacity. A queue may retain the cursor while it has spendable deficit and is
+eligible; otherwise the cursor advances. A user that is rate-limited,
+retry-waiting, paused, or empty does not block another eligible user.
 
 Weights express relative service share; user rate limits express an absolute
 ceiling. A higher weight never bypasses a user or provider rate limit.
@@ -73,7 +74,7 @@ shards and allocate provider capacity between them. It preserves exact WDRR
 inside each shard but offers a bounded, documented approximation across shards.
 The scheduler must never silently change this guarantee.
 
-See [the design](docs/postgres-fair-queue-scheduler-design.md) and
+See [the design](docs/wdrr-scheduler-design.md) and
 [the milestone plan](docs/wdrr-scheduler-implementation-plan.md). The agreed
 integration and operational decisions are collected in
 [architecture decisions](docs/wdrr-scheduler-architecture-decisions.md).

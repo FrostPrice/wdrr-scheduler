@@ -1,0 +1,203 @@
+# WDRR scheduler implementation plan
+
+## Outcome
+
+Deliver a reusable Rust scheduler that provides durable weighted deficit round
+robin over per-user FIFO queues. It must operate correctly when an application,
+scheduler, and workers have many container replicas. PostgreSQL is the
+authoritative scheduler control plane. A transport-neutral transactional outbox
+is the only integration boundary; delivery is application supplied.
+
+The default product contract is **strict WDRR** per fairness partition:
+`(namespace, tenant, provider)`. A later, explicitly configured partitioned
+mode may trade global exactness for throughput; it is not part of the first
+production cutover.
+
+## Non-negotiable invariants
+
+1. All replicas share durable queue, WDRR, rate, and lease state.
+2. One strict partition has one active coordinator at a time, protected by a
+   database lease and monotonically increasing fence.
+3. A later job never overtakes a non-terminal earlier job in the same user
+   queue.
+4. Only the current job lease token can complete or renew a leased job;
+   coordinator claims require the current partition fence.
+5. User and provider rate limits are global within their documented scope.
+6. Weight controls relative share; rate limits control absolute ceilings.
+7. Terminal transitions, counters, FIFO heads, and outbox records commit
+   together.
+8. Redis, container identity, in-memory state, and any outbox delivery
+   transport are never correctness dependencies.
+
+## Milestone 0 — decisions and performance contract
+
+- Confirm the default fairness partition key and tenant isolation model.
+- Define valid ranges and defaults for `weight`, `quantum`, `cost`, maximum
+  deficit, queue quotas, retention, retry policy, lease duration, and provider
+  timeout.
+- Specify WDRR visit semantics for empty, rate-limited, retry-waiting, or
+  over-cost queues, including the maximum queues examined per claim.
+- Define strict guarantees: FIFO scope, global user-rate scope, provider-rate
+  smoothness, and expected fairness bounds.
+- Select a dedicated PostgreSQL deployment, connection limits, backup/restore
+  policy, and development/test database strategy.
+- Confirm Redis L1/L2 cache boundaries and its PostgreSQL fallback/rebuild
+  behavior; Redis is non-authoritative in the first release.
+- Confirm application lifecycle commands, domain-outbox events, quarantine
+  modes, and payload/audit retention policy.
+- Establish initial throughput, p95/p99 claim latency, failover, queue-age, and
+  recovery SLOs.
+
+Exit criteria: approved semantics, configuration schema, load profile, and
+out-of-scope list. Do not start implementation with ambiguous WDRR behavior.
+
+## Milestone 1 — crate foundation and domain contracts
+
+- Add typed IDs for namespace, tenant, provider, effective user, job, lease,
+  scheduler fence, queue weight, quantum, and cost.
+- Define versioned `NewJob`, `ClaimedJob`, `JobOutcome`, `RetryPolicy`, and
+  `SchedulerConfig` contracts.
+- Define compact versioned payloads or opaque payload references, with size and
+  sensitive-data limits.
+- Define repository, worker-handler, clock, and outbox traits.
+- Add structured errors, `tracing` spans, feature flags, and configuration
+  validation.
+- Establish local PostgreSQL integration tests with containers.
+
+Exit criteria: reviewed public contracts compile, config is validated, and the
+generic core has no application-domain dependencies.
+
+## Milestone 2 — durable schema and admission
+
+- Create partition state, user-queue state, global user-rate state, jobs,
+  capacity, scheduler-audit, and transactional-outbox tables.
+- Add constraints for valid state, positive bounded WDRR values, FIFO sequences,
+  lease fields, and counter safety.
+- Add partial indexes for active heads, lease recovery, expiry, outbox backlog,
+  and operational queue lookup.
+- Implement deterministic idempotent admission and transactional
+  user/provider/global quotas.
+- Resolve effective user identity before the hot transaction.
+- Persist queue configuration: modes, weight, user rate, provider rate,
+  concurrency, and limits.
+- Add read-only partition summaries and user-queue inspection queries.
+- Persist `application_reference`, business expiry, and lifecycle correlation
+  fields required for idempotent application-side automation.
+
+Exit criteria: concurrent admission tests prove no duplicate sequences or quota
+growth; representative query plans are captured.
+
+## Milestone 3 — strict WDRR claim engine
+
+- Implement database-backed partition coordinator leases with owner ID,
+  expiration, renewal, and monotonic fencing.
+- Implement a persisted active-queue ring/cursor and bounded WDRR traversal.
+- Persist quantum addition, deficit caps, job-cost deduction, cursor movement,
+  and turn advancement in one claim transaction.
+- Atomically reserve global user and provider smooth-rate slots and provider
+  concurrency.
+- Create fenced job leases and return wake-up hints when no job is claimable.
+- Handle deadlock retries with bounded jitter; use PostgreSQL server time for
+  all ordering and expiry decisions.
+- Add a deterministic reference model and property tests for WDRR share, FIFO,
+  rate, and deficit invariants.
+
+Exit criteria: concurrent multi-replica tests show one active coordinator per
+partition, no duplicate leases, exact strict-mode behavior, and no
+rate/concurrency violation.
+
+## Milestone 4 — worker lifecycle and reliability
+
+- Implement attempt-start fencing, provider idempotency-key propagation, and
+  bounded lease renewal.
+- Implement success, terminal failure, retry with jittered backoff,
+  cancellation, expiry, and expired-lease recovery.
+- Advance FIFO heads and adjust counters exactly once on every terminal path.
+- Insert outcome commands/events into the transactional outbox in the same
+  terminal transaction.
+- Define an `OutboxPublisher` boundary with deterministic delivery IDs and
+  idempotent consumer guidance; no message transport is bundled with the core.
+- Implement bounded head/counter reconciliation and scoped repair commands.
+- Implement application-issued idempotent cancellation and expiry alongside the
+  scheduler deadline reaper.
+- Implement audited queue-hold and job-sideline quarantine, safe release, and
+  staged payload scrubbing.
+
+Exit criteria: fault injection covers crashes before/after provider calls,
+lease takeover, duplicate completion, outbox-publisher outage, and database
+outage.
+
+## Milestone 5 — operations and administration
+
+- Add an authenticated Axum/OpenAPI management router.
+- Expose partition health, coordinator/fence status, rate slots, concurrency,
+  active queues, oldest eligible age, and outbox health.
+- Expose each user queue's head, FIFO depth, weight, deficit, eligibility
+  reason, quota use, and diagnostic position.
+- Add audited pause, drain, rate/weight change, cancellation, retry, and scoped
+  reconciliation commands.
+- Export low-cardinality Prometheus/OpenTelemetry metrics; keep user IDs out of
+  labels.
+- Send detailed audit/history to a reporting store or read replica.
+- Add recoverable Redis cache projections for configuration, candidate hints,
+  and management reads, followed by PostgreSQL claim revalidation.
+- Publish runbooks for failover, stuck leases, saturation, provider outage,
+  repair, backup restore, and graceful termination.
+
+Exit criteria: operators can diagnose and remediate a queue through supported
+APIs and dashboards, without raw job deletion or Redis-key maintenance.
+
+## Milestone 6 — container deployment and resilience
+
+- Deploy admission/API, coordinator, and worker roles separately; they may
+  share an image but have independent scaling policies.
+- Generate a unique instance ID per pod; stop new claims before termination.
+- Set termination grace periods above request timeout plus completion margin.
+- Use bounded PostgreSQL pools and PgBouncer for scheduler components.
+- Test HPA scaling, rolling updates, eviction, network partitions, database
+  failover, and outbox-backlog recovery without a publisher.
+- Ensure scheduler PostgreSQL has isolated resource budgets from application
+  write models and read-model projections.
+
+Exit criteria: chaos tests show safe failover with no duplicate or lost logical
+job across replica churn, and SLOs hold at expected peak load.
+
+## Milestone 7 — load validation and first provider cutover
+
+- Benchmark admission, claims, completion, maintenance, and administrative
+  reads separately.
+- Test noisy/quiet users, mixed weights and costs, cross-provider user-rate
+  contention, long calls, full quotas, and simultaneous queue readiness.
+- Test representative and stress-level user populations with sparse and dense
+  active queues, cache loss, and
+  lifecycle/quarantine races.
+- Measure PostgreSQL lock waits, transaction latency, I/O, autovacuum, index
+  growth, and connection-pool saturation.
+- Canary one provider using isolated table, worker, metric, and outbox-event
+  namespaces.
+- Compare observed shares and queue age to the reference WDRR model.
+- Rehearse rollback by stopping admission and reconciling durable job/domain
+  state through idempotent APIs.
+
+Exit criteria: controlled-provider acceptance criteria and SLOs pass, rollback
+is rehearsed, and production enablement is approved.
+
+## Milestone 8 — optional partitioned high-throughput mode
+
+Start only when measurements prove strict-mode coordination is the bottleneck.
+
+- Define stable queue-to-shard assignment and resharding strategy.
+- Add a capacity allocator with explicit permit batch, expiration, and
+  reclamation behavior.
+- Specify and expose cross-shard fairness skew and allowed burst bounds.
+- Preserve strict mode as default; make policy changes safe per partition.
+- Benchmark partitioned mode against strict mode and document the trade-off.
+
+Exit criteria: users explicitly opt into bounded partitioned fairness; it is
+never represented as exact global WDRR.
+
+## Delivery order
+
+Milestones 0–3 establish the correct scheduler. Milestones 4–6 make it
+operable in replicated production. Milestone 7 is the production gate.
+Milestone 8 is an optimization, not a prerequisite.

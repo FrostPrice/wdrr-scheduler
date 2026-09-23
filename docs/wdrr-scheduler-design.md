@@ -1,0 +1,316 @@
+# WDRR scheduler design
+
+## Status and scope
+
+This is the active technical design for the proposed `wdrr-scheduler`. No
+implementation is claimed in this repository. Product limits, service levels,
+WDRR edge cases, and the initial workload profile are to be finalized in
+[Milestone 0](wdrr-scheduler-implementation-plan.md). The
+[architecture decisions](wdrr-scheduler-architecture-decisions.md) record the
+agreed boundaries; the milestone plan tracks delivery.
+
+The scheduler is a reusable work queue. Applications provide stable job IDs,
+effective user identities, provider names, deadlines, payloads or payload
+references, and handlers. They retain ownership of their business state.
+
+## Guarantees and limits
+
+- Strict weighted deficit round robin (WDRR) operates independently per
+  `(namespace, tenant, provider)` fairness partition. Each effective user has
+  one FIFO within that partition.
+- All application and scheduler replicas share one durable queue, WDRR state,
+  rate state, and lease state. Process memory and Redis do not decide who runs.
+- Provider start rate, provider concurrency, and a configurable user rate scope
+  are separate ceilings. Weight controls relative service *under contention*;
+  it cannot override a ceiling.
+- There is at most one leased head per user queue in the initial version. A
+  retry-waiting or leased head blocks later jobs in that queue, but cannot block
+  another user queue or provider partition.
+- A committed job is at least once work. Exactly once external calls are not
+  promised; an application should supply a provider idempotency key when one is
+  supported.
+- Queue outcomes and lifecycle events are durable. External event delivery is
+  at least once through an application-supplied outbox publisher.
+
+There is no global FIFO across users or providers, no built-in message broker,
+and no promise of equal wall-clock throughput when handlers have different
+latencies, a user rate cap binds, or a queue allows only one in-flight head.
+Strict WDRR describes the order of available scheduling opportunities.
+
+## Runtime topology
+
+```mermaid
+flowchart LR
+    A[Application replicas] -->|admit and lifecycle commands| DB[(Scheduler PostgreSQL)]
+    C[Coordinator replicas] -->|fenced WDRR claims| DB
+    DB -->|fenced job lease| W[Worker replicas]
+    W --> P[Application provider handler]
+    W -->|outcomes| DB
+    DB --> O[Transactional outbox]
+    O --> I[Application supplied publisher]
+    DB -.-> R[Redis cache and wake hints]
+    C -.->|optional hints| R
+    C -->|authoritative fallback| DB
+```
+
+Deploy the scheduler PostgreSQL primary on resources isolated from application
+write models and read-model projections. Coordinator, API/admission, and worker
+roles may use one binary but need independently bounded connection pools and
+scaling policies. Many workers can execute provider calls concurrently; each
+strict partition has one serialized claim decision stream.
+
+Each container has an ephemeral instance ID. A coordinator obtains a short
+database lease on a partition. Takeover increases a monotonic scheduler fence.
+The claim transaction locks and verifies the partition row, owner, fence, and
+expiry before changing WDRR or provider state. A former owner cannot claim
+after takeover. Existing job leases remain valid independently of coordinator
+leadership; their unique job lease tokens fence completion and renewal. A
+Kubernetes leader lease may reduce contention but cannot replace these checks.
+
+## Partition and rate scopes
+
+Provider partitions own their ring, provider policy, pending capacity, retry
+defaults, coordinator lease, and operational state. A paused or slow provider
+does not block another provider. The same effective user may have independent
+FIFO queues in different provider partitions.
+
+The user rate key is configured separately from the fairness partition:
+
+| Scope | Shared rate key |
+| --- | --- |
+| `provider_only` | Namespace, tenant, provider, effective user |
+| `tenant_global` | Namespace, tenant, effective user |
+| `namespace_global` | Namespace, effective user |
+
+The effective user is resolved by the application before admission, and the
+resolved identity is persisted on the job. Resolution failures reject or retry
+admission; they must not silently change the user's fairness share. Policy
+changes apply to future claims, including already admitted work unless the
+specific policy says otherwise. Disabling admission alone does not erase or
+cancel already accepted jobs.
+
+## Durable state and indexes
+
+The following is a logical schema, not a claim that migrations exist. Names and
+column types can change during Milestone 2 while preserving the invariants.
+
+| Entity | Essential state | Access pattern |
+| --- | --- | --- |
+| Partition | Key, mode, ring cursor and phase, turn, provider next slot, in-flight count, limits, coordinator owner/expiry/fence, pending count | One short lock per strict claim; indexed lookup by key |
+| User queue | Partition/user key, FIFO sequence allocator, head ID and readiness, weight, quantum, deficit, ring membership, pending count, optional queue hold | Stable ring traversal and direct queue lookup |
+| User rate | Configured scope key, policy version, next allowed slot | Direct lookup and lock across providers |
+| Job | Stable ID, partition/user, FIFO sequence, positive cost, versioned payload or reference, state, readiness/deadline, attempt, cancellation request, job lease token/expiry, correlation and lineage | Unique ID and FIFO sequence; partial indexes for active heads, expiry, and leased work |
+| Capacity | Exact global pending count/limit and provider/user counters | Transactional quota updates |
+| Outbox and audit | Stable delivery ID, transition version, event type/body, publication state, actor/reason | Unpublished backlog and scoped history |
+
+Unique keys cover the logical `job_id` and `(partition, effective_user,
+user_sequence)`. `job_id` must have a documented uniqueness scope; using a
+globally unique ID simplifies integration. State-specific checks prevent a
+pending job from carrying a live lease, negative counters or deficits, invalid
+costs, and invalid deadlines. Head metadata is denormalized only when updated
+atomically with the underlying job transition. Bounded reconciliation verifies
+it against the lowest active FIFO sequence.
+
+Use partial indexes for active heads, expired jobs, expired leases, and outbox
+backlog. The ring query must touch active queue rows rather than scan all known
+users or all jobs. Validate ring/index choices with `EXPLAIN (ANALYZE, BUFFERS)`
+under sparse and dense active sets. Avoid partitioning job tables until measured
+vacuum, retention, or index pressure makes it useful.
+
+## Admission
+
+Applications call an idempotent admission API with `job_id`, partition,
+effective user, original user when relevant, application reference, positive
+cost, versioned payload or durable reference, business `expires_at`, and trace
+correlation. Admission validates provider, payload size/version, user policy,
+deadline, and pending quotas.
+
+One short PostgreSQL transaction checks an existing job ID first and returns
+the same logical outcome for a retry. For a new job it locks global capacity,
+the partition, and the user queue in the documented order, allocates the next
+FIFO sequence, inserts the job, increments exact pending counters, and updates
+the head if the queue was empty. A new active queue joins the ring at its tail
+with bounded initial deficit. Commit precedes any optional wake-up hint.
+
+Application state and scheduler state may live in different databases. Their
+acceptance cannot be made one local transaction; integration must use a stable
+job ID and an application-side retry/outbox so a failure between domain
+acceptance and scheduler admission can be repaired.
+
+## WDRR claim policy
+
+Each queue has a bounded positive weight and quantum, and each job has a
+bounded positive cost. Quantum is a policy function of weight and a base
+quantum. The maximum deficit must be at least the maximum admitted job cost;
+otherwise a large head could remain impossible to schedule.
+
+A WDRR *visit* adds quantum once to an eligible queue's deficit, capped at the
+configured maximum. A successful dispatch subtracts head cost. If deficit
+still covers the next head and that queue is otherwise eligible, the cursor
+may remain on that queue for its next provider opportunity. Otherwise the
+cursor advances to the next queue. This retained-cursor rule is necessary for
+weight two to provide roughly twice the opportunities of weight one when costs
+are equal and both queues remain backlogged.
+
+Eligibility requires an active, unexpired FIFO head, `available_at` reached,
+no queue hold, a user rate slot, a provider rate slot, and available provider
+concurrency. A leased or retry-waiting head makes that user queue ineligible
+until completion/recovery or retry readiness. Ineligible queues do not get
+unbounded credit while asleep; the exact reset/retain rule for a newly eligible
+queue is fixed in Milestone 0 and checked against the reference model. A
+rate-limited user cannot consume the provider slot.
+
+The coordinator follows a bounded ring walk after the persisted cursor. If a
+batch finds no claimable queue, it persists its traversal position and returns
+a wake time or continues in later batches; a fixed scan bound must never imply
+that unvisited queues are permanently invisible. With a positive provider
+rate limit, the ring walk can continue between provider opportunities without
+starting calls early. Redis may supply likely candidates or wake hints, but a
+periodic authoritative PostgreSQL walk must discover work absent from Redis.
+
+Exact long-run weighted share is conditional: queues must stay backlogged and
+eligible, and costs and caps must allow dispatch. One in-flight head per queue
+and slow handlers may constrain a high-weight user's achievable throughput.
+This is visible in queue eligibility and claim metrics rather than silently
+reported as a fairness violation.
+
+## Claim transaction and lock order
+
+Use short `READ COMMITTED` transactions and PostgreSQL server time. The
+coordinator verifies its lease/fence while locking the partition row with
+`FOR UPDATE SKIP LOCKED`; a losing replica returns promptly. It checks mode,
+provider rate, and concurrency, then traverses candidate queue rows. It reads
+candidate identities without locking other partitions, locks any shared user
+rate row before the selected queue row, locks the head job, and revalidates
+readiness, deadline, cost, and head ID after all required locks are held.
+
+In that transaction it persists any committed WDRR visit state, subtracts
+cost, advances the cursor/turn, reserves distinct smooth user and provider
+start slots, increments provider in-flight reservation, creates a unique job
+lease token with a bounded deadline, and commits. It performs no provider call,
+cache request, identity lookup, or external publish while holding locks.
+
+All paths that update multiple entities follow one documented lock order:
+global capacity when needed, partition, scoped user-rate row when needed,
+user queue, then job. Paths starting with a job ID may read its immutable
+partition/user keys without a lock, acquire locks in order, and revalidate.
+Deadlocks and serialization conflicts are retried with bounded jitter. The
+claim algorithm and coordinator lease can share the partition row; there is
+no need for a second independent leader service.
+
+The initial smooth rate model uses next-allowed timestamps with one-slot
+spacing. A successful claim advances each configured slot from
+`max(database_now, next_allowed_at)` by a ceiling-rounded interval. A
+configuration change must not create an accidental catch-up burst. Provider
+in-flight counts *leased reservations*, including the interval before the
+worker marks an external attempt started; every lease exit decrements it once.
+
+## Worker lifecycle and failure recovery
+
+The worker receives a job lease and token. Immediately before an external
+call, it performs a short fenced transaction to check cancellation and
+deadline, increment `attempt_count`, and record attempt start. The provider
+request timeout is shorter than the lease duration; renewal is bounded by a
+maximum lease lifetime. The worker supplies `job_id` as an idempotency key
+when supported.
+
+Completion, retry, cancellation, expiry, and lease recovery are idempotent
+fenced transitions. The job remains the queue head while leased or waiting to
+retry. A terminal transition advances the head to the next active sequence,
+updates quota and in-flight counters exactly once, and inserts the lifecycle
+event in the outbox in the same transaction. Transient failure keeps the same
+head with bounded jittered backoff. Business expiry is checked at admission,
+claim, immediately before the provider call, and by a batch reaper.
+
+| Failure point | Durable outcome |
+| --- | --- |
+| Repeated admission after commit | Existing `job_id` returns without another FIFO position or quota charge |
+| Worker dies before attempt marker | Lease reaper restores pending head; a reserved rate slot may be lost |
+| Worker dies after attempt marker | External result is uncertain; retry or terminal policy applies and the attempt is counted |
+| Former worker completes after takeover | Old job lease token is rejected |
+| Coordinator loses its partition lease | Its next claim fails the fence check; existing worker leases remain valid |
+| Publisher fails after terminal commit | Outbox row remains unpublished and is retried with the same delivery ID |
+| Cache or notification is lost | PostgreSQL polling and authoritative ring walk continue |
+| PostgreSQL is unavailable | No new provider call may start; resume from durable state after recovery |
+
+Where an external provider cannot deduplicate, duplicate-call risk remains
+after an uncertain attempt. The application must document its reconciliation
+policy. Bounded maintenance jobs recover expired leases, advance expired
+heads, verify head/counter drift, and retry outbox publication. Repairs are
+scoped and repeatable; no unbounded full-table repair runs in the claim path.
+
+## Application lifecycle and quarantine
+
+Applications own business deadlines and may issue idempotent `cancel`,
+`expire`, `quarantine`, and `release` commands. The scheduler independently
+enforces the persisted deadline, so a missed application cleanup
+cannot leave a job claimable. Commands identify the stable job ID and carry a
+reason, actor, and optional lifecycle version to reject stale requests.
+
+Individual job quarantine sidelines an unleased job: it becomes
+non-schedulable, leaves active pending quota, advances its FIFO head, and emits
+an audit/outbox event. Later jobs may proceed. Releasing it creates a linked,
+idempotently admitted successor at the current tail; it never reuses the old
+FIFO position. A queue hold instead blocks the whole FIFO while preserving
+job order and quota until released. Quarantine has separate retention and
+capacity limits.
+
+A leased job receives a cancellation or quarantine request. Before attempt
+start the worker can honor it without contacting the provider. After an attempt
+starts, a request prevents further retries where policy permits, but cannot
+prove that the provider did no work. The eventual outcome and audit must record
+this uncertainty. No API deletes an active or leased job directly. Payloads
+may be scrubbed after terminal/quarantine retention and lease safety checks;
+minimal metadata remains for audit and deduplication.
+
+## Integration, cache, and operations
+
+The core exposes a transport-neutral transactional outbox. An
+application-supplied `OutboxPublisher` sends events with deterministic delivery
+IDs, records successful delivery, and retries uncertain deliveries. Consumers
+apply events idempotently. The scheduler uses PostgreSQL polling and may use
+`NOTIFY` or another best-effort wake-up mechanism; a wake-up is never a work
+record.
+
+L1 process memory may cache parsed policy and brief read results. L2 Redis may
+cache versioned configuration, candidate/wake hints, and management summaries.
+Cache entries are rebuilt from PostgreSQL and carry enough version/expiry data
+to reject stale policy. A hint can reduce a read or wake a coordinator, but the
+claim transaction rechecks authoritative state. The polling fallback must run
+often enough to meet queue-age objectives if Redis is absent or stale.
+
+Authenticated administration exposes partition mode, provider/user rates,
+weights, quotas, queue heads and depth, eligibility reason, deficit, lease
+owner/age, coordinator fence, retries, oldest eligible age, outbox backlog,
+and reconciliation status. Mutations are audited: pause, drain, rate/weight
+change, scoped cancellation/quarantine, and scoped repair. Metrics use provider
+and result labels; arbitrary user IDs stay in authenticated queries and
+bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
+
+## Capacity and validation
+
+Capacity planning must use measured workload inputs rather than total
+registered users or daily averages. Measure provider-bound fraction and
+1/5/15-minute peaks, active queues per partition, job size, retention, and
+provider latency before setting pool sizes and service levels. A dedicated
+PostgreSQL instance isolates queue writes, index churn, vacuum, and locks from
+application/read-model workloads.
+
+Acceptance tests must cover weighted shares for continuously eligible users,
+mixed costs, cost larger than base quantum, bounded deficit, noisy and quiet
+users, sleeping/retry queues, cross-provider user-rate contention, FIFO,
+duplicate admission/completion, lease takeover, cache loss, publisher outage,
+application expiry races, quarantine release, and rolling replica failure.
+Benchmark sparse and dense active sets at representative and stress-test
+cardinalities. Record claim p95/p99, lock waits, I/O, autovacuum,
+connection pressure, queue age, and recovery time. Do not infer that user
+count alone predicts scheduler load.
+
+## Optional partitioned mode
+
+Strict mode serializes one short decision stream per fairness partition; it
+does not serialize provider calls. If a measured provider partition reaches a
+claim-coordination bottleneck, a later opt-in mode may assign queues to stable
+shards and allocate provider permits. WDRR remains exact within a shard;
+cross-shard service and burst bounds must be documented and measured. This is
+Milestone 8, not part of the initial strict contract.
