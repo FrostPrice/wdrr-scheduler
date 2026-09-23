@@ -2,9 +2,10 @@
 
 ## Repository reality
 
-The current crate has only a small `src/lib.rs` scaffold and no scheduler
-dependencies. `Cargo.toml` identifies the crate as `wdrr-scheduler`. The
-`docs/` files describe a proposed system, not existing code. Inspect the
+The current crate has typed IDs, WDRR configuration bounds, and versioned job
+contracts, but no persistence, worker, API, or external dependencies.
+`Cargo.toml` identifies the crate as `wdrr-scheduler`. The active design
+describes the target system beyond this foundation. Inspect the
 current tree before assuming a module, migration, binary, API, or test harness
 exists. Follow the [milestone plan](../../docs/0003-implementation-plan.md)
 for the requested delivery stage.

@@ -5,6 +5,10 @@
 application can control both a user's maximum throughput and its relative
 priority under contention.
 
+Implementation is at the core-contract stage: typed IDs, WDRR bounds, user
+rate scopes, and versioned job inputs exist. Durable admission, claims,
+workers, and administration are still planned.
+
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
 rate bucket, deficit, or queue is authoritative.

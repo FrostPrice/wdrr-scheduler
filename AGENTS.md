@@ -8,10 +8,10 @@ architecture decisions, and milestone plan.
 
 ## Current state and authority
 
-The repository is a small Rust scaffold. The scheduler described in `docs/` is
-planned; its schema, service, and API are not implemented yet. Do not present a
-design proposal as current behavior. `docs/archive/` contains historical
-material and is not an implementation source.
+The repository has typed Rust core contracts. The scheduler described in
+`docs/` is still planned; its schema, service, and API are not implemented
+yet. Do not present a design proposal as current behavior. `docs/archive/`
+contains historical material and is not an implementation source.
 
 Follow platform and user instructions first. For repository work, use this file
 for routing and the guides for working conventions. Use the active design for
