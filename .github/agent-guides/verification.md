@@ -5,8 +5,9 @@ scheduler is implemented because the scaffold's current unit test passes.
 
 ## Current Rust scaffold
 
-The repository currently has core value-contract tests and no PostgreSQL
-integration harness. For Rust changes, use the available toolchain to run:
+The repository currently has core value-contract tests and a public API
+integration test, but no PostgreSQL integration harness. For Rust changes,
+use the available toolchain to run:
 
 ```sh
 cargo fmt --all -- --check
@@ -34,6 +35,10 @@ Avoid assertions that merely restate the implementation. Use tests to prove
 observable invariants and failure behavior. Keep fixtures synthetic and safe
 for a public repository. Record the checks run and any remaining gap in the
 change summary.
+
+For public API changes, keep `tests/public_api.rs` compiling and extend it
+when an application-facing composition path changes. This test uses only the
+crate's exports; unit tests inside `src/` may exercise private details.
 
 For documentation-only changes, check local links, headings, code fences,
 and references against the current tree. Readability and consistency matter

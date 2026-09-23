@@ -13,6 +13,11 @@ WDRR edge cases, and the initial workload profile are to be finalized in
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
+The current crate reexports its public contracts from `src/lib.rs` while
+keeping implementation modules private. A consumer-facing integration test
+checks that the value types and application ports compose through that facade;
+it does not validate durable scheduling behavior.
+
 The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload
 references, and handlers. They retain ownership of their business state.
