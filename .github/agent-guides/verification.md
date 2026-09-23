@@ -5,8 +5,8 @@ scheduler is implemented because the scaffold's current unit test passes.
 
 ## Current Rust scaffold
 
-The repository currently has a small library test and no PostgreSQL integration
-harness. For Rust changes, use the available toolchain to run:
+The repository currently has core value-contract tests and no PostgreSQL
+integration harness. For Rust changes, use the available toolchain to run:
 
 ```sh
 cargo fmt --all -- --check

@@ -4,9 +4,11 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 
 ## Status and scope
 
-This is the active technical design for the proposed `wdrr-scheduler`. No
-implementation is claimed in this repository. Product limits, service levels,
-WDRR edge cases, and the initial workload profile are to be finalized in
+This is the active technical design for `wdrr-scheduler`. The repository now
+contains typed core contracts and structural configuration validation, but no
+queue persistence, claim transaction, worker, or management API. Product
+limits, service levels, WDRR edge cases, and the initial workload profile are
+to be finalized in
 [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the
 agreed boundaries; the milestone plan tracks delivery.
@@ -143,8 +145,10 @@ acceptance and scheduler admission can be repaired.
 
 Each queue has a bounded positive weight and quantum, and each job has a
 bounded positive cost. Quantum is a policy function of weight and a base
-quantum. The maximum deficit must be at least the maximum admitted job cost;
-otherwise a large head could remain impossible to schedule.
+quantum. The [initial core contract](0005-core-contracts.md) uses
+`base_quantum × weight`. The maximum deficit must cover both the maximum
+quantum and maximum admitted job cost; otherwise a large head could remain
+impossible to schedule.
 
 A WDRR *visit* adds quantum once to an eligible queue's deficit, capped at the
 configured maximum. A successful dispatch subtracts head cost. If deficit

@@ -8,10 +8,10 @@ architecture decisions, and milestone plan.
 
 ## Current state and authority
 
-The repository is a small Rust scaffold. The scheduler described in `docs/` is
-planned; its schema, service, and API are not implemented yet. Do not present a
-design proposal as current behavior. `docs/archive/` contains historical
-material and is not an implementation source.
+The repository has typed Rust core contracts. The scheduler described in
+`docs/` is still planned; its schema, service, and API are not implemented
+yet. Do not present a design proposal as current behavior. `docs/archive/`
+contains historical material and is not an implementation source.
 
 Follow platform and user instructions first. For repository work, use this file
 for routing and the guides for working conventions. Use the active design for
@@ -44,6 +44,9 @@ the current task; do not silently treat either as already correct.
   exactly once external execution.
 - Implement only the milestone in scope. Optional sharding and transport
   adapters must not quietly change the strict WDRR contract.
+- Make small, coherent commits with Conventional Commit messages. Keep each
+  commit buildable and review its staged diff. See the branching guide for
+  the format and history-rewrite rules; do not push without authorization.
 - Treat this as a public repository: do not add customer names, internal host
   or service names, real traffic figures, credentials, personal data, or
   private architecture details to code, tests, examples, logs, or docs. Use

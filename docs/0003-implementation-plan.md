@@ -2,6 +2,11 @@
 
 Status: Active roadmap. Superseded by: none.
 
+Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
+scope keys, versioned job contracts, and core validation. Repository, handler,
+and publisher interfaces, tracing, and PostgreSQL test infrastructure remain
+open. Milestone 0 policy and service-level decisions are still open.
+
 ## Outcome
 
 Deliver a reusable Rust scheduler that provides durable weighted deficit round

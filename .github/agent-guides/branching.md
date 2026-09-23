@@ -27,6 +27,22 @@ the repository and hosting settings when those facts matter.
 
 ## Completing a change
 
+- Make small, coherent commits rather than collecting an entire milestone in
+  one commit. Each commit should have one reviewable purpose, contain the
+  tests and documentation needed for that purpose, and leave the branch in a
+  buildable state. Split independent changes even when they share a PR.
+- Use Conventional Commit subjects: `type(scope): imperative summary`, with
+  a narrow, lowercase scope and a concise summary. For example,
+  `feat(core): add typed queue identifiers`,
+  `fix(claim): reject stale coordinator fences`, or
+  `docs(branching): clarify commit workflow`. Use `feat`, `fix`, `docs`,
+  `test`, `refactor`, or `chore` as appropriate; do not hide behavior changes
+  in a documentation or refactor commit.
+- Review the staged diff before committing; stage only the files or hunks for
+  that commit. Run relevant checks for each code commit and record any check
+  that cannot run. Do not rewrite commits already shared remotely without
+  explicit authorization and coordination. Never push or force-push unless
+  the user has authorized it.
 - Keep the PR focused on one behavior or closely related set of changes.
   Include the milestone, design document ID, affected invariants, and
   verification evidence in its description. State which exit criteria remain.
