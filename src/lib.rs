@@ -6,6 +6,7 @@
 mod config;
 mod contracts;
 mod fence;
+mod handler;
 mod identifiers;
 mod retry;
 
@@ -14,6 +15,7 @@ pub use config::{
 };
 pub use contracts::{ClaimedJob, JobOutcome, JobPayload, NewJob};
 pub use fence::{FenceError, SchedulerFence};
+pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use identifiers::{
     ApplicationReferenceId, EffectiveUserId, ErrorCode, IdentifierError, JobId, LeaseToken,
     MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey, PayloadReferenceId,
