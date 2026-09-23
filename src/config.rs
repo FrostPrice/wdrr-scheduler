@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
-use crate::{EffectiveUserId, PartitionKey, UserRateKey};
+use crate::{EffectiveUserId, JobPayload, NewJob, PartitionKey, UserRateKey};
 
 /// Positive relative share in a provider's WDRR ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -221,12 +221,23 @@ impl SchedulerConfig {
         }
         Ok(())
     }
+
+    /// Checks admission bounds that do not depend on PostgreSQL server time or state.
+    pub fn validate_job(self, job: &NewJob) -> Result<(), ConfigError> {
+        self.wdr.validate_cost(job.cost)?;
+        if let JobPayload::Inline { bytes, .. } = &job.payload {
+            self.validate_inline_payload_size(bytes.len())?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NamespaceId, ProviderId, TenantId};
+    use crate::{ApplicationReferenceId, JobId, NamespaceId, ProviderId, TenantId};
+    use std::num::NonZeroU16;
+    use std::time::SystemTime;
 
     fn partition(tenant: &str, provider: &str) -> PartitionKey {
         PartitionKey::new(
@@ -293,6 +304,51 @@ mod tests {
         assert_eq!(
             WdrConfig::new(1, 1, 1, (i64::MAX as u64) + 1),
             Err(ConfigError::ExceedsDatabaseInteger("maximum deficit"))
+        );
+    }
+
+    #[test]
+    fn admission_validation_checks_cost_and_inline_payload_bounds() {
+        let config = SchedulerConfig::new(
+            WdrConfig::new(1, 2, 3, 3).unwrap(),
+            UserRateScope::TenantGlobal,
+            4,
+        )
+        .unwrap();
+        let mut job = NewJob {
+            id: JobId::new("job-1").unwrap(),
+            partition: partition("tenant-1", "provider-a"),
+            effective_user: EffectiveUserId::new("user-1").unwrap(),
+            original_user: None,
+            application_reference: ApplicationReferenceId::new("request-1").unwrap(),
+            cost: JobCost::new(3).unwrap(),
+            payload: JobPayload::Inline {
+                version: NonZeroU16::new(1).unwrap(),
+                bytes: vec![1, 2, 3, 4],
+            },
+            expires_at: SystemTime::UNIX_EPOCH,
+        };
+
+        assert_eq!(config.validate_job(&job), Ok(()));
+        job.cost = JobCost::new(4).unwrap();
+        assert_eq!(
+            config.validate_job(&job),
+            Err(ConfigError::CostAboveMaximum {
+                cost: 4,
+                maximum: 3,
+            })
+        );
+        job.cost = JobCost::new(3).unwrap();
+        job.payload = JobPayload::Inline {
+            version: NonZeroU16::new(1).unwrap(),
+            bytes: vec![0; 5],
+        };
+        assert_eq!(
+            config.validate_job(&job),
+            Err(ConfigError::InlinePayloadTooLarge {
+                bytes: 5,
+                maximum: 4,
+            })
         );
     }
 }

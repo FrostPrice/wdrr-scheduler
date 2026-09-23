@@ -4,11 +4,13 @@
 //! admit, persist, claim, or execute jobs.
 
 mod config;
+mod contracts;
 mod identifiers;
 
 pub use config::{
     ConfigError, JobCost, Quantum, SchedulerConfig, UserRateScope, WdrConfig, Weight,
 };
+pub use contracts::{ClaimedJob, JobOutcome, JobPayload, NewJob};
 pub use identifiers::{
     ApplicationReferenceId, EffectiveUserId, ErrorCode, IdentifierError, JobId, LeaseToken,
     MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey, PayloadReferenceId,
