@@ -1,0 +1,52 @@
+# WDRR Scheduler agent guide
+
+This is the entry point for coding agents working in this public repository.
+Read the relevant guide under [`.github/agent-guides/`](.github/agent-guides/README.md)
+before changing code or design. Start with the
+[ordered documentation index](docs/README.md) to find the active WDRR design,
+architecture decisions, and milestone plan.
+
+## Current state and authority
+
+The repository is a small Rust scaffold. The scheduler described in `docs/` is
+planned; its schema, service, and API are not implemented yet. Do not present a
+design proposal as current behavior. `docs/archive/` contains historical
+material and is not an implementation source.
+
+Follow platform and user instructions first. For repository work, use this file
+for routing and the guides for working conventions. Use the active design for
+the intended behavior and the current code/tests for what exists today. If
+code and design disagree, report the discrepancy and handle it in the scope of
+the current task; do not silently treat either as already correct.
+
+## Task routing
+
+| Work | Read before changing it |
+| --- | --- |
+| Any Rust implementation or public API | [Implementation guide](.github/agent-guides/implementation.md), active design, current milestone |
+| WDRR selection, PostgreSQL state, rate, leases, workers, or lifecycle | [Correctness guide](.github/agent-guides/correctness.md), active design |
+| Tests, benchmarks, load work, or local checks | [Verification guide](.github/agent-guides/verification.md), relevant behavior guide |
+| Documentation or architecture decisions | Active design, architecture decisions, milestone plan, then relevant guide |
+
+## Repository rules
+
+- Keep the core generic. Application names, provider names, identities,
+  payload formats, and business outcomes belong behind explicit interfaces.
+- PostgreSQL owns durable queue, WDRR, rate, quota, lease, and lifecycle state.
+  L1 memory and Redis may accelerate reads or wake-ups, but cannot decide
+  scheduling correctness.
+- Every application replica shares the same partition and user-rate state.
+  Claims require a current coordinator fence; job completion requires its
+  current lease token. External provider calls occur outside transactions.
+- Preserve per-user/provider FIFO, bounded deficit, admission idempotency,
+  business deadlines, and transactional outbox transitions. Do not promise
+  exactly once external execution.
+- Implement only the milestone in scope. Optional sharding and transport
+  adapters must not quietly change the strict WDRR contract.
+- Treat this as a public repository: do not add customer names, internal host
+  or service names, real traffic figures, credentials, personal data, or
+  private architecture details to code, tests, examples, logs, or docs. Use
+  synthetic examples and generic provider names.
+- When a repository convention changes, update the relevant guide and active
+  design in the same change. Record major decision changes in a new numbered
+  document and update the index. Keep tool-specific instruction files as pointers.

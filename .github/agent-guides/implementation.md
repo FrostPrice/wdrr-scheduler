@@ -1,0 +1,46 @@
+# Implementation guide
+
+## Repository reality
+
+The current crate has only a small `src/lib.rs` scaffold and no scheduler
+dependencies. `Cargo.toml` identifies the crate as `wdrr-scheduler`. The
+`docs/` files describe a proposed system, not existing code. Inspect the
+current tree before assuming a module, migration, binary, API, or test harness
+exists. Follow the [milestone plan](../../docs/0003-implementation-plan.md)
+for the requested delivery stage.
+
+## Public boundaries
+
+Keep the scheduler core independent of application domain types and any
+particular message transport. Model a provider, namespace, tenant, effective
+user, job, cost, and deadline as explicit values. Resolve an application's
+identity hierarchy at its adapter boundary before admission; persist the
+resolved effective user for fairness and rate accounting.
+
+Expose stable, idempotent operations for admission, claim, attempt start,
+completion, retry, cancellation, expiry, quarantine, and inspection as each
+milestone calls for them. Keep provider execution behind a handler interface
+and outbox delivery behind a publisher interface. Use versioned payloads or
+durable payload references with a declared size limit. Avoid a provider name,
+business event, or transport format hard-coded into the generic crate.
+
+The design's logical schema is not a migration. Before adding tables, reconcile
+the active design with the chosen API and write explicit migrations and
+constraints. Prefer clear transaction boundaries over broad repository methods
+that hide lock order. Keep external calls, Redis access, and event publication
+outside PostgreSQL transactions.
+
+## Change discipline
+
+- Make a narrow, reviewable milestone change with its invariants and failure
+  cases. Avoid building optional partitioned mode during strict-mode work.
+- Add configuration with validation and documented scope. Weight, cost, rate,
+  quotas, lease lifetime, retry policy, and retention need bounded values.
+- Keep control-plane state inspectable: partition, user queue, job, and
+  outbox transitions should have stable IDs and structured outcomes.
+- Separate administrative inspection from mutations. Mutations require a
+  durable audit trail and must not raw-delete active work.
+- Update the active design and this guide when actual implementation choices
+  change their described contract. State explicitly what remains unimplemented.
+- Keep examples synthetic and public-safe. Do not copy identifiers, service
+  topology, rates, payloads, or operational data from another repository.

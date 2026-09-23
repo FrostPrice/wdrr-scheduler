@@ -74,7 +74,8 @@ shards and allocate provider capacity between them. It preserves exact WDRR
 inside each shard but offers a bounded, documented approximation across shards.
 The scheduler must never silently change this guarantee.
 
-See [the design](docs/wdrr-scheduler-design.md) and
-[the milestone plan](docs/wdrr-scheduler-implementation-plan.md). The agreed
-integration and operational decisions are collected in
-[architecture decisions](docs/wdrr-scheduler-architecture-decisions.md).
+See the [ordered documentation index](docs/README.md) for the active design,
+architecture decisions, implementation plan, and history.
+
+Contributors and coding agents should start with [AGENTS.md](AGENTS.md) for
+task routing and the repository's working guides.

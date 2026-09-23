@@ -1,0 +1,40 @@
+# Verification guide
+
+Choose checks that exercise the changed behavior. Do not claim the planned
+scheduler is implemented because the scaffold's current unit test passes.
+
+## Current Rust scaffold
+
+The repository currently has a small library test and no PostgreSQL integration
+harness. For Rust changes, use the available toolchain to run:
+
+```sh
+cargo fmt --all -- --check
+cargo check --all-targets
+cargo test --all-targets
+```
+
+If using the repository's `devenv` environment, prefix each command with
+`devenv shell --`. Report commands that could not run and why. Run Clippy when
+the required dependencies and toolchain are present; the devenv Git hook
+denies warnings.
+
+## Evidence as milestones land
+
+| Change | Evidence needed |
+| --- | --- |
+| Pure WDRR logic or policy | Deterministic reference-model scenarios and property checks for share, mixed costs, cursor/deficit persistence, sleeping queues, and bounded scans |
+| PostgreSQL admission or claim | Real PostgreSQL integration tests for uniqueness, FIFO, quotas, lock order, concurrent replicas, rate, and fencing |
+| Worker/lifecycle transition | Failure injection before and after attempt start, duplicate completion, lease takeover, expiry/cancel races, quarantine release, and outbox failure |
+| Redis cache or notification | Stale, lost, and unavailable cache paths with PostgreSQL-only progress |
+| Administrative API | Authorization, audited mutations, idempotency, and inspection of a stuck queue |
+| Performance or deployment | Representative sparse/dense active queues, provider-rate pressure, claim latency, lock waits, database I/O, vacuum, and rolling replica loss |
+
+Avoid assertions that merely restate the implementation. Use tests to prove
+observable invariants and failure behavior. Keep fixtures synthetic and safe
+for a public repository. Record the checks run and any remaining gap in the
+change summary.
+
+For documentation-only changes, check local links, headings, code fences,
+and references against the current tree. Readability and consistency matter
+more than running a Rust test unrelated to the change.
