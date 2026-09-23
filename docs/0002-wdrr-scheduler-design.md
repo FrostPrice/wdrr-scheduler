@@ -5,14 +5,13 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 ## Status and scope
 
 This is the active technical design for `wdrr-scheduler`. The repository now
-contains typed core contracts, structural configuration validation, and an
-application handler interface, but no queue persistence, claim transaction,
-worker, or management API. Product limits, service levels, WDRR edge cases,
-and the initial workload profile are
-to be finalized in
+contains typed core contracts, structural configuration validation, and
+application handler and outbox publisher interfaces, but no queue persistence,
+claim transaction, worker, or management API. Product limits, service levels,
+WDRR edge cases, and the initial workload profile are to be finalized in
 [Milestone 0](0003-implementation-plan.md). The
-[architecture decisions](0001-architecture-decisions.md) record the
-agreed boundaries; the milestone plan tracks delivery.
+[architecture decisions](0001-architecture-decisions.md) record the agreed
+boundaries; the milestone plan tracks delivery.
 
 The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload
@@ -280,11 +279,14 @@ minimal metadata remains for audit and deduplication.
 
 ## Integration, cache, and operations
 
-The core exposes a transport-neutral transactional outbox. An
-application-supplied `OutboxPublisher` sends events with deterministic delivery
-IDs, records successful delivery, and retries uncertain deliveries. Consumers
-apply events idempotently. The scheduler uses PostgreSQL polling and may use
-`NOTIFY` or another best-effort wake-up mechanism; a wake-up is never a work
+The core exposes a transport-neutral transactional outbox. The
+[publisher boundary](0008-outbox-publisher-boundary.md) carries stable delivery
+IDs and opaque versioned event bodies. An application-supplied
+`OutboxPublisher` sends outside the database transaction. After transport
+acceptance, a separate durable step marks publication; uncertain deliveries
+retry with the same ID, and consumers apply events idempotently. The scheduler
+uses PostgreSQL polling and may use `NOTIFY` or another best-effort wake-up
+mechanism; a wake-up is never a work
 record.
 
 L1 process memory may cache parsed policy and brief read results. L2 Redis may
