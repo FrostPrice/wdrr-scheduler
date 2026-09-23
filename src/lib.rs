@@ -8,6 +8,7 @@ mod contracts;
 mod fence;
 mod handler;
 mod identifiers;
+mod outbox;
 mod retry;
 
 pub use config::{
@@ -17,8 +18,12 @@ pub use contracts::{ClaimedJob, JobOutcome, JobPayload, NewJob};
 pub use fence::{FenceError, SchedulerFence};
 pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use identifiers::{
-    ApplicationReferenceId, EffectiveUserId, ErrorCode, IdentifierError, JobId, LeaseToken,
-    MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey, PayloadReferenceId,
-    ProviderId, TenantId, UserRateKey, WorkerId,
+    ApplicationReferenceId, DeliveryId, EffectiveUserId, ErrorCode, EventType, IdentifierError,
+    JobId, LeaseToken, MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey,
+    PayloadReferenceId, ProviderId, TenantId, UserRateKey, WorkerId,
+};
+pub use outbox::{
+    OutboxEnvelope, OutboxPublisher, PublishError, PublishFuture, TransitionVersion,
+    TransitionVersionError,
 };
 pub use retry::{RetryPolicy, RetryPolicyError};

@@ -94,6 +94,8 @@ define_identifier!(LeaseToken);
 define_identifier!(ApplicationReferenceId);
 define_identifier!(PayloadReferenceId);
 define_identifier!(ErrorCode);
+define_identifier!(DeliveryId);
+define_identifier!(EventType);
 
 /// The strict WDRR fairness domain. No replica or worker identity belongs in it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
