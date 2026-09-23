@@ -1,0 +1,79 @@
+# WDRR Throttle
+
+`wdrr-throttle` is a reusable, durable scheduler for provider work. It uses
+**weighted deficit round robin (WDRR)** over per-user FIFO queues, so an
+application can control both a user's maximum throughput and its relative
+priority under contention.
+
+The scheduler is designed for containerized applications with multiple
+replicas. All replicas share one durable scheduler state; no pod-local cursor,
+rate bucket, deficit, or queue is authoritative.
+
+## Core model
+
+Each fairness partition has an active ring of user queues:
+
+```text
+application/tenant + provider
+├── user A: [a1, a2, a3]  weight=1, deficit=...
+├── user B: [b1, b2]      weight=2, deficit=...
+└── user C: [c1]          weight=1, deficit=...
+```
+
+On each provider opportunity, the scheduler visits the next eligible queue,
+adds its configured quantum to its persisted deficit, and leases its FIFO head
+when that job's cost fits. It atomically reserves provider and user capacity,
+then advances the ring. A user that is rate-limited, retry-waiting, paused, or
+empty does not block another eligible user.
+
+Weights express relative service share; user rate limits express an absolute
+ceiling. A higher weight never bypasses a user or provider rate limit.
+
+## Architecture
+
+PostgreSQL is the authoritative scheduler control plane:
+
+- jobs, FIFO heads, WDRR cursor and deficits;
+- admission idempotency, quotas, rate slots, retries, and terminal state;
+- fenced leases and provider concurrency;
+- transactional outbox records and administrative audit history.
+
+The scheduler exposes a transport-neutral transactional outbox for lifecycle
+and integration events. Delivery is supplied by an application-specific
+publisher; it is not part of scheduler correctness. Redis is not required for
+correctness and must not own fairness, rate, or lease state.
+
+For production, use a PostgreSQL instance or cluster dedicated to scheduler
+state. This avoids contention with application write models and read-model
+projections while retaining normal PostgreSQL backup, inspection, and repair
+tools.
+
+## Multiple replicas
+
+Every scheduler replica has a unique instance ID. Replicas compete for a
+short-lived, database-backed lease per fairness partition; one is active at a
+time, while the others stand by. The active replica makes the small serialized
+WDRR claim decision and creates a fenced job lease. Any worker replica may then
+execute the provider call. Lease fencing rejects late writes from a failed or
+superseded replica.
+
+This separates a low-rate serialized control plane from a horizontally scalable
+provider-worker data plane. Kubernetes leader election may reduce contention,
+but PostgreSQL leases and fencing remain the correctness authority.
+
+## Scaling contract
+
+`strict` mode gives exact WDRR and a smooth provider-wide start rate within one
+fairness partition. Its scheduling decisions are necessarily serialized. This
+does not limit parallel provider calls, and is appropriate for typical
+rate-limited external providers.
+
+For a proven high-rate hotspot, `partitioned` mode can map queues to stable
+shards and allocate provider capacity between them. It preserves exact WDRR
+inside each shard but offers a bounded, documented approximation across shards.
+The scheduler must never silently change this guarantee.
+
+See [the design](docs/postgres-fair-queue-scheduler-design.md) and
+[the milestone plan](docs/wdrr-scheduler-implementation-plan.md). The agreed
+integration and operational decisions are collected in
+[architecture decisions](docs/wdrr-scheduler-architecture-decisions.md).
