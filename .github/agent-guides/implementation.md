@@ -3,8 +3,9 @@
 ## Repository reality
 
 The current crate has typed IDs, WDRR configuration bounds, versioned job
-contracts, a coordinator-fence value, and a retry attempt budget, but no
-persistence, worker, API, or external dependencies.
+contracts, a coordinator-fence value, a retry attempt budget, and an async
+application handler port, but no persistence, worker, API, or external
+dependencies.
 `Cargo.toml` identifies the crate as `wdrr-scheduler`. The active design
 describes the target system beyond this foundation. Inspect the
 current tree before assuming a module, migration, binary, API, or test harness

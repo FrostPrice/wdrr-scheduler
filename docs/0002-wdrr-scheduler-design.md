@@ -5,9 +5,10 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 ## Status and scope
 
 This is the active technical design for `wdrr-scheduler`. The repository now
-contains typed core contracts and structural configuration validation, but no
-queue persistence, claim transaction, worker, or management API. Product
-limits, service levels, WDRR edge cases, and the initial workload profile are
+contains typed core contracts, structural configuration validation, and an
+application handler interface, but no queue persistence, claim transaction,
+worker, or management API. Product limits, service levels, WDRR edge cases,
+and the initial workload profile are
 to be finalized in
 [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the
@@ -216,6 +217,8 @@ worker marks an external attempt started; every lease exit decrements it once.
 
 ## Worker lifecycle and failure recovery
 
+The [application handler boundary](0007-application-handler-boundary.md)
+separates the provider attempt result from the scheduler's durable outcome.
 The worker receives a job lease and token. Immediately before an external
 call, it performs a short fenced transaction to check cancellation and
 deadline, increment `attempt_count`, and record attempt start. The provider
