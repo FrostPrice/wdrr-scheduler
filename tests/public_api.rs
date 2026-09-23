@@ -8,10 +8,11 @@ use std::time::{Duration, SystemTime};
 
 use wdrr_scheduler::{
     ApplicationReferenceId, ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType,
-    HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId,
-    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
-    ProviderId, PublishError, PublishFuture, RetryPolicy, SchedulerConfig, SchedulerFence,
-    TenantId, TransitionVersion, UserRateScope, WdrConfig, Weight, WorkerId,
+    ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, JobCost, JobHandler,
+    JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError,
+    OutboxLimits, OutboxPublisher, PartitionKey, ProviderId, PublishError, PublishFuture,
+    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope,
+    WdrConfig, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -140,5 +141,26 @@ fn public_value_contracts_keep_replica_independent_scopes() {
     assert_eq!(
         UserRateScope::TenantGlobal.key(&a, &user),
         UserRateScope::TenantGlobal.key(&b, &user)
+    );
+}
+
+#[test]
+fn application_can_validate_worker_timing_without_a_runtime() {
+    let timing = ExecutionTiming::new(
+        Duration::from_secs(2),
+        Duration::from_secs(3),
+        Duration::from_secs(9),
+    )
+    .unwrap();
+    assert_eq!(timing.request_timeout(), Duration::from_secs(2));
+    assert_eq!(timing.lease_duration(), Duration::from_secs(3));
+    assert_eq!(timing.max_lease_lifetime(), Duration::from_secs(9));
+    assert_eq!(
+        ExecutionTiming::new(
+            Duration::from_secs(3),
+            Duration::from_secs(3),
+            Duration::from_secs(9)
+        ),
+        Err(ExecutionTimingError::RequestTimeoutNotBelowLease)
     );
 }
