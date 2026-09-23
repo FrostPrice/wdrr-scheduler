@@ -227,8 +227,11 @@ The worker receives a job lease and token. Immediately before an external
 call, it performs a short fenced transaction to check cancellation and
 deadline, increment `attempt_count`, and record attempt start. The provider
 request timeout is shorter than the lease duration; renewal is bounded by a
-maximum lease lifetime. The worker supplies `job_id` as an idempotency key
-when supported.
+maximum lease lifetime. The
+[execution timing contract](0010-execution-timing-contract.md) validates this
+ordering without choosing numeric defaults; future workers still enforce
+timeouts and use database time for deadlines. The worker supplies `job_id` as
+an idempotency key when supported.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
 fenced transitions. The job remains the queue head while leased or waiting to

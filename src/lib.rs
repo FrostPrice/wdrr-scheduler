@@ -10,6 +10,7 @@ mod handler;
 mod identifiers;
 mod outbox;
 mod retry;
+mod timing;
 
 pub use config::{
     ConfigError, JobCost, Quantum, SchedulerConfig, UserRateScope, WdrConfig, Weight,
@@ -27,3 +28,4 @@ pub use outbox::{
     TransitionVersion, TransitionVersionError,
 };
 pub use retry::{RetryPolicy, RetryPolicyError};
+pub use timing::{ExecutionTiming, ExecutionTimingError};
