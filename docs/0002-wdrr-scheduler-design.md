@@ -65,6 +65,9 @@ strict partition has one serialized claim decision stream.
 
 Each container has an ephemeral instance ID. A coordinator obtains a short
 database lease on a partition. Takeover increases a monotonic scheduler fence.
+The [fence value contract](0006-fence-and-retry-contracts.md) bounds its
+generation to a positive PostgreSQL `BIGINT`; only a future durable partition
+transition may advance it.
 The claim transaction locks and verifies the partition row, owner, fence, and
 expiry before changing WDRR or provider state. A former owner cannot claim
 after takeover. Existing job leases remain valid independently of coordinator
@@ -225,8 +228,11 @@ fenced transitions. The job remains the queue head while leased or waiting to
 retry. A terminal transition advances the head to the next active sequence,
 updates quota and in-flight counters exactly once, and inserts the lifecycle
 event in the outbox in the same transaction. Transient failure keeps the same
-head with bounded jittered backoff. Business expiry is checked at admission,
-claim, immediately before the provider call, and by a batch reaper.
+head with bounded jittered backoff. The current
+[retry value contract](0006-fence-and-retry-contracts.md) only bounds the
+number of attempts, including the first; timing, jitter, and failure
+classification remain Milestone 0 decisions. Business expiry is checked at
+admission, claim, immediately before the provider call, and by a batch reaper.
 
 | Failure point | Durable outcome |
 | --- | --- |
