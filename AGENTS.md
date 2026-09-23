@@ -27,6 +27,7 @@ the current task; do not silently treat either as already correct.
 | WDRR selection, PostgreSQL state, rate, leases, workers, or lifecycle | [Correctness guide](.github/agent-guides/correctness.md), active design |
 | Tests, benchmarks, load work, or local checks | [Verification guide](.github/agent-guides/verification.md), relevant behavior guide |
 | Documentation or architecture decisions | Active design, architecture decisions, milestone plan, then relevant guide |
+| Branches, pull requests, milestone integration, or releases | [Branching and release guide](.github/agent-guides/branching.md), [decision 0004](docs/0004-branching-and-release-strategy.md) |
 
 ## Repository rules
 

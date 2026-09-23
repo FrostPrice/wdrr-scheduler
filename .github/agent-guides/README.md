@@ -11,6 +11,7 @@ project is still a scaffold.
 | [Implementation](implementation.md) | Current repository layout, public crate boundaries, milestone scope, and documentation hygiene |
 | [Correctness](correctness.md) | WDRR, database transactions, replicas, leases, rate, lifecycle, cache, and outbox review |
 | [Verification](verification.md) | Choosing and running checks that prove behavior and documentation changes |
+| [Branching and releases](branching.md) | PR branches, milestone integration, document ID collisions, release tags, and temporary release branches |
 
 The [ordered documentation index](../../docs/README.md) identifies the active
 technical design, architecture decisions, milestone plan, and archived

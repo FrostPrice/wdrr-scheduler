@@ -1,0 +1,52 @@
+# 0004 — Branching and release strategy
+
+Status: Accepted for the current development stage. Superseded by: none.
+
+## Context
+
+The scheduler is a Rust scaffold moving through implementation milestones. The
+repository currently has `main` as its only long-lived branch and has no
+released scheduler version to maintain. Milestones are acceptance boundaries;
+each may require several independent changes. Numbered documents record design
+and decision history separately from Git branches.
+
+## Decision
+
+- `main` is the integration branch. Keep it passing the checks appropriate to
+  the implementation stage and suitable for the next controlled deployment.
+- Use short-lived branches for reviewable tasks, branched from `main` and
+  merged through pull requests. A milestone is tracked in the plan and PRs;
+  it does not get a long-lived branch.
+- Do not maintain a permanent `develop` branch at this stage. Do not create a
+  permanent `release` branch solely to represent the next milestone.
+- Publish a tested release by tagging the exact commit chosen from `main`.
+  Promote that commit through environments with deployment gates, rather than
+  relying on environment branches.
+- Create a temporary `release/<version>` branch only if a distinct release
+  needs stabilization while work continues on `main`, or an older supported
+  version needs fixes. Fixes made there must also reach `main`. Reassess the
+  branch after the release or support window ends.
+- Incomplete behavior can merge only when it is safe and disabled by default,
+  hidden behind an explicit configuration or feature gate, and tested for its
+  disabled path. A milestone becomes complete when its documented exit
+  criteria pass, not when one branch is merged.
+
+## Consequences
+
+Small PRs expose WDRR, transaction, and failure-handling changes to review
+before they accumulate. `main` remains the shared integration point and
+release tags identify exact artifacts. A release branch adds coordination only
+when there are two versions that genuinely need separate work.
+
+Parallel documentation branches may choose the same next document number.
+Before merging, resolve the collision by assigning the later document the
+next unused ID and updating links and the documentation index. Never renumber
+a document already merged to `main`.
+
+Repository branch protection, CI checks, deployment environments, and release
+automation are implementation tasks. This record describes the intended
+workflow; it does not claim those controls are configured today.
+
+See the [AI branching guide](../.github/agent-guides/branching.md) for the
+working procedure and the [milestone plan](0003-implementation-plan.md) for
+acceptance criteria.

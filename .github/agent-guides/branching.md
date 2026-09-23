@@ -1,0 +1,62 @@
+# Branching and release guide for agents
+
+Follow [decision 0004](../../docs/0004-branching-and-release-strategy.md).
+This guide turns that decision into a procedure for repository work. Do not
+assume CI, branch protection, or deployment automation already exists; inspect
+the repository and hosting settings when those facts matter.
+
+## Starting a change
+
+1. Inspect the current branch and worktree. Preserve existing user changes.
+   A task that only asks for advice or review does not need a new branch.
+2. For implementation work, create a short-lived branch from the current
+   integration point on `main`. If local `main` may be stale, check its
+   relationship to the remote before choosing a base. Do not discard local
+   commits or unrelated edits to obtain a clean base.
+3. Name the branch for one reviewable outcome, for example:
+
+   ```text
+   docs/0005-wdrr-eligibility
+   feat/m2-admission-schema
+   feat/m3-coordinator-lease
+   fix/m3-expired-lease-race
+   ```
+
+   The `mN` component identifies the milestone when useful. Branch names do
+   not reserve document IDs: another PR may merge first.
+
+## Completing a change
+
+- Keep the PR focused on one behavior or closely related set of changes.
+  Include the milestone, design document ID, affected invariants, and
+  verification evidence in its description. State which exit criteria remain.
+- Run the relevant checks from the [verification guide](verification.md).
+  Add database or failure tests when the change affects durable scheduling.
+- Merge reviewed, passing work into `main`. Keep unfinished code safe and
+  disabled by default when it is merged before a milestone is complete.
+- For a numbered document, check the IDs already on `main` before merge.
+  Resolve collisions in the PR and update the index and cross-links. Preserve
+  the numbers of documents already merged.
+- Do not create or merge a milestone-wide branch merely to collect unrelated
+  features. Do not force-push `main` or rewrite published release tags.
+
+## Releases and maintenance
+
+When a milestone is ready for release, verify its exit criteria on the exact
+`main` commit to be shipped. Tag that commit with a version such as `v0.1.0`
+and promote the same artifact through environments. A tag records *what* was
+released; the milestone records *why* it was considered ready.
+
+Use `release/<version>` only when a release needs a separate stabilization or
+support line. Branch from the intended release commit, limit changes to fixes
+for that version, tag the final commit, and carry each fix back to `main`.
+Close the release branch when that separate line is no longer needed.
+
+For an urgent fix without a separate maintained version, use a short-lived
+`fix/...` branch from `main`, review and verify it, then tag a new release.
+If the fix targets an older supported release, branch from that release line
+and apply the fix to `main` as well.
+
+Do not equate a deployment environment with a Git branch. If a deployment
+system requires environment gates, configure those gates around the selected
+commit or tag. Record the deployed version separately from the branch name.
