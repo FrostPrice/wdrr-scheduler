@@ -23,7 +23,7 @@ pub use identifiers::{
     PayloadReferenceId, ProviderId, TenantId, UserRateKey, WorkerId,
 };
 pub use outbox::{
-    OutboxEnvelope, OutboxPublisher, PublishError, PublishFuture, TransitionVersion,
-    TransitionVersionError,
+    OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
+    TransitionVersion, TransitionVersionError,
 };
 pub use retry::{RetryPolicy, RetryPolicyError};

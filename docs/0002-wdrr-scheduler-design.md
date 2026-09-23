@@ -289,7 +289,10 @@ The core exposes a transport-neutral transactional outbox. The
 IDs and opaque versioned event bodies. An application-supplied
 `OutboxPublisher` sends outside the database transaction. After transport
 acceptance, a separate durable step marks publication; uncertain deliveries
-retry with the same ID, and consumers apply events idempotently. The scheduler
+retry with the same ID, and consumers apply events idempotently. A future
+repository validates new event bodies against the configured
+[outbox size limit](0009-outbox-body-limit-contract.md) before insertion;
+already committed events remain publishable if the limit changes. The scheduler
 uses PostgreSQL polling and may use `NOTIFY` or another best-effort wake-up
 mechanism; a wake-up is never a work
 record.
