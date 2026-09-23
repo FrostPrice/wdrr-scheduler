@@ -4,10 +4,10 @@ Status: Active roadmap. Superseded by: none.
 
 Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
 scope keys, versioned job contracts, a bounded coordinator fence, a retry
-attempt budget, core validation, and an application handler interface.
-Repository, clock, and publisher interfaces, tracing, and PostgreSQL test
-infrastructure remain open. Retry timing and other Milestone 0 policy and
-service-level decisions are still open.
+attempt budget, core validation, an application handler interface, and an
+outbox publisher port. Repository and clock interfaces, tracing, and
+PostgreSQL test infrastructure remain open. Retry timing and other Milestone 0
+policy and service-level decisions are still open.
 
 ## Outcome
 
@@ -124,8 +124,9 @@ rate/concurrency violation.
 - Advance FIFO heads and adjust counters exactly once on every terminal path.
 - Insert outcome commands/events into the transactional outbox in the same
   terminal transaction.
-- Define an `OutboxPublisher` boundary with deterministic delivery IDs and
-  idempotent consumer guidance; no message transport is bundled with the core.
+- Implement outbox publication and durable acknowledgement through the
+  `OutboxPublisher` boundary, with deterministic delivery IDs and idempotent
+  consumer guidance; no message transport is bundled with the core.
 - Implement bounded head/counter reconciliation and scoped repair commands.
 - Implement application-issued idempotent cancellation and expiry alongside the
   scheduler deadline reaper.
