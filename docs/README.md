@@ -13,6 +13,7 @@ unused number when created. Numbers are never reused or changed.
 | 0003 | [Implementation plan](0003-implementation-plan.md) | Active roadmap | Milestones, exit criteria, and delivery order |
 | 0004 | [Branching and release strategy](0004-branching-and-release-strategy.md) | Accepted | How milestone work reaches `main` and release tags |
 | 0005 | [Initial core contract choices](0005-core-contracts.md) | Accepted | Typed IDs, positive cost/weight, linear quantum, and versioned job input |
+| 0006 | [Fence and retry value contracts](0006-fence-and-retry-contracts.md) | Accepted | Bounded coordinator fence and retry attempt budget |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -20,11 +21,11 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0006-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0007-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
-   replaces a design or roadmap. Mark the older document `Superseded by: 0006`
+   replaces a design or roadmap. Mark the older document `Superseded by: 0007`
    and link to the replacement; keep its original filename and number.
 3. For a small clarification or typo, edit the existing document in place.
    For a change to a decision, guarantee, or major design, create a new numbered
@@ -33,5 +34,5 @@ provides the short project overview.
 4. Use synthetic examples. Do not publish customer identities, internal service
    names, credentials, real workload figures, or private deployment details.
 
-`0006` is an example of the next available number at the time of this index;
+`0007` is an example of the next available number at the time of this index;
 always inspect the directory before assigning it.

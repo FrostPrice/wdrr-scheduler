@@ -5,14 +5,18 @@
 
 mod config;
 mod contracts;
+mod fence;
 mod identifiers;
+mod retry;
 
 pub use config::{
     ConfigError, JobCost, Quantum, SchedulerConfig, UserRateScope, WdrConfig, Weight,
 };
 pub use contracts::{ClaimedJob, JobOutcome, JobPayload, NewJob};
+pub use fence::{FenceError, SchedulerFence};
 pub use identifiers::{
     ApplicationReferenceId, EffectiveUserId, ErrorCode, IdentifierError, JobId, LeaseToken,
     MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey, PayloadReferenceId,
     ProviderId, TenantId, UserRateKey, WorkerId,
 };
+pub use retry::{RetryPolicy, RetryPolicyError};
