@@ -1,0 +1,133 @@
+//! Exercise the crate as an application adapter would, without private modules.
+
+use std::future::Future;
+use std::num::NonZeroU16;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, SystemTime};
+
+use wdrr_scheduler::{
+    ApplicationReferenceId, ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType,
+    HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId,
+    NewJob, OutboxEnvelope, OutboxPublisher, PartitionKey, ProviderId, PublishError, PublishFuture,
+    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope,
+    WdrConfig, Weight, WorkerId,
+};
+
+fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
+    let mut context = Context::from_waker(Waker::noop());
+    match future.as_mut().poll(&mut context) {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("synthetic adapter unexpectedly yielded"),
+    }
+}
+
+fn partition(provider: &str) -> PartitionKey {
+    PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant-1").unwrap(),
+        ProviderId::new(provider).unwrap(),
+    )
+}
+
+fn job() -> NewJob {
+    NewJob {
+        id: JobId::new("job-1").unwrap(),
+        partition: partition("provider-1"),
+        effective_user: EffectiveUserId::new("user-1").unwrap(),
+        original_user: None,
+        application_reference: ApplicationReferenceId::new("request-1").unwrap(),
+        cost: JobCost::new(2).unwrap(),
+        payload: JobPayload::Inline {
+            version: NonZeroU16::new(1).unwrap(),
+            bytes: vec![1, 2],
+        },
+        expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000),
+    }
+}
+
+struct SampleHandler;
+
+impl JobHandler for SampleHandler {
+    fn execute<'a>(&'a self, claim: &'a ClaimedJob) -> HandlerFuture<'a> {
+        Box::pin(async move {
+            assert_eq!(claim.job.id.as_str(), "job-1");
+            HandlerOutcome::Succeeded
+        })
+    }
+}
+
+struct SamplePublisher;
+
+impl OutboxPublisher for SamplePublisher {
+    fn publish<'a>(&'a self, envelope: &'a OutboxEnvelope) -> PublishFuture<'a> {
+        Box::pin(async move {
+            if envelope.delivery_id.as_str() == "delivery-1" {
+                Ok(())
+            } else {
+                Err(PublishError::new(
+                    ErrorCode::new("bad-delivery-id").unwrap(),
+                ))
+            }
+        })
+    }
+}
+
+#[test]
+fn application_can_validate_job_and_use_both_async_ports() {
+    let config = SchedulerConfig::new(
+        WdrConfig::new(2, 3, 4, 6).unwrap(),
+        UserRateScope::TenantGlobal,
+        16,
+    )
+    .unwrap();
+    let new_job = job();
+    assert_eq!(config.validate_job(&new_job), Ok(()));
+
+    let claim = ClaimedJob {
+        job: new_job,
+        worker: WorkerId::new("worker-1").unwrap(),
+        lease_token: LeaseToken::new("lease-1").unwrap(),
+        lease_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000),
+        attempt_count: 1,
+    };
+    let handler: &dyn JobHandler = &SampleHandler;
+    assert_eq!(
+        poll_ready(handler.execute(&claim)),
+        HandlerOutcome::Succeeded
+    );
+
+    let envelope = OutboxEnvelope {
+        delivery_id: DeliveryId::new("delivery-1").unwrap(),
+        job_id: claim.job.id.clone(),
+        transition_version: TransitionVersion::new(1).unwrap(),
+        event_type: EventType::new("job.succeeded").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![3, 4],
+    };
+    let publisher: &dyn OutboxPublisher = &SamplePublisher;
+    assert_eq!(poll_ready(publisher.publish(&envelope)), Ok(()));
+}
+
+#[test]
+fn public_value_contracts_keep_replica_independent_scopes() {
+    let config = WdrConfig::new(2, 3, 4, 6).unwrap();
+    assert_eq!(
+        config.quantum_for(Weight::new(3).unwrap()).unwrap().get(),
+        6
+    );
+    assert!(RetryPolicy::new(2).unwrap().may_retry_after(1));
+    assert_eq!(SchedulerFence::new(1).unwrap().get(), 1);
+
+    let user = EffectiveUserId::new("user-1").unwrap();
+    let a = partition("provider-1");
+    let b = partition("provider-2");
+    assert_ne!(
+        UserRateScope::ProviderOnly.key(&a, &user),
+        UserRateScope::ProviderOnly.key(&b, &user)
+    );
+    assert_eq!(
+        UserRateScope::TenantGlobal.key(&a, &user),
+        UserRateScope::TenantGlobal.key(&b, &user)
+    );
+}
