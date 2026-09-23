@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 use wdrr_scheduler::{
     ApplicationReferenceId, ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType,
     HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId,
-    NewJob, OutboxEnvelope, OutboxPublisher, PartitionKey, ProviderId, PublishError, PublishFuture,
-    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope,
-    WdrConfig, Weight, WorkerId,
+    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
+    ProviderId, PublishError, PublishFuture, RetryPolicy, SchedulerConfig, SchedulerFence,
+    TenantId, TransitionVersion, UserRateScope, WdrConfig, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -105,6 +105,17 @@ fn application_can_validate_job_and_use_both_async_ports() {
         payload_version: NonZeroU16::new(1).unwrap(),
         body: vec![3, 4],
     };
+    assert_eq!(
+        OutboxLimits::new(2).unwrap().validate_new_event(&envelope),
+        Ok(())
+    );
+    assert_eq!(
+        OutboxLimits::new(1).unwrap().validate_new_event(&envelope),
+        Err(OutboxLimitError::BodyTooLarge {
+            bytes: 2,
+            maximum: 1,
+        })
+    );
     let publisher: &dyn OutboxPublisher = &SamplePublisher;
     assert_eq!(poll_ready(publisher.publish(&envelope)), Ok(()));
 }

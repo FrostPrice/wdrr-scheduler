@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display};
 use std::future::Future;
-use std::num::{NonZeroU16, NonZeroU64};
+use std::num::{NonZeroU16, NonZeroU64, NonZeroUsize};
 use std::pin::Pin;
 
 use crate::{DeliveryId, ErrorCode, EventType, JobId};
@@ -47,7 +47,8 @@ impl TransitionVersion {
 ///
 /// The repository must create this envelope and its stable delivery ID in the
 /// same transaction as the job transition. The body is opaque to the publisher;
-/// encoding, size limits, and sensitive-data policy are not chosen by this type.
+/// encoding and sensitive-data policy are not chosen by this type. Validate a
+/// new event against `OutboxLimits` before inserting it into the durable outbox.
 /// Do not log the body or assume a publish call happens exactly once.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OutboxEnvelope {
@@ -57,6 +58,63 @@ pub struct OutboxEnvelope {
     pub event_type: EventType,
     pub payload_version: NonZeroU16,
     pub body: Vec<u8>,
+}
+
+/// Configured admission limit for new durable outbox event bodies.
+///
+/// The application chooses the numeric limit. Existing committed envelopes
+/// remain publishable after a policy change, so this is not a publisher check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutboxLimits {
+    max_body_bytes: NonZeroUsize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutboxLimitError {
+    ZeroLimit,
+    ExceedsDatabaseInteger,
+    BodyTooLarge { bytes: usize, maximum: usize },
+}
+
+impl Display for OutboxLimitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroLimit => f.write_str("outbox body limit must be positive"),
+            Self::ExceedsDatabaseInteger => {
+                f.write_str("outbox body limit exceeds a PostgreSQL BIGINT")
+            }
+            Self::BodyTooLarge { bytes, maximum } => {
+                write!(f, "outbox body has {bytes} bytes; maximum is {maximum}")
+            }
+        }
+    }
+}
+
+impl Error for OutboxLimitError {}
+
+impl OutboxLimits {
+    pub fn new(max_body_bytes: usize) -> Result<Self, OutboxLimitError> {
+        let max_body_bytes =
+            NonZeroUsize::new(max_body_bytes).ok_or(OutboxLimitError::ZeroLimit)?;
+        if (max_body_bytes.get() as u128) > i64::MAX as u128 {
+            return Err(OutboxLimitError::ExceedsDatabaseInteger);
+        }
+        Ok(Self { max_body_bytes })
+    }
+
+    pub fn max_body_bytes(self) -> usize {
+        self.max_body_bytes.get()
+    }
+
+    /// Call before persisting a new event, not before publishing an old one.
+    pub fn validate_new_event(self, envelope: &OutboxEnvelope) -> Result<(), OutboxLimitError> {
+        let bytes = envelope.body.len();
+        let maximum = self.max_body_bytes();
+        if bytes > maximum {
+            return Err(OutboxLimitError::BodyTooLarge { bytes, maximum });
+        }
+        Ok(())
+    }
 }
 
 /// Sanitized failure code; an unsuccessful publish leaves the row retryable.
@@ -133,6 +191,41 @@ mod tests {
             Err(TransitionVersionError::ExceedsDatabaseInteger)
         );
         assert_eq!(TransitionVersion::new(1).unwrap().get(), 1);
+    }
+
+    #[test]
+    fn new_outbox_event_respects_configured_body_limit() {
+        let mut envelope = OutboxEnvelope {
+            delivery_id: DeliveryId::new("delivery-1").unwrap(),
+            job_id: JobId::new("job-1").unwrap(),
+            transition_version: TransitionVersion::new(1).unwrap(),
+            event_type: EventType::new("job.succeeded").unwrap(),
+            payload_version: NonZeroU16::new(1).unwrap(),
+            body: vec![1, 2],
+        };
+        let limits = OutboxLimits::new(2).unwrap();
+
+        assert_eq!(limits.max_body_bytes(), 2);
+        assert_eq!(limits.validate_new_event(&envelope), Ok(()));
+        envelope.body.push(3);
+        assert_eq!(
+            limits.validate_new_event(&envelope),
+            Err(OutboxLimitError::BodyTooLarge {
+                bytes: 3,
+                maximum: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn outbox_body_limit_must_be_positive_and_database_bounded() {
+        assert_eq!(OutboxLimits::new(0), Err(OutboxLimitError::ZeroLimit));
+        if usize::BITS > 63 {
+            assert_eq!(
+                OutboxLimits::new(usize::MAX),
+                Err(OutboxLimitError::ExceedsDatabaseInteger)
+            );
+        }
     }
 
     #[test]
