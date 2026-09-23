@@ -1,14 +1,12 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Shared contracts for a durable weighted deficit round-robin scheduler.
+//!
+//! This crate currently contains the Milestone 1 foundation. It does not yet
+//! admit, persist, claim, or execute jobs.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod identifiers;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use identifiers::{
+    ApplicationReferenceId, EffectiveUserId, ErrorCode, IdentifierError, JobId, LeaseToken,
+    MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey, PayloadReferenceId,
+    ProviderId, TenantId, UserRateKey, WorkerId,
+};
