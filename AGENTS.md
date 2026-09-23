@@ -44,6 +44,9 @@ the current task; do not silently treat either as already correct.
   exactly once external execution.
 - Implement only the milestone in scope. Optional sharding and transport
   adapters must not quietly change the strict WDRR contract.
+- Make small, coherent commits with Conventional Commit messages. Keep each
+  commit buildable and review its staged diff. See the branching guide for
+  the format and history-rewrite rules; do not push without authorization.
 - Treat this as a public repository: do not add customer names, internal host
   or service names, real traffic figures, credentials, personal data, or
   private architecture details to code, tests, examples, logs, or docs. Use

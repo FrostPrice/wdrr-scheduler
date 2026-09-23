@@ -17,6 +17,10 @@ and decision history separately from Git branches.
 - Use short-lived branches for reviewable tasks, branched from `main` and
   merged through pull requests. A milestone is tracked in the plan and PRs;
   it does not get a long-lived branch.
+- Keep commits smaller than a milestone: one coherent, buildable change per
+  commit, with a Conventional Commit subject. Split independent work even
+  within one pull request; review the staged diff and relevant checks before
+  committing.
 - Do not maintain a permanent `develop` branch at this stage. Do not create a
   permanent `release` branch solely to represent the next milestone.
 - Publish a tested release by tagging the exact commit chosen from `main`.
