@@ -5,9 +5,10 @@ Status: Active roadmap. Superseded by: none.
 Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
 scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, and an
-outbox publisher port. Repository and clock interfaces, tracing, and
-PostgreSQL test infrastructure remain open. Retry timing and other Milestone 0
-policy and service-level decisions are still open.
+outbox publisher port, and a consumer-facing public API test. Repository and
+clock interfaces, tracing, and PostgreSQL test infrastructure remain open.
+Retry timing and other Milestone 0 policy and service-level decisions are
+still open.
 
 ## Outcome
 

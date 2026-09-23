@@ -14,6 +14,13 @@ for the requested delivery stage.
 
 ## Public boundaries
 
+Keep each internal module centered on one contract area and use `src/lib.rs`
+as the stable public facade. Do not expose internal module paths or persistence
+types merely to make one implementation convenient. When a public type or port
+changes, exercise it from `tests/` through `wdrr_scheduler` imports, as an
+application adapter would. Avoid reorganizing modules without a concrete
+responsibility or dependency problem.
+
 Keep the scheduler core independent of application domain types and any
 particular message transport. Model a provider, namespace, tenant, effective
 user, job, cost, and deadline as explicit values. Resolve an application's
