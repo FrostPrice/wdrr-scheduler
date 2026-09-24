@@ -9,7 +9,8 @@ contains typed core contracts, structural configuration validation including
 independent provider and scoped-user rate limits and bounded handoff timing,
 and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
-no queue persistence, claim transaction, worker, or management API. Product
+pure queue-local WDRR credit decisions and a reference ring test, but no queue
+persistence, claim transaction, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -202,6 +203,10 @@ cursor advances to the next queue. This retained-cursor rule is necessary for
 weight two to provide roughly twice the opportunities of weight one when costs
 are equal and both queues remain backlogged. The durable visit phase prevents
 adding quantum twice while the cursor is retained.
+
+The [pure decision engine](0020-pure-wdrr-decision-engine.md) implements these
+queue-local credit transitions and deterministic reference scenarios. Its
+`Affordable` result is not a durable claim or provider-call authorization.
 
 Queue-local readiness requires an active, unexpired FIFO head, `available_at`
 reached, and no queue hold. A candidate claim additionally requires provider

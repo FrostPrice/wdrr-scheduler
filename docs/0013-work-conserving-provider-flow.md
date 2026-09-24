@@ -110,7 +110,9 @@ quantum. These rates illustrate the test, not deployment defaults.
 
 The remaining Milestone 0 work chooses numeric ranges, scan budget, target
 slot utilization and queue-age bounds, and the representative synthetic load
-profile. No claim engine or provider-flow test is implemented by this record.
+profile. The [pure WDRR decision tests](0020-pure-wdrr-decision-engine.md)
+cover blocked-user progress in a small reference ring, but no durable claim
+engine or provider-start flow test is implemented.
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [architecture decisions](0001-architecture-decisions.md), and

@@ -6,8 +6,9 @@ The current crate has typed IDs, WDRR configuration bounds, versioned job
 contracts, fence and retry values, structural provider and worker timing
 limits, a scoped-user rate value, outbox body-size validation, and admission,
 handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
-the initial lease budget but does not enforce a lease. The crate has no
-persistence, worker, API, or external dependencies.
+the initial lease budget but does not enforce a lease. `WdrCredit` implements
+pure queue-local credit transitions with reference tests, not a durable claim
+path. The crate has no persistence, worker, API, or external dependencies.
 `Cargo.toml` identifies the crate as `wdrr-scheduler`. The active design
 describes the target system beyond this foundation. Inspect the current tree
 before assuming a module, migration, binary, API, or test harness exists.
@@ -42,6 +43,12 @@ Keep the prestart `ClaimedJob` separate from the `StartedAttempt` passed to
 `JobHandler`. A future repository may construct the latter only after its
 fenced attempt-start transaction commits both rate slots and the attempt
 marker; the pure Rust constructor does not establish that fact.
+
+Use the pure `WdrCredit` transitions only on authoritative queue state loaded
+inside the fenced claim transaction. Do not keep its value as an independent
+pod-local ring, and do not use the small in-memory reference test harness as
+the production scanner. Persist cursor movement, visit phase, deficit, and
+claim debit together; revalidate readiness and identity after acquiring locks.
 
 The design's logical schema is not a migration. Before adding tables, reconcile
 the active design with the chosen API and write explicit migrations and

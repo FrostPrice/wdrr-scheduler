@@ -41,6 +41,12 @@ observable invariants and failure behavior. Keep fixtures synthetic and safe
 for a public repository. Record the checks run and any remaining gap in the
 change summary.
 
+The `tests/wdrr_reference.rs` ring is deliberately small and in-memory. It
+checks queue-local transitions and bounded scan continuation; it does not
+prove PostgreSQL cursor persistence, FIFO head locking, rate authorization,
+or crash recovery. Add real database tests for those paths when the claim
+repository lands.
+
 For public API changes, keep `tests/public_api.rs` compiling and extend it
 when an application-facing composition path changes. This test uses only the
 crate's exports; unit tests inside `src/` may exercise private details.
