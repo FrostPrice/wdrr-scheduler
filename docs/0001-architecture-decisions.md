@@ -68,6 +68,12 @@ User rate scope is explicit configuration, independent of provider queues:
 
 Weight/quantum controls relative WDRR service share. User and provider rates
 are absolute ceilings; weight cannot bypass either one.
+Provider `start_rate` and `max_in_flight` are separately configurable and
+persisted. Claim reserves a concurrency permit; fenced attempt start charges
+the provider and scoped-user rate slots. The permit stays held until a fenced
+exit or safe lease recovery; call start does not free it. See
+[decision 0014](0014-provider-rate-and-concurrency.md) for dynamic changes and
+the remaining unstarted-lease handoff question.
 The [accepted strict-flow policy](0013-work-conserving-provider-flow.md)
 skips an ineligible user without letting that user's hold, retry, lease, or
 rate limit stall another eligible user. Provider start flow can remain smooth

@@ -3,6 +3,10 @@
 Status: Accepted for strict-mode Milestone 0 semantics. Numeric performance
 targets and deployment limits remain open. Superseded by: none.
 
+The later [rate/concurrency decision](0014-provider-rate-and-concurrency.md)
+clarifies that provider/user start-rate slots are charged at fenced attempt
+start, not at candidate claim.
+
 ## Context
 
 The [earlier proposal](0012-strict-wdrr-eligibility-proposal.md) defined
@@ -52,8 +56,9 @@ must not stop another user's FIFO.
   is prepared. A queue-local ready visit during preparation may add its one
   bounded quantum; the persisted visit phase prevents adding it again when
   the slot opens. Readiness observed during preparation is provisional: the
-  fenced claim transaction rechecks head, deadline, cost, user rate, provider
-  rate, and concurrency.
+  fenced claim transaction rechecks head, deadline, cost, prospective user
+  rate, prospective provider rate, and concurrency; fenced attempt start
+  rechecks and charges both rate slots.
   If it is no longer eligible, traversal continues promptly to another user.
   Preparation is an optimization, not a second authority or a license to
   accumulate unlimited credit while the provider is closed.

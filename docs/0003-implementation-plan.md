@@ -13,7 +13,9 @@ current contract checks on pull requests and `main`.
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)
 settles sleeping-credit and blocked-user behavior, but numeric slot-utilization,
-scan-budget, and load-profile targets remain open. No claim engine is implemented.
+scan-budget, and load-profile targets remain open. The
+[rate/concurrency decision](0014-provider-rate-and-concurrency.md) also leaves
+the unstarted-lease handoff policy open. No claim engine is implemented.
 
 ## Outcome
 
@@ -56,6 +58,12 @@ production cutover.
 - Define strict guarantees: FIFO scope, global user-rate scope, provider-rate
   smoothness, expected fairness bounds, and the eligible-demand conditions for
   filling provider start slots.
+- Fix the maximum number and lifetime of unstarted leases, wait/release
+  behavior when an attempt-start rate check fails, and WDRR credit recovery
+  for an unstarted release. Specify how a slower or failed worker cannot hold
+  all provider permits indefinitely.
+- Define valid ranges and reconfiguration behavior for provider `start_rate`
+  and `max_in_flight` independently, including decreases with active leases.
 - Select a dedicated PostgreSQL deployment, connection limits, backup/restore
   policy, and development/test database strategy.
 - Confirm Redis L1/L2 cache boundaries and its PostgreSQL fallback/rebuild
@@ -111,8 +119,8 @@ growth; representative query plans are captured.
 - Implement a persisted active-queue ring/cursor and bounded WDRR traversal.
 - Persist quantum addition, deficit caps, job-cost deduction, cursor movement,
   and turn advancement in one claim transaction.
-- Atomically reserve global user and provider smooth-rate slots and provider
-  concurrency.
+- Reserve provider concurrency at claim without charging a start-rate slot;
+  bound unstarted leases under the Milestone 0 handoff policy.
 - Create fenced job leases and return wake-up hints when no job is claimable.
 - Handle deadlock retries with bounded jitter; use PostgreSQL server time for
   all ordering and expiry decisions.
@@ -121,12 +129,14 @@ growth; representative query plans are captured.
 
 Exit criteria: concurrent multi-replica tests show one active coordinator per
 partition, no duplicate leases, exact strict-mode behavior, and no
-rate/concurrency violation.
+concurrency violation. Actual start-rate enforcement is a Milestone 4 worker
+exit criterion.
 
 ## Milestone 4 — worker lifecycle and reliability
 
-- Implement attempt-start fencing, provider idempotency-key propagation, and
-  bounded lease renewal.
+- Implement attempt-start fencing, atomic provider/scoped-user rate
+  authorization, provider idempotency-key propagation, and bounded lease
+  renewal.
 - Implement success, terminal failure, retry with jittered backoff,
   cancellation, expiry, and expired-lease recovery.
 - Advance FIFO heads and adjust counters exactly once on every terminal path.
@@ -143,7 +153,8 @@ rate/concurrency violation.
 
 Exit criteria: fault injection covers crashes before/after provider calls,
 lease takeover, duplicate completion, outbox-publisher outage, and database
-outage.
+outage. Multi-replica attempt-start tests prove provider and scoped-user
+rate ceilings under contention and policy changes.
 
 ## Milestone 5 — operations and administration
 
