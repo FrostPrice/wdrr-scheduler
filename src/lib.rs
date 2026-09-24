@@ -20,7 +20,9 @@ pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, Admission
 pub use config::{
     ConfigError, JobCost, Quantum, SchedulerConfig, UserRateScope, WdrConfig, Weight,
 };
-pub use contracts::{ClaimedJob, JobOutcome, JobPayload, NewJob};
+pub use contracts::{
+    AttemptStartContractError, ClaimedJob, JobOutcome, JobPayload, NewJob, StartedAttempt,
+};
 pub use fence::{FenceError, SchedulerFence};
 pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use handoff::{HandoffLimits, HandoffLimitsError};
