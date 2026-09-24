@@ -9,9 +9,11 @@ handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
 the initial lease budget but does not enforce a lease. `WdrCredit` implements
 pure queue-local credit transitions with reference tests, not a durable claim
 path. The crate has no persistence, worker, API, or external dependencies.
-`Cargo.toml` identifies the crate as `wdrr-scheduler`. The active design
-describes the target system beyond this foundation. Inspect the current tree
-before assuming a module, migration, binary, API, or test harness exists.
+`Cargo.toml` identifies the crate as `wdrr-scheduler`. A container-backed
+PostgreSQL fixture exists under `tests/`, but there is no schema or durable
+repository implementation. The active design describes the target system
+beyond this foundation. Inspect the current tree before assuming a module,
+migration, binary, API, or test harness exists.
 Follow the [milestone plan](../../docs/0003-implementation-plan.md) for the
 requested delivery stage.
 

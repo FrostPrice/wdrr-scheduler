@@ -19,8 +19,10 @@ boundaries; the milestone plan tracks delivery.
 The current crate reexports its public contracts from `src/lib.rs` while
 keeping implementation modules private. A consumer-facing integration test
 checks that the value types and application ports compose through that facade;
-it does not validate durable scheduling behavior. A CI workflow is configured
-for Rust contract checks, but has no PostgreSQL integration or load test yet.
+it does not validate durable scheduling behavior. A PostgreSQL integration
+fixture now runs against a container or a supplied development database. It
+verifies the database test path, but no scheduler schema, transaction, or load
+test exists yet.
 
 The repository is currently one crate. It may become a Cargo workspace when
 durable persistence, runtime, or optional adapter boundaries warrant separate

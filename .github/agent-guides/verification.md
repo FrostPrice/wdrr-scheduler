@@ -5,12 +5,19 @@ scheduler is implemented because the scaffold's current unit test passes.
 
 ## Current Rust scaffold
 
-The repository currently has core value-contract tests and a public API
-integration test, but no PostgreSQL integration harness. The
-[`Rust` workflow](../workflows/rust.yml) is configured to run format, check,
-test, and Clippy on pull requests targeting `main` and pushes to `main`; it
-does not exercise database concurrency or production throughput. For Rust
-changes, use the available toolchain to run:
+The repository currently has core value-contract tests, a public API
+integration test, and a PostgreSQL fixture integration test. The fixture
+starts a PostgreSQL container by default, or connects to a running test
+database when `WDRR_TEST_DATABASE_URL` is supplied. It deliberately ignores
+the ambient `DATABASE_URL`, which `devenv` may set before its database starts.
+Its current transaction rollback check proves the fixture works; it does not
+validate scheduler persistence. The test is ignored in ordinary local runs;
+CI runs it explicitly with Testcontainers. Docker is required for that path.
+The [`Rust` workflow](../workflows/rust.yml) is configured to run format,
+check, test, and Clippy on pull requests targeting `main` and pushes to
+`main`; it does not exercise scheduler database concurrency or production
+throughput.
+For Rust changes, use the available toolchain to run:
 
 ```sh
 cargo fmt --all -- --check
@@ -18,6 +25,14 @@ cargo check --all-targets
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
 ```
+
+Run `cargo test --test postgres_integration -- --ignored` to check the database
+fixture explicitly. With no `WDRR_TEST_DATABASE_URL`, it starts a disposable
+PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
+database or a temporary local database; the current test uses a temporary
+table on one connection and rolls back its inserted row. New database
+integration tests should use the fixture in `tests/support/postgres.rs` and
+provide their own isolated schema or data.
 
 If using the repository's `devenv` environment, prefix each command with
 `devenv shell --`. Report commands that could not run and why. If Clippy is
