@@ -21,10 +21,10 @@ unused number when created. Numbers are never reused or changed.
 | 0011 | [Admission repository boundary](0011-admission-repository-boundary.md) | Accepted | Idempotent admission outcomes and uncertain-commit retry contract |
 | 0012 | [Strict WDRR eligibility proposal](0012-strict-wdrr-eligibility-proposal.md) | Superseded by 0013 | Historical proposal; not an implementation contract |
 | 0013 | [Work-conserving provider flow](0013-work-conserving-provider-flow.md) | Accepted | Isolation of blocked users, smooth provider starts, bounded preparation |
-| 0014 | [Provider start rate and concurrency](0014-provider-rate-and-concurrency.md) | Accepted policy; handoff open | Independent provider ceilings and attempt-start rate authorization |
+| 0014 | [Provider start rate and concurrency](0014-provider-rate-and-concurrency.md) | Accepted | Independent provider ceilings and attempt-start rate authorization |
 | 0015 | [Provider limits value contract](0015-provider-limits-value-contract.md) | Accepted | Positive independent limits with conservative interval normalization |
 | 0016 | [User start-rate value contract](0016-user-rate-limit-value-contract.md) | Accepted | Scoped user-rate value with shared interval normalization |
-| 0017 | [Bounded claim-to-attempt handoff proposal](0017-unstarted-lease-handoff-proposal.md) | Proposed | Prestart capacity, release/refund, and fairness trade-off for review |
+| 0017 | [Bounded claim-to-attempt handoff](0017-unstarted-lease-handoff-proposal.md) | Accepted policy; numeric ranges open | Provider dispatch lane, prestart capacity, release/refund, and claim-order fairness |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root

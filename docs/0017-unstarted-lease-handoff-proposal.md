@@ -1,6 +1,7 @@
-# 0017 — Bounded claim-to-attempt handoff proposal
+# 0017 — Bounded claim-to-attempt handoff
 
-Status: Proposed for Milestone 0 review; **not** an implementation contract.
+Status: Accepted Milestone 0 policy; operational ranges and implementation
+remain open.
 Superseded by: none.
 
 ## Context
@@ -14,7 +15,15 @@ claim can lose WDRR credit despite never starting an external call. The
 existing [worker timing contract](0010-execution-timing-contract.md) bounds
 the overall job lease but not this shorter handoff.
 
-## Proposed policy
+The provider partition is the shared dispatch lane for its user FIFO queues:
+it owns WDRR selection, rate, concurrency, wake-up state, and inspection. It
+does not stage selected jobs in a second durable provider FIFO. Such a backlog
+could preserve stale order after user eligibility or policy changes and make
+one user's work delay another's. The bounded provisional candidate allowed by
+[decision 0013](0013-work-conserving-provider-flow.md) is not another queue;
+it is revalidated before claim and attempt start.
+
+## Decision
 
 1. A partition has a positive `max_unstarted` count no greater than its
    `max_in_flight`, plus a positive, nonrenewable `handoff_timeout`. Claim only
@@ -57,7 +66,7 @@ the overall job lease but not this shorter handoff.
 5. The handoff timeout must leave enough of the existing job lease for a
    provider request and an explicit safety margin. Attempt start refuses a
    lease whose remaining lifetime is insufficient. The current maximum lease
-   lifetime remains measured from initial claim; this proposal does not
+   lifetime remains measured from initial claim; this policy does not
    silently extend it. Milestone 0 must select and validate operational
    timeout and margin ranges before worker implementation.
 
@@ -67,10 +76,13 @@ Cost refund preserves a temporarily leased queue's bounded credit without
 giving it missed visits. It cannot retroactively reorder a claim that was
 followed by other claims. Thus strict WDRR remains exact for **committed claim
 decisions**; actual call-start order can differ when a worker stalls or a
-prestart lease is declined. This is a product guarantee to review, not an
-implementation detail. If exact WDRR ordering of *actual starts* is required,
-the current two-transaction claim/worker handoff is insufficient; an atomic
-select-and-start authorization path would need a separate design decision.
+prestart lease is declined. This is the accepted strict-mode fairness boundary,
+not an implementation detail. Provider start-rate ceilings apply to fenced
+attempt authorizations; actual network starts must be measured separately
+because a worker may be delayed after authorization. If exact WDRR ordering of
+*actual starts* is required later, the current two-transaction claim/worker
+handoff is insufficient; an atomic select-and-start authorization path needs
+a new design decision and verification.
 
 A stalled worker may temporarily hold one permit until its handoff deadline.
 With `max_in_flight = 1`, no design that reserves that only permit at claim
@@ -82,7 +94,7 @@ all provider slots fill during worker failure. Provider/user rate slots are
 still globally serialized at attempt start, so released claims cannot create
 a catch-up burst.
 
-## Required verification before acceptance
+## Required implementation verification
 
 - Simulate a worker dying before the attempt marker, another dying after its
   commit but before the network call, and a stale worker racing the handoff
@@ -104,7 +116,7 @@ a catch-up burst.
 
 Milestone 0 still needs numeric choices for `max_unstarted`, timeout, safety
 margin, scan budget, and acceptable provider-start gaps. No schema, worker,
-handoff transition, or reference-model test is implemented by this proposal.
+handoff transition, or reference-model test implements this policy yet.
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [work-conserving policy](0013-work-conserving-provider-flow.md), and

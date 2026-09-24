@@ -35,7 +35,8 @@ references, and handlers. They retain ownership of their business state.
 
 - Strict weighted deficit round robin (WDRR) operates independently per
   `(namespace, tenant, provider)` fairness partition. Each effective user has
-  one FIFO within that partition.
+  one FIFO within that partition. The provider partition is a shared dispatch
+  lane, not a second durable FIFO after WDRR selection.
 - All application and scheduler replicas share one durable queue, WDRR state,
   rate state, and lease state. Process memory and Redis do not decide who runs.
 - Provider start rate, provider concurrency, and a configurable user rate scope
@@ -50,6 +51,11 @@ references, and handlers. They retain ownership of their business state.
   retry, lease, or user-rate limit cannot logically stall another ready user.
   Smooth provider starts require enough aggregate eligible demand and capacity;
   they are not a promise of constant completion throughput.
+- Exact strict WDRR orders committed claim decisions. Failed handoffs may make
+  actual provider calls start in a different order; fenced attempt-start
+  authorizations enforce rate ceilings, not perfectly timed network starts.
+  The [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md)
+  defines the accepted fairness and recovery boundary.
 - There is at most one leased head per user queue in the initial version. A
   retry-waiting or leased head blocks later jobs in that queue, but cannot block
   another user queue or provider partition.
@@ -62,7 +68,8 @@ references, and handlers. They retain ownership of their business state.
 There is no global FIFO across users or providers, no built-in message broker,
 and no promise of equal wall-clock throughput when handlers have different
 latencies, a user rate cap binds, or a queue allows only one in-flight head.
-Strict WDRR describes the order of available scheduling opportunities.
+Strict WDRR describes committed claim decisions, subject to the handoff and
+eligibility conditions above.
 
 ## Runtime topology
 
@@ -131,10 +138,10 @@ column types can change during Milestone 2 while preserving the invariants.
 
 | Entity | Essential state | Access pattern |
 | --- | --- | --- |
-| Partition | Key, mode, ring cursor and phase, turn, provider next slot, in-flight count, normalized start interval, maximum leased reservations, coordinator owner/expiry/fence, pending count | One short lock per strict claim; indexed lookup by key |
+| Partition | Key, mode, ring cursor and phase, turn, provider next slot, in-flight and unstarted counts, normalized start interval, maximum leased and unstarted reservations, coordinator owner/expiry/fence, pending count | One short lock per strict claim; indexed lookup by key |
 | User queue | Partition/user key, FIFO sequence allocator, head ID and readiness, weight, quantum, deficit, ring membership, pending count, optional queue hold | Stable ring traversal and direct queue lookup |
 | User rate | Configured scope key, policy version, next allowed slot | Direct lookup and lock across providers |
-| Job | Stable ID, partition/user, FIFO sequence, positive cost, versioned payload or reference, state, readiness/deadline, attempt, cancellation request, job lease token/expiry, correlation and lineage | Unique ID and FIFO sequence; partial indexes for active heads, expiry, and leased work |
+| Job | Stable ID, partition/user, FIFO sequence, positive cost, versioned payload or reference, state, readiness/deadline, attempt, cancellation request, job lease token/expiry and unstarted handoff deadline, correlation and lineage | Unique ID and FIFO sequence; partial indexes for active heads, expiry, and leased work |
 | Capacity | Exact global pending count/limit and provider/user counters | Transactional quota updates |
 | Outbox and audit | Stable delivery ID, transition version, event type/body, publication state, actor/reason | Unpublished backlog and scoped history |
 
@@ -187,7 +194,7 @@ quantum and maximum admitted job cost; otherwise a large head could remain
 impossible to schedule.
 
 A WDRR *visit* adds quantum once to an eligible queue's deficit, capped at the
-configured maximum. A successful dispatch subtracts head cost. If deficit
+configured maximum. A committed claim subtracts head cost. If deficit
 still covers the next head and that queue is otherwise eligible, the cursor
 may remain on that queue for its next provider opportunity. Otherwise the
 cursor advances to the next queue. This retained-cursor rule is necessary for
@@ -241,10 +248,11 @@ creates a unique job lease token with a bounded deadline, and commits. It does
 not advance user or provider start-rate slots: these are checked and advanced
 at fenced attempt start. It performs no provider call, cache request, identity
 lookup, or external publish while holding locks. The bound and recovery policy
-for unstarted leases is an open Milestone 0 handoff decision in
-[0014](0014-provider-rate-and-concurrency.md). The bounded
-[handoff proposal](0017-unstarted-lease-handoff-proposal.md) is available for
-review but is not yet an implementation contract.
+for unstarted leases follows the accepted
+[bounded handoff policy](0017-unstarted-lease-handoff-proposal.md): a ready
+worker, a cap on unstarted claims, a short nonrenewable handoff deadline, and
+fenced decline/refund if attempt start cannot proceed. Milestone 0 still must
+choose and validate operational ranges before implementation.
 
 All paths that update multiple entities follow one documented lock order:
 global capacity when needed, partition, scoped user-rate row when needed,
@@ -291,7 +299,7 @@ admission, claim, immediately before the provider call, and by a batch reaper.
 | Failure point | Durable outcome |
 | --- | --- |
 | Repeated admission after commit | Existing `job_id` returns without another FIFO position or quota charge |
-| Worker dies before attempt marker | Lease reaper restores pending head; no start-rate slot was charged, but unstarted-lease fairness recovery must follow the Milestone 0 handoff policy |
+| Worker dies before attempt marker | Handoff reaper fences the token, releases reservations once, restores the pending head, and refunds bounded WDRR cost; no start-rate slot was charged |
 | Worker dies after attempt-marker commit but before network call | Lease reaper treats the attempt as uncertain; a start-rate slot may be lost |
 | Worker dies after attempt marker | External result is uncertain; retry or terminal policy applies and the attempt is counted |
 | Former worker completes after takeover | Old job lease token is rejected |

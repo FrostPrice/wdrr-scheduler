@@ -15,10 +15,11 @@ Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)
 settles sleeping-credit and blocked-user behavior, but numeric slot-utilization,
 scan-budget, and load-profile targets remain open. The
-[rate/concurrency decision](0014-provider-rate-and-concurrency.md) also leaves
-the unstarted-lease handoff policy open. A bounded
-[handoff proposal](0017-unstarted-lease-handoff-proposal.md) is under review;
-no claim engine is implemented.
+[rate/concurrency decision](0014-provider-rate-and-concurrency.md) and
+[bounded handoff policy](0017-unstarted-lease-handoff-proposal.md) settle
+provider dispatch without a second durable FIFO and claim-order fairness.
+Numeric handoff settings and performance targets remain open; no claim engine
+is implemented.
 
 ## Outcome
 
@@ -60,13 +61,12 @@ production cutover.
   claim from benchmarks.
 - Define strict guarantees: FIFO scope, global user-rate scope, provider-rate
   smoothness, expected fairness bounds, and the eligible-demand conditions for
-  filling provider start slots.
-- Fix the maximum number and lifetime of unstarted leases, wait/release
-  behavior when an attempt-start rate check fails, and WDRR credit recovery
-  for an unstarted release. Specify how a slower or failed worker cannot hold
-  all provider permits indefinitely. Review the proposed claim-to-attempt
-  handoff in [0017](0017-unstarted-lease-handoff-proposal.md), including its
-  fairness guarantee for claims versus actual provider starts.
+  filling provider start slots. Strict WDRR applies to committed claims; track
+  actual network starts separately.
+- Choose and validate numeric ranges for `max_unstarted`, nonrenewable handoff
+  timeout, and remaining-lease safety margin under the accepted
+  [handoff policy](0017-unstarted-lease-handoff-proposal.md). Test progress
+  when one worker stalls, including at provider concurrency one.
 - Define valid ranges and reconfiguration behavior for provider `start_rate`
   and `max_in_flight` independently, including decreases with active leases.
 - Select a dedicated PostgreSQL deployment, connection limits, backup/restore
@@ -129,7 +129,8 @@ growth; representative query plans are captured.
 - Persist quantum addition, deficit caps, job-cost deduction, cursor movement,
   and turn advancement in one claim transaction.
 - Reserve provider concurrency at claim without charging a start-rate slot;
-  bound unstarted leases under the Milestone 0 handoff policy.
+  bound unstarted leases under the accepted handoff policy and persist their
+  nonrenewable deadlines.
 - Create fenced job leases and return wake-up hints when no job is claimable.
 - Handle deadlock retries with bounded jitter; use PostgreSQL server time for
   all ordering and expiry decisions.
@@ -144,8 +145,9 @@ exit criterion.
 ## Milestone 4 — worker lifecycle and reliability
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate
-  authorization, provider idempotency-key propagation, and bounded lease
-  renewal.
+  authorization, prompt prestart decline with bounded WDRR cost refund,
+  handoff expiry recovery, provider idempotency-key propagation, and bounded
+  post-start lease renewal.
 - Implement success, terminal failure, retry with jittered backoff,
   cancellation, expiry, and expired-lease recovery.
 - Advance FIFO heads and adjust counters exactly once on every terminal path.

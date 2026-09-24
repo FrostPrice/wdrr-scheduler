@@ -1,7 +1,6 @@
 # 0014 — Provider start rate and concurrency
 
-Status: Accepted Milestone 0 policy; unstarted-lease handoff details remain
-open. Superseded by: none.
+Status: Accepted Milestone 0 policy. Superseded by: none.
 
 The later [value contract](0015-provider-limits-value-contract.md) validates
 independent provider limits without implementing their durable enforcement.
@@ -68,19 +67,15 @@ still running. It cannot start a third call until a permit is released, even
 if further rate slots have passed; that release permits at most the next
 normally spaced start, not a backlog of missed starts.
 
-## Open handoff detail before implementation
+## Handoff policy
 
-Milestone 0 must specify the bounded number and lifetime of unstarted leases,
-what a worker does when a rechecked slot is not yet due, and how an unstarted
-lease is released without charging an attempt or unfairly losing WDRR credit.
-The policy must preserve one leased FIFO head per user, rate and concurrency
-ceilings, and progress by other eligible users. In particular, a failed or
-slow worker cannot hold all provider permits indefinitely. These are
-transaction and failure-recovery decisions, not optional performance tuning.
-Do not implement claim/attempt-start transitions from the former claim-time
-rate-reservation wording while this handoff remains unspecified.
-The [bounded handoff proposal](0017-unstarted-lease-handoff-proposal.md)
-explores one resolution; it is not accepted by this decision.
+The [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md) defines
+the short nonrenewable deadline, cap on unstarted claims, prompt decline when
+a slot changes, and fenced release with bounded WDRR cost refund. These are
+required transaction and failure-recovery semantics, not optional tuning.
+Milestone 0 still must select and validate operational ranges for the cap,
+timeout, and remaining-lease margin before claim/worker implementation. Do not
+implement the former claim-time rate-reservation wording.
 
 ## Verification and consequences
 

@@ -54,6 +54,14 @@ rate, concurrency, pause/drain mode, coordinator lease/fence, retry policy,
 pending capacity, provider handler, and operational metrics. A slow or paused
 provider therefore cannot block a different provider.
 
+The provider partition is a logical dispatch lane, not an additional durable
+FIFO of jobs after WDRR selection. It exposes provider-level control and
+inspection while WDRR chooses directly among eligible user FIFO heads. A
+second staging FIFO could keep a now-ineligible user's work ahead of another
+ready user. At most one provisional candidate may be prepared ahead of a
+provider slot under [decision 0013](0013-work-conserving-provider-flow.md);
+it is revalidated before use and is not a second queue.
+
 Each `(partition, effective user)` pair has one FIFO queue. The same user may
 have independent FIFO queues at different providers; no global cross-provider
 FIFO is promised.
@@ -73,7 +81,8 @@ persisted. Claim reserves a concurrency permit; fenced attempt start charges
 the provider and scoped-user rate slots. The permit stays held until a fenced
 exit or safe lease recovery; call start does not free it. See
 [decision 0014](0014-provider-rate-and-concurrency.md) for dynamic changes and
-the remaining unstarted-lease handoff question.
+[decision 0017](0017-unstarted-lease-handoff-proposal.md) for bounded handoff
+and claim-order fairness.
 The [accepted strict-flow policy](0013-work-conserving-provider-flow.md)
 skips an ineligible user without letting that user's hold, retry, lease, or
 rate limit stall another eligible user. Provider start flow can remain smooth
@@ -228,9 +237,11 @@ No supported API may raw-delete an active or leased scheduler job.
 
 ## 7. Strict versus partitioned scaling
 
-Strict mode is the default. It preserves exact WDRR and smooth provider-wide
-start rate inside one fairness partition. One small claim decision is logically
-serialized, but provider calls remain horizontally parallel.
+Strict mode is the default. It preserves exact WDRR for committed claims and
+the smooth provider-wide attempt-authorization ceiling inside one fairness
+partition. Failed handoffs may reorder actual network starts. One small claim
+decision is logically serialized, but provider calls remain horizontally
+parallel.
 
 If benchmarks prove one provider partition is a coordinator bottleneck,
 partitioned mode may assign queues to stable shards and allocate provider

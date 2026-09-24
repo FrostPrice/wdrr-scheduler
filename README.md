@@ -26,6 +26,10 @@ application/tenant + provider
 └── user C: [c1]          weight=1, deficit=...
 ```
 
+The provider partition is the shared dispatch lane and control point; it is
+not an additional durable FIFO after WDRR selection. The scheduler chooses
+directly among eligible user FIFO heads.
+
 On each provider opportunity, the scheduler visits an eligible queue, adds its
 configured quantum once per visit to its persisted deficit, and leases its FIFO
 head when that job's cost fits. A claim reserves provider in-flight capacity;
@@ -41,8 +45,10 @@ of concurrent leased attempts. Claim reserves concurrency; a fenced worker
 attempt start authorizes the provider and scoped-user rate slots. Starting a
 call does not release its concurrency permit; completion or safe lease recovery
 does. The current crate validates the two provider values but does not enforce
-them; the unstarted-lease handoff remains a Milestone 0 design detail, with a
-[proposal under review](docs/0017-unstarted-lease-handoff-proposal.md).
+them. The accepted [bounded handoff policy](docs/0017-unstarted-lease-handoff-proposal.md)
+caps short-lived unstarted claims and releases an unstarted claim if its start
+authorization can no longer proceed. Operational values are still to be set
+and the handoff is not implemented.
 
 The user start-rate value is also validated independently of its configured
 cross-provider scope, but no rate-state persistence or authorization exists yet.
@@ -85,10 +91,12 @@ but PostgreSQL leases and fencing remain the correctness authority.
 
 ## Scaling contract
 
-`strict` mode gives exact WDRR and a smooth provider-wide start rate within one
-fairness partition. Its scheduling decisions are necessarily serialized. This
-does not limit parallel provider calls, and is appropriate for typical
-rate-limited external providers.
+`strict` mode gives exact WDRR for committed claim decisions and a smooth
+provider-wide ceiling on attempt-start authorizations within one fairness
+partition. A stalled or declined handoff may reorder actual call starts, and
+worker delay can separate authorization from the network call. Scheduling
+decisions are necessarily serialized; provider calls may still run in
+parallel.
 
 For a proven high-rate hotspot, `partitioned` mode can map queues to stable
 shards and allocate provider capacity between them. It preserves exact WDRR
