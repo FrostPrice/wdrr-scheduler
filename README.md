@@ -12,6 +12,12 @@ validation, and application ports exist. The handler accepts a distinct
 started-attempt input, not an unstarted claim. Durable admission, claims,
 workers, and administration are still planned.
 
+The core also has pure, queue-local
+[WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
+deterministic ring reference test. Neither is a running scheduler or an
+in-memory source of authority; PostgreSQL persistence and fencing remain to
+be implemented.
+
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
 rate bucket, deficit, or queue is authoritative.

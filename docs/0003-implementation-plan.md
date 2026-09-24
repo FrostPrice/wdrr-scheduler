@@ -21,7 +21,9 @@ scan-budget, and load-profile targets remain open. The
 [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md) settle
 provider dispatch without a second durable FIFO and claim-order fairness.
 Numeric handoff settings and performance targets remain open; no claim engine
-is implemented.
+is implemented. A pure [WDRR decision engine](0020-pure-wdrr-decision-engine.md)
+and small-ring reference tests now cover queue-local credit and cursor rules,
+but not durable claims or rate enforcement.
 
 ## Outcome
 
@@ -142,7 +144,8 @@ growth; representative query plans are captured.
 - Handle deadlock retries with bounded jitter; use PostgreSQL server time for
   all ordering and expiry decisions.
 - Add a deterministic reference model and property tests for WDRR share, FIFO,
-  rate, and deficit invariants.
+  rate, and deficit invariants. The pure credit engine and small-ring tests
+  cover a subset; durable FIFO, rate, and failure properties remain open.
 
 Exit criteria: concurrent multi-replica tests show one active coordinator per
 partition, no duplicate leases, exact strict-mode behavior, and no

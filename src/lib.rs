@@ -1,7 +1,7 @@
 //! Shared contracts for a durable weighted deficit round-robin scheduler.
 //!
-//! This crate currently contains the Milestone 1 foundation. It does not yet
-//! admit, persist, claim, or execute jobs.
+//! This crate contains core contracts and pure WDRR credit decisions. It does
+//! not yet admit, persist, claim, or execute jobs.
 
 mod admission;
 mod config;
@@ -15,6 +15,7 @@ mod provider;
 mod rate;
 mod retry;
 mod timing;
+mod wdrr;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use config::{
@@ -39,3 +40,4 @@ pub use provider::ProviderLimits;
 pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};
+pub use wdrr::{CreditDecision, CursorMove, QueueReadiness, WdrCredit, WdrDecisionError};

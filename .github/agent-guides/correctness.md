@@ -17,6 +17,12 @@ Milestone 0 and record the decision before coding around it.
   persists the cursor/visit phase. A queue with remaining spendable credit can
   retain the cursor. A bounded scan must resume until all active queues have
   had a chance; Redis hints cannot make a queue invisible.
+- `WdrCredit` reports affordability only; it does not establish job eligibility
+  or authorize a claim. Revalidate the current FIFO head under the required
+  locks, then commit its debit and cursor movement with the lease. Advancing a
+  cursor clears its funded-visit phase; a blocked queue keeps bounded residual
+  deficit without earning another quantum. See
+  [decision 0020](../../docs/0020-pure-wdrr-decision-engine.md).
 - A claim must lock and verify the current coordinator fence and recheck head,
   deadline, prospective rate, cost, and concurrency before committing a job
   lease. Existing job leases remain valid after coordinator takeover and are
@@ -51,8 +57,9 @@ Milestone 0 and record the decision before coding around it.
   and the accepted
   [0017 handoff policy](../../docs/0017-unstarted-lease-handoff-proposal.md).
   Decline an unstarted lease promptly if its slot or mode changed, refund only
-  its bounded WDRR cost, and release reservations once. A late worker must
-  fail the token check. Numeric limits still require Milestone 0 validation.
+  its bounded WDRR cost under the current cap, audit truncation, and release
+  reservations once. A late worker must fail the token check. Numeric limits
+  still require Milestone 0 validation.
 
 ## Lifecycle and integration
 

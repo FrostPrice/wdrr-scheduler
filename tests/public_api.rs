@@ -8,12 +8,13 @@ use std::time::{Duration, SystemTime};
 
 use wdrr_scheduler::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
-    ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
-    ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError,
-    JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
-    OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, ProviderId, ProviderLimits,
-    PublishError, PublishFuture, RetryPolicy, SchedulerConfig, SchedulerFence, StartedAttempt,
-    TenantId, TransitionVersion, UserRateLimit, UserRateScope, WdrConfig, Weight, WorkerId,
+    ClaimedJob, CreditDecision, CursorMove, DeliveryId, EffectiveUserId, ErrorCode, EventType,
+    ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
+    HandoffLimitsError, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob,
+    OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, ProviderId,
+    ProviderLimits, PublishError, PublishFuture, QueueReadiness, RetryPolicy, SchedulerConfig,
+    SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserRateLimit, UserRateScope,
+    WdrConfig, WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -241,4 +242,21 @@ fn application_can_validate_bounded_handoff_without_a_worker() {
             max_in_flight: 2,
         })
     );
+}
+
+#[test]
+fn application_can_evaluate_pure_wdrr_credit_without_claiming() {
+    let config = WdrConfig::new(1, 2, 2, 4).unwrap();
+    let mut credit = WdrCredit::default();
+    let cost = JobCost::new(1).unwrap();
+    assert_eq!(
+        credit.visit(config, Weight::new(2).unwrap(), QueueReadiness::Ready(cost)),
+        Ok(CreditDecision::Affordable)
+    );
+    assert_eq!(credit.deficit(), 2);
+    assert_eq!(
+        credit.commit_claim(config, cost, Some(cost)),
+        Ok(CursorMove::Retain)
+    );
+    assert_eq!(credit.deficit(), 1);
 }
