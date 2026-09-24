@@ -139,6 +139,26 @@ fn blocked_user_does_not_hide_another_ready_user_at_scan_boundary() {
 }
 
 #[test]
+fn bounded_scan_resumes_past_multiple_blocked_queues() {
+    let mut ring = Ring::new(
+        vec![
+            Queue::new("first", 1, 1),
+            Queue::new("second", 1, 1),
+            Queue::new("third", 1, 1),
+        ],
+        1,
+    );
+    ring.queues[0].blocked = true;
+    ring.queues[1].blocked = true;
+    assert_eq!(ring.step(1), None);
+    assert_eq!(ring.cursor, 1);
+    assert_eq!(ring.step(1), None);
+    assert_eq!(ring.cursor, 2);
+    assert_eq!(ring.step(1), Some("third"));
+    assert_eq!(ring.cursor, 0);
+}
+
+#[test]
 fn retained_cursor_skips_a_head_that_is_still_leased() {
     let mut ring = Ring::new(vec![Queue::new("a", 2, 1), Queue::new("b", 1, 1)], 1);
     assert_eq!(ring.step(1), Some("a"));

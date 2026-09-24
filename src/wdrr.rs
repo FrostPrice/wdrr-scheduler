@@ -231,6 +231,16 @@ mod tests {
     }
 
     #[test]
+    fn quantum_is_capped_at_configured_maximum() {
+        let mut credit = WdrCredit::restore(7, false, config()).unwrap();
+        assert_eq!(
+            credit.visit(config(), weight(3), QueueReadiness::Ready(cost(4))),
+            Ok(CreditDecision::Affordable)
+        );
+        assert_eq!(credit.deficit(), 8);
+    }
+
+    #[test]
     fn blocked_queue_keeps_residual_without_credit_and_empty_resets() {
         let mut credit = WdrCredit::restore(3, false, config()).unwrap();
         assert_eq!(
