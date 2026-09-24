@@ -115,8 +115,11 @@ a catch-up burst.
   lease time is too short to start a provider request.
 
 Milestone 0 still needs numeric choices for `max_unstarted`, timeout, safety
-margin, scan budget, and acceptable provider-start gaps. No schema, worker,
-handoff transition, or reference-model test implements this policy yet.
+margin, scan budget, and acceptable provider-start gaps. The
+[value contract](0018-handoff-limits-value-contract.md) validates structural
+cap and timing relationships without choosing operational values. No schema,
+worker, handoff transition, or reference-model test implements this policy
+yet.
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [work-conserving policy](0013-work-conserving-provider-flow.md), and

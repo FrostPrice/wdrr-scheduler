@@ -5,8 +5,9 @@
 The current crate has typed IDs, WDRR configuration bounds, versioned job
 contracts, fence and retry values, structural provider and worker timing
 limits, a scoped-user rate value, outbox body-size validation, and admission,
-handler, and publisher ports. It has no persistence, worker, API, or external
-dependencies.
+handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
+the initial lease budget but does not enforce a lease. The crate has no
+persistence, worker, API, or external dependencies.
 `Cargo.toml` identifies the crate as `wdrr-scheduler`. The active design
 describes the target system beyond this foundation. Inspect the current tree
 before assuming a module, migration, binary, API, or test harness exists.
@@ -54,6 +55,9 @@ outside PostgreSQL transactions.
   choose operational ranges in Milestone 0 before persistence.
   `UserRateLimit` uses the same interval normalization, while `UserRateScope`
   determines the shared key. Neither value type authorizes an attempt.
+  `HandoffLimits` validates the cap against provider concurrency and the
+  normalized handoff/request/margin budget against the initial lease. It has
+  no defaults and does not reserve capacity or enforce a runtime deadline.
 - Keep control-plane state inspectable: partition, user queue, job, and
   outbox transitions should have stable IDs and structured outcomes.
 - Separate administrative inspection from mutations. Mutations require a

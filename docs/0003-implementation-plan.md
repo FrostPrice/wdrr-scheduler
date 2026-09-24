@@ -7,7 +7,8 @@ scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
 execution timing bounds, provider and scoped-user rate-limit value contracts,
-an admission repository port, and a consumer-facing public API test. Other
+an unstarted-handoff limits value contract, an admission repository port, and
+a consumer-facing public API test. Other
 repository and clock interfaces, tracing, and PostgreSQL test infrastructure
 remain open. Rust CI is configured for the current contract checks on pull
 requests and `main`.
@@ -89,6 +90,8 @@ out-of-scope list. Do not start implementation with ambiguous WDRR behavior.
   `SchedulerConfig` contracts.
 - Define positive, independent provider start-interval and maximum in-flight
   values without choosing deployment defaults.
+- Validate positive unstarted-claim capacity and a handoff/request/margin
+  budget against the initial job lease without choosing deployment defaults.
 - Define a positive scoped-user start interval with the same precision as the
   provider interval, independent of the user-rate key scope.
 - Define compact versioned payloads or opaque payload references, with size and
