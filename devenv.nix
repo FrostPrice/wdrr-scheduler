@@ -29,10 +29,10 @@
           };
         };
         env = {
-          DATABASE_URL = lib.mkDefault "postgres://${config.env.PGUSER}:${config.env.PGPASSWORD}@${lib.escapeURL config.env.DEVENV_RUNTIME}%2fpostgres/wdrr-throttle";
+          DATABASE_URL = lib.mkDefault "postgres://${config.env.PGUSER}:${config.env.PGPASSWORD}@${lib.escapeURL config.env.DEVENV_RUNTIME}%2fpostgres/wdrr-scheduler";
           PGUSER = lib.mkDefault db_user;
           PGPASSWORD = lib.mkDefault db_pass;
-          PGDATABASE = lib.mkDefault "wdrr-throttle";
+          PGDATABASE = lib.mkDefault "wdrr-scheduler";
         };
       }
     )
