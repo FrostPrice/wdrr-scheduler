@@ -180,6 +180,11 @@ unbounded credit while asleep; the exact reset/retain rule for a newly eligible
 queue is fixed in Milestone 0 and checked against the reference model. A
 rate-limited user cannot consume the provider slot.
 
+The [strict eligibility proposal](0012-strict-wdrr-eligibility-proposal.md)
+offers specific sleep, credit, and bounded-traversal rules for review. Its
+provider-wide blocking rule differs from the suggestion below; it is not an
+accepted change to this active design.
+
 The coordinator follows a bounded ring walk after the persisted cursor. If a
 batch finds no claimable queue, it persists its traversal position and returns
 a wake time or continues in later batches; a fixed scan bound must never imply
