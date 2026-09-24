@@ -10,6 +10,9 @@ Milestone 0 and record the decision before coding around it.
 - Identify the fairness partition `(namespace, tenant, provider)` and the
   configured user-rate scope for every claim. Do not derive either from a pod
   or worker ID.
+- Treat the provider partition as the shared dispatch lane over user FIFOs,
+  not as a second durable FIFO of selected jobs. Strict WDRR orders committed
+  claims; stalled or declined handoffs can reorder actual network starts.
 - WDRR adds quantum once per visit, caps deficit, spends positive job cost, and
   persists the cursor/visit phase. A queue with remaining spendable credit can
   retain the cursor. A bounded scan must resume until all active queues have
@@ -28,7 +31,8 @@ Milestone 0 and record the decision before coding around it.
 
 - Use PostgreSQL server time for rate slots, eligibility, expiry, and leases.
   Persist WDRR movement, concurrency, and the job lease atomically at claim;
-  do not charge user/provider start-rate slots there. Bound unstarted leases.
+  do not charge user/provider start-rate slots there. Bound unstarted leases
+  by count and a short nonrenewable handoff deadline.
 - Acquire shared rows in the documented order: global capacity if needed,
   partition, scoped user-rate state if needed, user queue, then job. Revalidate
   any keys discovered before locks. Keep transactions short and retry deadlocks
@@ -41,11 +45,12 @@ Milestone 0 and record the decision before coding around it.
   external provider. Call start does not release the provider concurrency
   permit. Expired leases before and after attempt start have different retry
   implications. An uncertain external result remains an at-least-once risk.
-  Follow [decision 0014](../../docs/0014-provider-rate-and-concurrency.md);
-  resolve its unstarted-lease handoff before implementing the claim path. The
-  [0017 handoff proposal](../../docs/0017-unstarted-lease-handoff-proposal.md)
-  contains candidate refund, capacity, and timeout semantics, not accepted
-  behavior.
+  Follow [decision 0014](../../docs/0014-provider-rate-and-concurrency.md)
+  and the accepted
+  [0017 handoff policy](../../docs/0017-unstarted-lease-handoff-proposal.md).
+  Decline an unstarted lease promptly if its slot or mode changed, refund only
+  its bounded WDRR cost, and release reservations once. A late worker must
+  fail the token check. Numeric limits still require Milestone 0 validation.
 
 ## Lifecycle and integration
 
