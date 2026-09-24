@@ -7,10 +7,11 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 This is the active technical design for `wdrr-scheduler`. The repository now
 contains typed core contracts, structural configuration validation including
 independent provider and scoped-user rate limits and bounded handoff timing,
-and application handler and outbox publisher interfaces, but no queue
-persistence, claim transaction, worker, or management API. Product limits,
-service levels, WDRR edge cases, and the initial workload profile are to be
-finalized in [Milestone 0](0003-implementation-plan.md). The
+and application handler and outbox publisher interfaces. The public contract
+separates unstarted claims from started handler attempts. The repository has
+no queue persistence, claim transaction, worker, or management API. Product
+limits, service levels, WDRR edge cases, and the initial workload profile are
+to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
@@ -275,11 +276,13 @@ worker marks an external attempt started; every lease exit decrements it once.
 
 The [application handler boundary](0007-application-handler-boundary.md)
 separates the provider attempt result from the scheduler's durable outcome.
-The worker receives a job lease and token. Immediately before an external
-call, it performs a short fenced transaction to check cancellation and
-deadline, validate its lease and current provider/user rate policy, advance
-both rate slots, increment `attempt_count`, and record attempt start. The
-provider
+The [claim/attempt contract](0019-claim-and-attempt-boundary-contract.md)
+distinguishes the unstarted `ClaimedJob` from the `StartedAttempt` passed to
+the handler. The worker receives a job lease and token. Immediately before an
+external call, it performs a short fenced transaction to check cancellation
+and deadline, validate its lease and current provider/user rate policy,
+advance both rate slots, increment `attempt_count`, and record attempt start.
+Only after that commit does it construct the handler input. The provider
 request timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](0010-execution-timing-contract.md) validates this

@@ -1,6 +1,8 @@
 # 0007 — Application handler boundary
 
 Status: Accepted for the Milestone 1 handler-port slice. Superseded by: none.
+Amended by: [0019](0019-claim-and-attempt-boundary-contract.md), which
+separates prestart `ClaimedJob` from the handler's `StartedAttempt` input.
 
 ## Context
 
@@ -12,9 +14,9 @@ must be decided by a fenced repository transition. These are different facts.
 ## Decision
 
 - `JobHandler` is an object-safe, asynchronous application interface. Its
-  borrowed `ClaimedJob` input carries the stable job ID, payload or reference,
-  and lease context. Its boxed, `Send` future does not require a particular
-  async runtime or external crate.
+  borrowed `StartedAttempt` input carries the stable job ID, payload or
+  reference, positive attempt number, and lease context. Its boxed, `Send`
+  future does not require a particular async runtime or external crate.
 - A handler returns `HandlerOutcome`: success, retryable failure with a bounded
   error code, or terminal failure with a bounded error code. It cannot return
   scheduler-only states such as already completed or expired.

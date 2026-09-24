@@ -8,8 +8,9 @@ priority under contention.
 Implementation is at the core-contract stage. Typed IDs, WDRR bounds, user
 rate scopes, versioned job inputs, fence and retry values, provider limits,
 user-rate limits, execution and handoff timing bounds, outbox body-size
-validation, and application ports exist. Durable admission, claims, workers,
-and administration are still planned.
+validation, and application ports exist. The handler accepts a distinct
+started-attempt input, not an unstarted claim. Durable admission, claims,
+workers, and administration are still planned.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
