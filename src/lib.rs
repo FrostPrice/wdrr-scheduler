@@ -15,6 +15,7 @@ mod provider;
 mod rate;
 mod retry;
 mod timing;
+mod wdrr;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use config::{
@@ -39,3 +40,4 @@ pub use provider::ProviderLimits;
 pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};
+pub use wdrr::{CreditDecision, CursorMove, QueueReadiness, WdrCredit, WdrDecisionError};
