@@ -68,6 +68,10 @@ User rate scope is explicit configuration, independent of provider queues:
 
 Weight/quantum controls relative WDRR service share. User and provider rates
 are absolute ceilings; weight cannot bypass either one.
+The [accepted strict-flow policy](0013-work-conserving-provider-flow.md)
+skips an ineligible user without letting that user's hold, retry, lease, or
+rate limit stall another eligible user. Provider start flow can remain smooth
+only when aggregate eligible demand and shared provider capacity suffice.
 
 ## 3. PostgreSQL and Redis responsibilities
 
@@ -97,14 +101,15 @@ PostgreSQL transaction commits
         ↓
 outbox/cache projection updates Redis
         ↓
-Redis suggests a bounded candidate set
+Redis suggests readiness or wakes the coordinator
         ↓
-PostgreSQL claim transaction locks and revalidates the candidate
+PostgreSQL traverses from its durable strict-mode cursor and revalidates
 ```
 
 Redis loss, staleness, or unavailability may increase PostgreSQL reads or claim
 latency, but must not lose work, violate FIFO, duplicate a lease, or change
 fairness/rate correctness. PostgreSQL has a polling and indexed-query fallback.
+Redis candidate hints cannot reorder strict WDRR ahead of the durable cursor.
 
 Do not make Redis authoritative for cursor, deficit, rate slots, or leases in
 the first version. That would create a two-store consistency and recovery

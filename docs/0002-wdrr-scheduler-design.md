@@ -33,6 +33,10 @@ references, and handlers. They retain ownership of their business state.
 - Provider start rate, provider concurrency, and a configurable user rate scope
   are separate ceilings. Weight controls relative service *under contention*;
   it cannot override a ceiling.
+- Strict mode is work-conserving among eligible user queues: one user's hold,
+  retry, lease, or user-rate limit cannot logically stall another ready user.
+  Smooth provider starts require enough aggregate eligible demand and capacity;
+  they are not a promise of constant completion throughput.
 - There is at most one leased head per user queue in the initial version. A
   retry-waiting or leased head blocks later jobs in that queue, but cannot block
   another user queue or provider partition.
@@ -170,28 +174,29 @@ still covers the next head and that queue is otherwise eligible, the cursor
 may remain on that queue for its next provider opportunity. Otherwise the
 cursor advances to the next queue. This retained-cursor rule is necessary for
 weight two to provide roughly twice the opportunities of weight one when costs
-are equal and both queues remain backlogged.
+are equal and both queues remain backlogged. The durable visit phase prevents
+adding quantum twice while the cursor is retained.
 
-Eligibility requires an active, unexpired FIFO head, `available_at` reached,
-no queue hold, a user rate slot, a provider rate slot, and available provider
-concurrency. A leased or retry-waiting head makes that user queue ineligible
-until completion/recovery or retry readiness. Ineligible queues do not get
-unbounded credit while asleep; the exact reset/retain rule for a newly eligible
-queue is fixed in Milestone 0 and checked against the reference model. A
-rate-limited user cannot consume the provider slot.
-
-The [strict eligibility proposal](0012-strict-wdrr-eligibility-proposal.md)
-offers specific sleep, credit, and bounded-traversal rules for review. Its
-provider-wide blocking rule differs from the suggestion below; it is not an
-accepted change to this active design.
+Queue-local readiness requires an active, unexpired FIFO head, `available_at`
+reached, no queue hold, and an available user rate slot. A dispatch additionally
+requires a provider rate slot and available provider concurrency. A leased or
+retry-waiting head makes that user queue ineligible until completion/recovery
+or retry readiness. The accepted
+[work-conserving policy](0013-work-conserving-provider-flow.md) skips a
+temporarily ineligible user without adding quantum or consuming a provider
+slot, retains only bounded residual credit, and resumes at other ready users.
+An empty queue resets its deficit and rejoins at the ring tail on new work.
 
 The coordinator follows a bounded ring walk after the persisted cursor. If a
 batch finds no claimable queue, it persists its traversal position and returns
-a wake time or continues in later batches; a fixed scan bound must never imply
-that unvisited queues are permanently invisible. With a positive provider
-rate limit, the ring walk can continue between provider opportunities without
-starting calls early. Redis may supply likely candidates or wake hints, but a
-periodic authoritative PostgreSQL walk must discover work absent from Redis.
+a wake time when a provider-wide ceiling blocks starts or no currently
+eligible work remains, or continues promptly in later batches; exhausting a
+fixed scan bound alone never means idle. While provider-wide rate or
+concurrency blocks starts, the coordinator may perform bounded authoritative
+preparation for the next candidate, including one quantum per ready visit,
+but must revalidate it at the actual claim and cannot build unlimited credit.
+Redis may supply wake hints but cannot reorder the strict cursor or suppress
+the periodic authoritative PostgreSQL walk.
 
 Exact long-run weighted share is conditional: queues must stay backlogged and
 eligible, and costs and caps must allow dispatch. One in-flight head per queue
@@ -344,6 +349,12 @@ Benchmark sparse and dense active sets at representative and stress-test
 cardinalities. Record claim p95/p99, lock waits, I/O, autovacuum,
 connection pressure, queue age, and recovery time. Do not infer that user
 count alone predicts scheduler load.
+
+With synthetic sustained eligible demand, also measure provider-start slot
+utilization and start gaps. Test that blocking one user does not create an idle
+provider slot while another user can be claimed, subject to the bounded claim
+processing and shared provider ceilings described above. Set numeric
+acceptance thresholds before production cutover.
 
 ## Optional partitioned mode
 

@@ -19,7 +19,8 @@ unused number when created. Numbers are never reused or changed.
 | 0009 | [Outbox body limit contract](0009-outbox-body-limit-contract.md) | Accepted | Configurable size check for new durable events |
 | 0010 | [Execution timing contract](0010-execution-timing-contract.md) | Accepted | Structural provider timeout and job-lease timing bounds |
 | 0011 | [Admission repository boundary](0011-admission-repository-boundary.md) | Accepted | Idempotent admission outcomes and uncertain-commit retry contract |
-| 0012 | [Strict WDRR eligibility proposal](0012-strict-wdrr-eligibility-proposal.md) | Proposed | Sleeping credit, provider-wide blocking, and bounded traversal for review |
+| 0012 | [Strict WDRR eligibility proposal](0012-strict-wdrr-eligibility-proposal.md) | Superseded by 0013 | Historical proposal; not an implementation contract |
+| 0013 | [Work-conserving provider flow](0013-work-conserving-provider-flow.md) | Accepted | Isolation of blocked users, smooth provider starts, bounded preparation |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -27,11 +28,11 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0013-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0014-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
-   replaces a design or roadmap. Mark the older document `Superseded by: 0013`
+   replaces a design or roadmap. Mark the older document `Superseded by: 0014`
    and link to the replacement; keep its original filename and number.
 3. For a small clarification or typo, edit the existing document in place.
    For a change to a decision, guarantee, or major design, create a new numbered
@@ -40,5 +41,5 @@ provides the short project overview.
 4. Use synthetic examples. Do not publish customer identities, internal service
    names, credentials, real workload figures, or private deployment details.
 
-`0013` is an example of the next available number at the time of this index;
+`0014` is an example of the next available number at the time of this index;
 always inspect the directory before assigning it.

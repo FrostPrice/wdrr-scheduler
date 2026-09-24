@@ -1,7 +1,7 @@
 # 0012 — Strict WDRR eligibility and bounded traversal proposal
 
-Status: Proposed for Milestone 0 review; not an implementation contract.
-Superseded by: none.
+Status: Superseded by [0013](0013-work-conserving-provider-flow.md). Historical
+proposal; not an implementation contract.
 
 ## Context
 
