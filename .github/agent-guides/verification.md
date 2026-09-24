@@ -30,10 +30,10 @@ format/check/test run as full CI parity.
 | --- | --- |
 | Pure WDRR logic or policy | Deterministic reference-model scenarios and property checks for share, mixed costs, cursor/deficit persistence, sleeping queues, bounded scans, and progress past a blocked user |
 | PostgreSQL admission or claim | Real PostgreSQL integration tests for uniqueness, FIFO, quotas, lock order, concurrent replicas, rate, and fencing |
-| Worker/lifecycle transition | Failure injection before and after attempt start, duplicate completion, lease takeover, expiry/cancel races, quarantine release, and outbox failure |
+| Worker/lifecycle transition | Attempt-start rate authorization across replicas and user scopes; failure injection before and after its commit; duplicate completion, lease takeover, expiry/cancel races, quarantine release, and outbox failure |
 | Redis cache or notification | Stale, lost, and unavailable cache paths with PostgreSQL-only progress |
 | Administrative API | Authorization, audited mutations, idempotency, and inspection of a stuck queue |
-| Performance or deployment | Representative sparse/dense active queues, provider-start slot utilization and gaps under eligible demand, claim latency, lock waits, database I/O, vacuum, and rolling replica loss |
+| Performance or deployment | Representative sparse/dense active queues, provider-start slot utilization and gaps under eligible demand, claim latency, lock waits, database I/O, vacuum, and rolling replica loss; distinguish attempt markers from actual network starts |
 
 Avoid assertions that merely restate the implementation. Use tests to prove
 observable invariants and failure behavior. Keep fixtures synthetic and safe
