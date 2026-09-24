@@ -16,7 +16,9 @@ still open. The [strict work-conserving policy](0013-work-conserving-provider-fl
 settles sleeping-credit and blocked-user behavior, but numeric slot-utilization,
 scan-budget, and load-profile targets remain open. The
 [rate/concurrency decision](0014-provider-rate-and-concurrency.md) also leaves
-the unstarted-lease handoff policy open. No claim engine is implemented.
+the unstarted-lease handoff policy open. A bounded
+[handoff proposal](0017-unstarted-lease-handoff-proposal.md) is under review;
+no claim engine is implemented.
 
 ## Outcome
 
@@ -62,7 +64,9 @@ production cutover.
 - Fix the maximum number and lifetime of unstarted leases, wait/release
   behavior when an attempt-start rate check fails, and WDRR credit recovery
   for an unstarted release. Specify how a slower or failed worker cannot hold
-  all provider permits indefinitely.
+  all provider permits indefinitely. Review the proposed claim-to-attempt
+  handoff in [0017](0017-unstarted-lease-handoff-proposal.md), including its
+  fairness guarantee for claims versus actual provider starts.
 - Define valid ranges and reconfiguration behavior for provider `start_rate`
   and `max_in_flight` independently, including decreases with active leases.
 - Select a dedicated PostgreSQL deployment, connection limits, backup/restore

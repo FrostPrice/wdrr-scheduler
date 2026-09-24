@@ -42,7 +42,10 @@ Milestone 0 and record the decision before coding around it.
   permit. Expired leases before and after attempt start have different retry
   implications. An uncertain external result remains an at-least-once risk.
   Follow [decision 0014](../../docs/0014-provider-rate-and-concurrency.md);
-  resolve its unstarted-lease handoff before implementing the claim path.
+  resolve its unstarted-lease handoff before implementing the claim path. The
+  [0017 handoff proposal](../../docs/0017-unstarted-lease-handoff-proposal.md)
+  contains candidate refund, capacity, and timeout semantics, not accepted
+  behavior.
 
 ## Lifecycle and integration
 

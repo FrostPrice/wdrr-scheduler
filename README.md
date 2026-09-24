@@ -41,7 +41,8 @@ of concurrent leased attempts. Claim reserves concurrency; a fenced worker
 attempt start authorizes the provider and scoped-user rate slots. Starting a
 call does not release its concurrency permit; completion or safe lease recovery
 does. The current crate validates the two provider values but does not enforce
-them; the unstarted-lease handoff remains a Milestone 0 design detail.
+them; the unstarted-lease handoff remains a Milestone 0 design detail, with a
+[proposal under review](docs/0017-unstarted-lease-handoff-proposal.md).
 
 The user start-rate value is also validated independently of its configured
 cross-provider scope, but no rate-state persistence or authorization exists yet.

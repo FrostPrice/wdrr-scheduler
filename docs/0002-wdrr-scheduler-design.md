@@ -242,7 +242,9 @@ not advance user or provider start-rate slots: these are checked and advanced
 at fenced attempt start. It performs no provider call, cache request, identity
 lookup, or external publish while holding locks. The bound and recovery policy
 for unstarted leases is an open Milestone 0 handoff decision in
-[0014](0014-provider-rate-and-concurrency.md).
+[0014](0014-provider-rate-and-concurrency.md). The bounded
+[handoff proposal](0017-unstarted-lease-handoff-proposal.md) is available for
+review but is not yet an implementation contract.
 
 All paths that update multiple entities follow one documented lock order:
 global capacity when needed, partition, scoped user-rate row when needed,

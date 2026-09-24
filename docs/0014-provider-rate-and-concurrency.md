@@ -79,6 +79,8 @@ slow worker cannot hold all provider permits indefinitely. These are
 transaction and failure-recovery decisions, not optional performance tuning.
 Do not implement claim/attempt-start transitions from the former claim-time
 rate-reservation wording while this handoff remains unspecified.
+The [bounded handoff proposal](0017-unstarted-lease-handoff-proposal.md)
+explores one resolution; it is not accepted by this decision.
 
 ## Verification and consequences
 
