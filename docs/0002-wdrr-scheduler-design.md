@@ -32,7 +32,13 @@ references, and handlers. They retain ownership of their business state.
   rate state, and lease state. Process memory and Redis do not decide who runs.
 - Provider start rate, provider concurrency, and a configurable user rate scope
   are separate ceilings. Weight controls relative service *under contention*;
-  it cannot override a ceiling.
+  it cannot override a ceiling. The accepted
+  [rate/concurrency policy](0014-provider-rate-and-concurrency.md) authorizes
+  rate at fenced attempt start, while claim reserves in-flight capacity.
+- Strict mode is work-conserving among eligible user queues: one user's hold,
+  retry, lease, or user-rate limit cannot logically stall another ready user.
+  Smooth provider starts require enough aggregate eligible demand and capacity;
+  they are not a promise of constant completion throughput.
 - There is at most one leased head per user queue in the initial version. A
   retry-waiting or leased head blocks later jobs in that queue, but cannot block
   another user queue or provider partition.
@@ -170,28 +176,31 @@ still covers the next head and that queue is otherwise eligible, the cursor
 may remain on that queue for its next provider opportunity. Otherwise the
 cursor advances to the next queue. This retained-cursor rule is necessary for
 weight two to provide roughly twice the opportunities of weight one when costs
-are equal and both queues remain backlogged.
+are equal and both queues remain backlogged. The durable visit phase prevents
+adding quantum twice while the cursor is retained.
 
-Eligibility requires an active, unexpired FIFO head, `available_at` reached,
-no queue hold, a user rate slot, a provider rate slot, and available provider
-concurrency. A leased or retry-waiting head makes that user queue ineligible
-until completion/recovery or retry readiness. Ineligible queues do not get
-unbounded credit while asleep; the exact reset/retain rule for a newly eligible
-queue is fixed in Milestone 0 and checked against the reference model. A
-rate-limited user cannot consume the provider slot.
-
-The [strict eligibility proposal](0012-strict-wdrr-eligibility-proposal.md)
-offers specific sleep, credit, and bounded-traversal rules for review. Its
-provider-wide blocking rule differs from the suggestion below; it is not an
-accepted change to this active design.
+Queue-local readiness requires an active, unexpired FIFO head, `available_at`
+reached, and no queue hold. A candidate claim additionally requires provider
+concurrency and a prospective provider/user rate opportunity; rate eligibility
+is rechecked and charged only at fenced attempt start. A leased or
+retry-waiting head makes that user queue ineligible until completion/recovery
+or retry readiness. The accepted
+[work-conserving policy](0013-work-conserving-provider-flow.md) skips a
+temporarily ineligible user without adding quantum or consuming a provider
+slot, retains only bounded residual credit, and resumes at other ready users.
+An empty queue resets its deficit and rejoins at the ring tail on new work.
 
 The coordinator follows a bounded ring walk after the persisted cursor. If a
 batch finds no claimable queue, it persists its traversal position and returns
-a wake time or continues in later batches; a fixed scan bound must never imply
-that unvisited queues are permanently invisible. With a positive provider
-rate limit, the ring walk can continue between provider opportunities without
-starting calls early. Redis may supply likely candidates or wake hints, but a
-periodic authoritative PostgreSQL walk must discover work absent from Redis.
+a wake time when a provider-wide ceiling blocks starts or no currently
+eligible work remains, or continues promptly in later batches; exhausting a
+fixed scan bound alone never means idle. While provider-wide rate or
+concurrency blocks starts, the coordinator may perform bounded authoritative
+preparation for the next candidate, including one quantum per ready visit,
+but must revalidate it at the actual claim and attempt start, and cannot build
+unlimited credit.
+Redis may supply wake hints but cannot reorder the strict cursor or suppress
+the periodic authoritative PostgreSQL walk.
 
 Exact long-run weighted share is conditional: queues must stay backlogged and
 eligible, and costs and caps must allow dispatch. One in-flight head per queue
@@ -204,16 +213,20 @@ reported as a fairness violation.
 Use short `READ COMMITTED` transactions and PostgreSQL server time. The
 coordinator verifies its lease/fence while locking the partition row with
 `FOR UPDATE SKIP LOCKED`; a losing replica returns promptly. It checks mode,
-provider rate, and concurrency, then traverses candidate queue rows. It reads
+prospective provider rate, and concurrency, then traverses candidate queue
+rows. It reads
 candidate identities without locking other partitions, locks any shared user
 rate row before the selected queue row, locks the head job, and revalidates
 readiness, deadline, cost, and head ID after all required locks are held.
 
 In that transaction it persists any committed WDRR visit state, subtracts
-cost, advances the cursor/turn, reserves distinct smooth user and provider
-start slots, increments provider in-flight reservation, creates a unique job
-lease token with a bounded deadline, and commits. It performs no provider call,
-cache request, identity lookup, or external publish while holding locks.
+cost, advances the cursor/turn, increments the provider in-flight reservation,
+creates a unique job lease token with a bounded deadline, and commits. It does
+not advance user or provider start-rate slots: these are checked and advanced
+at fenced attempt start. It performs no provider call, cache request, identity
+lookup, or external publish while holding locks. The bound and recovery policy
+for unstarted leases is an open Milestone 0 handoff decision in
+[0014](0014-provider-rate-and-concurrency.md).
 
 All paths that update multiple entities follow one documented lock order:
 global capacity when needed, partition, scoped user-rate row when needed,
@@ -224,7 +237,7 @@ claim algorithm and coordinator lease can share the partition row; there is
 no need for a second independent leader service.
 
 The initial smooth rate model uses next-allowed timestamps with one-slot
-spacing. A successful claim advances each configured slot from
+spacing. A successful attempt start advances each configured slot from
 `max(database_now, next_allowed_at)` by a ceiling-rounded interval. A
 configuration change must not create an accidental catch-up burst. Provider
 in-flight counts *leased reservations*, including the interval before the
@@ -236,7 +249,9 @@ The [application handler boundary](0007-application-handler-boundary.md)
 separates the provider attempt result from the scheduler's durable outcome.
 The worker receives a job lease and token. Immediately before an external
 call, it performs a short fenced transaction to check cancellation and
-deadline, increment `attempt_count`, and record attempt start. The provider
+deadline, validate its lease and current provider/user rate policy, advance
+both rate slots, increment `attempt_count`, and record attempt start. The
+provider
 request timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](0010-execution-timing-contract.md) validates this
@@ -258,7 +273,8 @@ admission, claim, immediately before the provider call, and by a batch reaper.
 | Failure point | Durable outcome |
 | --- | --- |
 | Repeated admission after commit | Existing `job_id` returns without another FIFO position or quota charge |
-| Worker dies before attempt marker | Lease reaper restores pending head; a reserved rate slot may be lost |
+| Worker dies before attempt marker | Lease reaper restores pending head; no start-rate slot was charged, but unstarted-lease fairness recovery must follow the Milestone 0 handoff policy |
+| Worker dies after attempt-marker commit but before network call | Lease reaper treats the attempt as uncertain; a start-rate slot may be lost |
 | Worker dies after attempt marker | External result is uncertain; retry or terminal policy applies and the attempt is counted |
 | Former worker completes after takeover | Old job lease token is rejected |
 | Coordinator loses its partition lease | Its next claim fails the fence check; existing worker leases remain valid |
@@ -344,6 +360,12 @@ Benchmark sparse and dense active sets at representative and stress-test
 cardinalities. Record claim p95/p99, lock waits, I/O, autovacuum,
 connection pressure, queue age, and recovery time. Do not infer that user
 count alone predicts scheduler load.
+
+With synthetic sustained eligible demand, also measure provider-start slot
+utilization and start gaps. Test that blocking one user does not create an idle
+provider slot while another user can be claimed, subject to the bounded claim
+processing and shared provider ceilings described above. Set numeric
+acceptance thresholds before production cutover.
 
 ## Optional partitioned mode
 

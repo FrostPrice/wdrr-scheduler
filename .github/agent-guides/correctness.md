@@ -15,18 +15,20 @@ Milestone 0 and record the decision before coding around it.
   retain the cursor. A bounded scan must resume until all active queues have
   had a chance; Redis hints cannot make a queue invisible.
 - A claim must lock and verify the current coordinator fence and recheck head,
-  deadline, rate, cost, and concurrency before committing a job lease. Existing
-  job leases remain valid after coordinator takeover and are fenced by their
-  own tokens.
+  deadline, prospective rate, cost, and concurrency before committing a job
+  lease. Existing job leases remain valid after coordinator takeover and are
+  fenced by their own tokens.
 - There is at most one leased head in a user/provider FIFO in strict mode.
-  Retry or a queue hold blocks only that FIFO. Provider partitions make
-  progress independently.
+  Retry or a queue hold blocks only that FIFO. Continue promptly past an
+  ineligible user while another is ready; a bounded scan cannot report idle
+  merely because its budget ended. Provider partitions make progress
+  independently. See the accepted [flow policy](../../docs/0013-work-conserving-provider-flow.md).
 
 ## Transaction boundaries
 
 - Use PostgreSQL server time for rate slots, eligibility, expiry, and leases.
-  Persist WDRR movement, provider/user rate reservations, concurrency, and
-  the job lease atomically.
+  Persist WDRR movement, concurrency, and the job lease atomically at claim;
+  do not charge user/provider start-rate slots there. Bound unstarted leases.
 - Acquire shared rows in the documented order: global capacity if needed,
   partition, scoped user-rate state if needed, user queue, then job. Revalidate
   any keys discovered before locks. Keep transactions short and retry deadlocks
@@ -34,10 +36,13 @@ Milestone 0 and record the decision before coding around it.
 - Idempotent admission must not allocate another FIFO sequence or charge quota
   for the same logical job. Terminal transitions update head, counters, and
   outbox exactly once. Verify stale lease tokens fail safely.
-- A worker marks attempt start in a fenced transaction before calling an
-  external provider. Expired leases before and after attempt start have
-  different retry implications. An uncertain external result remains an
-  at-least-once risk.
+- A worker atomically rechecks and charges provider/scoped-user start-rate
+  slots and marks attempt start in a fenced transaction before calling an
+  external provider. Call start does not release the provider concurrency
+  permit. Expired leases before and after attempt start have different retry
+  implications. An uncertain external result remains an at-least-once risk.
+  Follow [decision 0014](../../docs/0014-provider-rate-and-concurrency.md);
+  resolve its unstarted-lease handoff before implementing the claim path.
 
 ## Lifecycle and integration
 

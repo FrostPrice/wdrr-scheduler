@@ -36,6 +36,14 @@ retry-waiting, paused, or empty does not block another eligible user.
 
 Weights express relative service share; user rate limits express an absolute
 ceiling. A higher weight never bypasses a user or provider rate limit.
+Each provider separately configures a start-rate ceiling and a maximum number
+of concurrent leased attempts. Claim reserves concurrency; a fenced worker
+attempt start authorizes the provider and scoped-user rate slots. Starting a
+call does not release its concurrency permit; completion or safe lease recovery
+does. The unstarted-lease handoff remains a Milestone 0 design detail.
+Under enough eligible demand and provider capacity, the scheduler aims to fill
+smooth provider start slots; one blocked user's queue does not stop other
+eligible users. This concerns call starts, not constant completion throughput.
 
 ## Architecture
 
