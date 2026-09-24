@@ -11,6 +11,7 @@ mod handler;
 mod identifiers;
 mod outbox;
 mod provider;
+mod rate;
 mod retry;
 mod timing;
 
