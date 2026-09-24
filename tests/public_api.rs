@@ -11,9 +11,9 @@ use wdrr_scheduler::{
     ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
     ExecutionTimingError, HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload,
     LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
-    OutboxPublisher, PartitionKey, ProviderId, PublishError, PublishFuture, RetryPolicy,
-    SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope, WdrConfig, Weight,
-    WorkerId,
+    OutboxPublisher, PartitionKey, ProviderId, ProviderLimits, PublishError, PublishFuture,
+    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope,
+    WdrConfig, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -183,4 +183,11 @@ fn application_can_validate_worker_timing_without_a_runtime() {
         ),
         Err(ExecutionTimingError::RequestTimeoutNotBelowLease)
     );
+}
+
+#[test]
+fn application_can_configure_independent_provider_ceilings() {
+    let limits = ProviderLimits::new(Duration::from_nanos(1_001), 3).unwrap();
+    assert_eq!(limits.start_interval(), Duration::from_micros(2));
+    assert_eq!(limits.max_in_flight(), 3);
 }

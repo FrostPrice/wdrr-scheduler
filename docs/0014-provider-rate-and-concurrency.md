@@ -3,6 +3,9 @@
 Status: Accepted Milestone 0 policy; unstarted-lease handoff details remain
 open. Superseded by: none.
 
+The later [value contract](0015-provider-limits-value-contract.md) validates
+independent provider limits without implementing their durable enforcement.
+
 ## Context
 
 A provider needs two independent limits: how often calls may start and how

@@ -5,10 +5,11 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 ## Status and scope
 
 This is the active technical design for `wdrr-scheduler`. The repository now
-contains typed core contracts, structural configuration validation, and
-application handler and outbox publisher interfaces, but no queue persistence,
-claim transaction, worker, or management API. Product limits, service levels,
-WDRR edge cases, and the initial workload profile are to be finalized in
+contains typed core contracts, structural configuration validation including
+independent provider limits, and application handler and outbox publisher
+interfaces, but no queue persistence, claim transaction, worker, or management
+API. Product limits, service levels, WDRR edge cases, and the initial workload
+profile are to be finalized in
 [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
@@ -34,7 +35,10 @@ references, and handlers. They retain ownership of their business state.
   are separate ceilings. Weight controls relative service *under contention*;
   it cannot override a ceiling. The accepted
   [rate/concurrency policy](0014-provider-rate-and-concurrency.md) authorizes
-  rate at fenced attempt start, while claim reserves in-flight capacity.
+  rate at fenced attempt start, while claim reserves in-flight capacity. The
+  [provider limits value contract](0015-provider-limits-value-contract.md)
+  validates a start interval and maximum leased reservations, but does not
+  yet enforce either ceiling.
 - Strict mode is work-conserving among eligible user queues: one user's hold,
   retry, lease, or user-rate limit cannot logically stall another ready user.
   Smooth provider starts require enough aggregate eligible demand and capacity;
@@ -115,7 +119,7 @@ column types can change during Milestone 2 while preserving the invariants.
 
 | Entity | Essential state | Access pattern |
 | --- | --- | --- |
-| Partition | Key, mode, ring cursor and phase, turn, provider next slot, in-flight count, limits, coordinator owner/expiry/fence, pending count | One short lock per strict claim; indexed lookup by key |
+| Partition | Key, mode, ring cursor and phase, turn, provider next slot, in-flight count, normalized start interval, maximum leased reservations, coordinator owner/expiry/fence, pending count | One short lock per strict claim; indexed lookup by key |
 | User queue | Partition/user key, FIFO sequence allocator, head ID and readiness, weight, quantum, deficit, ring membership, pending count, optional queue hold | Stable ring traversal and direct queue lookup |
 | User rate | Configured scope key, policy version, next allowed slot | Direct lookup and lock across providers |
 | Job | Stable ID, partition/user, FIFO sequence, positive cost, versioned payload or reference, state, readiness/deadline, attempt, cancellation request, job lease token/expiry, correlation and lineage | Unique ID and FIFO sequence; partial indexes for active heads, expiry, and leased work |
