@@ -5,6 +5,7 @@
 # devenv and direnv state
 /.devenv/
 /.direnv/
+.pre-commit-config.yaml
 
 # Nix build result symlinks
 /result
