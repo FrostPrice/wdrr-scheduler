@@ -12,8 +12,8 @@ use wdrr_scheduler::{
     ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError,
     JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
     OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, ProviderId, ProviderLimits,
-    PublishError, PublishFuture, RetryPolicy, SchedulerConfig, SchedulerFence, TenantId,
-    TransitionVersion, UserRateLimit, UserRateScope, WdrConfig, Weight, WorkerId,
+    PublishError, PublishFuture, RetryPolicy, SchedulerConfig, SchedulerFence, StartedAttempt,
+    TenantId, TransitionVersion, UserRateLimit, UserRateScope, WdrConfig, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -65,9 +65,10 @@ impl AdmissionRepository for SampleAdmissionRepository {
 }
 
 impl JobHandler for SampleHandler {
-    fn execute<'a>(&'a self, claim: &'a ClaimedJob) -> HandlerFuture<'a> {
+    fn execute<'a>(&'a self, attempt: &'a StartedAttempt) -> HandlerFuture<'a> {
         Box::pin(async move {
-            assert_eq!(claim.job.id.as_str(), "job-1");
+            assert_eq!(attempt.claim().job.id.as_str(), "job-1");
+            assert_eq!(attempt.attempt_number().get(), 1);
             HandlerOutcome::Succeeded
         })
     }
@@ -110,17 +111,19 @@ fn application_can_validate_job_and_use_both_async_ports() {
         worker: WorkerId::new("worker-1").unwrap(),
         lease_token: LeaseToken::new("lease-1").unwrap(),
         lease_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000),
-        attempt_count: 1,
+        handoff_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(3_000_000_000),
+        previous_attempts: 0,
     };
     let handler: &dyn JobHandler = &SampleHandler;
+    let attempt = StartedAttempt::from_committed_start(claim).unwrap();
     assert_eq!(
-        poll_ready(handler.execute(&claim)),
+        poll_ready(handler.execute(&attempt)),
         HandlerOutcome::Succeeded
     );
 
     let envelope = OutboxEnvelope {
         delivery_id: DeliveryId::new("delivery-1").unwrap(),
-        job_id: claim.job.id.clone(),
+        job_id: attempt.claim().job.id.clone(),
         transition_version: TransitionVersion::new(1).unwrap(),
         event_type: EventType::new("job.succeeded").unwrap(),
         payload_version: NonZeroU16::new(1).unwrap(),

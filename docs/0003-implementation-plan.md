@@ -7,11 +7,12 @@ scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
 execution timing bounds, provider and scoped-user rate-limit value contracts,
-an unstarted-handoff limits value contract, an admission repository port, and
-a consumer-facing public API test. Other
-repository and clock interfaces, tracing, and PostgreSQL test infrastructure
-remain open. Rust CI is configured for the current contract checks on pull
-requests and `main`.
+an unstarted-handoff limits value contract, an admission repository port, a
+separate started-attempt handler contract, and a consumer-facing public API
+test. Other repository and clock interfaces, tracing, and PostgreSQL test
+infrastructure remain open. Rust CI is configured for the current contract
+checks on pull requests and `main`.
+
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)
 settles sleeping-credit and blocked-user behavior, but numeric slot-utilization,
@@ -88,6 +89,9 @@ out-of-scope list. Do not start implementation with ambiguous WDRR behavior.
   scheduler fence, queue weight, quantum, and cost.
 - Define versioned `NewJob`, `ClaimedJob`, `JobOutcome`, `RetryPolicy`, and
   `SchedulerConfig` contracts.
+- Keep `ClaimedJob` prestart, with the previous authorized-attempt count and
+  handoff deadline; pass a distinct `StartedAttempt` to the handler only after
+  the fenced attempt-start commit.
 - Define positive, independent provider start-interval and maximum in-flight
   values without choosing deployment defaults.
 - Validate positive unstarted-claim capacity and a handoff/request/margin

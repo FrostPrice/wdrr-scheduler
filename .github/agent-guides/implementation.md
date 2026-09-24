@@ -38,6 +38,11 @@ and outbox delivery behind a publisher interface. Use versioned payloads or
 durable payload references with a declared size limit. Avoid a provider name,
 business event, or transport format hard-coded into the generic crate.
 
+Keep the prestart `ClaimedJob` separate from the `StartedAttempt` passed to
+`JobHandler`. A future repository may construct the latter only after its
+fenced attempt-start transaction commits both rate slots and the attempt
+marker; the pure Rust constructor does not establish that fact.
+
 The design's logical schema is not a migration. Before adding tables, reconcile
 the active design with the chosen API and write explicit migrations and
 constraints. Prefer clear transaction boundaries over broad repository methods

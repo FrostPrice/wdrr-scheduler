@@ -42,9 +42,11 @@ Milestone 0 and record the decision before coding around it.
   outbox exactly once. Verify stale lease tokens fail safely.
 - A worker atomically rechecks and charges provider/scoped-user start-rate
   slots and marks attempt start in a fenced transaction before calling an
-  external provider. Call start does not release the provider concurrency
-  permit. Expired leases before and after attempt start have different retry
-  implications. An uncertain external result remains an at-least-once risk.
+  external provider. Only after that commit may it pass `StartedAttempt` to
+  `JobHandler`; a prestart `ClaimedJob` is not a call authorization. Call start
+  does not release the provider concurrency permit. Expired leases before and
+  after attempt start have different retry implications. An uncertain
+  external result remains an at-least-once risk.
   Follow [decision 0014](../../docs/0014-provider-rate-and-concurrency.md)
   and the accepted
   [0017 handoff policy](../../docs/0017-unstarted-lease-handoff-proposal.md).

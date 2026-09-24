@@ -14,7 +14,7 @@ unused number when created. Numbers are never reused or changed.
 | 0004 | [Branching and release strategy](0004-branching-and-release-strategy.md) | Accepted | How milestone work reaches `main` and release tags |
 | 0005 | [Initial core contract choices](0005-core-contracts.md) | Accepted | Typed IDs, positive cost/weight, linear quantum, and versioned job input |
 | 0006 | [Fence and retry value contracts](0006-fence-and-retry-contracts.md) | Accepted | Bounded coordinator fence and retry attempt budget |
-| 0007 | [Application handler boundary](0007-application-handler-boundary.md) | Accepted | Async handler port and separation of external results from durable outcomes |
+| 0007 | [Application handler boundary](0007-application-handler-boundary.md) | Accepted; amended by 0019 | Async handler port and separation of external results from durable outcomes |
 | 0008 | [Outbox publisher boundary](0008-outbox-publisher-boundary.md) | Accepted | Transport-neutral delivery envelope and publisher port |
 | 0009 | [Outbox body limit contract](0009-outbox-body-limit-contract.md) | Accepted | Configurable size check for new durable events |
 | 0010 | [Execution timing contract](0010-execution-timing-contract.md) | Accepted | Structural provider timeout and job-lease timing bounds |
@@ -26,6 +26,7 @@ unused number when created. Numbers are never reused or changed.
 | 0016 | [User start-rate value contract](0016-user-rate-limit-value-contract.md) | Accepted | Scoped user-rate value with shared interval normalization |
 | 0017 | [Bounded claim-to-attempt handoff](0017-unstarted-lease-handoff-proposal.md) | Accepted policy; numeric ranges open | Provider dispatch lane, prestart capacity, release/refund, and claim-order fairness |
 | 0018 | [Unstarted handoff limits value contract](0018-handoff-limits-value-contract.md) | Accepted | Structural cap and timing checks without runtime enforcement |
+| 0019 | [Claim and started-attempt boundary](0019-claim-and-attempt-boundary-contract.md) | Accepted | Separate prestart claim from post-marker handler input |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -33,11 +34,11 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0019-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0020-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
-   replaces a design or roadmap. Mark the older document `Superseded by: 0019`
+   replaces a design or roadmap. Mark the older document `Superseded by: 0020`
    and link to the replacement; keep its original filename and number.
 3. For a small clarification or typo, edit the existing document in place.
    For a change to a decision, guarantee, or major design, create a new numbered
@@ -46,5 +47,5 @@ provides the short project overview.
 4. Use synthetic examples. Do not publish customer identities, internal service
    names, credentials, real workload figures, or private deployment details.
 
-`0019` is an example of the next available number at the time of this index;
+`0020` is an example of the next available number at the time of this index;
 always inspect the directory before assigning it.

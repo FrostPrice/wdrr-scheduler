@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::{ClaimedJob, ErrorCode};
+use crate::{ErrorCode, StartedAttempt};
 
 /// The result of one application-provided external attempt.
 ///
@@ -20,13 +20,14 @@ pub type HandlerFuture<'a> = Pin<Box<dyn Future<Output = HandlerOutcome> + Send 
 
 /// Application-owned provider execution behind the scheduler's worker boundary.
 ///
-/// A worker must durably mark attempt start before invoking this method, then
-/// complete through a fenced repository transition after it returns. Calls
-/// may be repeated after an uncertain failure; use the stable job ID as a
+/// A worker must durably mark attempt start before constructing its
+/// `StartedAttempt` and invoking this method, then complete through a fenced
+/// repository transition after it returns. Calls may be repeated after an
+/// uncertain failure; use the stable job ID as a
 /// provider idempotency key where the provider supports one. Implementations
 /// must not assume they run inside a PostgreSQL transaction.
 pub trait JobHandler: Send + Sync {
-    fn execute<'a>(&'a self, job: &'a ClaimedJob) -> HandlerFuture<'a>;
+    fn execute<'a>(&'a self, attempt: &'a StartedAttempt) -> HandlerFuture<'a>;
 }
 
 #[cfg(test)]
@@ -36,8 +37,8 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use crate::{
-        ApplicationReferenceId, EffectiveUserId, JobCost, JobId, JobPayload, LeaseToken,
-        NamespaceId, NewJob, PartitionKey, ProviderId, TenantId, WorkerId,
+        ApplicationReferenceId, ClaimedJob, EffectiveUserId, JobCost, JobId, JobPayload,
+        LeaseToken, NamespaceId, NewJob, PartitionKey, ProviderId, TenantId, WorkerId,
     };
 
     use super::*;
@@ -45,7 +46,7 @@ mod tests {
     struct SuccessfulHandler;
 
     impl JobHandler for SuccessfulHandler {
-        fn execute<'a>(&'a self, _: &'a ClaimedJob) -> HandlerFuture<'a> {
+        fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
             Box::pin(async { HandlerOutcome::Succeeded })
         }
     }
@@ -72,15 +73,16 @@ mod tests {
             worker: WorkerId::new("worker-1").unwrap(),
             lease_token: LeaseToken::new("lease-1").unwrap(),
             lease_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000),
-            attempt_count: 1,
+            handoff_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(3_000_000_000),
+            previous_attempts: 0,
         }
     }
 
     #[test]
     fn handler_is_object_safe_and_returns_an_attempt_result() {
         let handler: &dyn JobHandler = &SuccessfulHandler;
-        let job = claimed_job();
-        let mut future = handler.execute(&job);
+        let attempt = StartedAttempt::from_committed_start(claimed_job()).unwrap();
+        let mut future = handler.execute(&attempt);
         let mut context = Context::from_waker(Waker::noop());
 
         assert_eq!(
