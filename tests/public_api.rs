@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime};
 use wdrr_scheduler::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
     ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
-    ExecutionTimingError, HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload,
-    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
-    OutboxPublisher, PartitionKey, ProviderId, ProviderLimits, PublishError, PublishFuture,
-    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateLimit,
-    UserRateScope, WdrConfig, Weight, WorkerId,
+    ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError,
+    JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
+    OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, ProviderId, ProviderLimits,
+    PublishError, PublishFuture, RetryPolicy, SchedulerConfig, SchedulerFence, TenantId,
+    TransitionVersion, UserRateLimit, UserRateScope, WdrConfig, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -203,4 +203,39 @@ fn application_can_configure_user_rate_independently_of_provider_rate() {
     assert_eq!(user_limit.start_interval(), Duration::from_micros(2));
     assert_eq!(provider.start_interval(), Duration::from_millis(10));
     assert_eq!(key_a, key_b);
+}
+
+#[test]
+fn application_can_validate_bounded_handoff_without_a_worker() {
+    let provider = ProviderLimits::new(Duration::from_millis(10), 2).unwrap();
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(5),
+        Duration::from_millis(10),
+        Duration::from_millis(20),
+    )
+    .unwrap();
+    let handoff = HandoffLimits::new(
+        2,
+        Duration::from_millis(4),
+        Duration::from_millis(1),
+        provider,
+        timing,
+    )
+    .unwrap();
+    assert_eq!(handoff.max_unstarted(), provider.max_in_flight());
+    assert_eq!(handoff.handoff_timeout(), Duration::from_millis(4));
+    assert_eq!(handoff.safety_margin(), Duration::from_millis(1));
+    assert_eq!(
+        HandoffLimits::new(
+            3,
+            Duration::from_millis(4),
+            Duration::from_millis(1),
+            provider,
+            timing,
+        ),
+        Err(HandoffLimitsError::AboveProviderCapacity {
+            max_unstarted: 3,
+            max_in_flight: 2,
+        })
+    );
 }
