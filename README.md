@@ -5,12 +5,11 @@
 application can control both a user's maximum throughput and its relative
 priority under contention.
 
-Implementation is at the core-contract stage: typed IDs, WDRR bounds, user
-rate scopes, versioned job inputs, a fence value, a retry attempt budget, and
-application handler and outbox publisher interfaces, configurable
-new-outbox-event body-size validation, structural execution timing bounds, and
-an admission repository interface exist. Durable admission,
-claims, workers, and administration are still planned.
+Implementation is at the core-contract stage. Typed IDs, WDRR bounds, user
+rate scopes, versioned job inputs, fence and retry values, provider limits,
+execution timing bounds, outbox body-size validation, and application ports
+exist. Durable admission, claims, workers, and administration are still
+planned.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
@@ -29,10 +28,11 @@ application/tenant + provider
 
 On each provider opportunity, the scheduler visits an eligible queue, adds its
 configured quantum once per visit to its persisted deficit, and leases its FIFO
-head when that job's cost fits. It atomically reserves provider and user
-capacity. A queue may retain the cursor while it has spendable deficit and is
-eligible; otherwise the cursor advances. A user that is rate-limited,
-retry-waiting, paused, or empty does not block another eligible user.
+head when that job's cost fits. A claim reserves provider in-flight capacity;
+fenced attempt start authorizes provider and user rate slots. A queue may
+retain the cursor while it has spendable deficit and is eligible; otherwise
+the cursor advances. A user that is rate-limited, retry-waiting, paused, or
+empty does not block another eligible user.
 
 Weights express relative service share; user rate limits express an absolute
 ceiling. A higher weight never bypasses a user or provider rate limit.
@@ -40,7 +40,9 @@ Each provider separately configures a start-rate ceiling and a maximum number
 of concurrent leased attempts. Claim reserves concurrency; a fenced worker
 attempt start authorizes the provider and scoped-user rate slots. Starting a
 call does not release its concurrency permit; completion or safe lease recovery
-does. The unstarted-lease handoff remains a Milestone 0 design detail.
+does. The current crate validates the two provider values but does not enforce
+them; the unstarted-lease handoff remains a Milestone 0 design detail.
+
 Under enough eligible demand and provider capacity, the scheduler aims to fill
 smooth provider start slots; one blocked user's queue does not stop other
 eligible users. This concerns call starts, not constant completion throughput.

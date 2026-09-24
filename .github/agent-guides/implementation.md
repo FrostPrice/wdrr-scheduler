@@ -3,15 +3,14 @@
 ## Repository reality
 
 The current crate has typed IDs, WDRR configuration bounds, versioned job
-contracts, a coordinator-fence value, a retry attempt budget, and an async
-application handler and outbox publisher ports, and a configurable validator
-for new outbox event bodies, structural worker timing bounds, and an admission
-repository port, but no persistence, worker, API, or external dependencies.
+contracts, fence and retry values, structural provider and worker timing
+limits, outbox body-size validation, and admission, handler, and publisher
+ports. It has no persistence, worker, API, or external dependencies.
 `Cargo.toml` identifies the crate as `wdrr-scheduler`. The active design
-describes the target system beyond this foundation. Inspect the
-current tree before assuming a module, migration, binary, API, or test harness
-exists. Follow the [milestone plan](../../docs/0003-implementation-plan.md)
-for the requested delivery stage.
+describes the target system beyond this foundation. Inspect the current tree
+before assuming a module, migration, binary, API, or test harness exists.
+Follow the [milestone plan](../../docs/0003-implementation-plan.md) for the
+requested delivery stage.
 
 ## Public boundaries
 
@@ -47,6 +46,9 @@ outside PostgreSQL transactions.
   cases. Avoid building optional partitioned mode during strict-mode work.
 - Add configuration with validation and documented scope. Weight, cost, rate,
   quotas, lease lifetime, retry policy, and retention need bounded values.
+  `ProviderLimits` validates independent positive start intervals and leased
+  capacity; it does not enforce them. Keep provider policy per partition and
+  choose operational ranges in Milestone 0 before persistence.
 - Keep control-plane state inspectable: partition, user queue, job, and
   outbox transitions should have stable IDs and structured outcomes.
 - Separate administrative inspection from mutations. Mutations require a
