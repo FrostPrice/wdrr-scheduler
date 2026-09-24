@@ -1,0 +1,29 @@
+name: Rust
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install stable Rust tools
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Format
+        run: cargo +stable fmt --all -- --check
+      - name: Check
+        run: cargo +stable check --all-targets
+      - name: Test
+        run: cargo +stable test --all-targets
+      - name: Clippy
+        run: cargo +stable clippy --all-targets -- -D warnings

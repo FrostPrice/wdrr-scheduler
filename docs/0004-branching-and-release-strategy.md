@@ -47,9 +47,10 @@ Before merging, resolve the collision by assigning the later document the
 next unused ID and updating links and the documentation index. Never renumber
 a document already merged to `main`.
 
-Repository branch protection, CI checks, deployment environments, and release
-automation are implementation tasks. This record describes the intended
-workflow; it does not claim those controls are configured today.
+Rust CI checks are configured for pull requests into `main` and pushes to
+`main`. Branch protection, deployment environments, and release automation
+remain separate implementation tasks; this record does not claim those
+controls are configured.
 
 See the [AI branching guide](../.github/agent-guides/branching.md) for the
 working procedure and the [milestone plan](0003-implementation-plan.md) for
