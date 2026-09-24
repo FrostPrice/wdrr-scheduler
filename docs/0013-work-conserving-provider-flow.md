@@ -6,6 +6,9 @@ targets and deployment limits remain open. Superseded by: none.
 The later [rate/concurrency decision](0014-provider-rate-and-concurrency.md)
 clarifies that provider/user start-rate slots are charged at fenced attempt
 start, not at candidate claim.
+The [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md)
+clarifies that strict WDRR orders committed claims, while stalled or declined
+handoffs may change actual provider call-start order.
 
 ## Context
 
@@ -21,7 +24,8 @@ must not stop another user's FIFO.
 
 - The measured flow is **provider call starts**, not enqueue rate or provider
   completions. One strict partition reserves smooth start slots from
-  PostgreSQL server time; claims never start early or create a catch-up burst.
+  PostgreSQL server time; attempt-start authorizations never occur early or
+  create a catch-up burst.
   When enough independent, ready users and provider concurrency are available,
   the coordinator should fill successive configured start slots. Exact slot
   utilization and acceptable gaps are Milestone 0 performance targets, not a
