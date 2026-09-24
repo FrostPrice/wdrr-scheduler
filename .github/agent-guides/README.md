@@ -12,7 +12,7 @@ project is still a scaffold.
 | [Workspace evolution](workspace.md) | When and how to split the current crate into maintainable Cargo workspace members |
 | [Correctness](correctness.md) | WDRR, database transactions, replicas, leases, rate, lifecycle, cache, and outbox review |
 | [Verification](verification.md) | Choosing and running checks that prove behavior and documentation changes |
-| [Branching and releases](branching.md) | PR branches, milestone integration, document ID collisions, release tags, and temporary release branches |
+| [Branching and releases](branching.md) | Feature-level PR branches, small commits, milestone integration, document ID collisions, and releases |
 
 The [ordered documentation index](../../docs/README.md) identifies the active
 technical design, architecture decisions, milestone plan, and archived

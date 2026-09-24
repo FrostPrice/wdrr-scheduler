@@ -13,7 +13,11 @@ the repository and hosting settings when those facts matter.
    integration point on `main`. If local `main` may be stale, check its
    relationship to the remote before choosing a base. Do not discard local
    commits or unrelated edits to obtain a clean base.
-3. Name the branch for one reviewable outcome, for example:
+3. Define one cohesive feature or implementation outcome for the branch. It
+   may require several related code, migration, test, and documentation
+   changes. Do not create a new branch for every value type, file, or commit;
+   also do not collect unrelated features merely because they share a
+   milestone. Name the branch for that outcome, for example:
 
    ```text
    docs/0005-wdrr-eligibility
@@ -27,10 +31,12 @@ the repository and hosting settings when those facts matter.
 
 ## Completing a change
 
-- Make small, coherent commits rather than collecting an entire milestone in
-  one commit. Each commit should have one reviewable purpose, contain the
-  tests and documentation needed for that purpose, and leave the branch in a
-  buildable state. Split independent changes even when they share a PR.
+- A branch can contain multiple small, coherent commits that build toward its
+  feature. Each commit should have one reviewable purpose, contain the tests
+  and documentation needed for that purpose, and leave the branch in a
+  buildable state. Keep commit size distinct from branch scope: do not stop a
+  feature branch merely to keep its PR as small as one commit. Split unrelated
+  outcomes into separate branches even when they share a milestone.
 - Use Conventional Commit subjects: `type(scope): imperative summary`, with
   a narrow, lowercase scope and a concise summary. For example,
   `feat(core): add typed queue identifiers`,
@@ -43,9 +49,12 @@ the repository and hosting settings when those facts matter.
   that cannot run. Do not rewrite commits already shared remotely without
   explicit authorization and coordination. Never push or force-push unless
   the user has authorized it.
-- Keep the PR focused on one behavior or closely related set of changes.
-  Include the milestone, design document ID, affected invariants, and
-  verification evidence in its description. State which exit criteria remain.
+- Keep the PR focused on the branch's cohesive feature or implementation.
+  Before calling it ready for review, check that its in-scope behavior, tests,
+  documentation, and acceptance criteria are complete. Include the milestone,
+  design document ID, affected invariants, and verification evidence in its
+  description. State any remaining milestone or explicitly deferred criteria;
+  do not present a contract-only slice as an implemented runtime capability.
 - Run the relevant checks from the [verification guide](verification.md).
   Add database or failure tests when the change affects durable scheduling.
 - The Rust workflow is configured to check pull requests into `main` and

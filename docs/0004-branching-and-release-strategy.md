@@ -14,12 +14,14 @@ and decision history separately from Git branches.
 
 - `main` is the integration branch. Keep it passing the checks appropriate to
   the implementation stage and suitable for the next controlled deployment.
-- Use short-lived branches for reviewable tasks, branched from `main` and
-  merged through pull requests. A milestone is tracked in the plan and PRs;
-  it does not get a long-lived branch.
-- Keep commits smaller than a milestone: one coherent, buildable change per
-  commit, with a Conventional Commit subject. Split independent work even
-  within one pull request; review the staged diff and relevant checks before
+- Use short-lived branches for cohesive features or implementation outcomes,
+  branched from `main` and merged through pull requests. A feature branch may
+  include several related changes; it need not stop after a single small
+  contract, file, or commit. A milestone is tracked in the plan and PRs; it
+  does not get a long-lived branch collecting unrelated features.
+- Keep commits small and buildable within that branch: one coherent change per
+  commit, with a Conventional Commit subject. Split unrelated outcomes into
+  separate branches; review each staged diff and relevant checks before
   committing.
 - Do not maintain a permanent `develop` branch at this stage. Do not create a
   permanent `release` branch solely to represent the next milestone.
@@ -37,10 +39,11 @@ and decision history separately from Git branches.
 
 ## Consequences
 
-Small PRs expose WDRR, transaction, and failure-handling changes to review
-before they accumulate. `main` remains the shared integration point and
-release tags identify exact artifacts. A release branch adds coordination only
-when there are two versions that genuinely need separate work.
+Focused feature PRs expose WDRR, transaction, and failure-handling changes to
+review as a coherent implementation rather than an arbitrary series of tiny
+branches. Small commits keep the work inspectable throughout. `main` remains
+the shared integration point and release tags identify exact artifacts. A
+release branch adds coordination only when two versions need separate work.
 
 Parallel documentation branches may choose the same next document number.
 Before merging, resolve the collision by assigning the later document the
