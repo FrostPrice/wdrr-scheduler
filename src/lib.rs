@@ -10,6 +10,7 @@ mod fence;
 mod handler;
 mod identifiers;
 mod outbox;
+mod provider;
 mod retry;
 mod timing;
 
@@ -29,5 +30,6 @@ pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
 };
+pub use provider::ProviderLimits;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};
