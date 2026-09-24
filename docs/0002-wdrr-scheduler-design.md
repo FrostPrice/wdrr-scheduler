@@ -6,10 +6,10 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 
 This is the active technical design for `wdrr-scheduler`. The repository now
 contains typed core contracts, structural configuration validation including
-independent provider limits, and application handler and outbox publisher
-interfaces, but no queue persistence, claim transaction, worker, or management
-API. Product limits, service levels, WDRR edge cases, and the initial workload
-profile are to be finalized in
+independent provider and scoped-user rate limits, and application handler and
+outbox publisher interfaces, but no queue persistence, claim transaction,
+worker, or management API. Product limits, service levels, WDRR edge cases,
+and the initial workload profile are to be finalized in
 [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
@@ -112,12 +112,17 @@ The user rate key is configured separately from the fairness partition:
 | `tenant_global` | Namespace, tenant, effective user |
 | `namespace_global` | Namespace, effective user |
 
+The [user-rate value contract](0016-user-rate-limit-value-contract.md)
+validates a positive start interval with the same conservative precision as
+the provider interval; the selected scope determines which durable rate key
+will share that value. No current code persists or enforces these ceilings.
+
 The effective user is resolved by the application before admission, and the
 resolved identity is persisted on the job. Resolution failures reject or retry
 admission; they must not silently change the user's fairness share. Policy
-changes apply to future claims, including already admitted work unless the
-specific policy says otherwise. Disabling admission alone does not erase or
-cancel already accepted jobs.
+changes apply to future scheduling decisions and attempt-start authorizations,
+including already admitted work unless the specific policy says otherwise.
+Disabling admission alone does not erase or cancel already accepted jobs.
 
 ## Durable state and indexes
 

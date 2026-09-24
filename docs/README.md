@@ -23,6 +23,7 @@ unused number when created. Numbers are never reused or changed.
 | 0013 | [Work-conserving provider flow](0013-work-conserving-provider-flow.md) | Accepted | Isolation of blocked users, smooth provider starts, bounded preparation |
 | 0014 | [Provider start rate and concurrency](0014-provider-rate-and-concurrency.md) | Accepted policy; handoff open | Independent provider ceilings and attempt-start rate authorization |
 | 0015 | [Provider limits value contract](0015-provider-limits-value-contract.md) | Accepted | Positive independent limits with conservative interval normalization |
+| 0016 | [User start-rate value contract](0016-user-rate-limit-value-contract.md) | Accepted | Scoped user-rate value with shared interval normalization |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -30,11 +31,11 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0016-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0017-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
-   replaces a design or roadmap. Mark the older document `Superseded by: 0016`
+   replaces a design or roadmap. Mark the older document `Superseded by: 0017`
    and link to the replacement; keep its original filename and number.
 3. For a small clarification or typo, edit the existing document in place.
    For a change to a decision, guarantee, or major design, create a new numbered
@@ -43,5 +44,5 @@ provides the short project overview.
 4. Use synthetic examples. Do not publish customer identities, internal service
    names, credentials, real workload figures, or private deployment details.
 
-`0016` is an example of the next available number at the time of this index;
+`0017` is an example of the next available number at the time of this index;
 always inspect the directory before assigning it.

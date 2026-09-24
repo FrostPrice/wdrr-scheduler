@@ -32,5 +32,6 @@ pub use outbox::{
     TransitionVersion, TransitionVersionError,
 };
 pub use provider::ProviderLimits;
+pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};

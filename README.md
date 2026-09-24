@@ -7,9 +7,9 @@ priority under contention.
 
 Implementation is at the core-contract stage. Typed IDs, WDRR bounds, user
 rate scopes, versioned job inputs, fence and retry values, provider limits,
-execution timing bounds, outbox body-size validation, and application ports
-exist. Durable admission, claims, workers, and administration are still
-planned.
+user-rate limits, execution timing bounds, outbox body-size validation, and
+application ports exist. Durable admission, claims, workers, and administration
+are still planned.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
@@ -42,6 +42,9 @@ attempt start authorizes the provider and scoped-user rate slots. Starting a
 call does not release its concurrency permit; completion or safe lease recovery
 does. The current crate validates the two provider values but does not enforce
 them; the unstarted-lease handoff remains a Milestone 0 design detail.
+
+The user start-rate value is also validated independently of its configured
+cross-provider scope, but no rate-state persistence or authorization exists yet.
 
 Under enough eligible demand and provider capacity, the scheduler aims to fill
 smooth provider start slots; one blocked user's queue does not stop other
