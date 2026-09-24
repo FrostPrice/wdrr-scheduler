@@ -20,7 +20,9 @@ as the stable public facade. Do not expose internal module paths or persistence
 types merely to make one implementation convenient. When a public type or port
 changes, exercise it from `tests/` through `wdrr_scheduler` imports, as an
 application adapter would. Avoid reorganizing modules without a concrete
-responsibility or dependency problem.
+responsibility or dependency problem. For a possible multi-crate layout, use
+the [workspace evolution guide](workspace.md); it does not authorize a
+preemptive split of the current scaffold.
 
 Keep the scheduler core independent of application domain types and any
 particular message transport. Model a provider, namespace, tenant, effective

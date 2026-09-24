@@ -19,6 +19,13 @@ checks that the value types and application ports compose through that facade;
 it does not validate durable scheduling behavior. A CI workflow is configured
 for Rust contract checks, but has no PostgreSQL integration or load test yet.
 
+The repository is currently one crate. It may become a Cargo workspace when
+durable persistence, runtime, or optional adapter boundaries warrant separate
+dependencies and tests; that packaging change must preserve the generic core
+and must not alter the scheduler's fairness or authority guarantees. The
+[workspace evolution guide](../.github/agent-guides/workspace.md) gives
+future agents criteria for proposing such a split.
+
 The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload
 references, and handlers. They retain ownership of their business state.
