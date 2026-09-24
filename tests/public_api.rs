@@ -7,12 +7,13 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime};
 
 use wdrr_scheduler::{
-    ApplicationReferenceId, ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType,
-    ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, JobCost, JobHandler,
-    JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError,
-    OutboxLimits, OutboxPublisher, PartitionKey, ProviderId, PublishError, PublishFuture,
-    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope,
-    WdrConfig, Weight, WorkerId,
+    AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
+    ClaimedJob, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
+    ExecutionTimingError, HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload,
+    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
+    OutboxPublisher, PartitionKey, ProviderId, PublishError, PublishFuture, RetryPolicy,
+    SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope, WdrConfig, Weight,
+    WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -49,6 +50,20 @@ fn job() -> NewJob {
 
 struct SampleHandler;
 
+struct SampleAdmissionRepository;
+
+impl AdmissionRepository for SampleAdmissionRepository {
+    fn admit<'a>(&'a self, job: &'a NewJob) -> AdmissionFuture<'a> {
+        Box::pin(async move {
+            if job.id.as_str() == "job-1" {
+                Ok(AdmissionOutcome::AlreadyPresent)
+            } else {
+                Err(AdmissionError::ConflictingJobId)
+            }
+        })
+    }
+}
+
 impl JobHandler for SampleHandler {
     fn execute<'a>(&'a self, claim: &'a ClaimedJob) -> HandlerFuture<'a> {
         Box::pin(async move {
@@ -84,6 +99,11 @@ fn application_can_validate_job_and_use_both_async_ports() {
     .unwrap();
     let new_job = job();
     assert_eq!(config.validate_job(&new_job), Ok(()));
+    let admission: &dyn AdmissionRepository = &SampleAdmissionRepository;
+    assert_eq!(
+        poll_ready(admission.admit(&new_job)),
+        Ok(AdmissionOutcome::AlreadyPresent)
+    );
 
     let claim = ClaimedJob {
         job: new_job,
