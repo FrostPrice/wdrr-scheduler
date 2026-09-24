@@ -6,10 +6,10 @@ Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
 scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
-execution timing bounds, a provider-limits value contract, an admission
-repository port, and a consumer-facing public API test. Other repository and
-clock interfaces, tracing, and PostgreSQL test infrastructure remain open. A
-Rust CI workflow is configured for the current contract checks on pull
+execution timing bounds, provider and scoped-user rate-limit value contracts,
+an admission repository port, and a consumer-facing public API test. Other
+repository and clock interfaces, tracing, and PostgreSQL test infrastructure
+remain open. Rust CI is configured for the current contract checks on pull
 requests and `main`.
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)
@@ -85,6 +85,8 @@ out-of-scope list. Do not start implementation with ambiguous WDRR behavior.
   `SchedulerConfig` contracts.
 - Define positive, independent provider start-interval and maximum in-flight
   values without choosing deployment defaults.
+- Define a positive scoped-user start interval with the same precision as the
+  provider interval, independent of the user-rate key scope.
 - Define compact versioned payloads or opaque payload references, with size and
   sensitive-data limits.
 - Define repository, worker-handler, clock, and outbox traits.

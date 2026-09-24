@@ -12,8 +12,8 @@ use wdrr_scheduler::{
     ExecutionTimingError, HandlerFuture, HandlerOutcome, JobCost, JobHandler, JobId, JobPayload,
     LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
     OutboxPublisher, PartitionKey, ProviderId, ProviderLimits, PublishError, PublishFuture,
-    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateScope,
-    WdrConfig, Weight, WorkerId,
+    RetryPolicy, SchedulerConfig, SchedulerFence, TenantId, TransitionVersion, UserRateLimit,
+    UserRateScope, WdrConfig, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -190,4 +190,17 @@ fn application_can_configure_independent_provider_ceilings() {
     let limits = ProviderLimits::new(Duration::from_nanos(1_001), 3).unwrap();
     assert_eq!(limits.start_interval(), Duration::from_micros(2));
     assert_eq!(limits.max_in_flight(), 3);
+}
+
+#[test]
+fn application_can_configure_user_rate_independently_of_provider_rate() {
+    let provider = ProviderLimits::new(Duration::from_millis(10), 2).unwrap();
+    let user_limit = UserRateLimit::new(Duration::from_nanos(1_001)).unwrap();
+    let user = EffectiveUserId::new("user-1").unwrap();
+    let key_a = UserRateScope::TenantGlobal.key(&partition("provider-a"), &user);
+    let key_b = UserRateScope::TenantGlobal.key(&partition("provider-b"), &user);
+
+    assert_eq!(user_limit.start_interval(), Duration::from_micros(2));
+    assert_eq!(provider.start_interval(), Duration::from_millis(10));
+    assert_eq!(key_a, key_b);
 }

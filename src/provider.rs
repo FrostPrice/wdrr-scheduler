@@ -1,7 +1,8 @@
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use crate::ConfigError;
+use crate::rate::StartInterval;
 
 /// Structural limits for one provider partition, without deployment defaults.
 ///
@@ -10,7 +11,7 @@ use crate::ConfigError;
 /// Neither value performs scheduling or reserves capacity by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProviderLimits {
-    start_interval_micros: NonZeroU64,
+    start_interval: StartInterval,
     max_in_flight: NonZeroU32,
 }
 
@@ -21,29 +22,18 @@ impl ProviderLimits {
     /// normalized values; it must not derive a shorter interval from the
     /// original `Duration`.
     pub fn new(start_interval: Duration, max_in_flight: u32) -> Result<Self, ConfigError> {
-        if start_interval.is_zero() {
-            return Err(ConfigError::Zero("provider start interval"));
-        }
+        let start_interval = StartInterval::new(start_interval, "provider start interval")?;
         let max_in_flight =
             NonZeroU32::new(max_in_flight).ok_or(ConfigError::Zero("provider max in flight"))?;
 
-        let micros = start_interval.as_micros()
-            + u128::from(!start_interval.subsec_nanos().is_multiple_of(1_000));
-        if micros > i64::MAX as u128 {
-            return Err(ConfigError::ExceedsDatabaseInteger(
-                "provider start interval",
-            ));
-        }
-
         Ok(Self {
-            start_interval_micros: NonZeroU64::new(micros as u64)
-                .expect("positive duration rounds to at least one microsecond"),
+            start_interval,
             max_in_flight,
         })
     }
 
     pub fn start_interval(self) -> Duration {
-        Duration::from_micros(self.start_interval_micros.get())
+        self.start_interval.as_duration()
     }
 
     pub fn max_in_flight(self) -> u32 {

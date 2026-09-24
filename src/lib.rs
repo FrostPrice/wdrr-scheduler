@@ -11,6 +11,7 @@ mod handler;
 mod identifiers;
 mod outbox;
 mod provider;
+mod rate;
 mod retry;
 mod timing;
 
@@ -31,5 +32,6 @@ pub use outbox::{
     TransitionVersion, TransitionVersionError,
 };
 pub use provider::ProviderLimits;
+pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};
