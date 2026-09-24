@@ -6,11 +6,11 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 
 This is the active technical design for `wdrr-scheduler`. The repository now
 contains typed core contracts, structural configuration validation including
-independent provider and scoped-user rate limits, and application handler and
-outbox publisher interfaces, but no queue persistence, claim transaction,
-worker, or management API. Product limits, service levels, WDRR edge cases,
-and the initial workload profile are to be finalized in
-[Milestone 0](0003-implementation-plan.md). The
+independent provider and scoped-user rate limits and bounded handoff timing,
+and application handler and outbox publisher interfaces, but no queue
+persistence, claim transaction, worker, or management API. Product limits,
+service levels, WDRR edge cases, and the initial workload profile are to be
+finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
@@ -252,7 +252,9 @@ for unstarted leases follows the accepted
 [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md): a ready
 worker, a cap on unstarted claims, a short nonrenewable handoff deadline, and
 fenced decline/refund if attempt start cannot proceed. Milestone 0 still must
-choose and validate operational ranges before implementation.
+choose and validate operational ranges before implementation. The
+[handoff limits value contract](0018-handoff-limits-value-contract.md) checks
+the cap and initial lease budget only; it does not enforce a runtime deadline.
 
 All paths that update multiple entities follow one documented lock order:
 global capacity when needed, partition, scoped user-rate row when needed,

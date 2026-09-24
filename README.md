@@ -7,9 +7,9 @@ priority under contention.
 
 Implementation is at the core-contract stage. Typed IDs, WDRR bounds, user
 rate scopes, versioned job inputs, fence and retry values, provider limits,
-user-rate limits, execution timing bounds, outbox body-size validation, and
-application ports exist. Durable admission, claims, workers, and administration
-are still planned.
+user-rate limits, execution and handoff timing bounds, outbox body-size
+validation, and application ports exist. Durable admission, claims, workers,
+and administration are still planned.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
@@ -48,7 +48,9 @@ does. The current crate validates the two provider values but does not enforce
 them. The accepted [bounded handoff policy](docs/0017-unstarted-lease-handoff-proposal.md)
 caps short-lived unstarted claims and releases an unstarted claim if its start
 authorization can no longer proceed. Operational values are still to be set
-and the handoff is not implemented.
+and the handoff is not implemented. The
+[handoff limits value](docs/0018-handoff-limits-value-contract.md) only
+validates structural capacity and lease-budget relationships.
 
 The user start-rate value is also validated independently of its configured
 cross-provider scope, but no rate-state persistence or authorization exists yet.
