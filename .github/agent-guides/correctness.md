@@ -19,8 +19,10 @@ Milestone 0 and record the decision before coding around it.
   job leases remain valid after coordinator takeover and are fenced by their
   own tokens.
 - There is at most one leased head in a user/provider FIFO in strict mode.
-  Retry or a queue hold blocks only that FIFO. Provider partitions make
-  progress independently.
+  Retry or a queue hold blocks only that FIFO. Continue promptly past an
+  ineligible user while another is ready; a bounded scan cannot report idle
+  merely because its budget ended. Provider partitions make progress
+  independently. See the accepted [flow policy](../../docs/0013-work-conserving-provider-flow.md).
 
 ## Transaction boundaries
 

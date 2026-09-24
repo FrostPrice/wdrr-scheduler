@@ -36,6 +36,9 @@ retry-waiting, paused, or empty does not block another eligible user.
 
 Weights express relative service share; user rate limits express an absolute
 ceiling. A higher weight never bypasses a user or provider rate limit.
+Under enough eligible demand and provider capacity, the scheduler aims to fill
+smooth provider start slots; one blocked user's queue does not stop other
+eligible users. This concerns call starts, not constant completion throughput.
 
 ## Architecture
 
