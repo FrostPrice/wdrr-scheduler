@@ -6,8 +6,9 @@ Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
 scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
-execution timing bounds, and a consumer-facing public API test. Repository and
-clock interfaces, tracing, and PostgreSQL test infrastructure remain open.
+execution timing bounds, an admission repository port, and a consumer-facing
+public API test. Other repository and clock interfaces, tracing, and PostgreSQL
+test infrastructure remain open.
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open.
 
