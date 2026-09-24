@@ -144,6 +144,11 @@ FIFO sequence, inserts the job, increments exact pending counters, and updates
 the head if the queue was empty. A new active queue joins the ring at its tail
 with bounded initial deficit. Commit precedes any optional wake-up hint.
 
+The [admission repository boundary](0011-admission-repository-boundary.md)
+distinguishes a newly accepted job, an identical retained retry, and a
+conflicting reuse of a job ID. A connection failure near commit may leave the
+result uncertain; the application retries with the same ID to resolve it.
+
 Application state and scheduler state may live in different databases. Their
 acceptance cannot be made one local transaction; integration must use a stable
 job ID and an application-side retry/outbox so a failure between domain

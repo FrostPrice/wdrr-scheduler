@@ -8,8 +8,8 @@ priority under contention.
 Implementation is at the core-contract stage: typed IDs, WDRR bounds, user
 rate scopes, versioned job inputs, a fence value, a retry attempt budget, and
 application handler and outbox publisher interfaces, configurable
-new-outbox-event body-size validation, and structural execution timing bounds
-exist. Durable admission,
+new-outbox-event body-size validation, structural execution timing bounds, and
+an admission repository interface exist. Durable admission,
 claims, workers, and administration are still planned.
 
 The scheduler is designed for containerized applications with multiple
