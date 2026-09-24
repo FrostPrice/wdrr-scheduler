@@ -48,6 +48,9 @@ the repository and hosting settings when those facts matter.
   verification evidence in its description. State which exit criteria remain.
 - Run the relevant checks from the [verification guide](verification.md).
   Add database or failure tests when the change affects durable scheduling.
+- The Rust workflow is configured to check pull requests into `main` and
+  pushes to `main`. Review its result before merge; do not assume branch
+  protection requires it until repository settings have been verified.
 - Merge reviewed, passing work into `main`. Keep unfinished code safe and
   disabled by default when it is merged before a milestone is complete.
 - For a numbered document, check the IDs already on `main` before merge.

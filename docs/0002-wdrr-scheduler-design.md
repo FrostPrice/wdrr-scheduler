@@ -16,7 +16,8 @@ boundaries; the milestone plan tracks delivery.
 The current crate reexports its public contracts from `src/lib.rs` while
 keeping implementation modules private. A consumer-facing integration test
 checks that the value types and application ports compose through that facade;
-it does not validate durable scheduling behavior.
+it does not validate durable scheduling behavior. A CI workflow is configured
+for Rust contract checks, but has no PostgreSQL integration or load test yet.
 
 The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload

@@ -6,19 +6,23 @@ scheduler is implemented because the scaffold's current unit test passes.
 ## Current Rust scaffold
 
 The repository currently has core value-contract tests and a public API
-integration test, but no PostgreSQL integration harness. For Rust changes,
-use the available toolchain to run:
+integration test, but no PostgreSQL integration harness. The
+[`Rust` workflow](../workflows/rust.yml) is configured to run format, check,
+test, and Clippy on pull requests targeting `main` and pushes to `main`; it
+does not exercise database concurrency or production throughput. For Rust
+changes, use the available toolchain to run:
 
 ```sh
 cargo fmt --all -- --check
 cargo check --all-targets
 cargo test --all-targets
+cargo clippy --all-targets -- -D warnings
 ```
 
 If using the repository's `devenv` environment, prefix each command with
-`devenv shell --`. Report commands that could not run and why. Run Clippy when
-the required dependencies and toolchain are present; the devenv Git hook
-denies warnings.
+`devenv shell --`. Report commands that could not run and why. If Clippy is
+not installed locally, report that gap rather than treating a successful
+format/check/test run as full CI parity.
 
 ## Evidence as milestones land
 

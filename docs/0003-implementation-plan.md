@@ -8,7 +8,8 @@ attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
 execution timing bounds, an admission repository port, and a consumer-facing
 public API test. Other repository and clock interfaces, tracing, and PostgreSQL
-test infrastructure remain open.
+test infrastructure remain open. A Rust CI workflow is configured for the
+current contract checks on pull requests and `main`.
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open.
 
