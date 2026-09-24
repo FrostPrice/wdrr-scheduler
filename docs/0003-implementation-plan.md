@@ -11,7 +11,8 @@ public API test. Other repository and clock interfaces, tracing, and PostgreSQL
 test infrastructure remain open. A Rust CI workflow is configured for the
 current contract checks on pull requests and `main`.
 Retry timing and other Milestone 0 policy and service-level decisions are
-still open.
+still open. A [strict WDRR eligibility proposal](0012-strict-wdrr-eligibility-proposal.md)
+is awaiting review; its semantics are not yet accepted or implemented.
 
 ## Outcome
 
