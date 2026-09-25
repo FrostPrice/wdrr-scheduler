@@ -10,8 +10,8 @@ independent provider and scoped-user rate limits and bounded handoff timing,
 and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
 pure queue-local WDRR credit decisions, a reference ring test, and a
-PostgreSQL schema and admission transaction. It has no claim transaction,
-worker, or management API. Product
+PostgreSQL schema, admission transaction, and read-only inspection queries.
+It has no claim transaction, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -196,7 +196,7 @@ acceptance and scheduler admission can be repaired.
 The first adapter implements this admission path against explicitly
 provisioned capacity and partition rows. It checks active mode, cost, inline
 payload size, deadline, and global/partition/user pending quotas. User-policy
-checks, configuration mutation, inspection, and lifecycle transitions remain
+checks, configuration mutation, and lifecycle transitions remain
 Milestone 2 or later work.
 
 ## WDRR claim policy
@@ -390,6 +390,12 @@ and reconciliation status. Mutations are audited: pause, drain, rate/weight
 change, scoped cancellation/quarantine, and scoped repair. Metrics use provider
 and result labels; arbitrary user IDs stay in authenticated queries and
 bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
+
+The current [inspection slice](0022-read-only-inspection.md) provides bounded
+PostgreSQL partition pages and direct queue-head reads through a read-only
+port. It reports stored state and flags a missing or terminal head as
+inconsistent. Authentication, broader eligibility diagnostics, and mutations
+remain planned.
 
 ## Capacity and validation
 

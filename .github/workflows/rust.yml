@@ -31,5 +31,7 @@ jobs:
         run: cargo +stable test --test schema_postgres -- --ignored
       - name: PostgreSQL admission test
         run: cargo +stable test --test admission_postgres -- --ignored
+      - name: PostgreSQL inspection test
+        run: cargo +stable test --test inspection_postgres -- --ignored
       - name: Clippy
         run: cargo +stable clippy --all-targets -- -D warnings

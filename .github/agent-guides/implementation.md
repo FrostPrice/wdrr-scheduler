@@ -9,10 +9,12 @@ handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
 the initial lease budget but does not enforce a lease. `WdrCredit` implements
 pure queue-local credit transitions with reference tests, not a durable claim
 path. A PostgreSQL adapter now applies the first versioned schema and
-implements idempotent admission. It requires explicitly provisioned capacity
-and partition policy rows. No claim, worker, or management API exists.
+implements idempotent admission and read-only partition and user-queue
+inspection. Admission requires explicitly provisioned capacity and partition
+policy rows. No claim, worker, or management API exists.
 `Cargo.toml` identifies the crate as `wdrr-scheduler`. A container-backed
-PostgreSQL fixture and admission integration test exist under `tests/`.
+PostgreSQL fixture, admission, and inspection integration tests exist under
+`tests/`.
 The active design describes the target system beyond this foundation.
 Inspect the current tree before assuming a binary or other repository path
 exists.

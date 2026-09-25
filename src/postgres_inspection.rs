@@ -1,0 +1,207 @@
+use std::time::SystemTime;
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, Row, postgres::PgRow};
+
+use crate::{
+    EffectiveUserId, HeadJobSummary, InspectionError, InspectionFuture, InspectionPage,
+    InspectionRepository, JobCost, JobId, NamespaceId, PartitionKey, PartitionMode,
+    PartitionSummary, ProviderId, SchedulerFence, StoredJobState, TenantId, UserQueueSummary,
+    UserRateScope, Weight,
+};
+
+const PARTITION_COLUMNS: &str = "namespace, tenant, provider, mode, user_rate_scope, \
+    pending_count, max_pending, max_user_pending, in_flight, max_in_flight, \
+    unstarted, max_unstarted, coordinator_fence, coordinator_expires_at";
+
+/// PostgreSQL-backed, read-only inspection. Queries never acquire row locks.
+#[derive(Clone)]
+pub struct PostgresInspectionRepository {
+    pool: PgPool,
+}
+
+impl PostgresInspectionRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+fn invalid(_: impl std::fmt::Debug) -> InspectionError {
+    InspectionError::InconsistentState
+}
+
+fn positive_u64(value: i64) -> Result<u64, InspectionError> {
+    u64::try_from(value).map_err(invalid)
+}
+
+fn positive_u32(value: i32) -> Result<u32, InspectionError> {
+    u32::try_from(value).map_err(invalid)
+}
+
+fn partition_key(row: &PgRow) -> Result<PartitionKey, InspectionError> {
+    Ok(PartitionKey::new(
+        NamespaceId::new(row.try_get::<String, _>("namespace").map_err(invalid)?)
+            .map_err(invalid)?,
+        TenantId::new(row.try_get::<String, _>("tenant").map_err(invalid)?).map_err(invalid)?,
+        ProviderId::new(row.try_get::<String, _>("provider").map_err(invalid)?).map_err(invalid)?,
+    ))
+}
+
+fn partition_summary(row: &PgRow) -> Result<PartitionSummary, InspectionError> {
+    let mode = match row.try_get::<&str, _>("mode").map_err(invalid)? {
+        "active" => PartitionMode::Active,
+        "paused" => PartitionMode::Paused,
+        "draining" => PartitionMode::Draining,
+        _ => return Err(InspectionError::InconsistentState),
+    };
+    let user_rate_scope = match row.try_get::<&str, _>("user_rate_scope").map_err(invalid)? {
+        "provider" => UserRateScope::ProviderOnly,
+        "tenant" => UserRateScope::TenantGlobal,
+        "namespace" => UserRateScope::NamespaceGlobal,
+        _ => return Err(InspectionError::InconsistentState),
+    };
+    let fence: i64 = row.try_get("coordinator_fence").map_err(invalid)?;
+    let coordinator_fence = if fence == 0 {
+        None
+    } else {
+        Some(SchedulerFence::try_from(fence).map_err(invalid)?)
+    };
+    let coordinator_expires_at = row
+        .try_get::<Option<DateTime<Utc>>, _>("coordinator_expires_at")
+        .map_err(invalid)?
+        .map(SystemTime::from);
+    Ok(PartitionSummary {
+        key: partition_key(row)?,
+        mode,
+        user_rate_scope,
+        pending_count: positive_u64(row.try_get("pending_count").map_err(invalid)?)?,
+        max_pending: positive_u64(row.try_get("max_pending").map_err(invalid)?)?,
+        max_user_pending: positive_u64(row.try_get("max_user_pending").map_err(invalid)?)?,
+        in_flight: positive_u32(row.try_get("in_flight").map_err(invalid)?)?,
+        max_in_flight: positive_u32(row.try_get("max_in_flight").map_err(invalid)?)?,
+        unstarted: positive_u32(row.try_get("unstarted").map_err(invalid)?)?,
+        max_unstarted: positive_u32(row.try_get("max_unstarted").map_err(invalid)?)?,
+        coordinator_fence,
+        coordinator_expires_at,
+    })
+}
+
+fn queue_summary(
+    row: &PgRow,
+    partition: &PartitionKey,
+    user: &EffectiveUserId,
+) -> Result<UserQueueSummary, InspectionError> {
+    let pending_count = positive_u64(row.try_get("pending_count").map_err(invalid)?)?;
+    let head_id: Option<String> = row.try_get("head_job_id").map_err(invalid)?;
+    let head = if let Some(id) = head_id {
+        let state = match row.try_get::<&str, _>("head_state").map_err(invalid)? {
+            "pending" => StoredJobState::Pending,
+            "leased" => StoredJobState::Leased,
+            "retry_wait" => StoredJobState::RetryWait,
+            _ => return Err(InspectionError::InconsistentState),
+        };
+        let ready_at: DateTime<Utc> = row.try_get("head_ready_at").map_err(invalid)?;
+        let expires_at: DateTime<Utc> = row.try_get("head_expires_at").map_err(invalid)?;
+        Some(HeadJobSummary {
+            id: JobId::new(id).map_err(invalid)?,
+            sequence: positive_u64(row.try_get("head_sequence").map_err(invalid)?)?,
+            cost: JobCost::new(positive_u32(row.try_get("head_cost").map_err(invalid)?)?)
+                .map_err(invalid)?,
+            state,
+            ready_at: ready_at.into(),
+            expires_at: expires_at.into(),
+        })
+    } else {
+        None
+    };
+    if (pending_count == 0) != head.is_none() {
+        return Err(InspectionError::InconsistentState);
+    }
+    Ok(UserQueueSummary {
+        partition: partition.clone(),
+        effective_user: user.clone(),
+        ring_position: positive_u64(row.try_get("ring_position").map_err(invalid)?)?,
+        weight: Weight::new(positive_u32(row.try_get("weight").map_err(invalid)?)?)
+            .map_err(invalid)?,
+        deficit: positive_u64(row.try_get("deficit").map_err(invalid)?)?,
+        visit_funded: row.try_get("visit_funded").map_err(invalid)?,
+        pending_count,
+        held: row.try_get("held").map_err(invalid)?,
+        head,
+    })
+}
+
+impl InspectionRepository for PostgresInspectionRepository {
+    fn partition<'a>(
+        &'a self,
+        key: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<PartitionSummary>> {
+        Box::pin(async move {
+            let sql = format!(
+                "SELECT {PARTITION_COLUMNS} FROM scheduler_partitions \
+                 WHERE namespace = $1 AND tenant = $2 AND provider = $3"
+            );
+            let row = sqlx::query(&sql)
+                .bind(key.namespace.as_str())
+                .bind(key.tenant.as_str())
+                .bind(key.provider.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| InspectionError::Unavailable)?;
+            row.map(|row| partition_summary(&row)).transpose()
+        })
+    }
+
+    fn partitions<'a>(
+        &'a self,
+        page: &'a InspectionPage,
+    ) -> InspectionFuture<'a, Vec<PartitionSummary>> {
+        Box::pin(async move {
+            let sql = format!(
+                "SELECT {PARTITION_COLUMNS} FROM scheduler_partitions \
+                 WHERE ($1::text IS NULL OR (namespace, tenant, provider) > ($1, $2, $3)) \
+                 ORDER BY namespace, tenant, provider LIMIT $4"
+            );
+            let rows = sqlx::query(&sql)
+                .bind(page.after.as_ref().map(|key| key.namespace.as_str()))
+                .bind(page.after.as_ref().map(|key| key.tenant.as_str()))
+                .bind(page.after.as_ref().map(|key| key.provider.as_str()))
+                .bind(i64::from(page.limit()))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|_| InspectionError::Unavailable)?;
+            rows.iter().map(partition_summary).collect()
+        })
+    }
+
+    fn user_queue<'a>(
+        &'a self,
+        partition: &'a PartitionKey,
+        user: &'a EffectiveUserId,
+    ) -> InspectionFuture<'a, Option<UserQueueSummary>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT q.ring_position, q.weight, q.deficit, q.visit_funded, \
+                 q.pending_count, q.held, j.job_id AS head_job_id, \
+                 j.user_sequence AS head_sequence, j.cost AS head_cost, \
+                 j.state AS head_state, j.ready_at AS head_ready_at, \
+                 j.expires_at AS head_expires_at \
+                 FROM scheduler_user_queues q LEFT JOIN scheduler_jobs j \
+                 ON j.namespace = q.namespace AND j.tenant = q.tenant \
+                 AND j.provider = q.provider AND j.effective_user = q.effective_user \
+                 AND j.user_sequence = q.head_sequence \
+                 WHERE q.namespace = $1 AND q.tenant = $2 AND q.provider = $3 \
+                 AND q.effective_user = $4",
+            )
+            .bind(partition.namespace.as_str())
+            .bind(partition.tenant.as_str())
+            .bind(partition.provider.as_str())
+            .bind(user.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| InspectionError::Unavailable)?;
+            row.map(|row| queue_summary(&row, partition, user))
+                .transpose()
+        })
+    }
+}
