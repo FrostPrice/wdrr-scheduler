@@ -12,8 +12,14 @@ separate started-attempt handler contract, and a consumer-facing public API
 test. A container-backed PostgreSQL integration-test fixture is available,
 with `WDRR_TEST_DATABASE_URL` support for a running test database. Other
 repository and clock interfaces and tracing remain open. Rust CI is
-configured for the current contract and database-fixture checks on pull
+configured for the current contract and PostgreSQL integration checks on pull
 requests and `main`.
+
+Milestone 2 now has a [versioned PostgreSQL schema and admission
+transaction](0021-postgres-admission-schema.md). It covers globally unique
+job IDs, immutable-input retries, FIFO allocation, and exact pending quotas.
+Policy provisioning, inspection, additional validation, representative query
+plans, and the rest of the durable lifecycle remain open.
 
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)

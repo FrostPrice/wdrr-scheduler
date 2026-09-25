@@ -1,0 +1,279 @@
+//! PostgreSQL admission adapter. Policy rows must be provisioned explicitly.
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+
+use crate::{
+    AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ErrorCode, JobPayload,
+    NewJob,
+};
+
+/// Applies the versioned scheduler schema to a dedicated PostgreSQL database.
+pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
+    sqlx::migrate!("./migrations").run(pool).await
+}
+
+/// Durable admission implementation. A missing capacity or partition policy
+/// rejects new work; neither is silently created with deployment defaults.
+#[derive(Clone)]
+pub struct PostgresAdmissionRepository {
+    pool: PgPool,
+}
+
+impl PostgresAdmissionRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+impl AdmissionRepository for PostgresAdmissionRepository {
+    fn admit<'a>(&'a self, job: &'a NewJob) -> AdmissionFuture<'a> {
+        Box::pin(async move { self.admit_inner(job).await })
+    }
+}
+
+fn code(value: &'static str) -> ErrorCode {
+    ErrorCode::new(value).expect("static error code is valid")
+}
+
+fn unavailable(_: sqlx::Error) -> AdmissionError {
+    AdmissionError::Unavailable {
+        code: code("postgres-unavailable"),
+    }
+}
+
+fn rejected(value: &'static str) -> AdmissionError {
+    AdmissionError::Rejected { code: code(value) }
+}
+
+fn database_timestamp(value: SystemTime) -> Option<DateTime<Utc>> {
+    let micros = i64::try_from(value.duration_since(UNIX_EPOCH).ok()?.as_micros()).ok()?;
+    DateTime::<Utc>::from_timestamp_micros(micros)
+}
+
+fn input_matches(row: &sqlx::postgres::PgRow, job: &NewJob) -> bool {
+    let (kind, version, bytes, reference) = match &job.payload {
+        JobPayload::Inline { version, bytes } => (
+            "inline",
+            i32::from(version.get()),
+            Some(bytes.as_slice()),
+            None,
+        ),
+        JobPayload::Reference { version, key } => (
+            "reference",
+            i32::from(version.get()),
+            None,
+            Some(key.as_str()),
+        ),
+    };
+    let stored_bytes: Option<Vec<u8>> = row.get("payload_bytes");
+    let stored_reference: Option<String> = row.get("payload_reference");
+    let stored_expiry: DateTime<Utc> = row.get("expires_at");
+    let requested_expiry = database_timestamp(job.expires_at);
+    row.get::<String, _>("namespace") == job.partition.namespace.as_str()
+        && row.get::<String, _>("tenant") == job.partition.tenant.as_str()
+        && row.get::<String, _>("provider") == job.partition.provider.as_str()
+        && row.get::<String, _>("effective_user") == job.effective_user.as_str()
+        && row.get::<Option<String>, _>("original_user").as_deref()
+            == job.original_user.as_ref().map(|id| id.as_str())
+        && row.get::<String, _>("application_reference") == job.application_reference.as_str()
+        && row.get::<i32, _>("cost") == job.cost.get() as i32
+        && row.get::<String, _>("payload_kind") == kind
+        && row.get::<i32, _>("payload_version") == version
+        && stored_bytes.as_deref() == bytes
+        && stored_reference.as_deref() == reference
+        && requested_expiry.is_some_and(|expiry| stored_expiry == expiry)
+}
+
+async fn existing(
+    tx: &mut Transaction<'_, Postgres>,
+    job: &NewJob,
+) -> Result<Option<bool>, AdmissionError> {
+    let row = sqlx::query(
+        "SELECT namespace, tenant, provider, effective_user, original_user, \
+         application_reference, cost, payload_kind, payload_version, payload_bytes, \
+         payload_reference, expires_at FROM scheduler_jobs WHERE job_id = $1",
+    )
+    .bind(job.id.as_str())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(row.map(|row| input_matches(&row, job)))
+}
+
+impl PostgresAdmissionRepository {
+    async fn admit_inner(&self, job: &NewJob) -> Result<AdmissionOutcome, AdmissionError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        if let Some(matches) = existing(&mut tx, job).await? {
+            return if matches {
+                Ok(AdmissionOutcome::AlreadyPresent)
+            } else {
+                Err(AdmissionError::ConflictingJobId)
+            };
+        }
+
+        // This singleton is the admission lock for globally unique job IDs and
+        // exact global pending capacity, including across different partitions.
+        let capacity = sqlx::query(
+            "SELECT pending_count, max_pending FROM scheduler_capacity \
+             WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| rejected("capacity-not-configured"))?;
+        if let Some(matches) = existing(&mut tx, job).await? {
+            return if matches {
+                Ok(AdmissionOutcome::AlreadyPresent)
+            } else {
+                Err(AdmissionError::ConflictingJobId)
+            };
+        }
+
+        let partition = sqlx::query(
+            "SELECT mode, max_job_cost, max_inline_payload_bytes, max_pending, \
+             max_user_pending, pending_count, default_weight FROM scheduler_partitions \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE",
+        )
+        .bind(job.partition.namespace.as_str())
+        .bind(job.partition.tenant.as_str())
+        .bind(job.partition.provider.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| rejected("partition-not-configured"))?;
+        if partition.get::<String, _>("mode") != "active" {
+            return Err(rejected("partition-not-active"));
+        }
+        if i64::from(job.cost.get()) > i64::from(partition.get::<i32, _>("max_job_cost")) {
+            return Err(rejected("cost-above-maximum"));
+        }
+        if let JobPayload::Inline { bytes, .. } = &job.payload
+            && bytes.len() as u64 > partition.get::<i64, _>("max_inline_payload_bytes") as u64
+        {
+            return Err(rejected("payload-too-large"));
+        }
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let expiry = database_timestamp(job.expires_at).ok_or_else(|| {
+            if job.expires_at < UNIX_EPOCH {
+                AdmissionError::Expired
+            } else {
+                rejected("deadline-out-of-range")
+            }
+        })?;
+        if expiry <= now {
+            return Err(AdmissionError::Expired);
+        }
+        if capacity.get::<i64, _>("pending_count") >= capacity.get::<i64, _>("max_pending")
+            || partition.get::<i64, _>("pending_count") >= partition.get::<i64, _>("max_pending")
+        {
+            return Err(AdmissionError::CapacityExceeded);
+        }
+
+        sqlx::query(
+            "INSERT INTO scheduler_user_queues \
+             (namespace, tenant, provider, effective_user, weight) VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (namespace, tenant, provider, effective_user) DO NOTHING",
+        )
+        .bind(job.partition.namespace.as_str())
+        .bind(job.partition.tenant.as_str())
+        .bind(job.partition.provider.as_str())
+        .bind(job.effective_user.as_str())
+        .bind(partition.get::<i32, _>("default_weight"))
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let queue = sqlx::query(
+            "SELECT next_sequence, pending_count, head_sequence FROM scheduler_user_queues \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+             FOR UPDATE",
+        )
+        .bind(job.partition.namespace.as_str())
+        .bind(job.partition.tenant.as_str())
+        .bind(job.partition.provider.as_str())
+        .bind(job.effective_user.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let queue_count: i64 = queue.get("pending_count");
+        if queue_count >= partition.get::<i64, _>("max_user_pending") {
+            return Err(AdmissionError::CapacityExceeded);
+        }
+        let sequence: i64 = queue.get("next_sequence");
+        let next_sequence = sequence
+            .checked_add(1)
+            .ok_or_else(|| rejected("sequence-exhausted"))?;
+        let (kind, version, bytes, reference) = match &job.payload {
+            JobPayload::Inline { version, bytes } => (
+                "inline",
+                i32::from(version.get()),
+                Some(bytes.as_slice()),
+                None,
+            ),
+            JobPayload::Reference { version, key } => (
+                "reference",
+                i32::from(version.get()),
+                None,
+                Some(key.as_str()),
+            ),
+        };
+        sqlx::query(
+            "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, \
+             user_sequence, original_user, application_reference, cost, payload_kind, \
+             payload_version, payload_bytes, payload_reference, ready_at, expires_at) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+        )
+        .bind(job.id.as_str())
+        .bind(job.partition.namespace.as_str())
+        .bind(job.partition.tenant.as_str())
+        .bind(job.partition.provider.as_str())
+        .bind(job.effective_user.as_str())
+        .bind(sequence)
+        .bind(job.original_user.as_ref().map(|id| id.as_str()))
+        .bind(job.application_reference.as_str())
+        .bind(job.cost.get() as i32)
+        .bind(kind)
+        .bind(version)
+        .bind(bytes)
+        .bind(reference)
+        .bind(now)
+        .bind(expiry)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query(
+            "UPDATE scheduler_user_queues SET next_sequence = $5, pending_count = pending_count + 1, \
+             head_sequence = COALESCE(head_sequence, $6) \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4",
+        )
+        .bind(job.partition.namespace.as_str())
+        .bind(job.partition.tenant.as_str())
+        .bind(job.partition.provider.as_str())
+        .bind(job.effective_user.as_str())
+        .bind(next_sequence)
+        .bind(sequence)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query(
+            "UPDATE scheduler_partitions SET pending_count = pending_count + 1 \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3",
+        )
+        .bind(job.partition.namespace.as_str())
+        .bind(job.partition.tenant.as_str())
+        .bind(job.partition.provider.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query("UPDATE scheduler_capacity SET pending_count = pending_count + 1 WHERE singleton = true")
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(AdmissionOutcome::Accepted)
+    }
+}

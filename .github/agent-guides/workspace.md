@@ -3,9 +3,9 @@
 This is guidance for future repository changes, not a decision to split the
 current crate. Read the [implementation guide](implementation.md) and
 [active design](../../docs/0002-wdrr-scheduler-design.md) first. Today the
-repository is one `wdrr-scheduler` crate with typed contracts and no durable
-implementation. Keep it cohesive while separate crates would only add
-packaging and coordination work.
+repository is one `wdrr-scheduler` crate with typed contracts and a first
+PostgreSQL admission adapter. Keep it cohesive while separate crates would
+only add packaging and coordination work.
 
 ## When to consider a split
 
@@ -60,4 +60,4 @@ when it has a real deployment boundary.
    decision if the split changes product or public API guarantees. Remove
    stale single-crate claims only after the corresponding migration lands.
 
-Do not create the workspace preemptively on the current Milestone 1 scaffold.
+Do not create the workspace preemptively for the current admission slice.

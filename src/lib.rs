@@ -1,7 +1,7 @@
 //! Shared contracts for a durable weighted deficit round-robin scheduler.
 //!
-//! This crate contains core contracts and pure WDRR credit decisions. It does
-//! not yet admit, persist, claim, or execute jobs.
+//! This crate contains core contracts, pure WDRR credit decisions, and a
+//! PostgreSQL admission adapter. It does not yet claim or execute jobs.
 
 mod admission;
 mod config;
@@ -11,6 +11,7 @@ mod handler;
 mod handoff;
 mod identifiers;
 mod outbox;
+mod postgres;
 mod provider;
 mod rate;
 mod retry;
@@ -36,6 +37,7 @@ pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
 };
+pub use postgres::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use provider::ProviderLimits;
 pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};

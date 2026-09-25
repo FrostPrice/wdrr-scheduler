@@ -9,8 +9,9 @@ contains typed core contracts, structural configuration validation including
 independent provider and scoped-user rate limits and bounded handoff timing,
 and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
-pure queue-local WDRR credit decisions and a reference ring test, but no queue
-persistence, claim transaction, worker, or management API. Product
+pure queue-local WDRR credit decisions, a reference ring test, and a
+PostgreSQL schema and admission transaction. It has no claim transaction,
+worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -20,9 +21,10 @@ The current crate reexports its public contracts from `src/lib.rs` while
 keeping implementation modules private. A consumer-facing integration test
 checks that the value types and application ports compose through that facade;
 it does not validate durable scheduling behavior. A PostgreSQL integration
-fixture now runs against a container or a supplied development database. It
-verifies the database test path, but no scheduler schema, transaction, or load
-test exists yet.
+fixture now runs against a container or a supplied development database.
+The [first admission slice](0021-postgres-admission-schema.md) uses it to check
+the migration, concurrent retries, FIFO, and quotas. No claim or load test
+exists yet.
 
 The repository is currently one crate. It may become a Cargo workspace when
 durable persistence, runtime, or optional adapter boundaries warrant separate
@@ -137,8 +139,11 @@ Disabling admission alone does not erase or cancel already accepted jobs.
 
 ## Durable state and indexes
 
-The following is a logical schema, not a claim that migrations exist. Names and
-column types can change during Milestone 2 while preserving the invariants.
+The following is a logical view. The first versioned migration now creates
+these entities for admission and reserves fields for later transitions. The
+implemented schema and transaction choices are recorded in
+[decision 0021](0021-postgres-admission-schema.md). Later Milestone 2 and 3
+work may add constraints and indexes while preserving the invariants.
 
 | Entity | Essential state | Access pattern |
 | --- | --- | --- |
@@ -187,6 +192,12 @@ Application state and scheduler state may live in different databases. Their
 acceptance cannot be made one local transaction; integration must use a stable
 job ID and an application-side retry/outbox so a failure between domain
 acceptance and scheduler admission can be repaired.
+
+The first adapter implements this admission path against explicitly
+provisioned capacity and partition rows. It checks active mode, cost, inline
+payload size, deadline, and global/partition/user pending quotas. User-policy
+checks, configuration mutation, inspection, and lifecycle transitions remain
+Milestone 2 or later work.
 
 ## WDRR claim policy
 
