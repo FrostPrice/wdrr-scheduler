@@ -182,6 +182,18 @@ impl WdrConfig {
     pub fn max_deficit(self) -> u64 {
         self.max_deficit.get()
     }
+
+    pub fn base_quantum(self) -> u32 {
+        self.base_quantum.get()
+    }
+
+    pub fn max_weight(self) -> u32 {
+        self.max_weight.get()
+    }
+
+    pub fn max_job_cost(self) -> u32 {
+        self.max_job_cost.get()
+    }
 }
 
 /// Initial core configuration; provider rates and lifecycle policy come later.
@@ -220,6 +232,10 @@ impl SchedulerConfig {
             });
         }
         Ok(())
+    }
+
+    pub fn max_inline_payload_bytes(self) -> usize {
+        self.max_inline_payload_bytes.get()
     }
 
     /// Checks admission bounds that do not depend on PostgreSQL server time or state.
