@@ -10,11 +10,12 @@ use wdrr_scheduler::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
     ClaimedJob, CreditDecision, CursorMove, DeliveryId, EffectiveUserId, ErrorCode, EventType,
     ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
-    HandoffLimitsError, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob,
-    OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, ProviderId,
+    HandoffLimitsError, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
+    JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
+    OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, PartitionSummary, ProviderId,
     ProviderLimits, PublishError, PublishFuture, QueueReadiness, RetryPolicy, SchedulerConfig,
-    SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserRateLimit, UserRateScope,
-    WdrConfig, WdrCredit, Weight, WorkerId,
+    SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserQueueSummary, UserRateLimit,
+    UserRateScope, WdrConfig, WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -52,6 +53,46 @@ fn job() -> NewJob {
 struct SampleHandler;
 
 struct SampleAdmissionRepository;
+
+struct EmptyInspectionRepository;
+
+impl InspectionRepository for EmptyInspectionRepository {
+    fn partition<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<PartitionSummary>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn partitions<'a>(
+        &'a self,
+        _: &'a InspectionPage,
+    ) -> InspectionFuture<'a, Vec<PartitionSummary>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn user_queue<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a EffectiveUserId,
+    ) -> InspectionFuture<'a, Option<UserQueueSummary>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[test]
+fn application_can_use_bounded_read_only_inspection_port() {
+    let repository: &dyn InspectionRepository = &EmptyInspectionRepository;
+    let page = InspectionPage::new(None, 10).unwrap();
+    assert_eq!(
+        poll_ready(repository.partitions(&page)).unwrap(),
+        Vec::new()
+    );
+    assert_eq!(
+        poll_ready(repository.partition(&partition("provider-1"))).unwrap(),
+        None
+    );
+}
 
 impl AdmissionRepository for SampleAdmissionRepository {
     fn admit<'a>(&'a self, job: &'a NewJob) -> AdmissionFuture<'a> {

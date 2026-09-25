@@ -10,6 +10,7 @@ mod fence;
 mod handler;
 mod handoff;
 mod identifiers;
+mod inspection;
 mod outbox;
 mod postgres;
 mod provider;
@@ -32,6 +33,10 @@ pub use identifiers::{
     ApplicationReferenceId, DeliveryId, EffectiveUserId, ErrorCode, EventType, IdentifierError,
     JobId, LeaseToken, MAX_IDENTIFIER_BYTES, NamespaceId, OriginalUserId, PartitionKey,
     PayloadReferenceId, ProviderId, TenantId, UserRateKey, WorkerId,
+};
+pub use inspection::{
+    HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,
+    InspectionRepository, PartitionMode, PartitionSummary, StoredJobState, UserQueueSummary,
 };
 pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
