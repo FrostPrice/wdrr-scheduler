@@ -26,6 +26,7 @@ the current task; do not silently treat either as already correct.
 | --- | --- |
 | Any Rust implementation or public API | [Implementation guide](.github/agent-guides/implementation.md), active design, current milestone |
 | Crate layout or Cargo workspace changes | [Workspace evolution guide](.github/agent-guides/workspace.md), implementation guide, active design |
+| PostgreSQL schema migrations | [Migration guide](.github/agent-guides/migrations.md), implementation guide, [decision 0021](docs/0021-postgres-admission-schema.md) |
 | WDRR selection, PostgreSQL state, rate, leases, workers, or lifecycle | [Correctness guide](.github/agent-guides/correctness.md), active design |
 | Tests, benchmarks, load work, or local checks | [Verification guide](.github/agent-guides/verification.md), relevant behavior guide |
 | Documentation or architecture decisions | Active design, architecture decisions, milestone plan, then relevant guide |

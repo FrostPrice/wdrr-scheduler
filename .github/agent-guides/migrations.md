@@ -1,0 +1,61 @@
+# PostgreSQL migration guide
+
+Use this guide for schema changes anywhere in the repository. Store the SQL in
+`crates/wdrr-scheduler-postgres/migrations/`; the PostgreSQL crate owns the
+authoritative schema. Read the [implementation guide](implementation.md),
+[active design](../../docs/0002-wdrr-scheduler-design.md), and relevant
+decisions before editing tables that carry scheduler state.
+
+## Naming and history
+
+- Name each forward migration `<YYYYMMDDHHMMSS>_<action_and_subject>.sql`.
+  Use a unique UTC timestamp and a concise lowercase snake_case description
+  of the change, such as `20260925143000_add_job_retention_index.sql`.
+  Describe the SQL's actual scope rather than its milestone.
+- Keep versions in increasing order. Do not reuse a version or change an
+  applied migration's version, filename, or contents. SQLx records each
+  version and checksum and validates applied migrations on later runs.
+- Use a new forward migration for subsequent schema changes. Include data
+  backfills and constraint changes explicitly, with an ordering that works
+  for existing rows. Never edit `_sqlx_migrations` to bypass validation.
+- The initial schema migration was corrected while this repository had no
+  application users. A disposable database that applied its old contents
+  must be recreated before using the corrected baseline. For a database
+  whose data must be retained, stop and plan a reviewed transition from its
+  recorded migration history; do not silently reset it.
+
+## SQL rules
+
+- Use `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` for
+  creation statements that may be replayed. Prefer stable, explicit names
+  for indexes and other separately managed objects. For conditional changes
+  to existing tables, use the appropriate PostgreSQL existence guard only
+  when skipping the operation preserves the intended schema.
+- Idempotence means reapplying the SQL to the *same* schema and data does not
+  fail or erase state. PostgreSQL's `IF NOT EXISTS` only checks a name; it
+  does not check that an existing table or index has the desired definition.
+  Review and test schema shape separately. Do not treat it as drift repair.
+- Make destructive changes, renames, backfills, and new constraints explicit
+  and review their effect on durable jobs, FIFO, rates, leases, and outbox
+  state. Preserve the lock and transaction invariants in the active design.
+  Do not provision operator policy values from a schema migration.
+- Keep migrations compatible with SQLx's transactional PostgreSQL runner.
+  If an operation cannot run in a transaction, document and test the chosen
+  migration mechanism before adding it.
+
+## Verification
+
+1. Apply migrations to a fresh dedicated PostgreSQL database using the
+   `schema_postgres` integration test. Run the wider PostgreSQL tests when
+   affected queries or constraints change.
+2. Reapply the changed DDL directly to that same schema and check that
+   existing rows, constraints, and indexes remain valid. Run SQLx's migrator
+   again to verify its normal repeat-run behavior.
+3. Check the resulting catalog definitions, not just successful execution.
+   A skipped `CREATE` can conceal a mismatched table or index.
+4. Run the relevant Rust checks in the [verification guide](verification.md)
+   and review the staged SQL and documentation together before committing.
+
+The [migration directory](../../crates/wdrr-scheduler-postgres/migrations/)
+contains the ordered source files. SQLx embeds that directory relative to the
+PostgreSQL crate's `Cargo.toml`.

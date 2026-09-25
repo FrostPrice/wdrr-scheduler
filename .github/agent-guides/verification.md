@@ -12,8 +12,8 @@ container by default, or connects to a running test database when
 `WDRR_TEST_DATABASE_URL` is supplied. It deliberately ignores
 the ambient `DATABASE_URL`, which `devenv` may set before its database starts.
 Its transaction rollback check proves the fixture works; the schema test
-checks the migration and a capacity constraint, and the admission test
-exercises concurrent retries, FIFO, and pending quotas. The inspection test
+checks the migration, safe DDL replay, and a capacity constraint. The admission
+test exercises concurrent retries, FIFO, and pending quotas. The inspection test
 covers bounded keyset pages, queue-head reads, and a terminal-head
 inconsistency. The database tests are ignored in ordinary local runs; CI runs
 them explicitly with Testcontainers. Docker is required for that path.
@@ -42,6 +42,7 @@ insert durable rows. The fixture test uses a temporary table on one connection
 and rolls back its inserted row. New database integration tests should use the
 fixture in `crates/wdrr-scheduler-postgres/tests/support/postgres.rs` and
 provide their own isolated schema or data.
+For migration changes, also follow the [migration guide](migrations.md).
 
 If using the repository's `devenv` environment, prefix each command with
 `devenv shell --`. Report commands that could not run and why. If Clippy is
