@@ -11,7 +11,9 @@ decisions before editing tables that carry scheduler state.
 - Name each forward migration `<YYYYMMDDHHMMSS>_<action_and_subject>.sql`.
   Use a unique UTC timestamp and a concise lowercase snake_case description
   of the change, such as `20260925143000_add_job_retention_index.sql`.
-  Describe the SQL's actual scope rather than its milestone.
+  Describe the SQL's actual scope rather than its milestone. The corrected
+  initial schema keeps its existing 12-digit version to identify the same
+  baseline; use the 14-digit form for new migrations.
 - Keep versions in increasing order. Do not reuse a version or change an
   applied migration's version, filename, or contents. SQLx records each
   version and checksum and validates applied migrations on later runs.
