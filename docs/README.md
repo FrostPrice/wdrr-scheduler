@@ -30,7 +30,7 @@ unused number when created. Numbers are never reused or changed.
 | 0020 | [Pure strict-WDRR credit decisions](0020-pure-wdrr-decision-engine.md) | Accepted policy slice | Queue-local credit transitions and deterministic reference ring tests |
 | 0021 | [PostgreSQL admission schema and transaction](0021-postgres-admission-schema.md) | Accepted implementation slice | Versioned schema, globally unique job IDs, exact pending quotas, and idempotent admission |
 | 0022 | [Read-only partition and user-queue inspection](0022-read-only-inspection.md) | Accepted implementation slice | Bounded partition pages and durable user-queue head inspection |
-| 0023 | [Cargo workspace boundaries](0023-cargo-workspace-boundaries.md) | Accepted structure decision | Core, PostgreSQL, and compatibility facade crate graph |
+| 0023 | [Cargo workspace boundaries](0023-cargo-workspace-boundaries.md) | Accepted and implemented | Virtual workspace with core and PostgreSQL crates |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root

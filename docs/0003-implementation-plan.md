@@ -24,6 +24,10 @@ Read-only [partition and user-queue inspection](0022-read-only-inspection.md)
 now covers the first inspection queries; authenticated administration and
 broader diagnostics remain later work.
 
+The [Cargo workspace](0023-cargo-workspace-boundaries.md) now separates the
+transport-neutral core from PostgreSQL adapters and tests. This changes
+packaging only; milestone behavior and exit criteria are unchanged.
+
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)
 settles sleeping-credit and blocked-user behavior, but numeric slot-utilization,

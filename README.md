@@ -1,6 +1,6 @@
 # WDRR Scheduler
 
-`wdrr-scheduler` is a reusable, durable scheduler for provider work. It uses
+This repository is building a reusable, durable scheduler for provider work. It uses
 **weighted deficit round robin (WDRR)** over per-user FIFO queues, so an
 application can control both a user's maximum throughput and its relative
 priority under contention.
@@ -24,6 +24,20 @@ transaction, and inspection queries. Capacity and partition policy rows must
 be explicitly provisioned before admission. The
 [inspection decision](docs/0022-read-only-inspection.md) records the latest
 slice and its limits.
+
+## Workspace
+
+| Package | Responsibility |
+| --- | --- |
+| `wdrr-scheduler-core` | Transport-neutral model, scheduling policy, and ports |
+| `wdrr-scheduler-postgres` | Migrations, durable adapters, and database tests |
+
+Consumers import contracts from `wdrr_scheduler_core` and durable adapters
+from `wdrr_scheduler_postgres`.
+
+See the [workspace decision](docs/0023-cargo-workspace-boundaries.md) for the
+crate graph. Run checks for every package with
+`cargo test --workspace --all-targets`.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
@@ -58,7 +72,7 @@ Each provider separately configures a start-rate ceiling and a maximum number
 of concurrent leased attempts. Claim reserves concurrency; a fenced worker
 attempt start authorizes the provider and scoped-user rate slots. Starting a
 call does not release its concurrency permit; completion or safe lease recovery
-does. The current crate validates the two provider values but does not enforce
+does. The core crate validates the two provider values but does not enforce
 them. The accepted [bounded handoff policy](docs/0017-unstarted-lease-handoff-proposal.md)
 caps short-lived unstarted claims and releases an unstarted claim if its start
 authorization can no longer proceed. Operational values are still to be set

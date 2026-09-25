@@ -1,18 +1,16 @@
 # Cargo workspace evolution guide
 
-This is guidance for future repository changes, not a decision to split the
-current crate. Read the [implementation guide](implementation.md) and
-[active design](../../docs/0002-wdrr-scheduler-design.md) first. Today the
-repository is one `wdrr-scheduler` crate with typed contracts and a first
-PostgreSQL admission adapter. Keep it cohesive while separate crates would
-only add packaging and coordination work.
+Read the [implementation guide](implementation.md),
+[active design](../../docs/0002-wdrr-scheduler-design.md), and
+[decision 0023](../../docs/0023-cargo-workspace-boundaries.md) first. The
+workspace now has a core crate and PostgreSQL crate under a virtual root.
+Keep new responsibilities within these boundaries until a concrete
+dependency or deployment reason justifies another member.
 
 ## When to consider a split
 
-Propose a Cargo workspace when a real boundary has emerged, such as:
+Propose another workspace member when a real boundary has emerged, such as:
 
-- PostgreSQL migrations, queries, and integration-test dependencies need to
-  evolve independently of transport-neutral scheduling contracts.
 - Worker/runtime dependencies or deployment artifacts create a distinct
   build and test cycle from the core.
 - An optional adapter can be consumed without forcing its transport or
@@ -21,18 +19,18 @@ Propose a Cargo workspace when a real boundary has emerged, such as:
   maintain, and a proposed split measurably improves it.
 
 Module count, source-file length, or a hypothetical future integration alone
-is not a reason to split. State the concrete problem and compare a workspace
-with simpler module or feature-boundary changes before restructuring.
+is not a reason for another crate. State the concrete problem and compare a
+new member with a simpler module boundary before restructuring.
 
 ## Boundary rules
 
-If a workspace is justified, start with the smallest useful set of crates.
-Possible responsibilities—not prescribed names or a required layout—are:
+The first two boundaries are implemented. Runtime and optional adapters
+remain possible future members, not prescribed layout:
 
 | Boundary | Owns | Must not own |
 | --- | --- | --- |
-| Core | Generic IDs, configuration, WDRR rules, domain contracts, and ports | PostgreSQL, Redis, HTTP, or application-specific dependencies |
-| PostgreSQL | Migrations and authoritative repository transactions | Provider calls, domain-specific payload logic, or Redis correctness |
+| `wdrr-scheduler-core` | Generic IDs, configuration, WDRR rules, domain contracts, and ports | PostgreSQL, Redis, HTTP, or application-specific dependencies |
+| `wdrr-scheduler-postgres` | Migrations and authoritative repository transactions | Provider calls, domain-specific payload logic, or Redis correctness |
 | Runtime | Coordinator and worker orchestration using core ports | A second source of truth for rate, leases, or fairness |
 | Optional adapters | HTTP, cache, or application transport integration | Hidden changes to strict WDRR or durable lifecycle semantics |
 
@@ -48,16 +46,20 @@ when it has a real deployment boundary.
    problem and the proposed crate graph. Identify the public API and any
    application import paths that would change. Get the architecture decision
    reviewed before a broad move.
-2. Keep `wdrr-scheduler`'s public facade compatible where practical. If its
-   package name or exported paths must change, treat that as an explicit API
-   migration, not a file move hidden in a refactor commit.
+2. Keep public API changes explicit. Core contracts are exported by
+   `wdrr-scheduler-core`; database adapters by `wdrr-scheduler-postgres`.
 3. Move one coherent boundary at a time. Keep one root lockfile, shared
    toolchain conventions, and workspace-wide format, check, test, and Clippy
    coverage. Ensure every commit builds and tests continue to exercise the
-   public facade as an application would.
+   public crate APIs as an application would.
 4. Update `AGENTS.md`, the relevant guides, active design, milestone plan,
    CI commands, and examples to match the actual layout. Record a numbered
    decision if the split changes product or public API guarantees. Remove
    stale single-crate claims only after the corresponding migration lands.
 
-Do not create the workspace preemptively for the current admission slice.
+The root `Cargo.toml` is a virtual manifest with no root package. Generic
+code belongs under
+`crates/wdrr-scheduler-core/src/{model,policy,ports}/`; SQLx code, migrations,
+and database tests belong under `crates/wdrr-scheduler-postgres/`. Keep
+`crates/wdrr-scheduler-core/tests/public_api.rs` and `wdrr_reference.rs`
+exercising the core's public API.

@@ -1,48 +1,46 @@
 # 0023 — Cargo workspace boundaries
 
-Status: Accepted for the workspace restructure. Superseded by: none.
+Status: Accepted and implemented. Superseded by: none.
 
 ## Context
 
-The single `wdrr-scheduler` crate now contains transport-neutral contracts,
-pure WDRR policy, PostgreSQL migrations and queries, and integration-test
-infrastructure. Its production dependency graph includes SQLx and Chrono even
-for consumers that only need the contracts. The root `src/` also mixes model,
-policy, port, and database files. Keeping these as internal modules would
-organize files but would not isolate PostgreSQL dependencies or migration and
-test ownership. The [workspace guide](../.github/agent-guides/workspace.md)
-identifies this concrete boundary as a reason to split.
+The single-package repository mixed transport-neutral contracts, pure WDRR
+policy, PostgreSQL migrations and queries, and database integration tests.
+Its production dependency graph included SQLx and Chrono even for users of
+core contracts. Rearranging modules inside that package would improve file
+navigation but would not isolate database dependencies or test ownership.
+No application currently consumes the package, so there is no public import
+path to preserve. The [workspace guide](../.github/agent-guides/workspace.md)
+identifies this dependency boundary as a reason to split.
 
 ## Decision
 
-- Use one Cargo workspace with three members and one root lockfile:
-  `wdrr-scheduler-core` owns generic model, policy, and ports;
-  `wdrr-scheduler-postgres` owns migrations, SQLx admission and inspection,
-  and database integration tests; the existing `wdrr-scheduler` package is a
-  small compatibility facade.
-- Organize core source under `model/`, `policy/`, and `ports/`. Keep module
-  paths internal and continue to reexport the existing public contracts from
-  `wdrr_scheduler`. Keep `wdrr_scheduler::{PostgresAdmissionRepository,
-  PostgresInspectionRepository, migrate_postgres}` available through the
-  facade. Applications may depend directly on the smaller core crate when
-  they do not need PostgreSQL.
-- Dependencies point from facade to PostgreSQL and core, and from PostgreSQL
-  to core. The core crate has no SQLx, Chrono, PostgreSQL, Redis, HTTP, or
-  application-domain dependency. The PostgreSQL crate has no dependency on
-  the facade, so the graph remains acyclic.
-- Keep the small consumer-facing and WDRR reference tests at the facade.
-  Move PostgreSQL migrations, fixtures, and database integration tests to the
-  PostgreSQL crate. Run format, check, test, and Clippy across the workspace.
+- Use a virtual Cargo workspace root with two members under `crates/` and one
+  root lockfile. `crates/` groups package roots; each member's Rust source
+  stays in its own `src/` directory.
+  [Cargo's workspace reference](https://doc.rust-lang.org/cargo/reference/workspaces.html)
+  permits member paths such as `crates/*` and does not prescribe a directory
+  name for members.
+- `wdrr-scheduler-core` owns generic model, policy, and ports, organized under
+  `model/`, `policy/`, and `ports/`. It has no SQLx, Chrono, PostgreSQL, Redis,
+  HTTP, or application-domain dependency. Its integration tests exercise the
+  core's public API and the small WDRR reference model.
+- `wdrr-scheduler-postgres` owns migrations, SQLx admission and inspection
+  adapters, database fixtures, and database integration tests. It depends on
+  core; core does not depend on it. There is no root facade package. Consumers
+  import contracts from `wdrr_scheduler_core` and PostgreSQL adapters from
+  `wdrr_scheduler_postgres`.
+- Run format, check, test, and Clippy across the workspace. Keep migrations
+  relative to the PostgreSQL member's manifest and one `Cargo.lock` at the
+  workspace root.
 
 ## Consequences
 
-Existing `wdrr_scheduler` imports continue to compile. A direct core-only
-consumer can avoid database dependencies by importing
-`wdrr_scheduler_core`. The facade still includes the PostgreSQL adapter to
-preserve its existing API. This change moves ownership and dependencies; it
-does not implement new scheduling, rate, lease, or lifecycle behavior. Future
-runtime or transport crates should be added only when their deployment or
-dependency boundary becomes concrete.
+Core-only consumers do not resolve database dependencies. The database crate
+owns its SQL and integration-test cycle. The split changes import paths and
+package names without adding scheduling, rate, lease, or lifecycle behavior.
+A future runtime or transport crate should be added only when its dependency
+or deployment boundary becomes concrete.
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [milestone plan](0003-implementation-plan.md), and

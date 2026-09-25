@@ -3,7 +3,7 @@
 Choose checks that exercise the changed behavior. Do not claim the planned
 scheduler is implemented because the scaffold's current unit test passes.
 
-## Current Rust scaffold
+## Current Rust workspace
 
 The repository currently has core value-contract tests, a public API
 integration test, a PostgreSQL fixture test, a schema test, a durable
@@ -24,22 +24,23 @@ For Rust changes, use the available toolchain to run:
 
 ```sh
 cargo fmt --all -- --check
-cargo check --all-targets
-cargo test --all-targets
-cargo clippy --all-targets -- -D warnings
+cargo check --workspace --all-targets
+cargo test --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Run `cargo test --test postgres_integration -- --ignored`,
-`cargo test --test schema_postgres -- --ignored`,
-`cargo test --test admission_postgres -- --ignored`, and
-`cargo test --test inspection_postgres -- --ignored` to check the database paths.
+Run `cargo test -p wdrr-scheduler-postgres --test postgres_integration -- --ignored`,
+`cargo test -p wdrr-scheduler-postgres --test schema_postgres -- --ignored`,
+`cargo test -p wdrr-scheduler-postgres --test admission_postgres -- --ignored`,
+and `cargo test -p wdrr-scheduler-postgres --test inspection_postgres -- --ignored`
+to check the database paths.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
 the schema, admission, and inspection tests because they apply migrations and
 insert durable rows. The fixture test uses a temporary table on one connection
 and rolls back its inserted row. New database integration tests should use the
-fixture in `tests/support/postgres.rs` and
+fixture in `crates/wdrr-scheduler-postgres/tests/support/postgres.rs` and
 provide their own isolated schema or data.
 
 If using the repository's `devenv` environment, prefix each command with
@@ -64,15 +65,18 @@ observable invariants and failure behavior. Keep fixtures synthetic and safe
 for a public repository. Record the checks run and any remaining gap in the
 change summary.
 
-The `tests/wdrr_reference.rs` ring is deliberately small and in-memory. It
+The `crates/wdrr-scheduler-core/tests/wdrr_reference.rs` ring is deliberately
+small and in-memory. It
 checks queue-local transitions and bounded scan continuation; it does not
 prove PostgreSQL cursor persistence, FIFO head locking, rate authorization,
 or crash recovery. Add real database tests for those paths when the claim
 repository lands.
 
-For public API changes, keep `tests/public_api.rs` compiling and extend it
-when an application-facing composition path changes. This test uses only the
-crate's exports; unit tests inside `src/` may exercise private details.
+For public API changes, keep
+`crates/wdrr-scheduler-core/tests/public_api.rs` compiling and extend it when
+an application-facing composition path changes. This test uses only the
+core crate's exports; unit tests inside the member crates may exercise
+private details.
 
 For documentation-only changes, check local links, headings, code fences,
 and references against the current tree. Readability and consistency matter
