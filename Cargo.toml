@@ -1,9 +1,14 @@
+[workspace]
+members = ["crates/wdrr-scheduler-core"]
+resolver = "3"
+
 [package]
 name = "wdrr-scheduler"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+wdrr-scheduler-core = { path = "crates/wdrr-scheduler-core" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros", "tls-rustls-ring"] }
 
