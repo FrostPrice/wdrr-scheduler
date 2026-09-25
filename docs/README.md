@@ -31,6 +31,7 @@ unused number when created. Numbers are never reused or changed.
 | 0021 | [PostgreSQL admission schema and transaction](0021-postgres-admission-schema.md) | Accepted implementation slice | Versioned schema, globally unique job IDs, exact pending quotas, and idempotent admission |
 | 0022 | [Read-only partition and user-queue inspection](0022-read-only-inspection.md) | Accepted implementation slice | Bounded partition pages and durable user-queue head inspection |
 | 0023 | [Cargo workspace boundaries](0023-cargo-workspace-boundaries.md) | Accepted and implemented | Virtual workspace with core and PostgreSQL crates |
+| 0024 | [Create-only partition policy provisioning](0024-partition-policy-provisioning.md) | Accepted implementation slice | Validated initial policy, idempotent creation, and transactional audit |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -38,7 +39,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0024-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0025-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
@@ -51,5 +52,5 @@ provides the short project overview.
 4. Use synthetic examples. Do not publish customer identities, internal service
    names, credentials, real workload figures, or private deployment details.
 
-`0024` is an example of the next available number at the time of this index;
+`0025` is an example of the next available number at the time of this index;
 always inspect the directory before assigning it.

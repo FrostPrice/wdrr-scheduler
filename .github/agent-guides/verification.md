@@ -7,16 +7,19 @@ scheduler is implemented because the scaffold's current unit test passes.
 
 The repository currently has core value-contract tests, a public API
 integration test, a PostgreSQL fixture test, a schema test, a durable
-admission test, and an inspection test. The fixture starts a PostgreSQL
-container by default, or connects to a running test database when
-`WDRR_TEST_DATABASE_URL` is supplied. It deliberately ignores
-the ambient `DATABASE_URL`, which `devenv` may set before its database starts.
+admission test, a partition provisioning test, and an inspection test. The
+fixture starts a PostgreSQL container by default, or connects to a running
+test database when `WDRR_TEST_DATABASE_URL` is supplied. It deliberately
+ignores the ambient `DATABASE_URL`, which `devenv` may set before its database
+starts.
 Its transaction rollback check proves the fixture works; the schema test
 checks the migration, safe DDL replay, and a capacity constraint. The admission
-test exercises concurrent retries, FIFO, and pending quotas. The inspection test
-covers bounded keyset pages, queue-head reads, and a terminal-head
-inconsistency. The database tests are ignored in ordinary local runs; CI runs
-them explicitly with Testcontainers. Docker is required for that path.
+test exercises concurrent retries, FIFO, and pending quotas. The partition
+provisioning test checks concurrent create-only retries, conflicts, and audit.
+The inspection test covers bounded keyset pages, queue-head reads, and a
+terminal-head inconsistency. The database tests are ignored in ordinary local
+runs; CI runs them explicitly with Testcontainers. Docker is required for that
+path.
 The [`Rust` workflow](../workflows/rust.yml) is configured to run format,
 check, test, and Clippy on pull requests targeting `main` and pushes to
 `main`; it does not exercise claim concurrency or production throughput.
@@ -32,15 +35,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 Run `cargo test -p wdrr-scheduler-postgres --test postgres_integration -- --ignored`,
 `cargo test -p wdrr-scheduler-postgres --test schema_postgres -- --ignored`,
 `cargo test -p wdrr-scheduler-postgres --test admission_postgres -- --ignored`,
+`cargo test -p wdrr-scheduler-postgres --test provisioning_postgres -- --ignored`,
 and `cargo test -p wdrr-scheduler-postgres --test inspection_postgres -- --ignored`
 to check the database paths.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
-the schema, admission, and inspection tests because they apply migrations and
-insert durable rows. The fixture test uses a temporary table on one connection
-and rolls back its inserted row. New database integration tests should use the
-fixture in `crates/wdrr-scheduler-postgres/tests/support/postgres.rs` and
+the schema, admission, provisioning, and inspection tests because they apply
+migrations and insert durable rows. The fixture test uses a temporary table on
+one connection and rolls back its inserted row. New database integration tests
+should use the fixture in
+`crates/wdrr-scheduler-postgres/tests/support/postgres.rs` and
 provide their own isolated schema or data.
 For migration changes, also follow the [migration guide](migrations.md).
 

@@ -200,6 +200,12 @@ payload size, deadline, and global/partition/user pending quotas. User-policy
 checks, configuration mutation, and lifecycle transitions remain
 Milestone 2 or later work.
 
+The PostgreSQL adapter now provides [create-only partition
+provisioning](0024-partition-policy-provisioning.md) with explicit validated
+limits and a transactional audit entry. A matching retry leaves existing
+runtime state intact. Global capacity setup and authenticated policy changes
+remain separate work.
+
 ## WDRR claim policy
 
 Each queue has a bounded positive weight and quantum, and each job has a
