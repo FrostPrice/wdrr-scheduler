@@ -1,4 +1,4 @@
-CREATE TABLE scheduler_capacity (
+CREATE TABLE IF NOT EXISTS scheduler_capacity (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     pending_count bigint NOT NULL DEFAULT 0 CHECK (pending_count >= 0),
     max_pending bigint NOT NULL CHECK (max_pending > 0),
@@ -6,7 +6,7 @@ CREATE TABLE scheduler_capacity (
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
-CREATE TABLE scheduler_partitions (
+CREATE TABLE IF NOT EXISTS scheduler_partitions (
     namespace text NOT NULL CHECK (octet_length(namespace) BETWEEN 1 AND 255),
     tenant text NOT NULL CHECK (octet_length(tenant) BETWEEN 1 AND 255),
     provider text NOT NULL CHECK (octet_length(provider) BETWEEN 1 AND 255),
@@ -44,7 +44,7 @@ CREATE TABLE scheduler_partitions (
     CHECK ((coordinator_owner IS NULL) = (coordinator_expires_at IS NULL))
 );
 
-CREATE TABLE scheduler_user_rates (
+CREATE TABLE IF NOT EXISTS scheduler_user_rates (
     scope text NOT NULL CHECK (scope IN ('provider', 'tenant', 'namespace')),
     namespace text NOT NULL CHECK (octet_length(namespace) BETWEEN 1 AND 255),
     tenant text NOT NULL DEFAULT '' CHECK (octet_length(tenant) <= 255),
@@ -59,7 +59,7 @@ CREATE TABLE scheduler_user_rates (
            (scope = 'namespace' AND tenant = '' AND provider = ''))
 );
 
-CREATE TABLE scheduler_user_queues (
+CREATE TABLE IF NOT EXISTS scheduler_user_queues (
     ring_position bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
     namespace text NOT NULL,
     tenant text NOT NULL,
@@ -78,11 +78,11 @@ CREATE TABLE scheduler_user_queues (
     CHECK (head_sequence IS NULL OR (head_sequence > 0 AND head_sequence < next_sequence)),
     CHECK ((pending_count = 0) = (head_sequence IS NULL))
 );
-CREATE INDEX scheduler_active_ring ON scheduler_user_queues
+CREATE INDEX IF NOT EXISTS scheduler_active_ring ON scheduler_user_queues
     (namespace, tenant, provider, ring_position)
     WHERE pending_count > 0 AND NOT held;
 
-CREATE TABLE scheduler_jobs (
+CREATE TABLE IF NOT EXISTS scheduler_jobs (
     job_id text PRIMARY KEY CHECK (octet_length(job_id) BETWEEN 1 AND 255),
     namespace text NOT NULL,
     tenant text NOT NULL,
@@ -117,15 +117,15 @@ CREATE TABLE scheduler_jobs (
         OR (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL
             AND handoff_expires_at IS NOT NULL AND handoff_expires_at <= lease_expires_at))
 );
-CREATE INDEX scheduler_jobs_active_fifo ON scheduler_jobs
+CREATE INDEX IF NOT EXISTS scheduler_jobs_active_fifo ON scheduler_jobs
     (namespace, tenant, provider, effective_user, user_sequence)
     WHERE state IN ('pending', 'leased', 'retry_wait');
-CREATE INDEX scheduler_jobs_expiry ON scheduler_jobs (expires_at)
+CREATE INDEX IF NOT EXISTS scheduler_jobs_expiry ON scheduler_jobs (expires_at)
     WHERE state IN ('pending', 'leased', 'retry_wait');
-CREATE INDEX scheduler_jobs_lease_expiry ON scheduler_jobs (lease_expires_at)
+CREATE INDEX IF NOT EXISTS scheduler_jobs_lease_expiry ON scheduler_jobs (lease_expires_at)
     WHERE state = 'leased';
 
-CREATE TABLE scheduler_outbox (
+CREATE TABLE IF NOT EXISTS scheduler_outbox (
     delivery_id text PRIMARY KEY CHECK (octet_length(delivery_id) BETWEEN 1 AND 255),
     job_id text NOT NULL REFERENCES scheduler_jobs (job_id),
     transition_version bigint NOT NULL CHECK (transition_version > 0),
@@ -136,10 +136,10 @@ CREATE TABLE scheduler_outbox (
     published_at timestamptz,
     UNIQUE (job_id, transition_version)
 );
-CREATE INDEX scheduler_outbox_backlog ON scheduler_outbox (created_at, delivery_id)
+CREATE INDEX IF NOT EXISTS scheduler_outbox_backlog ON scheduler_outbox (created_at, delivery_id)
     WHERE published_at IS NULL;
 
-CREATE TABLE scheduler_audit (
+CREATE TABLE IF NOT EXISTS scheduler_audit (
     audit_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     namespace text NOT NULL,
     tenant text NOT NULL,
@@ -150,5 +150,5 @@ CREATE TABLE scheduler_audit (
     reason text,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX scheduler_audit_partition ON scheduler_audit
+CREATE INDEX IF NOT EXISTS scheduler_audit_partition ON scheduler_audit
     (namespace, tenant, provider, created_at DESC);

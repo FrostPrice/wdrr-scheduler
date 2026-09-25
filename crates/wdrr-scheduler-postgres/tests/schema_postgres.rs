@@ -29,6 +29,31 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (2)")
         .execute(&fixture.pool)
         .await?;
+
+    sqlx::raw_sql(include_str!(
+        "../migrations/202609250001_create_scheduler_schema.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+
+    let capacity: (i64, i64) = sqlx::query_as(
+        "SELECT pending_count, max_pending FROM scheduler_capacity WHERE singleton = true",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(capacity, (0, 2));
+
+    let indexes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
+         AND indexname IN ('scheduler_active_ring', 'scheduler_jobs_active_fifo', \
+         'scheduler_jobs_expiry', 'scheduler_jobs_lease_expiry', \
+         'scheduler_outbox_backlog', 'scheduler_audit_partition')",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(indexes, 6);
+
     assert!(
         sqlx::query("UPDATE scheduler_capacity SET pending_count = 3")
             .execute(&fixture.pool)

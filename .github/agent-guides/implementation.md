@@ -60,6 +60,7 @@ The first versioned migration in `crates/wdrr-scheduler-postgres/migrations/`
 covers admission and reserves claim/lifecycle fields; it does not implement
 those paths. Reconcile future migrations with
 the active design and [decision 0021](../../docs/0021-postgres-admission-schema.md).
+Follow the [migration guide](migrations.md) for naming, replay, and verification.
 Prefer clear transaction boundaries over broad repository methods that hide
 lock order. Keep external calls, Redis access, and event publication outside
 PostgreSQL transactions.

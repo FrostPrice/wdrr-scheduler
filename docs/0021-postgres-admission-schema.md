@@ -16,6 +16,8 @@ implemented and tested.
   audit tables. The migration is versioned through SQLx. The database does not
   create policy rows or choose operational values: an operator must provision
   the global capacity row and each partition before admitting jobs.
+  The initial DDL tolerates reapplication to an unchanged schema; SQLx still
+  validates the version and checksum of an applied migration.
 - A `job_id` is globally unique for its retention lifetime. Immutable
   admission input is compared on retry before checking current capacity,
   policy, or deadline. A different input under the same ID conflicts. A
