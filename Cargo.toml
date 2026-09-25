@@ -1,12 +1,3 @@
 [workspace]
 members = ["crates/wdrr-scheduler-core", "crates/wdrr-scheduler-postgres"]
 resolver = "3"
-
-[package]
-name = "wdrr-scheduler"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-wdrr-scheduler-core = { path = "crates/wdrr-scheduler-core" }
-wdrr-scheduler-postgres = { path = "crates/wdrr-scheduler-postgres" }
