@@ -8,12 +8,14 @@ limits, a scoped-user rate value, outbox body-size validation, and admission,
 handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
 the initial lease budget but does not enforce a lease. `WdrCredit` implements
 pure queue-local credit transitions with reference tests, not a durable claim
-path. The crate has no persistence, worker, API, or external dependencies.
+path. A PostgreSQL adapter now applies the first versioned schema and
+implements idempotent admission. It requires explicitly provisioned capacity
+and partition policy rows. No claim, worker, or management API exists.
 `Cargo.toml` identifies the crate as `wdrr-scheduler`. A container-backed
-PostgreSQL fixture exists under `tests/`, but there is no schema or durable
-repository implementation. The active design describes the target system
-beyond this foundation. Inspect the current tree before assuming a module,
-migration, binary, API, or test harness exists.
+PostgreSQL fixture and admission integration test exist under `tests/`.
+The active design describes the target system beyond this foundation.
+Inspect the current tree before assuming a binary or other repository path
+exists.
 Follow the [milestone plan](../../docs/0003-implementation-plan.md) for the
 requested delivery stage.
 
@@ -52,11 +54,12 @@ pod-local ring, and do not use the small in-memory reference test harness as
 the production scanner. Persist cursor movement, visit phase, deficit, and
 claim debit together; revalidate readiness and identity after acquiring locks.
 
-The design's logical schema is not a migration. Before adding tables, reconcile
-the active design with the chosen API and write explicit migrations and
-constraints. Prefer clear transaction boundaries over broad repository methods
-that hide lock order. Keep external calls, Redis access, and event publication
-outside PostgreSQL transactions.
+The first versioned migration covers admission and reserves claim/lifecycle
+fields; it does not implement those paths. Reconcile future migrations with
+the active design and [decision 0021](../../docs/0021-postgres-admission-schema.md).
+Prefer clear transaction boundaries over broad repository methods that hide
+lock order. Keep external calls, Redis access, and event publication outside
+PostgreSQL transactions.
 
 ## Change discipline
 

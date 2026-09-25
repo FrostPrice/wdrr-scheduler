@@ -5,12 +5,13 @@
 application can control both a user's maximum throughput and its relative
 priority under contention.
 
-Implementation is at the core-contract stage. Typed IDs, WDRR bounds, user
+Implementation is at the early durable-admission stage. Typed IDs, WDRR bounds, user
 rate scopes, versioned job inputs, fence and retry values, provider limits,
 user-rate limits, execution and handoff timing bounds, outbox body-size
 validation, and application ports exist. The handler accepts a distinct
-started-attempt input, not an unstarted claim. Durable admission, claims,
-workers, and administration are still planned.
+started-attempt input, not an unstarted claim. A versioned PostgreSQL schema
+and idempotent admission adapter now exist; claims, workers, and
+administration are still planned.
 
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
@@ -18,9 +19,11 @@ deterministic ring reference test. Neither is a running scheduler or an
 in-memory source of authority; PostgreSQL persistence and fencing remain to
 be implemented.
 
-A PostgreSQL integration-test fixture is available for the next repository
-milestone. It exercises a container-backed database connection and transaction
-rollback, but no scheduler tables or database operations exist yet.
+A PostgreSQL integration-test fixture exercises the migration and admission
+transaction, including concurrent retries, FIFO order, and exact pending
+quotas. Capacity and partition policy rows must be explicitly provisioned
+before use. The [admission decision](docs/0021-postgres-admission-schema.md)
+records the current scope and remaining work.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
