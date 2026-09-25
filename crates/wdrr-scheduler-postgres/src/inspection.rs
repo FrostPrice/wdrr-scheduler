@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row, postgres::PgRow};
 
-use crate::{
+use wdrr_scheduler_core::{
     EffectiveUserId, HeadJobSummary, InspectionError, InspectionFuture, InspectionPage,
     InspectionRepository, JobCost, JobId, NamespaceId, PartitionKey, PartitionMode,
     PartitionSummary, ProviderId, SchedulerFence, StoredJobState, TenantId, UserQueueSummary,

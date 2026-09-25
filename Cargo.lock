@@ -2377,16 +2377,24 @@ dependencies = [
 name = "wdrr-scheduler"
 version = "0.1.0"
 dependencies = [
+ "wdrr-scheduler-core",
+ "wdrr-scheduler-postgres",
+]
+
+[[package]]
+name = "wdrr-scheduler-core"
+version = "0.1.0"
+
+[[package]]
+name = "wdrr-scheduler-postgres"
+version = "0.1.0"
+dependencies = [
  "chrono",
  "sqlx",
  "testcontainers-modules",
  "tokio",
  "wdrr-scheduler-core",
 ]
-
-[[package]]
-name = "wdrr-scheduler-core"
-version = "0.1.0"
 
 [[package]]
 name = "webpki-roots"
