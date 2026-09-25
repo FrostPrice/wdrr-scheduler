@@ -13,6 +13,7 @@ mod identifiers;
 mod inspection;
 mod outbox;
 mod postgres;
+mod postgres_inspection;
 mod provider;
 mod rate;
 mod retry;
@@ -43,6 +44,7 @@ pub use outbox::{
     TransitionVersion, TransitionVersionError,
 };
 pub use postgres::{PostgresAdmissionRepository, migrate as migrate_postgres};
+pub use postgres_inspection::PostgresInspectionRepository;
 pub use provider::ProviderLimits;
 pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
