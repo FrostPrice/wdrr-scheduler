@@ -9,9 +9,11 @@ outbox publisher port, a configurable new-event body-size validator, structural
 execution timing bounds, provider and scoped-user rate-limit value contracts,
 an unstarted-handoff limits value contract, an admission repository port, a
 separate started-attempt handler contract, and a consumer-facing public API
-test. Other repository and clock interfaces, tracing, and PostgreSQL test
-infrastructure remain open. Rust CI is configured for the current contract
-checks on pull requests and `main`.
+test. A container-backed PostgreSQL integration-test fixture is available,
+with `WDRR_TEST_DATABASE_URL` support for a running test database. Other
+repository and clock interfaces and tracing remain open. Rust CI is
+configured for the current contract and database-fixture checks on pull
+requests and `main`.
 
 Retry timing and other Milestone 0 policy and service-level decisions are
 still open. The [strict work-conserving policy](0013-work-conserving-provider-flow.md)

@@ -18,6 +18,10 @@ deterministic ring reference test. Neither is a running scheduler or an
 in-memory source of authority; PostgreSQL persistence and fencing remain to
 be implemented.
 
+A PostgreSQL integration-test fixture is available for the next repository
+milestone. It exercises a container-backed database connection and transaction
+rollback, but no scheduler tables or database operations exist yet.
+
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,
 rate bucket, deficit, or queue is authoritative.
