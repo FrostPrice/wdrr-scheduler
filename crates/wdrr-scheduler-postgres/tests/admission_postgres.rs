@@ -7,11 +7,11 @@ use std::time::{Duration, SystemTime};
 
 use sqlx::Row;
 use support::postgres::PostgresFixture;
-use wdrr_scheduler::{
+use wdrr_scheduler_core::{
     AdmissionError, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, EffectiveUserId,
-    JobCost, JobId, JobPayload, NamespaceId, NewJob, PartitionKey, PostgresAdmissionRepository,
-    ProviderId, TenantId, migrate_postgres,
+    JobCost, JobId, JobPayload, NamespaceId, NewJob, PartitionKey, ProviderId, TenantId,
 };
+use wdrr_scheduler_postgres::{PostgresAdmissionRepository, migrate_postgres};
 
 fn job(id: &str, user: &str) -> NewJob {
     NewJob {

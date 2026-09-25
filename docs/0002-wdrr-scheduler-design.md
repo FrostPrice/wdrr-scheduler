@@ -4,7 +4,7 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 
 ## Status and scope
 
-This is the active technical design for `wdrr-scheduler`. The repository now
+This is the active technical design for the WDRR scheduler workspace. It now
 contains typed core contracts, structural configuration validation including
 independent provider and scoped-user rate limits and bounded handoff timing,
 and application handler and outbox publisher interfaces. The public contract
@@ -17,21 +17,22 @@ to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
-The current crate reexports its public contracts from `src/lib.rs` while
-keeping implementation modules private. A consumer-facing integration test
-checks that the value types and application ports compose through that facade;
-it does not validate durable scheduling behavior. A PostgreSQL integration
-fixture now runs against a container or a supplied development database.
-The [first admission slice](0021-postgres-admission-schema.md) uses it to check
-the migration, concurrent retries, FIFO, and quotas. No claim or load test
-exists yet.
+The virtual workspace root contains two members. `wdrr-scheduler-core`
+exports contracts and pure policy from private `model/`, `policy/`, and
+`ports/` modules. `wdrr-scheduler-postgres` exports durable adapters and
+depends on core. Core integration tests exercise public contracts; they do
+not validate durable scheduling behavior. PostgreSQL integration tests run
+from the database crate against a container or a supplied test database.
+The [first admission slice](0021-postgres-admission-schema.md) tests the
+migration, concurrent retries, FIFO, and quotas. No claim or load test exists
+yet.
 
-The repository is currently one crate. It may become a Cargo workspace when
-durable persistence, runtime, or optional adapter boundaries warrant separate
-dependencies and tests; that packaging change must preserve the generic core
-and must not alter the scheduler's fairness or authority guarantees. The
+The repository is a two-package Cargo workspace. The
+[workspace decision](0023-cargo-workspace-boundaries.md) records the acyclic
+core and PostgreSQL graph. This packaging does not
+alter fairness or authority guarantees. The
 [workspace evolution guide](../.github/agent-guides/workspace.md) gives
-future agents criteria for proposing such a split.
+criteria for future members.
 
 The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload

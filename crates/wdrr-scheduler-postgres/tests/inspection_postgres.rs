@@ -6,11 +6,13 @@ use std::num::NonZeroU16;
 use std::time::{Duration, SystemTime};
 
 use support::postgres::PostgresFixture;
-use wdrr_scheduler::{
+use wdrr_scheduler_core::{
     AdmissionRepository, ApplicationReferenceId, EffectiveUserId, InspectionError, InspectionPage,
     InspectionRepository, JobCost, JobId, JobPayload, NamespaceId, NewJob, PartitionKey,
-    PartitionMode, PostgresAdmissionRepository, PostgresInspectionRepository, ProviderId,
-    StoredJobState, TenantId, UserRateScope, migrate_postgres,
+    PartitionMode, ProviderId, StoredJobState, TenantId, UserRateScope,
+};
+use wdrr_scheduler_postgres::{
+    PostgresAdmissionRepository, PostgresInspectionRepository, migrate_postgres,
 };
 
 fn partition(provider: &str) -> PartitionKey {

@@ -1,7 +1,7 @@
 //! Deterministic ring driver for the pure queue-local WDRR transitions.
 //! It is a reference model, not a scheduler process or PostgreSQL substitute.
 
-use wdrr_scheduler::{
+use wdrr_scheduler_core::{
     CreditDecision, CursorMove, JobCost, QueueReadiness, WdrConfig, WdrCredit, Weight,
 };
 

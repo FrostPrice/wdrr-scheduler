@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use super::rate::StartInterval;
 use crate::ConfigError;
-use crate::rate::StartInterval;
 
 /// Structural limits for one provider partition, without deployment defaults.
 ///

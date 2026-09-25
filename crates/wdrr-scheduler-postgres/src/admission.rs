@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
-use crate::{
+use wdrr_scheduler_core::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ErrorCode, JobPayload,
     NewJob,
 };

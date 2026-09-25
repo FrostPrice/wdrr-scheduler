@@ -2,19 +2,20 @@
 
 ## Repository reality
 
-The current crate has typed IDs, WDRR configuration bounds, versioned job
+`wdrr-scheduler-core` has typed IDs, WDRR configuration bounds, versioned job
 contracts, fence and retry values, structural provider and worker timing
 limits, a scoped-user rate value, outbox body-size validation, and admission,
 handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
 the initial lease budget but does not enforce a lease. `WdrCredit` implements
 pure queue-local credit transitions with reference tests, not a durable claim
-path. A PostgreSQL adapter now applies the first versioned schema and
+path. `wdrr-scheduler-postgres` applies the first versioned schema and
 implements idempotent admission and read-only partition and user-queue
 inspection. Admission requires explicitly provisioned capacity and partition
 policy rows. No claim, worker, or management API exists.
-`Cargo.toml` identifies the crate as `wdrr-scheduler`. A container-backed
-PostgreSQL fixture, admission, and inspection integration tests exist under
-`tests/`.
+The root manifest is a virtual workspace with no package. PostgreSQL
+fixtures and integration tests live under
+`crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
+tests live under `crates/wdrr-scheduler-core/tests/`.
 The active design describes the target system beyond this foundation.
 Inspect the current tree before assuming a binary or other repository path
 exists.
@@ -23,14 +24,13 @@ requested delivery stage.
 
 ## Public boundaries
 
-Keep each internal module centered on one contract area and use `src/lib.rs`
-as the stable public facade. Do not expose internal module paths or persistence
-types merely to make one implementation convenient. When a public type or port
-changes, exercise it from `tests/` through `wdrr_scheduler` imports, as an
-application adapter would. Avoid reorganizing modules without a concrete
-responsibility or dependency problem. For a possible multi-crate layout, use
-the [workspace evolution guide](workspace.md); it does not authorize a
-preemptive split of the current scaffold.
+Keep each internal module centered on one contract area. Core's `src/lib.rs`
+reexports model, policy, and ports; the PostgreSQL crate reexports its durable
+adapters. Do not expose private module paths or persistence types merely to
+make one implementation convenient. When a public type or port changes,
+exercise it from core's `tests/` through `wdrr_scheduler_core` imports, as an
+application adapter would. Keep SQLx and migrations in the PostgreSQL member
+and follow the [workspace guide](workspace.md) before adding members.
 
 Keep the scheduler core independent of application domain types and any
 particular message transport. Model a provider, namespace, tenant, effective
@@ -56,8 +56,9 @@ pod-local ring, and do not use the small in-memory reference test harness as
 the production scanner. Persist cursor movement, visit phase, deficit, and
 claim debit together; revalidate readiness and identity after acquiring locks.
 
-The first versioned migration covers admission and reserves claim/lifecycle
-fields; it does not implement those paths. Reconcile future migrations with
+The first versioned migration in `crates/wdrr-scheduler-postgres/migrations/`
+covers admission and reserves claim/lifecycle fields; it does not implement
+those paths. Reconcile future migrations with
 the active design and [decision 0021](../../docs/0021-postgres-admission-schema.md).
 Prefer clear transaction boundaries over broad repository methods that hide
 lock order. Keep external calls, Redis access, and event publication outside

@@ -2374,13 +2374,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "wdrr-scheduler"
+name = "wdrr-scheduler-core"
+version = "0.1.0"
+
+[[package]]
+name = "wdrr-scheduler-postgres"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "sqlx",
  "testcontainers-modules",
  "tokio",
+ "wdrr-scheduler-core",
 ]
 
 [[package]]

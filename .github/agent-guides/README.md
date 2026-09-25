@@ -9,7 +9,7 @@ project is still a scaffold.
 | Guide | Use it for |
 | --- | --- |
 | [Implementation](implementation.md) | Current repository layout, public crate boundaries, milestone scope, and documentation hygiene |
-| [Workspace evolution](workspace.md) | When and how to split the current crate into maintainable Cargo workspace members |
+| [Workspace evolution](workspace.md) | Workspace boundaries and when to add another Cargo member |
 | [Correctness](correctness.md) | WDRR, database transactions, replicas, leases, rate, lifecycle, cache, and outbox review |
 | [Verification](verification.md) | Choosing and running checks that prove behavior and documentation changes |
 | [Branching and releases](branching.md) | Feature-level PR branches, small commits, milestone integration, document ID collisions, and releases |
