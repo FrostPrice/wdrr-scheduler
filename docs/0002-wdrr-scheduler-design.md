@@ -203,8 +203,9 @@ Milestone 2 or later work.
 The PostgreSQL adapter now provides [create-only partition
 provisioning](0024-partition-policy-provisioning.md) with explicit validated
 limits and a transactional audit entry. A matching retry leaves existing
-runtime state intact. Global capacity setup and authenticated policy changes
-remain separate work.
+runtime state intact. [Global capacity provisioning](0025-global-capacity-provisioning.md)
+now creates the singleton limit with a global audit entry and the same
+create-only retry behavior. Authenticated policy changes remain separate work.
 
 ## WDRR claim policy
 

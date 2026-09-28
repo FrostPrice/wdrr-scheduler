@@ -11,7 +11,10 @@ use wdrr_scheduler_core::{
     AdmissionError, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, EffectiveUserId,
     JobCost, JobId, JobPayload, NamespaceId, NewJob, PartitionKey, ProviderId, TenantId,
 };
-use wdrr_scheduler_postgres::{PostgresAdmissionRepository, migrate_postgres};
+use wdrr_scheduler_postgres::{
+    GlobalCapacityProvision, PostgresAdmissionRepository, PostgresCapacityProvisioner,
+    migrate_postgres,
+};
 
 fn job(id: &str, user: &str) -> NewJob {
     NewJob {
@@ -44,8 +47,8 @@ async fn admission_is_idempotent_fifo_and_quota_bounded() -> Result<(), Box<dyn 
         repository.admit(&job("unconfigured", "user-0")).await,
         Err(AdmissionError::Rejected { .. })
     ));
-    sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (3)")
-        .execute(&fixture.pool)
+    PostgresCapacityProvisioner::new(fixture.pool.clone())
+        .provision(GlobalCapacityProvision::new(3)?, "operator-1")
         .await?;
     assert!(matches!(
         repository.admit(&job("unconfigured", "user-0")).await,
