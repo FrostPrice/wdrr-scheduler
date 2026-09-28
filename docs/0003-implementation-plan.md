@@ -146,7 +146,10 @@ generic core has no application-domain dependencies.
   fields required for idempotent application-side automation.
 
 Exit criteria: concurrent admission tests prove no duplicate sequences or quota
-growth; representative query plans are captured.
+growth; representative query plans are captured. A
+[synthetic sparse/dense baseline](../crates/wdrr-scheduler-postgres/benchmarks/README.md)
+exists for current admission and inspection reads, but representative workload
+validation remains open pending the Milestone 0 load profile.
 
 ## Milestone 3 — strict WDRR claim engine
 

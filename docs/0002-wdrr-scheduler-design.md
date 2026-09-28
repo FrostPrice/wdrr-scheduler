@@ -168,6 +168,11 @@ backlog. The ring query must touch active queue rows rather than scan all known
 users or all jobs. Validate ring/index choices with `EXPLAIN (ANALYZE, BUFFERS)`
 under sparse and dense active sets. Avoid partitioning job tables until measured
 vacuum, retention, or index pressure makes it useful.
+The [synthetic query-plan fixture](../crates/wdrr-scheduler-postgres/benchmarks/README.md)
+captures current admission and inspection reads and a candidate ring lookup.
+Its sparse run exposed a global-ring index scan over inactive rows; validate
+the eventual claim query and index choice before treating ring traversal as
+bounded by active queues.
 
 ## Admission
 
