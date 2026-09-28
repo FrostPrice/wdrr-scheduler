@@ -10,6 +10,7 @@ use wdrr_scheduler_core::{PartitionKey, ProviderLimits, SchedulerConfig, UserRat
 pub enum ProvisionError {
     Invalid(&'static str),
     ConflictingPartition,
+    ConflictingCapacity,
     Unavailable,
 }
 
@@ -18,6 +19,9 @@ impl Display for ProvisionError {
         match self {
             Self::Invalid(field) => write!(f, "invalid {field}"),
             Self::ConflictingPartition => f.write_str("partition already has a different policy"),
+            Self::ConflictingCapacity => {
+                f.write_str("global capacity already has a different limit")
+            }
             Self::Unavailable => f.write_str("PostgreSQL provisioning unavailable"),
         }
     }
@@ -101,6 +105,13 @@ fn positive_i64(value: u64, field: &'static str) -> Result<i64, ProvisionError> 
     Ok(value)
 }
 
+pub(crate) fn validate_actor(actor: &str) -> Result<(), ProvisionError> {
+    if actor.is_empty() || actor.len() > 255 || actor.contains('\0') {
+        return Err(ProvisionError::Invalid("audit actor"));
+    }
+    Ok(())
+}
+
 /// Inserts one immutable initial policy. Existing state and policy are never
 /// overwritten; a matching retry returns `AlreadyPresent` without an audit row.
 #[derive(Clone)]
@@ -118,9 +129,7 @@ impl PostgresPartitionProvisioner {
         policy: &PartitionProvision,
         actor: &str,
     ) -> Result<ProvisionOutcome, ProvisionError> {
-        if actor.is_empty() || actor.len() > 255 || actor.contains('\0') {
-            return Err(ProvisionError::Invalid("audit actor"));
-        }
+        validate_actor(actor)?;
         let key = policy.key();
         let wdr = policy.scheduler.wdr;
         let user_rate_scope = match policy.scheduler.user_rate_scope {
