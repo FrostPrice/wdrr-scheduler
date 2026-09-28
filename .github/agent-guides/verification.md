@@ -22,6 +22,12 @@ The inspection test covers bounded keyset pages, queue-head reads, and a
 terminal-head inconsistency. The database tests are ignored in ordinary local
 runs; CI runs them explicitly with Testcontainers. Docker is required for that
 path.
+The [PostgreSQL query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
+uses synthetic sparse and dense queues for implemented admission and inspection
+reads, plus a labeled candidate ring lookup. Run it against a disposable
+database when changing those query shapes or indexes, and record the database
+version, plan nodes, filtered rows, and buffer counts. It does not replace a
+representative load profile or contention measurements.
 The [`Rust` workflow](../workflows/rust.yml) is configured to run format,
 check, test, and Clippy on pull requests targeting `main` and pushes to
 `main`; it does not exercise claim concurrency or production throughput.
