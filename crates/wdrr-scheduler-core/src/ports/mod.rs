@@ -1,9 +1,13 @@
 mod admission;
+mod coordinator;
 mod handler;
 mod inspection;
 mod outbox;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
+pub use coordinator::{
+    CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
+};
 pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,

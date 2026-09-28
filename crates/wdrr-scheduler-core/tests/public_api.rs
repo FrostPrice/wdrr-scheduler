@@ -8,14 +8,15 @@ use std::time::{Duration, SystemTime};
 
 use wdrr_scheduler_core::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
-    ClaimedJob, CreditDecision, CursorMove, DeliveryId, EffectiveUserId, ErrorCode, EventType,
-    ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
-    HandoffLimitsError, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
-    JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
-    OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, PartitionSummary, ProviderId,
-    ProviderLimits, PublishError, PublishFuture, QueueReadiness, RetryPolicy, SchedulerConfig,
-    SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserQueueSummary, UserRateLimit,
-    UserRateScope, WdrConfig, WdrCredit, Weight, WorkerId,
+    ClaimedJob, CoordinatorError, CoordinatorFuture, CoordinatorId, CoordinatorRepository,
+    CreditDecision, CursorMove, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
+    ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError,
+    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
+    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
+    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
+    PublishFuture, QueueReadiness, RetryPolicy, SchedulerConfig, SchedulerFence, StartedAttempt,
+    TenantId, TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig,
+    WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -53,6 +54,53 @@ fn job() -> NewJob {
 struct SampleHandler;
 
 struct SampleAdmissionRepository;
+
+struct EmptyCoordinatorRepository;
+
+impl CoordinatorRepository for EmptyCoordinatorRepository {
+    fn acquire<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: Duration,
+    ) -> CoordinatorFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn renew<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: SchedulerFence,
+        _: Duration,
+    ) -> CoordinatorFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[test]
+fn application_can_use_coordinator_port() {
+    let repository: &dyn CoordinatorRepository = &EmptyCoordinatorRepository;
+    let key = partition("provider-1");
+    let owner = CoordinatorId::new("instance-1").unwrap();
+    assert_eq!(
+        poll_ready(repository.acquire(&key, &owner, Duration::from_secs(1))),
+        Ok(None)
+    );
+    assert_eq!(
+        poll_ready(repository.renew(
+            &key,
+            &owner,
+            SchedulerFence::new(1).unwrap(),
+            Duration::ZERO
+        )),
+        Ok(None)
+    );
+    assert_eq!(
+        CoordinatorError::InvalidDuration.to_string(),
+        "invalid coordinator lease duration"
+    );
+}
 
 struct EmptyInspectionRepository;
 
