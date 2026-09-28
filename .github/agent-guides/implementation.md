@@ -14,7 +14,8 @@ inspection. Admission requires explicitly provisioned capacity and partition
 policy rows. The PostgreSQL crate now creates initial partition policies with
 validated values and a transactional audit record. It also creates the
 singleton global capacity limit with a global audit entry. No claim, worker,
-or management API exists.
+or management API exists. A PostgreSQL coordinator adapter acquires and renews
+partition leases with monotonic fences; no claim uses them yet.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
