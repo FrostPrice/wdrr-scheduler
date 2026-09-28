@@ -18,8 +18,10 @@ requests and `main`.
 Milestone 2 now has a [versioned PostgreSQL schema and admission
 transaction](0021-postgres-admission-schema.md). It covers globally unique
 job IDs, immutable-input retries, FIFO allocation, and exact pending quotas.
-Policy provisioning, additional validation, representative query
-plans, and the rest of the durable lifecycle remain open.
+Create-only [partition policy provisioning](0024-partition-policy-provisioning.md)
+now validates explicit values and records creation in the audit table. Global
+capacity setup, policy updates, additional admission validation,
+representative query plans, and the rest of the durable lifecycle remain open.
 Read-only [partition and user-queue inspection](0022-read-only-inspection.md)
 now covers the first inspection queries; authenticated administration and
 broader diagnostics remain later work.

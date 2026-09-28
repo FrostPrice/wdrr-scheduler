@@ -140,6 +140,10 @@ fn application_can_validate_job_and_use_both_async_ports() {
         16,
     )
     .unwrap();
+    assert_eq!(config.wdr.base_quantum(), 2);
+    assert_eq!(config.wdr.max_weight(), 3);
+    assert_eq!(config.wdr.max_job_cost(), 4);
+    assert_eq!(config.max_inline_payload_bytes(), 16);
     let new_job = job();
     assert_eq!(config.validate_job(&new_job), Ok(()));
     let admission: &dyn AdmissionRepository = &SampleAdmissionRepository;

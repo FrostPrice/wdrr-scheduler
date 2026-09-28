@@ -45,10 +45,12 @@ The singleton capacity lock serializes admission globally. This is a simple
 correctness boundary for job-ID uniqueness and exact global quota; claim and
 attempt-start paths will use partition-local locks and do not inherit that
 admission bottleneck. Representative admission throughput and query plans
-still need Milestone 2 measurement. A policy provisioning and mutation API,
-read-only inspection queries, tracing, user-policy checks, and retention
-behavior remain open. The schema reserves fields for claims, leases, rates,
-and lifecycle transitions, but those paths are not implemented by this slice.
+still need Milestone 2 measurement. Create-only partition policy provisioning
+is now covered by [decision 0024](0024-partition-policy-provisioning.md).
+Global-capacity provisioning, policy mutation, tracing, user-policy checks,
+and retention behavior remain open. The schema reserves fields for claims,
+leases, rates, and lifecycle transitions, but those paths are not implemented
+by this slice.
 
 See the [milestone plan](0003-implementation-plan.md) and
 [admission boundary](0011-admission-repository-boundary.md).
