@@ -46,5 +46,14 @@ async fn audit_scope_upgrade_preserves_existing_rows() -> Result<(), Box<dyn std
         .await
         .is_err()
     );
+    assert!(
+        sqlx::query(
+            "INSERT INTO scheduler_audit (actor, action) \
+             VALUES ('operator-1', 'missing-partition')",
+        )
+        .execute(&fixture.pool)
+        .await
+        .is_err()
+    );
     Ok(())
 }
