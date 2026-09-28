@@ -11,7 +11,7 @@ implemented and tested.
 
 ## Decision
 
-- The first migration creates a singleton global pending-capacity row,
+- The first migration creates a singleton global pending-capacity table,
   partition policy/state, user queues, scoped user-rate state, jobs, outbox, and
   audit tables. The migration is versioned through SQLx. The database does not
   create policy rows or choose operational values: an operator must provision
@@ -47,10 +47,11 @@ attempt-start paths will use partition-local locks and do not inherit that
 admission bottleneck. Representative admission throughput and query plans
 still need Milestone 2 measurement. Create-only partition policy provisioning
 is now covered by [decision 0024](0024-partition-policy-provisioning.md).
-Global-capacity provisioning, policy mutation, tracing, user-policy checks,
-and retention behavior remain open. The schema reserves fields for claims,
-leases, rates, and lifecycle transitions, but those paths are not implemented
-by this slice.
+Global-capacity provisioning is covered by
+[decision 0025](0025-global-capacity-provisioning.md). Policy mutation,
+tracing, user-policy checks, and retention behavior remain open. The schema
+reserves fields for claims, leases, rates, and lifecycle transitions, but those
+paths are not implemented by this slice.
 
 See the [milestone plan](0003-implementation-plan.md) and
 [admission boundary](0011-admission-repository-boundary.md).

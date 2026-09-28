@@ -12,8 +12,9 @@ path. `wdrr-scheduler-postgres` applies the first versioned schema and
 implements idempotent admission and read-only partition and user-queue
 inspection. Admission requires explicitly provisioned capacity and partition
 policy rows. The PostgreSQL crate now creates initial partition policies with
-validated values and a transactional audit record; global capacity still
-requires explicit setup. No claim, worker, or management API exists.
+validated values and a transactional audit record. It also creates the
+singleton global capacity limit with a global audit entry. No claim, worker,
+or management API exists.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

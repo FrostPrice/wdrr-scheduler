@@ -27,8 +27,8 @@ deployment-wide numeric defaults, so the adapter must require explicit values.
   Existing mode, counters, coordinator state, and queue state are never reset.
   Concurrent first calls resolve to one creation and matching retries.
 - This does not provision the singleton global capacity row or update an
-  existing policy. Global capacity remains explicit operator setup until a
-  separately audited global operation is designed. Policy mutations and
+  existing policy. [Decision 0025](0025-global-capacity-provisioning.md)
+  provides a separately audited global setup operation. Policy mutations and
   authenticated administration remain later work.
 
 ## Consequences
