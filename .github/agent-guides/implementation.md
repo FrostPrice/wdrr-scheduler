@@ -16,6 +16,8 @@ validated values and a transactional audit record. It also creates the
 singleton global capacity limit with a global audit entry. No claim, worker,
 or management API exists. A PostgreSQL coordinator adapter acquires and renews
 partition leases with monotonic fences; no claim uses them yet.
+It also persists bounded, fenced ring preparation visits; this path returns
+only provisional candidates and does not debit cost or create job leases.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

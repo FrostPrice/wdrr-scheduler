@@ -154,7 +154,8 @@ validation remains open pending the Milestone 0 load profile.
 ## Milestone 3 — strict WDRR claim engine
 
 PostgreSQL [coordinator lease acquisition and renewal](0026-postgres-coordinator-lease.md)
-are implemented; claim transactions and the coordinator process remain open.
+and [bounded ring preparation](0027-fenced-ring-preparation.md) are
+implemented; claim transactions and the coordinator process remain open.
 
 - Implement database-backed partition coordinator leases with owner ID,
   expiration, renewal, and monotonic fencing.

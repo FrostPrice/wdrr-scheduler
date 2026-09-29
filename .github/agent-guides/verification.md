@@ -52,6 +52,11 @@ Run `cargo test -p wdrr-scheduler-postgres --test coordinator_postgres -- --igno
 for partition lease acquisition, expiry, renewal, and fencing. With an
 explicit `WDRR_TEST_DATABASE_URL`, run its two tests separately against fresh
 databases, or run the binary with separate container fixtures.
+Run `cargo test -p wdrr-scheduler-postgres --test ring_postgres -- --ignored`
+for bounded WDRR preparation, cursor and credit persistence, stale fences,
+and rollback after an expiring lease. Use a fresh database. Rerun the
+[query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
+when changing the ring query or indexes.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
