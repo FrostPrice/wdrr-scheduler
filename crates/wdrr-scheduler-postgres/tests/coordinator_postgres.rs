@@ -1,0 +1,145 @@
+mod support {
+    pub mod postgres;
+}
+
+use std::time::Duration;
+
+use support::postgres::PostgresFixture;
+use wdrr_scheduler_core::{
+    CoordinatorError, CoordinatorId, CoordinatorRepository, NamespaceId, PartitionKey, ProviderId,
+    SchedulerFence, TenantId,
+};
+use wdrr_scheduler_postgres::{PostgresCoordinatorRepository, migrate_postgres};
+
+fn partition(provider: &str) -> PartitionKey {
+    PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant-1").unwrap(),
+        ProviderId::new(provider).unwrap(),
+    )
+}
+
+async fn insert_partition(pool: &sqlx::PgPool, provider: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
+         user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
+         max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
+         provider_start_interval_us, max_in_flight, max_unstarted) \
+         VALUES ('sample', 'tenant-1', $1, 1, 'provider', 1000, 1, 1, 1, 1, 16, 10, 10, 1000, 1, 1)",
+    )
+    .bind(provider)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn coordinator_takeover_fences_stale_owner() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    insert_partition(&fixture.pool, "provider-1").await?;
+    let repository = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let key = partition("provider-1");
+    let a = CoordinatorId::new("instance-a")?;
+    let b = CoordinatorId::new("instance-b")?;
+    let ttl = Duration::from_secs(30);
+
+    assert_eq!(
+        repository.acquire(&partition("missing"), &a, ttl).await?,
+        None
+    );
+    assert_eq!(
+        repository.acquire(&key, &a, Duration::ZERO).await,
+        Err(CoordinatorError::InvalidDuration)
+    );
+    assert_eq!(
+        repository.acquire(&key, &a, Duration::from_nanos(1)).await,
+        Err(CoordinatorError::InvalidDuration)
+    );
+
+    let (left, right) = tokio::join!(
+        repository.acquire(&key, &a, ttl),
+        repository.acquire(&key, &b, ttl)
+    );
+    let (winner, loser, first) = match (left?, right?) {
+        (Some(lease), None) => (&a, &b, lease),
+        (None, Some(lease)) => (&b, &a, lease),
+        other => panic!("expected one live coordinator, got {other:?}"),
+    };
+    assert_eq!(first.fence, SchedulerFence::new(1)?);
+    let renewed = repository
+        .renew(&key, winner, first.fence, ttl)
+        .await?
+        .unwrap();
+    assert_eq!(renewed.fence, first.fence);
+    assert!(renewed.expires_at >= first.expires_at);
+    assert_eq!(repository.renew(&key, loser, first.fence, ttl).await?, None);
+    assert_eq!(repository.acquire(&key, loser, ttl).await?, None);
+    let reacquired = repository.acquire(&key, winner, ttl).await?.unwrap();
+    assert_eq!(reacquired.fence, first.fence);
+
+    // Simulate the database deadline passing without a wall-clock sleep.
+    sqlx::query(
+        "UPDATE scheduler_partitions SET coordinator_expires_at = \
+         clock_timestamp() - interval '1 second' WHERE provider = 'provider-1'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        repository.renew(&key, winner, first.fence, ttl).await?,
+        None
+    );
+    let second = repository.acquire(&key, loser, ttl).await?.unwrap();
+    assert_eq!(second.fence, SchedulerFence::new(2)?);
+    assert_eq!(
+        repository.renew(&key, winner, first.fence, ttl).await?,
+        None
+    );
+    assert_eq!(repository.renew(&key, loser, first.fence, ttl).await?, None);
+    assert_eq!(repository.acquire(&key, winner, ttl).await?, None);
+
+    let stored: (String, i64) = sqlx::query_as(
+        "SELECT coordinator_owner, coordinator_fence FROM scheduler_partitions \
+         WHERE provider = 'provider-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(stored, (loser.as_str().to_owned(), 2));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn expired_same_owner_gets_new_fence_and_exhaustion_is_rejected()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    insert_partition(&fixture.pool, "provider-2").await?;
+    let repository = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let key = partition("provider-2");
+    let owner = CoordinatorId::new("instance-a")?;
+    let ttl = Duration::from_secs(30);
+    let first = repository.acquire(&key, &owner, ttl).await?.unwrap();
+    sqlx::query(
+        "UPDATE scheduler_partitions SET coordinator_expires_at = \
+         clock_timestamp() - interval '1 second' WHERE provider = 'provider-2'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let second = repository.acquire(&key, &owner, ttl).await?.unwrap();
+    assert_eq!(second.fence, SchedulerFence::new(first.fence.get() + 1)?);
+    sqlx::query(
+        "UPDATE scheduler_partitions SET coordinator_fence = $1, \
+         coordinator_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE provider = 'provider-2'",
+    )
+    .bind(i64::MAX)
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        repository.acquire(&key, &owner, ttl).await,
+        Err(CoordinatorError::FenceExhausted)
+    );
+    Ok(())
+}

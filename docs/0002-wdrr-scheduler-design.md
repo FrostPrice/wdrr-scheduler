@@ -103,13 +103,15 @@ strict partition has one serialized claim decision stream.
 Each container has an ephemeral instance ID. A coordinator obtains a short
 database lease on a partition. Takeover increases a monotonic scheduler fence.
 The [fence value contract](0006-fence-and-retry-contracts.md) bounds its
-generation to a positive PostgreSQL `BIGINT`; only a future durable partition
-transition may advance it.
+generation to a positive PostgreSQL `BIGINT`; only the durable partition
+lease transition advances it.
 The claim transaction locks and verifies the partition row, owner, fence, and
 expiry before changing WDRR or provider state. A former owner cannot claim
 after takeover. Existing job leases remain valid independently of coordinator
 leadership; their unique job lease tokens fence completion and renewal. A
 Kubernetes leader lease may reduce contention but cannot replace these checks.
+The PostgreSQL [coordinator lease adapter](0026-postgres-coordinator-lease.md)
+now acquires and renews the partition lease; fenced claims remain unimplemented.
 
 ## Partition and rate scopes
 

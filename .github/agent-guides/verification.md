@@ -48,6 +48,10 @@ Run `cargo test -p wdrr-scheduler-postgres --test postgres_integration -- --igno
 `cargo test -p wdrr-scheduler-postgres --test audit_scope_postgres -- --ignored`,
 and `cargo test -p wdrr-scheduler-postgres --test inspection_postgres -- --ignored`
 to check the database paths.
+Run `cargo test -p wdrr-scheduler-postgres --test coordinator_postgres -- --ignored`
+for partition lease acquisition, expiry, renewal, and fencing. With an
+explicit `WDRR_TEST_DATABASE_URL`, run its two tests separately against fresh
+databases, or run the binary with separate container fixtures.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
