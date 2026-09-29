@@ -2,6 +2,7 @@
 
 mod admission;
 mod capacity_provisioning;
+mod claim;
 mod coordinator;
 mod inspection;
 mod provisioning;
@@ -9,6 +10,7 @@ mod ring;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use capacity_provisioning::{GlobalCapacityProvision, PostgresCapacityProvisioner};
+pub use claim::PostgresClaimRepository;
 pub use coordinator::PostgresCoordinatorRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use provisioning::{
