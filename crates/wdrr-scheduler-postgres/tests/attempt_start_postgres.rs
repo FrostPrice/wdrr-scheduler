@@ -1,0 +1,296 @@
+mod support {
+    pub mod postgres;
+}
+
+use std::num::NonZeroU16;
+use std::time::{Duration, SystemTime};
+
+use support::postgres::PostgresFixture;
+use wdrr_scheduler_core::{
+    AttemptStartBlock, AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository,
+    ClaimedJob, CoordinatorId, CoordinatorRepository, ExecutionTiming, HandoffLimits, JobPayload,
+    LeaseToken, NamespaceId, PartitionKey, ProviderId, ProviderLimits, RingPreparationOutcome,
+    RingPreparationRepository, TenantId, WorkerId,
+};
+use wdrr_scheduler_postgres::{
+    PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
+    PostgresRingPreparationRepository, migrate_postgres,
+};
+
+fn key(provider: &str) -> PartitionKey {
+    PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new(provider).unwrap(),
+    )
+}
+
+async fn seed(
+    fixture: &PostgresFixture,
+    provider: &str,
+    user: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::query(
+        "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
+         user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
+         max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
+         provider_start_interval_us, max_in_flight, max_unstarted) \
+         VALUES ('sample', 'tenant', $1, 1, 'tenant', 1000000, 1, 1, 1, 1, \
+         16, 10, 10, 1000000, 2, 2) ON CONFLICT (namespace, tenant, provider) DO NOTHING",
+    )
+    .bind(provider)
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, \
+         next_sequence, head_sequence, weight, pending_count) \
+         VALUES ('sample', 'tenant', $1, $2, 2, 1, 1, 1)",
+    )
+    .bind(provider)
+    .bind(user)
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, \
+         user_sequence, application_reference, cost, payload_kind, payload_version, \
+         payload_bytes, expires_at) VALUES ($1, 'sample', 'tenant', $2, $3, \
+         1, 'synthetic', 1, 'inline', 1, ''::bytea, clock_timestamp() + interval '1 hour')",
+    )
+    .bind(format!("job-{provider}-{user}"))
+    .bind(provider)
+    .bind(user)
+    .execute(&fixture.pool)
+    .await?;
+    Ok(())
+}
+
+async fn claim(
+    fixture: &PostgresFixture,
+    provider: &str,
+    user: &str,
+) -> Result<ClaimedJob, Box<dyn std::error::Error>> {
+    let partition = key(provider);
+    let owner = CoordinatorId::new(format!("coordinator-{provider}"))?;
+    let worker = WorkerId::new(format!("worker-{provider}-{user}"))?;
+    let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let claims = PostgresClaimRepository::new(fixture.pool.clone());
+    let fence = coordinator
+        .acquire(&partition, &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let mut candidate = None;
+    for _ in 0..3 {
+        if let RingPreparationOutcome::Candidate(head) = ring
+            .prepare(&partition, &owner, fence, NonZeroU16::new(3).unwrap())
+            .await?
+            && head.effective_user.as_str() == user
+        {
+            candidate = Some(head);
+            break;
+        }
+    }
+    let head = candidate.expect("prepared user must become candidate");
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(10),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        2,
+        Duration::from_secs(2),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_secs(1), 2)?,
+        timing,
+    )?;
+    let token = LeaseToken::new(format!("lease-{provider}-{user}"))?;
+    let ClaimOutcome::Claimed(claim) = claims
+        .claim(
+            &partition, &owner, fence, &head, &worker, &token, timing, handoff,
+        )
+        .await?
+    else {
+        panic!("prepared head must be claimable")
+    };
+    Ok(*claim)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn attempt_start_serializes_scoped_user_and_provider_slots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture, "one", "user-a").await?;
+    seed(&fixture, "one", "user-b").await?;
+    seed(&fixture, "two", "user-a").await?;
+    let first = claim(&fixture, "one", "user-a").await?;
+    let second = claim(&fixture, "one", "user-b").await?;
+    let cross_provider = claim(&fixture, "two", "user-a").await?;
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+
+    let mut forged = first.clone();
+    forged.lease_token = LeaseToken::new("wrong-token")?;
+    assert_eq!(
+        starts.start(&forged).await?,
+        AttemptStartOutcome::StaleLease
+    );
+    let mut changed_payload = first.clone();
+    if let JobPayload::Inline { ref mut bytes, .. } = changed_payload.job.payload {
+        bytes.push(9);
+    }
+    assert_eq!(
+        starts.start(&changed_payload).await?,
+        AttemptStartOutcome::StaleLease
+    );
+
+    let AttemptStartOutcome::Started(started) = starts.start(&first).await? else {
+        panic!("first attempt must start")
+    };
+    assert_eq!(started.attempt_number().get(), 1);
+    assert_eq!(
+        starts.start(&first).await?,
+        AttemptStartOutcome::AlreadyStarted
+    );
+    assert_eq!(
+        starts.start(&second).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::ProviderRate)
+    );
+    assert_eq!(
+        starts.start(&cross_provider).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate)
+    );
+    let first_state: (i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT previous_attempts, attempt_started_at FROM scheduler_jobs \
+         WHERE job_id = 'job-one-user-a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(first_state.0, 1);
+    assert!(first_state.1.is_some());
+    let counters: Vec<(String, i32, i32, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT provider, in_flight, unstarted, provider_next_slot_at \
+             FROM scheduler_partitions ORDER BY provider",
+    )
+    .fetch_all(&fixture.pool)
+    .await?;
+    assert_eq!(counters[0].0, "one");
+    assert_eq!((counters[0].1, counters[0].2), (2, 1));
+    assert!(counters[0].3.is_some());
+    assert_eq!(counters[1].0, "two");
+    assert_eq!((counters[1].1, counters[1].2), (1, 1));
+    assert!(counters[1].3.is_none());
+    let user_rate: (i64, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT policy_version, next_allowed_at FROM scheduler_user_rates \
+         WHERE scope = 'tenant' AND effective_user = 'user-a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(user_rate.0, 1);
+    assert!(user_rate.1.is_some());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM scheduler_user_rates WHERE effective_user = 'user-b'",
+        )
+        .fetch_one(&fixture.pool)
+        .await?,
+        0
+    );
+
+    sqlx::query(
+        "INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, \
+         start_interval_us, policy_version) VALUES \
+         ('tenant', 'sample', 'tenant', '', 'user-b', 1000000, 2)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        starts.start(&second).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::PolicyChanged)
+    );
+    sqlx::query("UPDATE scheduler_partitions SET mode = 'paused' WHERE provider = 'two'")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        starts.start(&cross_provider).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::PartitionMode)
+    );
+
+    // Different provider partitions must still serialize on one tenant rate
+    // row, even when their workers try to start at the same time.
+    seed(&fixture, "three", "user-x").await?;
+    seed(&fixture, "four", "user-x").await?;
+    let third = claim(&fixture, "three", "user-x").await?;
+    let fourth = claim(&fixture, "four", "user-x").await?;
+    let (left, right) = tokio::join!(starts.start(&third), starts.start(&fourth));
+    let outcomes = [left?, right?];
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(outcome, AttemptStartOutcome::Started(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| {
+                **outcome == AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate)
+            })
+            .count(),
+        1
+    );
+    let charged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_jobs WHERE effective_user = 'user-x' \
+         AND attempt_started_at IS NOT NULL",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(charged, 1);
+
+    seed(&fixture, "five", "user-late").await?;
+    let mut late = claim(&fixture, "five", "user-late").await?;
+    let shortened: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "UPDATE scheduler_jobs SET handoff_expires_at = \
+         clock_timestamp() + interval '100 milliseconds' WHERE job_id = 'job-five-user-late' \
+         RETURNING handoff_expires_at",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    late.handoff_expires_at = SystemTime::from(shortened);
+    sqlx::raw_sql(
+        "CREATE FUNCTION delay_attempt_marker() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$; \
+         CREATE TRIGGER delay_attempt_marker BEFORE UPDATE ON scheduler_jobs \
+         FOR EACH ROW WHEN (NEW.attempt_started_at IS DISTINCT FROM OLD.attempt_started_at) \
+         EXECUTE FUNCTION delay_attempt_marker();",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        starts.start(&late).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::HandoffExpired)
+    );
+    let late_state: (i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT previous_attempts, attempt_started_at FROM scheduler_jobs \
+         WHERE job_id = 'job-five-user-late'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(late_state, (0, None));
+    let late_partition: (i32, i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT in_flight, unstarted, provider_next_slot_at FROM scheduler_partitions \
+         WHERE provider = 'five'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(late_partition, (1, 1, None));
+    let late_rates: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_user_rates WHERE effective_user = 'user-late'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(late_rates, 0);
+    Ok(())
+}

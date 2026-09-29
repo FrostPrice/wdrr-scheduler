@@ -36,6 +36,7 @@ unused number when created. Numbers are never reused or changed.
 | 0026 | [PostgreSQL partition coordinator lease](0026-postgres-coordinator-lease.md) | Accepted implementation slice | Partition lease acquisition, renewal, and monotonic fencing |
 | 0027 | [Fenced PostgreSQL ring preparation](0027-fenced-ring-preparation.md) | Accepted implementation slice | Bounded durable WDRR visits and scoped ring-position index |
 | 0028 | [Fenced PostgreSQL claim](0028-fenced-postgres-claim.md) | Accepted implementation slice | Revalidated candidate debit, capacity reservation, and unstarted job lease |
+| 0029 | [Fenced PostgreSQL attempt start](0029-fenced-attempt-start.md) | Accepted implementation slice | Lease and policy recheck, atomic start-rate charges, and attempt marker |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -43,7 +44,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0029-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0030-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

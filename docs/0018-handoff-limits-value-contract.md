@@ -8,8 +8,8 @@ Superseded by: none.
 The accepted [handoff policy](0017-unstarted-lease-handoff-proposal.md)
 requires a cap on unstarted claims, a short nonrenewable handoff deadline, and
 enough remaining job lease time for one provider request and a safety margin.
-The repository has no durable claims or workers yet, and Milestone 0 has not
-selected operational values.
+The repository now has durable claims and attempt-start authorization, but no
+worker or recovery path; Milestone 0 has not selected operational values.
 
 ## Decision
 

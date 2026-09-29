@@ -8,13 +8,14 @@ use std::time::{Duration, SystemTime};
 
 use wdrr_scheduler_core::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
-    ClaimedJob, CoordinatorError, CoordinatorFuture, CoordinatorId, CoordinatorRepository,
-    CreditDecision, CursorMove, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
-    ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError,
-    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
-    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
-    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
-    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
+    AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository, ClaimedJob, CoordinatorError,
+    CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
+    DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming, ExecutionTimingError,
+    HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError, InspectionFuture,
+    InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload, LeaseToken,
+    NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher,
+    PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture,
+    QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt, TenantId,
     TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
     Weight, WorkerId,
@@ -59,6 +60,31 @@ struct SampleAdmissionRepository;
 struct EmptyCoordinatorRepository;
 
 struct EmptyRingRepository;
+
+struct EmptyAttemptStartRepository;
+
+impl AttemptStartRepository for EmptyAttemptStartRepository {
+    fn start<'a>(&'a self, _: &'a ClaimedJob) -> AttemptStartFuture<'a> {
+        Box::pin(async { Ok(AttemptStartOutcome::StaleLease) })
+    }
+}
+
+#[test]
+fn application_can_compose_attempt_start_port() {
+    let repository: &dyn AttemptStartRepository = &EmptyAttemptStartRepository;
+    let claim = ClaimedJob {
+        job: job(),
+        worker: WorkerId::new("worker-1").unwrap(),
+        lease_token: LeaseToken::new("lease-1").unwrap(),
+        lease_expires_at: SystemTime::UNIX_EPOCH,
+        handoff_expires_at: SystemTime::UNIX_EPOCH,
+        previous_attempts: 0,
+    };
+    assert_eq!(
+        poll_ready(repository.start(&claim)),
+        Ok(AttemptStartOutcome::StaleLease)
+    );
+}
 
 impl RingPreparationRepository for EmptyRingRepository {
     fn prepare<'a>(

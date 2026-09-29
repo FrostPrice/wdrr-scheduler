@@ -73,6 +73,11 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260929142700_record_attempt_start.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
 
     let capacity: (i64, i64) = sqlx::query_as(
@@ -91,6 +96,26 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(preserved_job, ("pending".to_owned(), None, None));
+    let marker: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT attempt_started_at FROM scheduler_jobs WHERE job_id = 'job'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(marker, None);
+    let marker_constraint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_jobs'::regclass \
+         AND conname = 'scheduler_jobs_attempt_start_check'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(marker_constraint, 1);
+    assert!(
+        sqlx::query(
+            "UPDATE scheduler_jobs SET attempt_started_at = clock_timestamp() WHERE job_id = 'job'"
+        )
+        .execute(&fixture.pool)
+        .await
+        .is_err()
+    );
 
     let indexes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \

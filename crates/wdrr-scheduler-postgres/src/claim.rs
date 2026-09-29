@@ -49,6 +49,7 @@ impl PostgresClaimRepository {
         let partition = sqlx::query(
             "SELECT mode, coordinator_owner, coordinator_fence, coordinator_expires_at, \
              base_quantum, max_weight, max_job_cost, max_deficit, user_rate_scope, \
+             user_start_interval_us, \
              ring_cursor, ring_turn, provider_next_slot_at, max_in_flight, in_flight, \
              max_unstarted, unstarted FROM scheduler_partitions \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
@@ -117,8 +118,9 @@ impl PostgresClaimRepository {
             "namespace" => ("", ""),
             _ => return Err(ClaimError::InconsistentState),
         };
-        let rate_due: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-            "SELECT next_allowed_at FROM scheduler_user_rates WHERE scope = $1 \
+        let rate = sqlx::query(
+            "SELECT next_allowed_at, start_interval_us, policy_version \
+             FROM scheduler_user_rates WHERE scope = $1 \
              AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5 \
              FOR UPDATE",
         )
@@ -130,8 +132,33 @@ impl PostgresClaimRepository {
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
-        if rate_due.flatten().is_some_and(|due| due > now) {
+        if rate
+            .as_ref()
+            .map(|row| row.try_get::<Option<DateTime<Utc>>, _>("next_allowed_at"))
+            .transpose()
+            .map_err(inconsistent)?
+            .flatten()
+            .is_some_and(|due| due > now)
+        {
             return Ok(ClaimOutcome::RateUnavailable);
+        }
+        let policy_version = if let Some(ref rate) = rate {
+            if rate
+                .try_get::<i64, _>("start_interval_us")
+                .map_err(inconsistent)?
+                != partition
+                    .try_get::<i64, _>("user_start_interval_us")
+                    .map_err(inconsistent)?
+            {
+                return Err(ClaimError::InvalidLimits);
+            }
+            rate.try_get::<i64, _>("policy_version")
+                .map_err(inconsistent)?
+        } else {
+            1
+        };
+        if policy_version <= 0 {
+            return Err(ClaimError::InconsistentState);
         }
 
         let queue = sqlx::query(
@@ -280,6 +307,8 @@ impl PostgresClaimRepository {
         let updated = sqlx::query(
             "UPDATE scheduler_jobs SET state = 'leased', lease_owner = $2, lease_token = $3, \
              claimed_at = $4, lease_expires_at = $5, handoff_expires_at = $6, \
+             start_budget_us = $9, claim_rate_scope = $10, \
+             claim_rate_policy_version = $11, attempt_started_at = NULL, \
              transition_version = transition_version + 1 \
              WHERE job_id = $1 AND state = 'pending' AND ready_at <= clock_timestamp() \
              AND expires_at > $7 AND expires_at > \
@@ -295,6 +324,13 @@ impl PostgresClaimRepository {
         .bind(handoff_end)
         .bind(required_end)
         .bind(required_us)
+        .bind(
+            ceil_micros(timing.request_timeout())?
+                .checked_add(ceil_micros(handoff.safety_margin())?)
+                .ok_or(ClaimError::InvalidLimits)?,
+        )
+        .bind(scope)
+        .bind(policy_version)
         .execute(&mut *tx)
         .await
         .map_err(job_update_error)?;
@@ -472,7 +508,7 @@ async fn active_position(
         .map_err(unavailable)
 }
 
-fn decode_job(
+pub(crate) fn decode_job(
     row: &PgRow,
     key: &PartitionKey,
     candidate: &PreparedHead,

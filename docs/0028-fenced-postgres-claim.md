@@ -38,7 +38,9 @@ The PostgreSQL integration test covers concurrent contenders, capacity and
 rate rejection, duplicate tokens, stale coordinator takeover, atomic counters,
 and unchanged attempt/rate state. The schema migration is replayable and
 retains existing rows. Attempt start, prestart decline/refund, lease recovery,
-completion, and worker execution remain unimplemented; a claim alone is not
+completion, and worker execution remain unimplemented; the separate
+[attempt-start adapter](0029-fenced-attempt-start.md) now records the marker
+and rate slots. A claim alone is not
 an executable workflow. The caller must hand claims only to a ready worker
 and generate globally unique tokens. PostgreSQL 17 and representative load
 plans remain separate verification work.

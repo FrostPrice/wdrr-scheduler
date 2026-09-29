@@ -1,4 +1,5 @@
 mod admission;
+mod attempt_start;
 mod claim;
 mod coordinator;
 mod handler;
@@ -7,6 +8,10 @@ mod outbox;
 mod ring;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
+pub use attempt_start::{
+    AttemptStartBlock, AttemptStartError, AttemptStartFuture, AttemptStartOutcome,
+    AttemptStartRepository,
+};
 pub use claim::{ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository};
 pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,

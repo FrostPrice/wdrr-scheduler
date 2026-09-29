@@ -22,7 +22,7 @@ value. The two rates must not diverge in precision or validation behavior.
 - `UserRateScope` continues to construct the rate key separately. For example,
   `tenant_global` uses the same user-rate key across two provider partitions
   in one tenant. The value type neither chooses a scope nor enforces a limit.
-- The future PostgreSQL attempt-start transaction authorizes both provider
+- The [PostgreSQL attempt-start transaction](0029-fenced-attempt-start.md) authorizes both provider
   and scoped-user slots atomically. A candidate claim must not charge either
   slot; a value contract does not change the open unstarted-lease handoff in
   [decision 0014](0014-provider-rate-and-concurrency.md).
