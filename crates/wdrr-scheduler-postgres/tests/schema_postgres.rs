@@ -35,6 +35,11 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260929104010_scope_ring_position_uniqueness.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
 
     let capacity: (i64, i64) = sqlx::query_as(
@@ -53,6 +58,26 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(indexes, 6);
+    let ring_index: (bool, String) = sqlx::query_as(
+        "SELECT i.indisunique, pg_get_indexdef(i.indexrelid) \
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \
+         WHERE c.relname = 'scheduler_queue_ring_position'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert!(ring_index.0);
+    assert!(
+        ring_index
+            .1
+            .contains("(namespace, tenant, provider, ring_position)")
+    );
+    let global_ring_constraint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint \
+         WHERE conname = 'scheduler_user_queues_ring_position_key'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(global_ring_constraint, 0);
 
     assert!(
         sqlx::query("UPDATE scheduler_capacity SET pending_count = 3")
