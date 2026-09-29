@@ -14,9 +14,10 @@ use wdrr_scheduler_core::{
     InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
     LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
     OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
-    PublishFuture, QueueReadiness, RetryPolicy, SchedulerConfig, SchedulerFence, StartedAttempt,
-    TenantId, TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig,
-    WdrCredit, Weight, WorkerId,
+    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
+    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt, TenantId,
+    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
+    Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -56,6 +57,36 @@ struct SampleHandler;
 struct SampleAdmissionRepository;
 
 struct EmptyCoordinatorRepository;
+
+struct EmptyRingRepository;
+
+impl RingPreparationRepository for EmptyRingRepository {
+    fn prepare<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: SchedulerFence,
+        _: NonZeroU16,
+    ) -> RingPreparationFuture<'a> {
+        Box::pin(async { Ok(RingPreparationOutcome::NoActiveQueue) })
+    }
+}
+
+#[test]
+fn application_can_request_provisional_ring_preparation() {
+    let repository: &dyn RingPreparationRepository = &EmptyRingRepository;
+    let key = partition("provider-1");
+    let owner = CoordinatorId::new("instance-1").unwrap();
+    assert_eq!(
+        poll_ready(repository.prepare(
+            &key,
+            &owner,
+            SchedulerFence::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap()
+        )),
+        Ok(RingPreparationOutcome::NoActiveQueue)
+    );
+}
 
 impl CoordinatorRepository for EmptyCoordinatorRepository {
     fn acquire<'a>(

@@ -1,0 +1,175 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+CREATE INDEX
+INSERT 0 2
+INSERT 0 20000
+INSERT 0 10100
+ANALYZE
+ANALYZE
+ANALYZE
+Implemented admission: sparse idempotency lookup
+                                                               QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_jobs_pkey on scheduler_jobs  (cost=0.29..8.30 rows=1 width=132) (actual time=0.007..0.007 rows=1.00 loops=1)
+   Index Cond: (job_id = 'job-sparse-user-00100'::text)
+   Index Searches: 1
+   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=49 read=1
+ Planning Time: 0.101 ms
+ Execution Time: 0.017 ms
+(8 rows)
+
+Implemented admission: dense idempotency lookup
+                                                               QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_jobs_pkey on scheduler_jobs  (cost=0.29..8.30 rows=1 width=132) (actual time=0.003..0.004 rows=1.00 loops=1)
+   Index Cond: (job_id = 'job-dense-user-00050'::text)
+   Index Searches: 1
+   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.013 ms
+ Execution Time: 0.006 ms
+(8 rows)
+
+Implemented admission: sparse queue lock
+                                                                          QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ LockRows  (cost=0.41..8.45 rows=1 width=30) (actual time=0.009..0.010 rows=1.00 loops=1)
+   Buffers: shared hit=5
+   ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues  (cost=0.41..8.44 rows=1 width=30) (actual time=0.007..0.007 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text) AND (effective_user = 'user-00100'::text))
+         Index Searches: 1
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=28
+ Planning Time: 0.046 ms
+ Execution Time: 0.015 ms
+(10 rows)
+
+Implemented admission: dense queue lock
+                                                                          QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ LockRows  (cost=0.41..8.45 rows=1 width=30) (actual time=0.005..0.005 rows=1.00 loops=1)
+   Buffers: shared hit=5
+   ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues  (cost=0.41..8.44 rows=1 width=30) (actual time=0.005..0.005 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+         Index Searches: 1
+         Buffers: shared hit=4
+ Planning Time: 0.014 ms
+ Execution Time: 0.008 ms
+(8 rows)
+
+Implemented inspection: sparse queue head
+                                                                                         QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=0.70..16.76 rows=1 width=87) (actual time=0.010..0.010 rows=1.00 loops=1)
+   Join Filter: (j.user_sequence = q.head_sequence)
+   Buffers: shared hit=7
+   ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=72) (actual time=0.003..0.004 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text) AND (effective_user = 'user-00100'::text))
+         Index Searches: 1
+         Buffers: shared hit=4
+   ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs j  (cost=0.29..8.31 rows=1 width=91) (actual time=0.004..0.004 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text) AND (effective_user = 'user-00100'::text))
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=130
+ Planning Time: 0.185 ms
+ Execution Time: 0.017 ms
+(15 rows)
+
+Implemented inspection: dense queue head
+                                                                                         QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=0.70..16.76 rows=1 width=87) (actual time=0.007..0.007 rows=1.00 loops=1)
+   Join Filter: (j.user_sequence = q.head_sequence)
+   Buffers: shared hit=7
+   ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=72) (actual time=0.003..0.003 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+         Index Searches: 1
+         Buffers: shared hit=4
+   ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs j  (cost=0.29..8.31 rows=1 width=91) (actual time=0.003..0.003 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.066 ms
+ Execution Time: 0.013 ms
+(15 rows)
+
+Implemented ring preparation: sparse active queues at or after cursor
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..0.51 rows=1 width=19) (actual time=0.013..0.014 rows=1.00 loops=1)
+   Buffers: shared hit=6
+   ->  Index Scan using scheduler_active_ring on scheduler_user_queues  (cost=0.29..866.11 rows=3788 width=19) (actual time=0.013..0.013 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text) AND (ring_position >= 5000))
+         Index Searches: 1
+         Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.039 ms
+ Execution Time: 0.016 ms
+(10 rows)
+
+Implemented ring preparation: dense active queues at or after cursor
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..0.82 rows=1 width=19) (actual time=0.006..0.006 rows=1.00 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using scheduler_active_ring on scheduler_user_queues  (cost=0.29..675.36 rows=1263 width=19) (actual time=0.006..0.006 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (ring_position >= 15000))
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning Time: 0.025 ms
+ Execution Time: 0.008 ms
+(8 rows)
+
+Implemented ring advance: sparse active queues after cursor
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..0.51 rows=1 width=19) (actual time=0.007..0.007 rows=1.00 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using scheduler_active_ring on scheduler_user_queues  (cost=0.29..866.09 rows=3787 width=19) (actual time=0.007..0.007 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text) AND (ring_position > 5000))
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.024 ms
+ Execution Time: 0.008 ms
+(10 rows)
+
+Implemented ring advance: dense active queues after cursor
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..0.82 rows=1 width=19) (actual time=0.004..0.004 rows=1.00 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using scheduler_active_ring on scheduler_user_queues  (cost=0.29..675.34 rows=1262 width=19) (actual time=0.004..0.004 rows=1.00 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (ring_position > 15000))
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning Time: 0.020 ms
+ Execution Time: 0.005 ms
+(8 rows)
+
+ROLLBACK

@@ -3,6 +3,7 @@ mod coordinator;
 mod handler;
 mod inspection;
 mod outbox;
+mod ring;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use coordinator::{
@@ -16,4 +17,8 @@ pub use inspection::{
 pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
+};
+pub use ring::{
+    PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
+    RingPreparationRepository,
 };

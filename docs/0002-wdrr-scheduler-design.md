@@ -172,9 +172,12 @@ under sparse and dense active sets. Avoid partitioning job tables until measured
 vacuum, retention, or index pressure makes it useful.
 The [synthetic query-plan fixture](../crates/wdrr-scheduler-postgres/benchmarks/README.md)
 captures current admission and inspection reads and a candidate ring lookup.
-Its sparse run exposed a global-ring index scan over inactive rows; validate
-the eventual claim query and index choice before treating ring traversal as
-bounded by active queues.
+Its first sparse run exposed a global-ring index scan over inactive rows.
+[Decision 0027](0027-fenced-ring-preparation.md) scopes ring-position
+uniqueness to each partition and implements a fenced, bounded preparation
+walk; the measured lookup now selects the partial active-ring index. Validate
+the eventual claim query under representative workloads before relying on
+this plan for production sizing.
 
 ## Admission
 
@@ -258,6 +261,10 @@ but must revalidate it at the actual claim and attempt start, and cannot build
 unlimited credit.
 Redis may supply wake hints but cannot reorder the strict cursor or suppress
 the periodic authoritative PostgreSQL walk.
+The bounded [PostgreSQL preparation walk](0027-fenced-ring-preparation.md)
+persists cursor, turn, and queue visit credit under the coordinator fence. It
+returns a provisional candidate; claim debit, provider reservation, and job
+lease remain separate, unimplemented transitions.
 
 Exact long-run weighted share is conditional: queues must stay backlogged and
 eligible, and costs and caps must allow dispatch. One in-flight head per queue
