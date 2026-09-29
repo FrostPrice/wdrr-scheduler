@@ -10,8 +10,9 @@ independent provider and scoped-user rate limits and bounded handoff timing,
 and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
 pure queue-local WDRR credit decisions, a reference ring test, and a
-PostgreSQL schema, admission transaction, and read-only inspection queries.
-It has no claim transaction, worker, or management API. Product
+PostgreSQL schema, admission transaction, read-only inspection queries,
+fenced ring preparation, and a fenced claim transaction. It has no attempt
+start, lease recovery, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -24,8 +25,9 @@ depends on core. Core integration tests exercise public contracts; they do
 not validate durable scheduling behavior. PostgreSQL integration tests run
 from the database crate against a container or a supplied test database.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
-migration, concurrent retries, FIFO, and quotas. No claim or load test exists
-yet.
+migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
+fencing, capacity, rate revalidation, and concurrent contenders. No load test
+exists yet.
 
 The repository is a two-package Cargo workspace. The
 [workspace decision](0023-cargo-workspace-boundaries.md) records the acyclic
@@ -111,7 +113,9 @@ after takeover. Existing job leases remain valid independently of coordinator
 leadership; their unique job lease tokens fence completion and renewal. A
 Kubernetes leader lease may reduce contention but cannot replace these checks.
 The PostgreSQL [coordinator lease adapter](0026-postgres-coordinator-lease.md)
-now acquires and renews the partition lease; fenced claims remain unimplemented.
+acquires and renews the partition lease. The
+[fenced claim adapter](0028-fenced-postgres-claim.md) rechecks its owner, fence,
+and expiry before and after creating an unstarted lease.
 
 ## Partition and rate scopes
 
@@ -263,8 +267,10 @@ Redis may supply wake hints but cannot reorder the strict cursor or suppress
 the periodic authoritative PostgreSQL walk.
 The bounded [PostgreSQL preparation walk](0027-fenced-ring-preparation.md)
 persists cursor, turn, and queue visit credit under the coordinator fence. It
-returns a provisional candidate; claim debit, provider reservation, and job
-lease remain separate, unimplemented transitions.
+returns a provisional candidate. The separate
+[claim transaction](0028-fenced-postgres-claim.md) revalidates that candidate,
+debits credit, reserves provider capacity, and creates an unstarted lease.
+Attempt start and rate charging remain separate future transitions.
 
 Exact long-run weighted share is conditional: queues must stay backlogged and
 eligible, and costs and caps must allow dispatch. One in-flight head per queue

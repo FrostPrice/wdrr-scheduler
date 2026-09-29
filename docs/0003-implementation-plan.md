@@ -38,10 +38,12 @@ scan-budget, and load-profile targets remain open. The
 [rate/concurrency decision](0014-provider-rate-and-concurrency.md) and
 [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md) settle
 provider dispatch without a second durable FIFO and claim-order fairness.
-Numeric handoff settings and performance targets remain open; no claim engine
-is implemented. A pure [WDRR decision engine](0020-pure-wdrr-decision-engine.md)
-and small-ring reference tests now cover queue-local credit and cursor rules,
-but not durable claims or rate enforcement.
+Numeric handoff settings and performance targets remain open; the claim
+adapter is implemented, but coordinator dispatch and worker execution are not.
+A pure [WDRR decision engine](0020-pure-wdrr-decision-engine.md)
+and small-ring reference tests cover queue-local credit and cursor rules.
+The [PostgreSQL claim transaction](0028-fenced-postgres-claim.md) covers
+durable debit and reservation, but not start-rate enforcement.
 
 ## Outcome
 
@@ -155,13 +157,17 @@ validation remains open pending the Milestone 0 load profile.
 
 PostgreSQL [coordinator lease acquisition and renewal](0026-postgres-coordinator-lease.md)
 and [bounded ring preparation](0027-fenced-ring-preparation.md) are
-implemented; claim transactions and the coordinator process remain open.
+implemented. The [fenced claim transaction](0028-fenced-postgres-claim.md)
+consumes a prepared head and reserves an unstarted lease; the coordinator
+process, wake hints, and failure recovery remain open.
 
 - Implement database-backed partition coordinator leases with owner ID,
   expiration, renewal, and monotonic fencing.
 - Implement a persisted active-queue ring/cursor and bounded WDRR traversal.
-- Persist quantum addition, deficit caps, job-cost deduction, cursor movement,
-  and turn advancement in one claim transaction.
+- Persist quantum addition and deficit caps in fenced bounded preparation;
+  persist job-cost deduction, cursor movement, and turn advancement with the
+  lease in a separate fenced claim transaction. Both serialize on the
+  partition row and revalidate authority.
 - Reserve provider concurrency at claim without charging a start-rate slot;
   bound unstarted leases under the accepted handoff policy and persist their
   nonrenewable deadlines.

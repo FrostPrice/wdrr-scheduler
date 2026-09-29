@@ -13,11 +13,13 @@ implements idempotent admission and read-only partition and user-queue
 inspection. Admission requires explicitly provisioned capacity and partition
 policy rows. The PostgreSQL crate now creates initial partition policies with
 validated values and a transactional audit record. It also creates the
-singleton global capacity limit with a global audit entry. No claim, worker,
-or management API exists. A PostgreSQL coordinator adapter acquires and renews
-partition leases with monotonic fences; no claim uses them yet.
-It also persists bounded, fenced ring preparation visits; this path returns
-only provisional candidates and does not debit cost or create job leases.
+singleton global capacity limit with a global audit entry. A PostgreSQL
+coordinator adapter acquires and renews partition leases with monotonic
+fences. It also persists bounded, fenced ring preparation visits; this path
+returns provisional candidates. A separate fenced claim transaction rechecks
+the candidate, debits cost, reserves capacity, and creates an unstarted job
+lease. Attempt start, lease recovery, worker execution, and the management API
+remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
