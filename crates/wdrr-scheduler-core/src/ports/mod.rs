@@ -1,4 +1,5 @@
 mod admission;
+mod claim;
 mod coordinator;
 mod handler;
 mod inspection;
@@ -6,6 +7,7 @@ mod outbox;
 mod ring;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
+pub use claim::{ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository};
 pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
 };
