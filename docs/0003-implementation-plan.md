@@ -185,6 +185,11 @@ exit criterion.
 
 ## Milestone 4 — worker lifecycle and reliability
 
+The [fenced attempt-start adapter](0029-fenced-attempt-start.md) now records
+the attempt marker and advances provider and scoped-user rate slots. The
+worker loop, prompt decline/refund, lease recovery, completion, and outbox
+transitions remain open.
+
 - Implement attempt-start fencing, atomic provider/scoped-user rate
   authorization, prompt prestart decline with bounded WDRR cost refund,
   handoff expiry recovery, provider idempotency-key propagation, and bounded

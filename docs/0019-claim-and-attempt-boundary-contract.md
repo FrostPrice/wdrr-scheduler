@@ -24,12 +24,13 @@ worker existed.
   `previous_attempts + 1`; values above a PostgreSQL `INTEGER` or overflow
   are rejected. It retains the claim's job, worker, and lease context for the
   handler without implying that the external provider has already been called.
-- `JobHandler::execute` accepts `StartedAttempt`, not `ClaimedJob`. An eventual
-  repository must first verify the current token, mode, deadline, policy, and
-  both rate scopes, then atomically record the marker and increment the
-  durable count. Only after commit may the worker construct this handler
-  input and call the provider outside the transaction. A public pure
-  constructor cannot itself prove or perform that durable commit.
+- `JobHandler::execute` accepts `StartedAttempt`, not `ClaimedJob`. The
+  [attempt-start repository](0029-fenced-attempt-start.md) verifies the current
+  token, mode, deadline, policy, and both rate scopes, then atomically records
+  the marker and increments the durable count. Only after commit may the
+  worker pass this handler input and call the provider outside the
+  transaction. A public pure constructor cannot itself prove or perform
+  that durable commit.
 - A failed prestart handoff never creates `StartedAttempt`. Once attempt start
   commits, a worker failure before the network call is uncertain: the attempt
   and rate slots are not refunded. Completion and retry decisions still
@@ -41,9 +42,10 @@ This revises the unreleased Rust public API and amends the original
 [handler boundary](0007-application-handler-boundary.md); adapters using the
 scaffold must update their handler signature. The contract tests cover first
 attempt, later attempt, count overflow, and consumer-facing handler
-composition. They do not prove that the constructor follows a real database
-commit. Milestone 4 integration tests must verify the marker-before-handler
-ordering across worker crashes and replica contention.
+composition. The [attempt-start adapter](0029-fenced-attempt-start.md) now
+constructs handler input after a database commit, with PostgreSQL tests for
+rate contention and duplicate markers. Worker crash and handler-order tests
+remain Milestone 4 work.
 
 See the [active design](0002-wdrr-scheduler-design.md) and
 [milestone plan](0003-implementation-plan.md).

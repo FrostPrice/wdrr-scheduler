@@ -18,7 +18,8 @@ coordinator adapter acquires and renews partition leases with monotonic
 fences. It also persists bounded, fenced ring preparation visits; this path
 returns provisional candidates. A separate fenced claim transaction rechecks
 the candidate, debits cost, reserves capacity, and creates an unstarted job
-lease. Attempt start, lease recovery, worker execution, and the management API
+lease. Fenced attempt start now records its marker and both rate slots.
+Prestart decline, lease recovery, worker execution, and the management API
 remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
@@ -54,15 +55,16 @@ durable payload references with a declared size limit. Avoid a provider name,
 business event, or transport format hard-coded into the generic crate.
 
 Keep the prestart `ClaimedJob` separate from the `StartedAttempt` passed to
-`JobHandler`. A future repository may construct the latter only after its
+`JobHandler`. The attempt-start repository constructs the latter only after its
 fenced attempt-start transaction commits both rate slots and the attempt
 marker; the pure Rust constructor does not establish that fact.
 
 Use the pure `WdrCredit` transitions only on authoritative queue state loaded
-inside the fenced claim transaction. Do not keep its value as an independent
-pod-local ring, and do not use the small in-memory reference test harness as
-the production scanner. Persist cursor movement, visit phase, deficit, and
-claim debit together; revalidate readiness and identity after acquiring locks.
+inside fenced preparation and claim transactions. Do not keep its value as an
+independent pod-local ring, and do not use the small in-memory reference test
+harness as the production scanner. Preparation persists cursor, visit phase,
+and funded deficit; claim revalidates readiness and identity under locks and
+persists debit, cursor movement, and the lease together.
 
 The first versioned migration in `crates/wdrr-scheduler-postgres/migrations/`
 covers admission and reserves claim/lifecycle fields; it does not implement

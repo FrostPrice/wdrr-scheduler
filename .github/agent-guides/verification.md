@@ -57,6 +57,10 @@ for bounded WDRR preparation, cursor and credit persistence, stale fences,
 and rollback after an expiring lease. Use a fresh database. Rerun the
 [query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
 when changing the ring query or indexes.
+Run `cargo test -p wdrr-scheduler-postgres --test attempt_start_postgres -- --ignored`
+against a fresh database for marker, provider-rate, and cross-provider
+scoped-user rate serialization. Run the claim test against a separate fresh
+database when changing its persisted handoff fields.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

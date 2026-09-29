@@ -2,8 +2,10 @@
 
 Status: Accepted Milestone 0 policy. Superseded by: none.
 
-The later [value contract](0015-provider-limits-value-contract.md) validates
-independent provider limits without implementing their durable enforcement.
+The [value contract](0015-provider-limits-value-contract.md) validates
+independent provider limits. The later
+[attempt-start adapter](0029-fenced-attempt-start.md) implements durable
+start-rate authorization.
 
 ## Context
 
@@ -74,7 +76,7 @@ the short nonrenewable deadline, cap on unstarted claims, prompt decline when
 a slot changes, and fenced release with bounded WDRR cost refund. These are
 required transaction and failure-recovery semantics, not optional tuning.
 Milestone 0 still must select and validate operational ranges for the cap,
-timeout, and remaining-lease margin before claim/worker implementation. Do not
+timeout, and remaining-lease margin before deployment. Do not
 implement the former claim-time rate-reservation wording.
 
 ## Verification and consequences

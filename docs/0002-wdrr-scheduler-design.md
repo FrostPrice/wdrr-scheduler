@@ -11,8 +11,8 @@ and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
 pure queue-local WDRR credit decisions, a reference ring test, and a
 PostgreSQL schema, admission transaction, read-only inspection queries,
-fenced ring preparation, and a fenced claim transaction. It has no attempt
-start, lease recovery, worker, or management API. Product
+fenced ring preparation, a fenced claim transaction, and fenced attempt start.
+It has no prestart decline, lease recovery, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -54,8 +54,8 @@ references, and handlers. They retain ownership of their business state.
   [rate/concurrency policy](0014-provider-rate-and-concurrency.md) authorizes
   rate at fenced attempt start, while claim reserves in-flight capacity. The
   [provider limits value contract](0015-provider-limits-value-contract.md)
-  validates a start interval and maximum leased reservations, but does not
-  yet enforce either ceiling.
+  validates a start interval and maximum leased reservations. The claim and
+  attempt-start adapters enforce the respective durable ceilings.
 - Strict mode is work-conserving among eligible user queues: one user's hold,
   retry, lease, or user-rate limit cannot logically stall another ready user.
   Smooth provider starts require enough aggregate eligible demand and capacity;
@@ -270,7 +270,8 @@ persists cursor, turn, and queue visit credit under the coordinator fence. It
 returns a provisional candidate. The separate
 [claim transaction](0028-fenced-postgres-claim.md) revalidates that candidate,
 debits credit, reserves provider capacity, and creates an unstarted lease.
-Attempt start and rate charging remain separate future transitions.
+The separate [attempt-start transaction](0029-fenced-attempt-start.md) checks
+the live lease and charges both rate slots before returning a handler input.
 
 Exact long-run weighted share is conditional: queues must stay backlogged and
 eligible, and costs and caps must allow dispatch. One in-flight head per queue
@@ -280,26 +281,25 @@ reported as a fairness violation.
 
 ## Claim transaction and lock order
 
-Use short `READ COMMITTED` transactions and PostgreSQL server time. The
-coordinator verifies its lease/fence while locking the partition row with
-`FOR UPDATE SKIP LOCKED`; a losing replica returns promptly. It checks mode,
-prospective provider rate, and concurrency, then traverses candidate queue
-rows. It reads
-candidate identities without locking other partitions, locks any shared user
-rate row before the selected queue row, locks the head job, and revalidates
-readiness, deadline, cost, and head ID after all required locks are held.
+Use short `READ COMMITTED` transactions and PostgreSQL server time. Bounded
+preparation locks the partition with `FOR UPDATE SKIP LOCKED`, verifies the
+coordinator lease/fence, and persists cursor, turn, and funded visit credit.
+It returns a provisional head. The claim transaction locks the partition
+again, then any shared user-rate row, the selected queue, and its FIFO head.
+It revalidates mode, coordinator authority, rate opportunity, capacity,
+readiness, deadline, cost, and head identity under those locks.
 
-In that transaction it persists any committed WDRR visit state, subtracts
-cost, advances the cursor/turn, increments the provider in-flight reservation,
-creates a unique job lease token with a bounded deadline, and commits. It does
-not advance user or provider start-rate slots: these are checked and advanced
+The claim transaction subtracts cost, moves or retains the cursor, increments
+the provider in-flight and unstarted reservations, creates a unique job lease
+token with a bounded deadline, and commits. It does not advance user or
+provider start-rate slots: these are checked and advanced
 at fenced attempt start. It performs no provider call, cache request, identity
 lookup, or external publish while holding locks. The bound and recovery policy
 for unstarted leases follows the accepted
 [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md): a ready
 worker, a cap on unstarted claims, a short nonrenewable handoff deadline, and
 fenced decline/refund if attempt start cannot proceed. Milestone 0 still must
-choose and validate operational ranges before implementation. The
+choose and validate operational ranges before deployment. The
 [handoff limits value contract](0018-handoff-limits-value-contract.md) checks
 the cap and initial lease budget only; it does not enforce a runtime deadline.
 
@@ -317,6 +317,8 @@ spacing. A successful attempt start advances each configured slot from
 configuration change must not create an accidental catch-up burst. Provider
 in-flight counts *leased reservations*, including the interval before the
 worker marks an external attempt started; every lease exit decrements it once.
+The [attempt-start adapter](0029-fenced-attempt-start.md) now records the
+marker and advances both rate clocks; decline and completion remain open.
 
 ## Worker lifecycle and failure recovery
 

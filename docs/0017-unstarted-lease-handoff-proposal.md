@@ -1,7 +1,7 @@
 # 0017 — Bounded claim-to-attempt handoff
 
-Status: Accepted Milestone 0 policy; operational ranges and implementation
-remain open.
+Status: Accepted Milestone 0 policy; operational ranges and remaining
+handoff transitions are open.
 Superseded by: none.
 
 ## Context
@@ -117,8 +117,9 @@ a catch-up burst.
 Milestone 0 still needs numeric choices for `max_unstarted`, timeout, safety
 margin, scan budget, and acceptable provider-start gaps. The
 [value contract](0018-handoff-limits-value-contract.md) validates structural
-cap and timing relationships without choosing operational values. No schema,
-worker, or durable handoff transition implements this policy yet. Pure
+cap and timing relationships without choosing operational values. Claim and
+attempt-start transitions now implement the initial reservation and marker;
+decline, recovery, and the worker remain open. Pure
 [credit tests](0020-pure-wdrr-decision-engine.md) cover capped refund, not
 fenced once-only release or crash recovery.
 

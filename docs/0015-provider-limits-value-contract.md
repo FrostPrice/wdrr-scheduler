@@ -19,8 +19,9 @@ defaults or operational maxima.
 - The start interval is rounded **up** to whole microseconds and stored as a
   positive integer no larger than PostgreSQL `BIGINT`. The accessor returns
   the normalized interval. Thus a sub-microsecond input cannot silently
-  become zero or a shorter interval. A future schema and attempt-start
-  transaction must preserve this normalized value.
+  become zero or a shorter interval. The schema and
+  [attempt-start transaction](0029-fenced-attempt-start.md) preserve this
+  normalized value.
 - `max_in_flight` counts leased provider reservations, including those whose
   attempts have not started. `ProviderLimits` does not allocate permits,
   authorize starts, manage versions, or change policy at runtime. Durable
