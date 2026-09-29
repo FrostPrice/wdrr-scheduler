@@ -8,7 +8,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS scheduler_jobs_unique_lease_token
 DO $$
 BEGIN
     IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'scheduler_jobs_lease_owner_check'
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'scheduler_jobs'::regclass
+            AND conname = 'scheduler_jobs_lease_owner_check'
     ) THEN
         ALTER TABLE scheduler_jobs ADD CONSTRAINT scheduler_jobs_lease_owner_check
             CHECK ((lease_token IS NULL AND lease_owner IS NULL AND claimed_at IS NULL)

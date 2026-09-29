@@ -30,6 +30,34 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
         .execute(&fixture.pool)
         .await?;
 
+    // Replaying the forward claim migration must preserve an existing
+    // pending job, not only an empty catalog.
+    sqlx::query(
+        "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
+         user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
+         max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
+         provider_start_interval_us, max_in_flight, max_unstarted) \
+         VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1000, 1, 1, 1, 1, \
+         16, 2, 2, 1000, 1, 1)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, \
+         next_sequence, head_sequence, weight, pending_count) \
+         VALUES ('sample', 'tenant', 'provider', 'user', 2, 1, 1, 1)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, \
+         user_sequence, application_reference, cost, payload_kind, payload_version, \
+         payload_bytes, expires_at) VALUES ('job', 'sample', 'tenant', 'provider', 'user', \
+         1, 'synthetic', 1, 'inline', 1, ''::bytea, clock_timestamp() + interval '1 hour')",
+    )
+    .execute(&fixture.pool)
+    .await?;
+
     sqlx::raw_sql(include_str!(
         "../migrations/202609250001_create_scheduler_schema.sql"
     ))
@@ -53,6 +81,16 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(capacity, (0, 2));
+    let preserved_job: (
+        String,
+        Option<String>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    ) = sqlx::query_as(
+        "SELECT state, lease_owner, claimed_at FROM scheduler_jobs WHERE job_id = 'job'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(preserved_job, ("pending".to_owned(), None, None));
 
     let indexes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
