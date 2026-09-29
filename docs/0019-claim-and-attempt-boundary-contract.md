@@ -10,8 +10,8 @@ claim and attempt start separate durable transactions. A claim reserves a
 provider permit but does not charge rate slots or increment the attempt count.
 The original `ClaimedJob` contract included `attempt_count` and was passed
 straight to `JobHandler`, leaving its prestart versus post-start meaning
-ambiguous. There is no claim repository or worker yet, so the public contract
-can be corrected before those paths exist.
+ambiguous. The public contract was corrected before a claim repository or
+worker existed.
 
 ## Decision
 
@@ -24,7 +24,7 @@ can be corrected before those paths exist.
   `previous_attempts + 1`; values above a PostgreSQL `INTEGER` or overflow
   are rejected. It retains the claim's job, worker, and lease context for the
   handler without implying that the external provider has already been called.
-- `JobHandler::execute` accepts `StartedAttempt`, not `ClaimedJob`. A future
+- `JobHandler::execute` accepts `StartedAttempt`, not `ClaimedJob`. An eventual
   repository must first verify the current token, mode, deadline, policy, and
   both rate scopes, then atomically record the marker and increment the
   durable count. Only after commit may the worker construct this handler
@@ -39,7 +39,7 @@ can be corrected before those paths exist.
 
 This revises the unreleased Rust public API and amends the original
 [handler boundary](0007-application-handler-boundary.md); adapters using the
-scaffold must update their handler signature. The current tests cover first
+scaffold must update their handler signature. The contract tests cover first
 attempt, later attempt, count overflow, and consumer-facing handler
 composition. They do not prove that the constructor follows a real database
 commit. Milestone 4 integration tests must verify the marker-before-handler

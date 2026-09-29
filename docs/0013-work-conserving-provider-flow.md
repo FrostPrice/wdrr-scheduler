@@ -47,11 +47,13 @@ must not stop another user's FIFO.
   not add quantum again in the same visit; if its head is still leased at the
   next opportunity, skip it. A ready over-cost head keeps its bounded credit
   and advances the cursor until later visits can fund it.
-- Every claim transaction has a configured positive scan budget. Budget
-  exhaustion with unresolved possible work means **continue promptly**, not
-  **idle**. Persist cursor, visit phase, and changed deficits atomically so
-  another coordinator can resume after failover. A blocked or costly queue
-  cannot consume an unbounded claim transaction or hide later ready queues.
+- Every bounded preparation transaction has a configured positive scan
+  budget. Budget exhaustion with unresolved possible work means **continue
+  promptly**, not **idle**. Persist cursor, visit phase, and changed deficits
+  atomically so another coordinator can resume after failover. A blocked or
+  costly queue cannot consume an unbounded transaction or hide later ready
+  queues. The separate claim transaction consumes one prepared head under
+  fresh locks.
 - A closed provider-wide slot forbids a new start, but does not require the
   coordinator to freeze all selection work. It may do bounded PostgreSQL-
   authoritative traversal to prepare at most the next candidate ahead of

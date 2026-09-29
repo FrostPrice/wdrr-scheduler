@@ -8,7 +8,8 @@ The coordinator lease exists, but the database has no durable WDRR walk. The
 synthetic sparse query-plan baseline showed that a global ring-position
 uniqueness index could draw a candidate lookup across inactive users. A claim
 also needs handoff timing, capacity reservation, rate revalidation, and a job
-lease; those transitions are still open.
+lease; those transitions are implemented separately in
+[decision 0028](0028-fenced-postgres-claim.md).
 
 ## Decision
 
@@ -25,7 +26,7 @@ lease; those transitions are still open.
   decisions.
 - The scan checks the current FIFO head, deadline, ready time, cancellation,
   and existing scoped user-rate deadline before granting credit. The rate
-  read and candidate are provisional; the future claim transaction must lock
+  read and candidate are provisional; the separate claim transaction locks
   and revalidate the rate row, queue, and job before debiting cost or
   reserving capacity. `Candidate` is not a lease or call authorization.
   Exhausting the budget returns `Continue`; it never reports the partition
@@ -42,9 +43,9 @@ PostgreSQL tests cover bounded continuation, blocked-user isolation, persisted
 credit and cursor state, stale coordinator rejection, lock contention, a
 lease expiring during a visit, scoped user-rate delay, and rollback on a
 missing FIFO head. No job cost is debited, provider capacity reserved, rate
-slot charged, or job lease created by this slice. The claim transaction must
-use the prepared cursor and credit under the same fence, then implement the
-accepted handoff policy. PostgreSQL 17 and representative workload plans
+slot charged, or job lease created by this preparation slice. The
+[claim transaction](0028-fenced-postgres-claim.md) consumes the prepared cursor
+and credit under the same fence. PostgreSQL 17 and representative workload plans
 remain CI and load-profile verification work.
 
 See the [active design](0002-wdrr-scheduler-design.md),
