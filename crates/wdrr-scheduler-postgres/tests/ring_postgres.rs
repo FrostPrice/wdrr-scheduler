@@ -1,0 +1,269 @@
+mod support {
+    pub mod postgres;
+}
+
+use std::num::NonZeroU16;
+use std::time::Duration;
+
+use support::postgres::PostgresFixture;
+use wdrr_scheduler_core::{
+    CoordinatorId, CoordinatorRepository, NamespaceId, PartitionKey, ProviderId,
+    RingPreparationError, RingPreparationOutcome, RingPreparationRepository, SchedulerFence,
+    TenantId,
+};
+use wdrr_scheduler_postgres::{
+    PostgresCoordinatorRepository, PostgresRingPreparationRepository, migrate_postgres,
+};
+
+fn key() -> PartitionKey {
+    PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new("provider").unwrap(),
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    sqlx::query(
+        "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
+         user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
+         max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
+         provider_start_interval_us, max_in_flight, max_unstarted) \
+         VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1000, 1, 1, 3, 3, \
+         16, 10, 10, 1000, 2, 1)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    for (user, cost, state) in [
+        ("a", 3, "pending"),
+        ("b", 1, "retry_wait"),
+        ("c", 1, "pending"),
+    ] {
+        sqlx::query(
+            "INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, \
+             next_sequence, head_sequence, weight, pending_count) \
+             VALUES ('sample', 'tenant', 'provider', $1, 2, 1, 1, 1)",
+        )
+        .bind(user)
+        .execute(&fixture.pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, \
+             user_sequence, application_reference, cost, payload_kind, payload_version, \
+             payload_bytes, state, expires_at) \
+             VALUES ($1, 'sample', 'tenant', 'provider', $2, 1, 'synthetic', $3, \
+             'inline', 1, ''::bytea, $4, clock_timestamp() + interval '1 hour')",
+        )
+        .bind(format!("job-{user}"))
+        .bind(user)
+        .bind(cost)
+        .bind(state)
+        .execute(&fixture.pool)
+        .await?;
+    }
+    let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator-a")?;
+    let other = CoordinatorId::new("coordinator-b")?;
+    let fence = SchedulerFence::new(1)?;
+    let one = NonZeroU16::new(1).unwrap();
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::StaleCoordinator
+    );
+    assert_eq!(
+        coordinator
+            .acquire(&partition, &owner, Duration::from_secs(30))
+            .await?
+            .unwrap()
+            .fence,
+        fence
+    );
+
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::Continue
+    );
+    let a: (i64, bool) = sqlx::query_as(
+        "SELECT deficit, visit_funded FROM scheduler_user_queues WHERE effective_user = 'a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(a, (1, false));
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::Continue
+    );
+    let b: (i64, bool) = sqlx::query_as(
+        "SELECT deficit, visit_funded FROM scheduler_user_queues WHERE effective_user = 'b'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(b, (0, false));
+    let candidate = ring.prepare(&partition, &owner, fence, one).await?;
+    let RingPreparationOutcome::Candidate(head) = candidate else {
+        panic!("expected c")
+    };
+    assert_eq!(head.effective_user.as_str(), "c");
+    assert_eq!(head.job_id.as_str(), "job-c");
+    assert!(matches!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::Candidate(_)
+    ));
+    let c: (i64, bool) = sqlx::query_as(
+        "SELECT deficit, visit_funded FROM scheduler_user_queues WHERE effective_user = 'c'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(c, (1, true));
+
+    // A held cursor is skipped and its funded phase is cleared; no extra
+    // quantum is awarded to a temporarily blocked user.
+    sqlx::query("UPDATE scheduler_user_queues SET held = true WHERE effective_user = 'c'")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::Continue
+    );
+    let c: (i64, bool) = sqlx::query_as(
+        "SELECT deficit, visit_funded FROM scheduler_user_queues WHERE effective_user = 'c'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(c, (1, false));
+    let a: i64 =
+        sqlx::query_scalar("SELECT deficit FROM scheduler_user_queues WHERE effective_user = 'a'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(a, 2);
+
+    // Another transaction holding the partition row makes this pass return
+    // promptly without changing its cursor or queue credit.
+    let mut lock = fixture.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_partitions WHERE provider = 'provider' FOR UPDATE")
+        .fetch_one(&mut *lock)
+        .await?;
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::PartitionUnavailable
+    );
+    lock.rollback().await?;
+
+    sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at = clock_timestamp() - interval '1 second'")
+        .execute(&fixture.pool).await?;
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::StaleCoordinator
+    );
+    let next = coordinator
+        .acquire(&partition, &other, Duration::from_secs(30))
+        .await?
+        .unwrap();
+    assert_eq!(next.fence, SchedulerFence::new(2)?);
+    assert_eq!(
+        ring.prepare(&partition, &owner, fence, one).await?,
+        RingPreparationOutcome::StaleCoordinator
+    );
+    assert_eq!(
+        ring.prepare(&partition, &other, next.fence, one).await?,
+        RingPreparationOutcome::Continue
+    );
+
+    sqlx::query("UPDATE scheduler_user_queues SET held = true WHERE effective_user IN ('a', 'b')")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        ring.prepare(&partition, &other, next.fence, one).await?,
+        RingPreparationOutcome::NoActiveQueue
+    );
+    let cursor: Option<i64> = sqlx::query_scalar("SELECT ring_cursor FROM scheduler_partitions")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(cursor, None);
+
+    // Broken head metadata aborts the transaction without persisting credit.
+    sqlx::query("UPDATE scheduler_user_queues SET held = false, head_sequence = 2, next_sequence = 3 WHERE effective_user = 'a'")
+        .execute(&fixture.pool).await?;
+    assert_eq!(
+        ring.prepare(&partition, &other, next.fence, one).await,
+        Err(RingPreparationError::InconsistentState)
+    );
+    let cursor: Option<i64> = sqlx::query_scalar("SELECT ring_cursor FROM scheduler_partitions")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(cursor, None);
+
+    // A shared user-rate deadline blocks credit during preparation. When the
+    // slot becomes due, the same head becomes a provisional candidate.
+    sqlx::query("UPDATE scheduler_user_queues SET held = true WHERE effective_user = 'a'")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_user_queues SET held = false WHERE effective_user = 'b'")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_jobs SET state = 'pending' WHERE job_id = 'job-b'")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, \
+         start_interval_us, next_allowed_at) VALUES \
+         ('provider', 'sample', 'tenant', 'provider', 'b', 1000, \
+          clock_timestamp() + interval '1 hour')",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        ring.prepare(&partition, &other, next.fence, one).await?,
+        RingPreparationOutcome::Continue
+    );
+    let b: i64 =
+        sqlx::query_scalar("SELECT deficit FROM scheduler_user_queues WHERE effective_user = 'b'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(b, 0);
+    sqlx::query(
+        "UPDATE scheduler_user_rates SET next_allowed_at = clock_timestamp() - interval '1 second'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let candidate = ring.prepare(&partition, &other, next.fence, one).await?;
+    let RingPreparationOutcome::Candidate(head) = candidate else {
+        panic!("expected b")
+    };
+    assert_eq!(head.job_id.as_str(), "job-b");
+
+    // Force the coordinator lease to expire after the queue update begins.
+    // The final fenced partition write must roll that credit update back.
+    sqlx::raw_sql(
+        "CREATE FUNCTION delay_queue_update() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$; \
+         CREATE TRIGGER delay_queue_update BEFORE UPDATE ON scheduler_user_queues \
+         FOR EACH ROW EXECUTE FUNCTION delay_queue_update();",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "UPDATE scheduler_partitions SET coordinator_expires_at = \
+         clock_timestamp() + interval '500 milliseconds'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        ring.prepare(&partition, &other, next.fence, one).await?,
+        RingPreparationOutcome::StaleCoordinator
+    );
+    let b: (i64, bool) = sqlx::query_as(
+        "SELECT deficit, visit_funded FROM scheduler_user_queues WHERE effective_user = 'b'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(b, (1, true));
+    Ok(())
+}

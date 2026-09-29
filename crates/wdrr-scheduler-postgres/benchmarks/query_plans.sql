@@ -3,6 +3,7 @@
 BEGIN;
 \ir ../migrations/202609250001_create_scheduler_schema.sql
 \ir ../migrations/20260928143045_allow_global_audit_scope.sql
+\ir ../migrations/20260929104010_scope_ring_position_uniqueness.sql
 
 INSERT INTO scheduler_partitions (
     namespace, tenant, provider, default_weight, user_rate_scope,
@@ -94,9 +95,25 @@ AND j.user_sequence = q.head_sequence
 WHERE q.namespace = 'synthetic' AND q.tenant = 'tenant'
 AND q.provider = 'dense' AND q.effective_user = 'user-00050';
 
--- Candidate access pattern for the planned claim engine, not a runtime query.
+-- The preparation adapter uses >= for its current cursor and > to advance.
 -- Cursors land midway through each profile's ring positions.
-\echo 'Planned ring lookup: sparse active queues after cursor'
+\echo 'Implemented ring preparation: sparse active queues at or after cursor'
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT ring_position, effective_user
+FROM scheduler_user_queues
+WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'sparse'
+AND pending_count > 0 AND NOT held AND ring_position >= 5000
+ORDER BY ring_position LIMIT 1;
+
+\echo 'Implemented ring preparation: dense active queues at or after cursor'
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT ring_position, effective_user
+FROM scheduler_user_queues
+WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
+AND pending_count > 0 AND NOT held AND ring_position >= 15000
+ORDER BY ring_position LIMIT 1;
+
+\echo 'Implemented ring advance: sparse active queues after cursor'
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT ring_position, effective_user
 FROM scheduler_user_queues
@@ -104,7 +121,7 @@ WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'sparse'
 AND pending_count > 0 AND NOT held AND ring_position > 5000
 ORDER BY ring_position LIMIT 1;
 
-\echo 'Planned ring lookup: dense active queues after cursor'
+\echo 'Implemented ring advance: dense active queues after cursor'
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT ring_position, effective_user
 FROM scheduler_user_queues
