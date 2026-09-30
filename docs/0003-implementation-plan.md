@@ -200,6 +200,9 @@ The [outbox dispatch adapter](0035-fenced-outbox-publication.md) provides
 durable one-event claim, publication, and acknowledgement.
 The [started-lease retry reaper](0037-started-lease-retry-recovery.md) releases
 expired started reservations when another attempt fits the budget and deadline.
+The [exhausted-lease reaper](0038-exhausted-started-lease-recovery.md) fails
+expired started attempts whose budget is spent, with FIFO, counters, and outbox
+in one transaction.
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate
   authorization, prompt prestart decline with bounded WDRR cost refund,

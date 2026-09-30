@@ -26,11 +26,11 @@ and terminal failure now advance FIFO and counters with transactional outbox
 events. A PostgreSQL outbox dispatcher claims one event, invokes an application
 publisher outside its claim transaction, and acknowledges with a generation
 fence. A bounded reaper expires unleased pending and retry-wait jobs with
-FIFO, counters, audit, and outbox in one transaction. Post-start lease
-terminal post-start recovery, application retry, cancellation, leased-job expiry, a continuous publisher loop,
-worker execution, and the management API remain unimplemented.
-Expired started leases with remaining retry budget can now enter `retry_wait`;
-terminal recovery and application-driven retry remain open.
+FIFO, counters, audit, and outbox in one transaction. Expired started leases
+with remaining budget can enter `retry_wait`; exhausted attempts can fail with
+FIFO, counter, and outbox updates. Application retry, cancellation, leased-job
+expiry, insufficient-window recovery, a continuous publisher loop, worker
+execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

@@ -11,20 +11,21 @@ use wdrr_scheduler_core::{
     AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository, ClaimedJob, CoordinatorError,
     CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
     DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
-    EventType, ExecutionTiming, ExecutionTimingError, ExpiryBatch, ExpiryEvent, ExpiryFuture,
-    ExpiryRepository, FailureCompletionFuture, FailureCompletionOutcome,
-    FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
-    HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
-    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
-    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId,
-    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
-    PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
-    RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
-    SchedulerConfig, SchedulerFence, StartedAttempt, StartedLeaseRecoveryBatch,
-    StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository, SuccessCompletionFuture,
-    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
-    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
-    Weight, WorkerId,
+    EventType, ExecutionTiming, ExecutionTimingError, ExhaustedLeaseEvent,
+    ExhaustedLeaseRecoveryBatch, ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository,
+    ExpiryBatch, ExpiryEvent, ExpiryFuture, ExpiryRepository, FailureCompletionFuture,
+    FailureCompletionOutcome, FailureCompletionRepository, FailureEvent, HandlerFuture,
+    HandlerOutcome, HandoffLimits, HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture,
+    HandoffRecoveryRepository, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
+    JobHandler, JobId, JobPayload, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
+    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
+    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
+    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
+    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt,
+    StartedLeaseRecoveryBatch, StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository,
+    SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
+    TenantId, TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig,
+    WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -82,6 +83,39 @@ struct EmptySuccessCompletionRepository;
 struct EmptyFailureCompletionRepository;
 
 struct EmptyExpiryRepository;
+
+struct EmptyExhaustedLeaseRecoveryRepository;
+
+impl ExhaustedLeaseRecoveryRepository for EmptyExhaustedLeaseRecoveryRepository {
+    fn fail_exhausted<'a>(
+        &'a self,
+        _: NonZeroU16,
+        _: RetryPolicy,
+        _: &'a ExhaustedLeaseEvent,
+        _: OutboxLimits,
+    ) -> ExhaustedLeaseRecoveryFuture<'a> {
+        Box::pin(async { Ok(ExhaustedLeaseRecoveryBatch { failed: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_compose_exhausted_lease_recovery_port() {
+    let repository: &dyn ExhaustedLeaseRecoveryRepository = &EmptyExhaustedLeaseRecoveryRepository;
+    let event = ExhaustedLeaseEvent {
+        event_type: EventType::new("job.failed").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.fail_exhausted(
+            NonZeroU16::new(1).unwrap(),
+            RetryPolicy::new(2).unwrap(),
+            &event,
+            OutboxLimits::new(1).unwrap(),
+        )),
+        Ok(ExhaustedLeaseRecoveryBatch { failed: vec![] })
+    );
+}
 
 impl ExpiryRepository for EmptyExpiryRepository {
     fn expire_due<'a>(
