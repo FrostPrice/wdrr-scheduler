@@ -6,6 +6,7 @@ mod capacity_provisioning;
 mod claim;
 mod coordinator;
 mod decline;
+mod handoff_recovery;
 mod inspection;
 mod provisioning;
 mod ring;
@@ -16,6 +17,7 @@ pub use capacity_provisioning::{GlobalCapacityProvision, PostgresCapacityProvisi
 pub use claim::PostgresClaimRepository;
 pub use coordinator::PostgresCoordinatorRepository;
 pub use decline::PostgresDeclineRepository;
+pub use handoff_recovery::PostgresHandoffRecoveryRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,

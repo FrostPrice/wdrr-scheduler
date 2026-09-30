@@ -78,6 +78,11 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260930111529_index_unstarted_handoff_expiry.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
 
     let capacity: (i64, i64) = sqlx::query_as(
@@ -121,11 +126,20 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
         "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
          AND indexname IN ('scheduler_active_ring', 'scheduler_jobs_active_fifo', \
          'scheduler_jobs_expiry', 'scheduler_jobs_lease_expiry', \
-         'scheduler_outbox_backlog', 'scheduler_audit_partition')",
+         'scheduler_outbox_backlog', 'scheduler_audit_partition', \
+         'scheduler_jobs_unstarted_handoff_expiry')",
     )
     .fetch_one(&fixture.pool)
     .await?;
-    assert_eq!(indexes, 6);
+    assert_eq!(indexes, 7);
+    let handoff_index: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() \
+         AND indexname = 'scheduler_jobs_unstarted_handoff_expiry'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert!(handoff_index.contains("(handoff_expires_at, job_id)"));
+    assert!(handoff_index.contains("attempt_started_at IS NULL"));
     let ring_index: (bool, String) = sqlx::query_as(
         "SELECT i.indisunique, pg_get_indexdef(i.indexrelid) \
          FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \

@@ -9,12 +9,14 @@ use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
     AttemptStartBlock, AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository,
     ClaimedJob, CoordinatorId, CoordinatorRepository, DeclineOutcome, DeclineRepository,
-    ExecutionTiming, HandoffLimits, JobPayload, LeaseToken, NamespaceId, PartitionKey, ProviderId,
-    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, TenantId, WorkerId,
+    ExecutionTiming, HandoffLimits, HandoffRecoveryRepository, JobPayload, LeaseToken, NamespaceId,
+    PartitionKey, ProviderId, ProviderLimits, RingPreparationOutcome, RingPreparationRepository,
+    TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
-    PostgresDeclineRepository, PostgresRingPreparationRepository, migrate_postgres,
+    PostgresDeclineRepository, PostgresHandoffRecoveryRepository,
+    PostgresRingPreparationRepository, migrate_postgres,
 };
 
 fn key(provider: &str) -> PartitionKey {
@@ -207,6 +209,115 @@ async fn decline_refunds_once_and_rejects_started_attempts()
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(audit, "truncated_credit=1");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn expired_handoff_recovery_is_bounded_and_once_only()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture, "one", "user-a").await?;
+    seed(&fixture, "one", "user-b").await?;
+    let first = claim(&fixture, "one", "user-a").await?;
+    let second = claim(&fixture, "one", "user-b").await?;
+    let reaper = PostgresHandoffRecoveryRepository::new(fixture.pool.clone());
+    let one = NonZeroU16::new(1).unwrap();
+    assert!(reaper.recover_expired(one).await?.recovered.is_empty());
+    sqlx::query(
+        "UPDATE scheduler_jobs SET handoff_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE provider = 'one' AND state = 'leased'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(reaper.recover_expired(one).await?.recovered.len(), 1);
+    let (left, right) = tokio::join!(reaper.recover_expired(one), reaper.recover_expired(one));
+    assert_eq!(left?.recovered.len() + right?.recovered.len(), 1);
+    assert!(reaper.recover_expired(one).await?.recovered.is_empty());
+    let state: (i32, i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT in_flight, unstarted, provider_next_slot_at FROM scheduler_partitions WHERE provider = 'one'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, (0, 0, None));
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_jobs WHERE provider = 'one' AND state = 'pending' \
+         AND lease_token IS NULL AND previous_attempts = 0 AND attempt_started_at IS NULL",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(pending, 2);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE provider = 'one' AND action = 'unstarted_decline' \
+         AND actor = 'handoff_reaper'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(audited, 2);
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    assert_eq!(starts.start(&first).await?, AttemptStartOutcome::StaleLease);
+    assert_eq!(
+        starts.start(&second).await?,
+        AttemptStartOutcome::StaleLease
+    );
+    assert_eq!(
+        PostgresDeclineRepository::new(fixture.pool.clone())
+            .decline(&first)
+            .await?,
+        DeclineOutcome::StaleLease
+    );
+
+    seed(&fixture, "two", "user-c").await?;
+    let started = claim(&fixture, "two", "user-c").await?;
+    assert!(matches!(
+        starts.start(&started).await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    sqlx::query(
+        "UPDATE scheduler_jobs SET handoff_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE provider = 'two'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert!(reaper.recover_expired(one).await?.recovered.is_empty());
+    let in_flight: i32 =
+        sqlx::query_scalar("SELECT in_flight FROM scheduler_partitions WHERE provider = 'two'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(in_flight, 1);
+
+    seed(&fixture, "three", "user-d").await?;
+    let _cancelled = claim(&fixture, "three", "user-d").await?;
+    sqlx::query(
+        "UPDATE scheduler_jobs SET cancellation_requested = true, \
+         handoff_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE provider = 'three'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    seed(&fixture, "four", "user-e").await?;
+    let _business_expired = claim(&fixture, "four", "user-e").await?;
+    sqlx::query(
+        "UPDATE scheduler_jobs SET expires_at = clock_timestamp() - interval '1 second', \
+         handoff_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE provider = 'four'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert!(
+        reaper
+            .recover_expired(NonZeroU16::new(4).unwrap())
+            .await?
+            .recovered
+            .is_empty()
+    );
+    let terminal_deferred: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_jobs WHERE provider IN ('three', 'four') AND state = 'leased'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(terminal_deferred, 2);
     Ok(())
 }
 
