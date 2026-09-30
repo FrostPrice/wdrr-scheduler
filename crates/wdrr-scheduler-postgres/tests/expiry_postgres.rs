@@ -1,0 +1,223 @@
+mod support {
+    pub mod postgres;
+}
+
+use std::num::NonZeroU16;
+
+use support::postgres::PostgresFixture;
+use wdrr_scheduler_core::{EventType, ExpiryError, ExpiryEvent, ExpiryRepository, OutboxLimits};
+use wdrr_scheduler_postgres::{PostgresExpiryRepository, migrate_postgres};
+
+async fn seed(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::query("INSERT INTO scheduler_capacity (max_pending, pending_count) VALUES (10, 4)")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
+         user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
+         max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
+         provider_start_interval_us, max_in_flight, max_unstarted, pending_count, in_flight, unstarted) \
+         VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 1, 1, \
+         16, 10, 10, 1, 2, 2, 4, 1, 1)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, \
+         next_sequence, head_sequence, weight, pending_count, deficit, visit_funded) \
+         VALUES ('sample', 'tenant', 'provider', 'user', 4, 1, 1, 3, 1, true), \
+         ('sample', 'tenant', 'provider', 'leased-user', 2, 1, 1, 1, 0, false)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    for (id, sequence, state, expiry) in [
+        ("job-1", 1_i64, "pending", "-3 hours"),
+        ("job-2", 2, "pending", "+1 hour"),
+        ("job-3", 3, "retry_wait", "-1 hour"),
+    ] {
+        sqlx::query(
+            "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, \
+             user_sequence, application_reference, cost, payload_kind, payload_version, \
+             payload_bytes, state, expires_at) VALUES ($1, 'sample', 'tenant', 'provider', \
+             'user', $2, $1, 1, 'inline', 1, ''::bytea, $3, clock_timestamp() + $4::interval)",
+        )
+        .bind(id)
+        .bind(sequence)
+        .bind(state)
+        .bind(expiry)
+        .execute(&fixture.pool)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, \
+         user_sequence, application_reference, cost, payload_kind, payload_version, \
+         payload_bytes, state, expires_at, lease_owner, lease_token, claimed_at, \
+         lease_expires_at, handoff_expires_at) VALUES ('job-leased', 'sample', 'tenant', \
+         'provider', 'leased-user', 1, 'leased-request', 1, 'inline', 1, ''::bytea, \
+         'leased', clock_timestamp() - interval '1 hour', 'worker', 'token', \
+         clock_timestamp() - interval '2 hours', \
+         clock_timestamp() - interval '30 minutes', clock_timestamp() - interval '40 minutes')",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    Ok(())
+}
+
+fn event() -> ExpiryEvent {
+    ExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![7, 8],
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn reaper_advances_head_and_expires_nonhead_without_touching_leased_work()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let reaper = PostgresExpiryRepository::new(fixture.pool.clone());
+    let limits = OutboxLimits::new(2)?;
+    let first = reaper
+        .expire_due(NonZeroU16::new(1).unwrap(), &event(), limits)
+        .await?;
+    assert_eq!(first.expired.len(), 1);
+    assert_eq!(first.expired[0].job_id.as_str(), "job-1");
+    let queue: (i64, Option<i64>) = sqlx::query_as(
+        "SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'user'",
+    ).fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (2, Some(2)));
+    let second = reaper
+        .expire_due(NonZeroU16::new(2).unwrap(), &event(), limits)
+        .await?;
+    assert_eq!(second.expired.len(), 1);
+    assert_eq!(second.expired[0].job_id.as_str(), "job-3");
+    let queue: (i64, Option<i64>) = sqlx::query_as(
+        "SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'user'",
+    ).fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (1, Some(2)));
+    assert!(
+        reaper
+            .expire_due(NonZeroU16::new(2).unwrap(), &event(), limits)
+            .await?
+            .expired
+            .is_empty()
+    );
+    let leased: (String, Option<String>) =
+        sqlx::query_as("SELECT state, lease_token FROM scheduler_jobs WHERE job_id = 'job-leased'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(leased, ("leased".into(), Some("token".into())));
+    let counters: (i64, i32, i64) = sqlx::query_as(
+        "SELECT p.pending_count, p.in_flight, c.pending_count FROM scheduler_partitions p \
+         CROSS JOIN scheduler_capacity c WHERE p.provider = 'provider'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counters, (2, 1, 2));
+    sqlx::query("UPDATE scheduler_jobs SET expires_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-2'")
+        .execute(&fixture.pool).await?;
+    let third = reaper
+        .expire_due(NonZeroU16::new(1).unwrap(), &event(), limits)
+        .await?;
+    assert_eq!(third.expired.len(), 1);
+    assert_eq!(third.expired[0].job_id.as_str(), "job-2");
+    let empty: (i64, Option<i64>, i64, bool) = sqlx::query_as(
+        "SELECT pending_count, head_sequence, deficit, visit_funded FROM scheduler_user_queues \
+         WHERE effective_user = 'user'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(empty, (0, None, 0, false));
+    let outbox: Vec<(String, i64, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT job_id, transition_version, event_type, body FROM scheduler_outbox ORDER BY job_id",
+    )
+    .fetch_all(&fixture.pool)
+    .await?;
+    assert_eq!(
+        outbox,
+        vec![
+            ("job-1".into(), 1, "job.expired".into(), vec![7, 8]),
+            ("job-2".into(), 1, "job.expired".into(), vec![7, 8]),
+            ("job-3".into(), 1, "job.expired".into(), vec![7, 8]),
+        ]
+    );
+    let audit: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduler_audit WHERE action = 'job_expired'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(audit, 3);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn expiry_rolls_back_on_outbox_failure_and_serializes_competing_reapers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let reaper = PostgresExpiryRepository::new(fixture.pool.clone());
+    let limits = OutboxLimits::new(2)?;
+    assert_eq!(
+        reaper
+            .expire_due(NonZeroU16::new(1).unwrap(), &event(), OutboxLimits::new(1)?)
+            .await,
+        Err(ExpiryError::BodyTooLarge)
+    );
+    sqlx::raw_sql(
+        "CREATE FUNCTION reject_expiry_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN RAISE EXCEPTION 'synthetic outbox failure'; END $$; \
+         CREATE TRIGGER reject_expiry_outbox BEFORE INSERT ON scheduler_outbox \
+         FOR EACH ROW EXECUTE FUNCTION reject_expiry_outbox();",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        reaper
+            .expire_due(NonZeroU16::new(1).unwrap(), &event(), limits)
+            .await,
+        Err(ExpiryError::Unavailable)
+    );
+    let state: (String, i64, i64) = sqlx::query_as(
+        "SELECT j.state, q.pending_count, p.pending_count FROM scheduler_jobs j \
+         JOIN scheduler_user_queues q USING (namespace, tenant, provider, effective_user) \
+         JOIN scheduler_partitions p USING (namespace, tenant, provider) WHERE j.job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("pending".into(), 3, 4));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scheduler_outbox")
+            .fetch_one(&fixture.pool)
+            .await?,
+        0
+    );
+    sqlx::raw_sql("DROP TRIGGER reject_expiry_outbox ON scheduler_outbox; DROP FUNCTION reject_expiry_outbox();")
+        .execute(&fixture.pool).await?;
+    let expiry_event = event();
+    let (left, right) = tokio::join!(
+        reaper.expire_due(NonZeroU16::new(1).unwrap(), &expiry_event, limits),
+        reaper.expire_due(NonZeroU16::new(1).unwrap(), &expiry_event, limits)
+    );
+    let count = left?.expired.len() + right?.expired.len();
+    // Each reaper can discover a different due candidate. Both transitions
+    // must be distinct, and the authoritative counters reflect exactly two.
+    assert!((1..=2).contains(&count));
+    let expired: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduler_jobs WHERE state = 'expired'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(expired, count as i64);
+    let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(outbox, expired);
+    let pending: i64 = sqlx::query_scalar("SELECT pending_count FROM scheduler_capacity")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(pending, 4 - expired);
+    Ok(())
+}
