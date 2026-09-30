@@ -44,6 +44,7 @@ unused number when created. Numbers are never reused or changed.
 | 0034 | [Terminal failure completion](0034-terminal-failure-completion.md) | Accepted implementation slice | Fenced terminal failure sharing the FIFO, counter, and outbox transaction |
 | 0035 | [Fenced outbox publication](0035-fenced-outbox-publication.md) | Accepted implementation slice | Durable one-event claim, application publication, and generation-fenced acknowledgement |
 | 0036 | [Unleased job expiry](0036-unleased-expiry.md) | Accepted implementation slice | Bounded expiry of due pending and retry-wait jobs with FIFO, counters, and outbox |
+| 0037 | [Expired started-lease retry recovery](0037-started-lease-retry-recovery.md) | Accepted implementation slice | Bounded retry of expired started leases with token fencing and once-only permit release |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -51,7 +52,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0037-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0038-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
