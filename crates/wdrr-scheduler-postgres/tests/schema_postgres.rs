@@ -58,6 +58,14 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     .execute(&fixture.pool)
     .await?;
 
+    sqlx::query(
+        "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, \
+         event_type, payload_version, body) VALUES ('delivery', 'job', 1, 'job.succeeded', 1, $1)",
+    )
+    .bind(vec![1_u8, 2, 3])
+    .execute(&fixture.pool)
+    .await?;
+
     sqlx::raw_sql(include_str!(
         "../migrations/202609250001_create_scheduler_schema.sql"
     ))
@@ -88,7 +96,34 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260930134517_lease_outbox_publication.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+
+    let outbox_columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'scheduler_outbox' \
+         AND column_name IN ('claim_generation', 'claim_expires_at')",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(outbox_columns, 2);
+    let claim_constraint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_outbox'::regclass \
+         AND pg_get_constraintdef(oid) LIKE '%claim_generation >= 0%'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(claim_constraint, 1);
+    let preserved_outbox: (i64, Option<chrono::DateTime<chrono::Utc>>, Vec<u8>) = sqlx::query_as(
+        "SELECT claim_generation, claim_expires_at, body FROM scheduler_outbox \
+         WHERE delivery_id = 'delivery'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(preserved_outbox, (0, None, vec![1, 2, 3]));
 
     let capacity: (i64, i64) = sqlx::query_as(
         "SELECT pending_count, max_pending FROM scheduler_capacity WHERE singleton = true",
