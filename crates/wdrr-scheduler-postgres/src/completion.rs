@@ -1,20 +1,43 @@
-//! Fenced successful completion with atomic FIFO and outbox transition.
+//! Fenced terminal completion with atomic FIFO and outbox transition.
 
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
-    DeliveryId, OutboxEnvelope, OutboxLimits, StartedAttempt, SuccessCompletionError,
-    SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
-    TransitionVersion,
+    DeliveryId, FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
+    FailureCompletionRepository, FailureEvent, OutboxEnvelope, OutboxLimits, StartedAttempt,
+    SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
+    SuccessCompletionRepository, SuccessEvent, TransitionVersion,
 };
 
+#[derive(Clone, Copy)]
+enum TerminalState {
+    Succeeded,
+    Failed,
+}
+
+impl TerminalState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+        }
+    }
+
+    fn audit_action(self) -> &'static str {
+        match self {
+            Self::Succeeded => "job_succeeded",
+            Self::Failed => "job_failed",
+        }
+    }
+}
+
 #[derive(Clone)]
-pub struct PostgresSuccessCompletionRepository {
+pub struct PostgresTerminalCompletionRepository {
     pool: PgPool,
 }
 
-impl PostgresSuccessCompletionRepository {
+impl PostgresTerminalCompletionRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -24,6 +47,7 @@ impl PostgresSuccessCompletionRepository {
         attempt: &StartedAttempt,
         event: &SuccessEvent,
         limits: OutboxLimits,
+        terminal: TerminalState,
     ) -> Result<SuccessCompletionOutcome, SuccessCompletionError> {
         let claim = attempt.claim();
         let key = &claim.job.partition;
@@ -87,7 +111,7 @@ impl PostgresSuccessCompletionRepository {
             return Ok(SuccessCompletionOutcome::StaleLease);
         }
         let state: &str = job.try_get("state").map_err(inconsistent)?;
-        if state == "succeeded" {
+        if state == terminal.as_str() {
             let version =
                 transition_version(job.try_get("transition_version").map_err(inconsistent)?)?;
             let stored: Option<String> = sqlx::query_scalar(
@@ -216,7 +240,7 @@ impl PostgresSuccessCompletionRepository {
             return Err(SuccessCompletionError::InconsistentState);
         }
         let updated = sqlx::query(
-            "UPDATE scheduler_jobs SET state = 'succeeded', lease_owner = NULL, \
+            "UPDATE scheduler_jobs SET state = $5, lease_owner = NULL, \
              lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
              handoff_expires_at = NULL, max_lease_expires_at = NULL, \
              start_budget_us = NULL, claim_rate_scope = NULL, \
@@ -230,6 +254,7 @@ impl PostgresSuccessCompletionRepository {
         .bind(claim.lease_token.as_str())
         .bind(claim.worker.as_str())
         .bind(next_version)
+        .bind(terminal.as_str())
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -293,13 +318,14 @@ impl PostgresSuccessCompletionRepository {
         .map_err(unavailable)?;
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action) \
-             VALUES ($1, $2, $3, $4, $5, 'job_succeeded')",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(claim.job.id.as_str())
         .bind(claim.worker.as_str())
+        .bind(terminal.audit_action())
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -329,14 +355,66 @@ impl PostgresSuccessCompletionRepository {
     }
 }
 
-impl SuccessCompletionRepository for PostgresSuccessCompletionRepository {
+impl SuccessCompletionRepository for PostgresTerminalCompletionRepository {
     fn complete_success<'a>(
         &'a self,
         attempt: &'a StartedAttempt,
         event: &'a SuccessEvent,
         limits: OutboxLimits,
     ) -> SuccessCompletionFuture<'a> {
-        Box::pin(self.complete_inner(attempt, event, limits))
+        Box::pin(self.complete_inner(attempt, event, limits, TerminalState::Succeeded))
+    }
+}
+
+impl FailureCompletionRepository for PostgresTerminalCompletionRepository {
+    fn complete_failure<'a>(
+        &'a self,
+        attempt: &'a StartedAttempt,
+        event: &'a FailureEvent,
+        limits: OutboxLimits,
+    ) -> FailureCompletionFuture<'a> {
+        Box::pin(async move {
+            self.complete_inner(attempt, event, limits, TerminalState::Failed)
+                .await
+                .map(failure_outcome)
+                .map_err(failure_error)
+        })
+    }
+}
+
+fn failure_outcome(value: SuccessCompletionOutcome) -> FailureCompletionOutcome {
+    match value {
+        SuccessCompletionOutcome::Completed {
+            delivery_id,
+            transition_version,
+        } => FailureCompletionOutcome::Completed {
+            delivery_id,
+            transition_version,
+        },
+        SuccessCompletionOutcome::AlreadyCompleted {
+            delivery_id,
+            transition_version,
+        } => FailureCompletionOutcome::AlreadyCompleted {
+            delivery_id,
+            transition_version,
+        },
+        SuccessCompletionOutcome::StaleLease => FailureCompletionOutcome::StaleLease,
+        SuccessCompletionOutcome::NotStarted => FailureCompletionOutcome::NotStarted,
+        SuccessCompletionOutcome::CancellationRequested => {
+            FailureCompletionOutcome::CancellationRequested
+        }
+        SuccessCompletionOutcome::BusinessDeadlineElapsed => {
+            FailureCompletionOutcome::BusinessDeadlineElapsed
+        }
+    }
+}
+
+fn failure_error(value: SuccessCompletionError) -> FailureCompletionError {
+    match value {
+        SuccessCompletionError::BodyTooLarge => FailureCompletionError::BodyTooLarge,
+        SuccessCompletionError::VersionExhausted => FailureCompletionError::VersionExhausted,
+        SuccessCompletionError::InconsistentState => FailureCompletionError::InconsistentState,
+        SuccessCompletionError::Unavailable => FailureCompletionError::Unavailable,
     }
 }
 

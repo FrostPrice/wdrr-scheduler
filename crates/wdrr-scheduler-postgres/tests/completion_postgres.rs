@@ -9,16 +9,16 @@ use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
     AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
     AttemptStartRepository, ClaimOutcome, ClaimRepository, ClaimedJob, CoordinatorId,
-    CoordinatorRepository, EffectiveUserId, EventType, ExecutionTiming, HandoffLimits, JobCost,
-    JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId,
-    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, StartedAttempt,
-    SuccessCompletionError, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
-    TenantId, WorkerId,
+    CoordinatorRepository, EffectiveUserId, EventType, ExecutionTiming, FailureCompletionOutcome,
+    FailureCompletionRepository, HandoffLimits, JobCost, JobId, JobPayload, LeaseToken,
+    NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId, ProviderLimits,
+    RingPreparationOutcome, RingPreparationRepository, StartedAttempt, SuccessCompletionError,
+    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresClaimRepository,
-    PostgresCoordinatorRepository, PostgresRingPreparationRepository,
-    PostgresSuccessCompletionRepository, migrate_postgres,
+    PostgresCoordinatorRepository, PostgresFailureCompletionRepository,
+    PostgresRingPreparationRepository, PostgresSuccessCompletionRepository, migrate_postgres,
 };
 
 fn key() -> PartitionKey {
@@ -124,6 +124,118 @@ fn event() -> SuccessEvent {
         payload_version: NonZeroU16::new(1).unwrap(),
         body: vec![1, 2],
     }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn terminal_failure_advances_fifo_once_and_writes_outbox()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let claim = claim(&fixture, 1).await?;
+    let failure = PostgresFailureCompletionRepository::new(fixture.pool.clone());
+    let unstarted = StartedAttempt::from_committed_start(claim.clone())?;
+    let failure_event = SuccessEvent {
+        event_type: EventType::new("job.failed")?,
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![9],
+    };
+    let limits = OutboxLimits::new(1)?;
+    assert_eq!(
+        failure
+            .complete_failure(&unstarted, &failure_event, limits)
+            .await?,
+        FailureCompletionOutcome::NotStarted
+    );
+    let AttemptStartOutcome::Started(started) =
+        PostgresAttemptStartRepository::new(fixture.pool.clone())
+            .start(&claim)
+            .await?
+    else {
+        panic!("attempt must start")
+    };
+    let mut forged_claim = claim.clone();
+    forged_claim.lease_token = LeaseToken::new("forged")?;
+    let forged = StartedAttempt::from_committed_start(forged_claim)?;
+    assert_eq!(
+        failure
+            .complete_failure(&forged, &failure_event, limits)
+            .await?,
+        FailureCompletionOutcome::StaleLease
+    );
+    let (left, right) = tokio::join!(
+        failure.complete_failure(&started, &failure_event, limits),
+        failure.complete_failure(&started, &failure_event, limits)
+    );
+    let outcomes = [left?, right?];
+    let completed = outcomes
+        .iter()
+        .find_map(|outcome| match outcome {
+            FailureCompletionOutcome::Completed {
+                delivery_id,
+                transition_version,
+            } => Some((delivery_id.clone(), *transition_version)),
+            _ => None,
+        })
+        .expect("one contender must complete");
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(outcome, FailureCompletionOutcome::AlreadyCompleted { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        failure
+            .complete_failure(&started, &failure_event, limits)
+            .await?,
+        FailureCompletionOutcome::AlreadyCompleted {
+            delivery_id: completed.0.clone(),
+            transition_version: completed.1,
+        }
+    );
+    assert_eq!(
+        PostgresSuccessCompletionRepository::new(fixture.pool.clone())
+            .complete_success(&started, &event(), OutboxLimits::new(2)?)
+            .await?,
+        SuccessCompletionOutcome::StaleLease
+    );
+    let state: (String, Option<String>, i64) = sqlx::query_as(
+        "SELECT state, lease_token, transition_version FROM scheduler_jobs WHERE job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("failed".into(), None, completed.1.get() as i64));
+    let queue: (i64, Option<i64>) = sqlx::query_as(
+        "SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'user'",
+    ).fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (1, Some(2)));
+    let counters: (i64, i32, i64) = sqlx::query_as(
+        "SELECT p.pending_count, p.in_flight, c.pending_count FROM scheduler_partitions p \
+         CROSS JOIN scheduler_capacity c WHERE p.provider = 'provider'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counters, (1, 0, 1));
+    let outbox: (String, String, Vec<u8>) = sqlx::query_as(
+        "SELECT delivery_id, event_type, body FROM scheduler_outbox WHERE job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(
+        outbox,
+        (completed.0.as_str().into(), "job.failed".into(), vec![9])
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM scheduler_audit WHERE action = 'job_failed'"
+        )
+        .fetch_one(&fixture.pool)
+        .await?,
+        1
+    );
+    Ok(())
 }
 
 #[tokio::test]
