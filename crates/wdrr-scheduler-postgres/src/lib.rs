@@ -5,6 +5,7 @@ mod attempt_start;
 mod capacity_provisioning;
 mod claim;
 mod coordinator;
+mod decline;
 mod inspection;
 mod provisioning;
 mod ring;
@@ -14,6 +15,7 @@ pub use attempt_start::PostgresAttemptStartRepository;
 pub use capacity_provisioning::{GlobalCapacityProvision, PostgresCapacityProvisioner};
 pub use claim::PostgresClaimRepository;
 pub use coordinator::PostgresCoordinatorRepository;
+pub use decline::PostgresDeclineRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
