@@ -23,8 +23,10 @@ Prompt prestart decline releases unstarted reservations and refunds bounded
 credit; a bounded reaper recovers expired unstarted handoffs. Started attempts
 can renew their lease within the claim-time maximum. Successful completion
 and terminal failure now advance FIFO and counters with transactional outbox
-events. Post-start lease recovery, retry, cancellation, expiry, outbox publication, worker execution,
-and the management API remain unimplemented.
+events. A PostgreSQL outbox dispatcher claims one event, invokes an application
+publisher outside its claim transaction, and acknowledges with a generation
+fence. Post-start lease recovery, retry, cancellation, expiry, a continuous
+publisher loop, worker execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

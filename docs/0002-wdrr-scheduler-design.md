@@ -402,13 +402,15 @@ The core exposes a transport-neutral transactional outbox. The
 IDs and opaque versioned event bodies. An application-supplied
 `OutboxPublisher` sends outside the database transaction. After transport
 acceptance, a separate durable step marks publication; uncertain deliveries
-retry with the same ID, and consumers apply events idempotently. A future
-repository validates new event bodies against the configured
+retry with the same ID, and consumers apply events idempotently. A terminal
+completion repository validates new event bodies against the configured
 [outbox size limit](0009-outbox-body-limit-contract.md) before insertion;
 already committed events remain publishable if the limit changes. The scheduler
 uses PostgreSQL polling and may use `NOTIFY` or another best-effort wake-up
 mechanism; a wake-up is never a work
-record.
+record. The [outbox dispatch adapter](0035-fenced-outbox-publication.md)
+uses a database claim lease and generation fence so transport calls happen
+outside transactions and stale publishers cannot acknowledge newer claims.
 
 L1 process memory may cache parsed policy and brief read results. L2 Redis may
 cache versioned configuration, candidate/wake hints, and management summaries.

@@ -10,6 +10,7 @@ mod decline;
 mod handoff_recovery;
 mod inspection;
 mod lease_renewal;
+mod outbox_dispatch;
 mod provisioning;
 mod ring;
 
@@ -25,6 +26,7 @@ pub use decline::PostgresDeclineRepository;
 pub use handoff_recovery::PostgresHandoffRecoveryRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use lease_renewal::PostgresLeaseRenewalRepository;
+pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOutboxDispatcher};
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
