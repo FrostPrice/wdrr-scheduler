@@ -31,9 +31,9 @@ without making a broker or cache authoritative.
 The core has no broker dependency. The [body limit contract](0009-outbox-body-limit-contract.md)
 provides structural validation for new events, but the numeric limit remains
 a Milestone 0 decision. Event catalog, body encoding, sensitive-data limits,
-delivery retry/poison policy, and the PostgreSQL schema remain Milestone 0 and
-later implementation work. The current crate has no
-outbox table, publisher loop, or durable publication acknowledgement.
+delivery retry/poison policy, and other lifecycle events remain later work.
+The PostgreSQL schema and successful completion now insert a durable outbox
+row. There is no publisher loop or durable publication acknowledgement.
 
 See the [active design](0002-wdrr-scheduler-design.md) and
 [milestone plan](0003-implementation-plan.md).

@@ -45,9 +45,10 @@ cross-provider starts, policy changes, pause, and rollback when a delayed
 marker crosses the handoff deadline. Migration replay preserves pending
 rows. Prompt decline/refund and handoff expiry recovery are implemented
 separately. Post-start renewal is implemented in
-[decision 0032](0032-post-start-lease-renewal.md). Completion and the worker
-loop remain open. Until those paths
-exist, the repository has an attempt-start adapter but no executable worker
+[decision 0032](0032-post-start-lease-renewal.md). Successful completion is
+implemented in [decision 0033](0033-success-completion-outbox.md). The worker
+loop and other outcomes remain open. Until those paths exist, the repository
+has an attempt-start adapter but no executable worker
 workflow.
 
 See the [active design](0002-wdrr-scheduler-design.md),

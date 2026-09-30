@@ -1,6 +1,7 @@
 mod admission;
 mod attempt_start;
 mod claim;
+mod completion;
 mod coordinator;
 mod decline;
 mod handler;
@@ -16,6 +17,10 @@ pub use attempt_start::{
     AttemptStartRepository,
 };
 pub use claim::{ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository};
+pub use completion::{
+    SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
+    SuccessCompletionRepository, SuccessEvent,
+};
 pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
 };

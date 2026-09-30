@@ -41,8 +41,9 @@ rate rejection, duplicate tokens, stale coordinator takeover, atomic counters,
 and unchanged attempt/rate state. The schema migration is replayable and
 retains existing rows. Attempt start and prestart decline/refund are implemented
 in later slices, as is expired unstarted handoff recovery. Post-start lease
-recovery, completion, and worker execution remain
-unimplemented. The [attempt-start adapter](0029-fenced-attempt-start.md)
+recovery, other lifecycle outcomes, and worker execution remain
+unimplemented. [Successful completion](0033-success-completion-outbox.md)
+is implemented separately. The [attempt-start adapter](0029-fenced-attempt-start.md)
 records the marker and rate slots. A claim alone is not an executable
 workflow. The caller must hand claims only to a ready worker
 and generate globally unique tokens. PostgreSQL 17 and representative load

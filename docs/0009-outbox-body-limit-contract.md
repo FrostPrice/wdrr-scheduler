@@ -27,10 +27,9 @@ path or default body-size policy yet.
 
 ## Consequences
 
-The current crate exposes the validator but has no outbox repository or
-publisher loop, so it cannot enforce the persistence boundary yet. The future
-repository must call it on every new event path and test atomic rejection and
-publication after a limit change. A size cap does not replace outbox backlog,
+Successful completion validates the body before its transactional outbox
+insert. Other future event paths must do the same. The repository has no
+publisher loop yet. A size cap does not replace outbox backlog,
 retention, or database-capacity controls.
 
 See the [publisher boundary](0008-outbox-publisher-boundary.md),
