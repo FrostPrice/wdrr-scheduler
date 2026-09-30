@@ -1,0 +1,370 @@
+//! Fenced successful completion with atomic FIFO and outbox transition.
+
+use chrono::{DateTime, Utc};
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row};
+use wdrr_scheduler_core::{
+    DeliveryId, OutboxEnvelope, OutboxLimits, StartedAttempt, SuccessCompletionError,
+    SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
+    TransitionVersion,
+};
+
+#[derive(Clone)]
+pub struct PostgresSuccessCompletionRepository {
+    pool: PgPool,
+}
+
+impl PostgresSuccessCompletionRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn complete_inner(
+        &self,
+        attempt: &StartedAttempt,
+        event: &SuccessEvent,
+        limits: OutboxLimits,
+    ) -> Result<SuccessCompletionOutcome, SuccessCompletionError> {
+        let claim = attempt.claim();
+        let key = &claim.job.partition;
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let capacity = sqlx::query(
+            "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(SuccessCompletionError::InconsistentState)?;
+        let partition = sqlx::query(
+            "SELECT pending_count, in_flight FROM scheduler_partitions WHERE namespace = $1 \
+             AND tenant = $2 AND provider = $3 FOR UPDATE",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(partition) = partition else {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        };
+        let queue = sqlx::query(
+            "SELECT head_sequence, pending_count FROM scheduler_user_queues \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+             AND effective_user = $4 FOR UPDATE",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(claim.job.effective_user.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(queue) = queue else {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        };
+        let job = sqlx::query(
+            "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
+             lease_owner, lease_token, lease_expires_at, expires_at, \
+             cancellation_requested, attempt_started_at, previous_attempts, transition_version \
+             FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
+        )
+        .bind(claim.job.id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(job) = job else {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        };
+        if job.try_get::<&str, _>("namespace").map_err(inconsistent)? != key.namespace.as_str()
+            || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != key.tenant.as_str()
+            || job.try_get::<&str, _>("provider").map_err(inconsistent)? != key.provider.as_str()
+            || job
+                .try_get::<&str, _>("effective_user")
+                .map_err(inconsistent)?
+                != claim.job.effective_user.as_str()
+        {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        }
+        let state: &str = job.try_get("state").map_err(inconsistent)?;
+        if state == "succeeded" {
+            let version =
+                transition_version(job.try_get("transition_version").map_err(inconsistent)?)?;
+            let stored: Option<String> = sqlx::query_scalar(
+                "SELECT delivery_id FROM scheduler_outbox WHERE job_id = $1 AND transition_version = $2",
+            )
+            .bind(claim.job.id.as_str())
+            .bind(i64::try_from(version.get()).map_err(|_| SuccessCompletionError::InconsistentState)?)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            let delivery_id =
+                DeliveryId::new(stored.ok_or(SuccessCompletionError::InconsistentState)?)
+                    .map_err(|_| SuccessCompletionError::InconsistentState)?;
+            return Ok(SuccessCompletionOutcome::AlreadyCompleted {
+                delivery_id,
+                transition_version: version,
+            });
+        }
+        if state != "leased"
+            || job
+                .try_get::<Option<&str>, _>("lease_owner")
+                .map_err(inconsistent)?
+                != Some(claim.worker.as_str())
+            || job
+                .try_get::<Option<&str>, _>("lease_token")
+                .map_err(inconsistent)?
+                != Some(claim.lease_token.as_str())
+        {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("attempt_started_at")
+            .map_err(inconsistent)?
+            .is_none()
+        {
+            return Ok(SuccessCompletionOutcome::NotStarted);
+        }
+        if job
+            .try_get::<i32, _>("previous_attempts")
+            .map_err(inconsistent)?
+            != i32::try_from(attempt.attempt_number().get())
+                .map_err(|_| SuccessCompletionError::InconsistentState)?
+        {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        }
+        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
+        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
+        if head != Some(sequence)
+            || queue
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+            || partition
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+            || partition
+                .try_get::<i32, _>("in_flight")
+                .map_err(inconsistent)?
+                <= 0
+            || capacity
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+        {
+            return Err(SuccessCompletionError::InconsistentState);
+        }
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if job
+            .try_get::<bool, _>("cancellation_requested")
+            .map_err(inconsistent)?
+        {
+            return Ok(SuccessCompletionOutcome::CancellationRequested);
+        }
+        if job
+            .try_get::<DateTime<Utc>, _>("expires_at")
+            .map_err(inconsistent)?
+            <= now
+        {
+            return Ok(SuccessCompletionOutcome::BusinessDeadlineElapsed);
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
+            .map_err(inconsistent)?
+            .is_none_or(|expiry| expiry <= now)
+        {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        }
+        let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
+        let next_version = old_version
+            .checked_add(1)
+            .ok_or(SuccessCompletionError::VersionExhausted)?;
+        let version = transition_version(next_version)?;
+        let delivery_id = delivery_id(claim.job.id.as_str(), next_version)?;
+        let envelope = OutboxEnvelope {
+            delivery_id: delivery_id.clone(),
+            job_id: claim.job.id.clone(),
+            transition_version: version,
+            event_type: event.event_type.clone(),
+            payload_version: event.payload_version,
+            body: event.body.clone(),
+        };
+        limits
+            .validate_new_event(&envelope)
+            .map_err(|_| SuccessCompletionError::BodyTooLarge)?;
+        // Once the current head becomes terminal, the next active sequence is
+        // the only possible FIFO successor. Admission uses the same queue lock.
+        let next_head: Option<i64> = sqlx::query_scalar(
+            "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 \
+             AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+             AND user_sequence > $5 AND state IN ('pending', 'leased', 'retry_wait')",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(claim.job.effective_user.as_str())
+        .bind(sequence)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
+        if (queue_count == 1) != next_head.is_none() {
+            return Err(SuccessCompletionError::InconsistentState);
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_jobs SET state = 'succeeded', lease_owner = NULL, \
+             lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
+             handoff_expires_at = NULL, max_lease_expires_at = NULL, \
+             start_budget_us = NULL, claim_rate_scope = NULL, \
+             claim_rate_policy_version = NULL, attempt_started_at = NULL, \
+             transition_version = $4 WHERE job_id = $1 AND state = 'leased' \
+             AND lease_token = $2 AND lease_owner = $3 \
+             AND attempt_started_at IS NOT NULL AND NOT cancellation_requested \
+             AND lease_expires_at > clock_timestamp() AND expires_at > clock_timestamp()",
+        )
+        .bind(claim.job.id.as_str())
+        .bind(claim.lease_token.as_str())
+        .bind(claim.worker.as_str())
+        .bind(next_version)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if updated.rows_affected() != 1 {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_user_queues SET pending_count = pending_count - 1, \
+             head_sequence = $5, deficit = CASE WHEN $5::bigint IS NULL THEN 0 ELSE deficit END, \
+             visit_funded = CASE WHEN $5::bigint IS NULL THEN false ELSE visit_funded END \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+             AND pending_count > 0",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(claim.job.effective_user.as_str())
+        .bind(next_head)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if updated.rows_affected() != 1 {
+            return Err(SuccessCompletionError::InconsistentState);
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_partitions SET pending_count = pending_count - 1, \
+             in_flight = in_flight - 1 WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+             AND pending_count > 0 AND in_flight > 0",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if updated.rows_affected() != 1 {
+            return Err(SuccessCompletionError::InconsistentState);
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
+             WHERE singleton = true AND pending_count > 0",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if updated.rows_affected() != 1 {
+            return Err(SuccessCompletionError::InconsistentState);
+        }
+        sqlx::query(
+            "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, \
+             event_type, payload_version, body) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(delivery_id.as_str())
+        .bind(claim.job.id.as_str())
+        .bind(next_version)
+        .bind(event.event_type.as_str())
+        .bind(i32::from(event.payload_version.get()))
+        .bind(&event.body)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action) \
+             VALUES ($1, $2, $3, $4, $5, 'job_succeeded')",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(claim.job.id.as_str())
+        .bind(claim.worker.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if job
+            .try_get::<DateTime<Utc>, _>("expires_at")
+            .map_err(inconsistent)?
+            <= after
+        {
+            return Ok(SuccessCompletionOutcome::BusinessDeadlineElapsed);
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
+            .map_err(inconsistent)?
+            .is_none_or(|expiry| expiry <= after)
+        {
+            return Ok(SuccessCompletionOutcome::StaleLease);
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(SuccessCompletionOutcome::Completed {
+            delivery_id,
+            transition_version: version,
+        })
+    }
+}
+
+impl SuccessCompletionRepository for PostgresSuccessCompletionRepository {
+    fn complete_success<'a>(
+        &'a self,
+        attempt: &'a StartedAttempt,
+        event: &'a SuccessEvent,
+        limits: OutboxLimits,
+    ) -> SuccessCompletionFuture<'a> {
+        Box::pin(self.complete_inner(attempt, event, limits))
+    }
+}
+
+fn transition_version(value: i64) -> Result<TransitionVersion, SuccessCompletionError> {
+    u64::try_from(value)
+        .ok()
+        .and_then(|value| TransitionVersion::new(value).ok())
+        .ok_or(SuccessCompletionError::InconsistentState)
+}
+
+fn delivery_id(job_id: &str, version: i64) -> Result<DeliveryId, SuccessCompletionError> {
+    let mut hash = Sha256::new();
+    hash.update(b"wdrr/outbox/v1\0");
+    hash.update(
+        u16::try_from(job_id.len())
+            .map_err(|_| SuccessCompletionError::InconsistentState)?
+            .to_be_bytes(),
+    );
+    hash.update(job_id.as_bytes());
+    hash.update(version.to_be_bytes());
+    DeliveryId::new(format!("wdrr-{:x}", hash.finalize()))
+        .map_err(|_| SuccessCompletionError::InconsistentState)
+}
+
+fn unavailable(_: sqlx::Error) -> SuccessCompletionError {
+    SuccessCompletionError::Unavailable
+}
+
+fn inconsistent(_: sqlx::Error) -> SuccessCompletionError {
+    SuccessCompletionError::InconsistentState
+}
