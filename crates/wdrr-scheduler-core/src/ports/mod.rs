@@ -4,6 +4,7 @@ mod claim;
 mod completion;
 mod coordinator;
 mod decline;
+mod exhausted_lease_recovery;
 mod expiry;
 mod failure;
 mod handler;
@@ -28,6 +29,10 @@ pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
+pub use exhausted_lease_recovery::{
+    ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch, ExhaustedLeaseRecoveryError,
+    ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository, FailedExhaustedLease,
+};
 pub use expiry::{
     ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
 };
