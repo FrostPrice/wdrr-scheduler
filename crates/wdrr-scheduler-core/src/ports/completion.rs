@@ -6,13 +6,16 @@ use std::pin::Pin;
 
 use crate::{DeliveryId, EventType, OutboxLimits, StartedAttempt, TransitionVersion};
 
-/// Application-encoded event body for a successful durable completion.
+/// Application-encoded event body for a durable terminal completion.
 /// Keep the body free of secrets and validate it against `OutboxLimits`.
-pub struct SuccessEvent {
+pub struct CompletionEvent {
     pub event_type: EventType,
     pub payload_version: NonZeroU16,
     pub body: Vec<u8>,
 }
+
+/// Event supplied when a started attempt succeeds.
+pub type SuccessEvent = CompletionEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SuccessCompletionOutcome {

@@ -11,17 +11,18 @@ use wdrr_scheduler_core::{
     AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository, ClaimedJob, CoordinatorError,
     CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
     DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
-    EventType, ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
-    HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
-    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
-    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId,
-    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
-    PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
-    RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
-    SchedulerConfig, SchedulerFence, StartedAttempt, SuccessCompletionFuture,
-    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
-    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
-    Weight, WorkerId,
+    EventType, ExecutionTiming, ExecutionTimingError, FailureCompletionFuture,
+    FailureCompletionOutcome, FailureCompletionRepository, FailureEvent, HandlerFuture,
+    HandlerOutcome, HandoffLimits, HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture,
+    HandoffRecoveryRepository, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
+    JobHandler, JobId, JobPayload, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
+    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
+    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
+    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
+    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt,
+    SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
+    TenantId, TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig,
+    WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -73,6 +74,42 @@ struct EmptyHandoffRecoveryRepository;
 struct EmptyLeaseRenewalRepository;
 
 struct EmptySuccessCompletionRepository;
+
+struct EmptyFailureCompletionRepository;
+
+impl FailureCompletionRepository for EmptyFailureCompletionRepository {
+    fn complete_failure<'a>(
+        &'a self,
+        _: &'a StartedAttempt,
+        _: &'a FailureEvent,
+        _: OutboxLimits,
+    ) -> FailureCompletionFuture<'a> {
+        Box::pin(async { Ok(FailureCompletionOutcome::StaleLease) })
+    }
+}
+
+#[test]
+fn application_can_compose_failure_completion_port() {
+    let repository: &dyn FailureCompletionRepository = &EmptyFailureCompletionRepository;
+    let claim = ClaimedJob {
+        job: job(),
+        worker: WorkerId::new("worker-1").unwrap(),
+        lease_token: LeaseToken::new("lease-1").unwrap(),
+        lease_expires_at: SystemTime::UNIX_EPOCH,
+        handoff_expires_at: SystemTime::UNIX_EPOCH,
+        previous_attempts: 0,
+    };
+    let attempt = StartedAttempt::from_committed_start(claim).unwrap();
+    let event = FailureEvent {
+        event_type: EventType::new("job.failed").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![1],
+    };
+    assert_eq!(
+        poll_ready(repository.complete_failure(&attempt, &event, OutboxLimits::new(1).unwrap())),
+        Ok(FailureCompletionOutcome::StaleLease)
+    );
+}
 
 impl SuccessCompletionRepository for EmptySuccessCompletionRepository {
     fn complete_success<'a>(

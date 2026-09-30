@@ -67,7 +67,8 @@ expired leases. Run the claim test against a separate fresh database when
 changing its persisted lease fields; run the schema test for migrations.
 Run `cargo test -p wdrr-scheduler-postgres --test completion_postgres -- --ignored`
 for fenced successful completion, FIFO and counter updates, concurrent
-idempotency, outbox rollback, and deadline/cancellation guards.
+idempotency, outbox rollback, and deadline/cancellation guards. It also checks
+terminal failure, concurrent repeats, cross-outcome rejection, and its outbox.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

@@ -4,6 +4,7 @@ mod claim;
 mod completion;
 mod coordinator;
 mod decline;
+mod failure;
 mod handler;
 mod handoff_recovery;
 mod inspection;
@@ -18,13 +19,17 @@ pub use attempt_start::{
 };
 pub use claim::{ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository};
 pub use completion::{
-    SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
+    CompletionEvent, SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
     SuccessCompletionRepository, SuccessEvent,
 };
 pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
+pub use failure::{
+    FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
+    FailureCompletionRepository, FailureEvent,
+};
 pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use handoff_recovery::{
     HandoffRecoveryBatch, HandoffRecoveryError, HandoffRecoveryFuture, HandoffRecoveryRepository,

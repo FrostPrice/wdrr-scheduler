@@ -13,7 +13,7 @@ pure queue-local WDRR credit decisions, a reference ring test, and a
 PostgreSQL schema, admission transaction, read-only inspection queries,
 fenced ring preparation, a fenced claim transaction, fenced attempt start,
 prompt prestart decline, expired unstarted handoff recovery, post-start lease
-renewal, and fenced successful completion with an outbox event. It has no
+renewal, and fenced success and terminal-failure completion with outbox events. It has no
 post-start lease recovery, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
