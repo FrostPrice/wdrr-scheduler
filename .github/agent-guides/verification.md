@@ -85,6 +85,11 @@ Run each test in `cargo test -p wdrr-scheduler-postgres --test exhausted_lease_r
 against a separate fresh database for concurrent terminal recovery, exact
 FIFO and counters, one outbox event, body-size rejection, and rollback on
 outbox failure.
+Run each test in `cargo test -p wdrr-scheduler-postgres --test leased_expiry_postgres -- --ignored`
+against a separate fresh database for started and unstarted deadline expiry,
+active-lease exclusion, exact reservations, concurrent reapers, and rollback
+on outbox failure. Rerun exhausted-lease recovery tests when changing their
+shared terminal transaction.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

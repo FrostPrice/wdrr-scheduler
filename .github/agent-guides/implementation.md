@@ -28,8 +28,9 @@ publisher outside its claim transaction, and acknowledges with a generation
 fence. A bounded reaper expires unleased pending and retry-wait jobs with
 FIFO, counters, audit, and outbox in one transaction. Expired started leases
 with remaining budget can enter `retry_wait`; exhausted attempts can fail with
-FIFO, counter, and outbox updates. Application retry, cancellation, leased-job
-expiry, insufficient-window recovery, a continuous publisher loop, worker
+FIFO, counter, and outbox updates. A leased deadline reaper expires started or
+unstarted claims after their leases end. Application retry, cancellation,
+insufficient-window recovery, a continuous publisher loop, worker
 execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under

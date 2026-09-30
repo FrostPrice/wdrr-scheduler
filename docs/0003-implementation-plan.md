@@ -203,6 +203,8 @@ expired started reservations when another attempt fits the budget and deadline.
 The [exhausted-lease reaper](0038-exhausted-started-lease-recovery.md) fails
 expired started attempts whose budget is spent, with FIFO, counters, and outbox
 in one transaction.
+The [leased-deadline reaper](0039-leased-deadline-expiry.md) expires jobs after
+both their business deadline and worker lease, including unstarted claims.
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate
   authorization, prompt prestart decline with bounded WDRR cost refund,
