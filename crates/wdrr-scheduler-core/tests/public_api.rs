@@ -12,13 +12,14 @@ use wdrr_scheduler_core::{
     CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
     DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
     EventType, ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
-    HandoffLimitsError, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
-    JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
-    OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, PartitionSummary, ProviderId,
-    ProviderLimits, PublishError, PublishFuture, QueueReadiness, RetryPolicy,
-    RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository, SchedulerConfig,
-    SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserQueueSummary, UserRateLimit,
-    UserRateScope, WdrConfig, WdrCredit, Weight, WorkerId,
+    HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
+    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
+    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
+    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
+    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
+    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt, TenantId,
+    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
+    Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -64,6 +65,25 @@ struct EmptyRingRepository;
 struct EmptyAttemptStartRepository;
 
 struct EmptyDeclineRepository;
+
+struct EmptyHandoffRecoveryRepository;
+
+impl HandoffRecoveryRepository for EmptyHandoffRecoveryRepository {
+    fn recover_expired(&self, _: NonZeroU16) -> HandoffRecoveryFuture<'_> {
+        Box::pin(async { Ok(HandoffRecoveryBatch { recovered: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_compose_handoff_recovery_port() {
+    let repository: &dyn HandoffRecoveryRepository = &EmptyHandoffRecoveryRepository;
+    assert!(
+        poll_ready(repository.recover_expired(NonZeroU16::new(1).unwrap()))
+            .unwrap()
+            .recovered
+            .is_empty()
+    );
+}
 
 impl DeclineRepository for EmptyDeclineRepository {
     fn decline<'a>(&'a self, _: &'a ClaimedJob) -> DeclineFuture<'a> {

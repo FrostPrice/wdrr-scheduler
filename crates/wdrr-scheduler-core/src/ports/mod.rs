@@ -4,6 +4,7 @@ mod claim;
 mod coordinator;
 mod decline;
 mod handler;
+mod handoff_recovery;
 mod inspection;
 mod outbox;
 mod ring;
@@ -19,6 +20,10 @@ pub use coordinator::{
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
 pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
+pub use handoff_recovery::{
+    HandoffRecoveryBatch, HandoffRecoveryError, HandoffRecoveryFuture, HandoffRecoveryRepository,
+    RecoveredHandoff,
+};
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,
     InspectionRepository, PartitionMode, PartitionSummary, StoredJobState, UserQueueSummary,
