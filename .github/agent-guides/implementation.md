@@ -19,8 +19,9 @@ fences. It also persists bounded, fenced ring preparation visits; this path
 returns provisional candidates. A separate fenced claim transaction rechecks
 the candidate, debits cost, reserves capacity, and creates an unstarted job
 lease. Fenced attempt start now records its marker and both rate slots.
-Prestart decline, lease recovery, worker execution, and the management API
-remain unimplemented.
+Prompt prestart decline releases unstarted reservations and refunds bounded
+credit. Lease recovery, worker execution, and the management API remain
+unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

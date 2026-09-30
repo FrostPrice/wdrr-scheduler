@@ -11,8 +11,8 @@ and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
 pure queue-local WDRR credit decisions, a reference ring test, and a
 PostgreSQL schema, admission transaction, read-only inspection queries,
-fenced ring preparation, a fenced claim transaction, and fenced attempt start.
-It has no prestart decline, lease recovery, worker, or management API. Product
+fenced ring preparation, a fenced claim transaction, fenced attempt start, and
+prompt prestart decline. It has no lease recovery, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -318,7 +318,8 @@ configuration change must not create an accidental catch-up burst. Provider
 in-flight counts *leased reservations*, including the interval before the
 worker marks an external attempt started; every lease exit decrements it once.
 The [attempt-start adapter](0029-fenced-attempt-start.md) now records the
-marker and advances both rate clocks; decline and completion remain open.
+marker and advances both rate clocks. Prompt prestart decline releases the
+claim without charging either rate clock; completion remains open.
 
 ## Worker lifecycle and failure recovery
 

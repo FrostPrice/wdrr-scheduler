@@ -10,15 +10,15 @@ use wdrr_scheduler_core::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
     AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository, ClaimedJob, CoordinatorError,
     CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
-    DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming, ExecutionTimingError,
-    HandlerFuture, HandlerOutcome, HandoffLimits, HandoffLimitsError, InspectionFuture,
-    InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload, LeaseToken,
-    NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher,
-    PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture,
-    QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
-    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt, TenantId,
-    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
-    Weight, WorkerId,
+    DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
+    EventType, ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
+    HandoffLimitsError, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
+    JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxEnvelope,
+    OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey, PartitionSummary, ProviderId,
+    ProviderLimits, PublishError, PublishFuture, QueueReadiness, RetryPolicy,
+    RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository, SchedulerConfig,
+    SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserQueueSummary, UserRateLimit,
+    UserRateScope, WdrConfig, WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -63,6 +63,14 @@ struct EmptyRingRepository;
 
 struct EmptyAttemptStartRepository;
 
+struct EmptyDeclineRepository;
+
+impl DeclineRepository for EmptyDeclineRepository {
+    fn decline<'a>(&'a self, _: &'a ClaimedJob) -> DeclineFuture<'a> {
+        Box::pin(async { Ok(DeclineOutcome::StaleLease) })
+    }
+}
+
 impl AttemptStartRepository for EmptyAttemptStartRepository {
     fn start<'a>(&'a self, _: &'a ClaimedJob) -> AttemptStartFuture<'a> {
         Box::pin(async { Ok(AttemptStartOutcome::StaleLease) })
@@ -83,6 +91,11 @@ fn application_can_compose_attempt_start_port() {
     assert_eq!(
         poll_ready(repository.start(&claim)),
         Ok(AttemptStartOutcome::StaleLease)
+    );
+    let decline: &dyn DeclineRepository = &EmptyDeclineRepository;
+    assert_eq!(
+        poll_ready(decline.decline(&claim)),
+        Ok(DeclineOutcome::StaleLease)
     );
 }
 

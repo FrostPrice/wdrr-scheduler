@@ -8,13 +8,13 @@ use std::time::{Duration, SystemTime};
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
     AttemptStartBlock, AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository,
-    ClaimedJob, CoordinatorId, CoordinatorRepository, ExecutionTiming, HandoffLimits, JobPayload,
-    LeaseToken, NamespaceId, PartitionKey, ProviderId, ProviderLimits, RingPreparationOutcome,
-    RingPreparationRepository, TenantId, WorkerId,
+    ClaimedJob, CoordinatorId, CoordinatorRepository, DeclineOutcome, DeclineRepository,
+    ExecutionTiming, HandoffLimits, JobPayload, LeaseToken, NamespaceId, PartitionKey, ProviderId,
+    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
-    PostgresRingPreparationRepository, migrate_postgres,
+    PostgresDeclineRepository, PostgresRingPreparationRepository, migrate_postgres,
 };
 
 fn key(provider: &str) -> PartitionKey {
@@ -114,6 +114,100 @@ async fn claim(
         panic!("prepared head must be claimable")
     };
     Ok(*claim)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn decline_refunds_once_and_rejects_started_attempts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture, "one", "user-a").await?;
+    let unstarted = claim(&fixture, "one", "user-a").await?;
+    let declines = PostgresDeclineRepository::new(fixture.pool.clone());
+    let before: i64 = sqlx::query_scalar(
+        "SELECT deficit FROM scheduler_user_queues WHERE provider = 'one' AND effective_user = 'user-a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(
+        declines.decline(&unstarted).await?,
+        DeclineOutcome::Declined {
+            truncated_credit: 0
+        }
+    );
+    assert_eq!(
+        declines.decline(&unstarted).await?,
+        DeclineOutcome::StaleLease
+    );
+    let state: (String, Option<String>, i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT state, lease_token, previous_attempts, attempt_started_at FROM scheduler_jobs WHERE job_id = 'job-one-user-a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("pending".into(), None, 0, None));
+    let after: i64 = sqlx::query_scalar(
+        "SELECT deficit FROM scheduler_user_queues WHERE provider = 'one' AND effective_user = 'user-a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(after, before + 1);
+    let capacity: (i32, i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT in_flight, unstarted, provider_next_slot_at FROM scheduler_partitions WHERE provider = 'one'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(capacity, (0, 0, None));
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE job_id = 'job-one-user-a' AND action = 'unstarted_decline'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(count, 1);
+
+    seed(&fixture, "two", "user-b").await?;
+    let started_claim = claim(&fixture, "two", "user-b").await?;
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    assert!(matches!(
+        starts.start(&started_claim).await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    assert_eq!(
+        declines.decline(&started_claim).await?,
+        DeclineOutcome::AlreadyStarted
+    );
+    let capacity: (i32, i32) = sqlx::query_as(
+        "SELECT in_flight, unstarted FROM scheduler_partitions WHERE provider = 'two'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(capacity, (1, 0));
+
+    seed(&fixture, "three", "user-c").await?;
+    sqlx::query(
+        "UPDATE scheduler_partitions SET base_quantum = 2, max_deficit = 2 WHERE provider = 'three'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let capped = claim(&fixture, "three", "user-c").await?;
+    sqlx::query(
+        "UPDATE scheduler_partitions SET base_quantum = 1, max_deficit = 1 WHERE provider = 'three'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        declines.decline(&capped).await?,
+        DeclineOutcome::Declined {
+            truncated_credit: 1
+        }
+    );
+    let audit: String = sqlx::query_scalar(
+        "SELECT reason FROM scheduler_audit WHERE job_id = 'job-three-user-c' AND action = 'unstarted_decline'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(audit, "truncated_credit=1");
+    Ok(())
 }
 
 #[tokio::test]

@@ -2,6 +2,7 @@ mod admission;
 mod attempt_start;
 mod claim;
 mod coordinator;
+mod decline;
 mod handler;
 mod inspection;
 mod outbox;
@@ -16,6 +17,7 @@ pub use claim::{ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository};
 pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
 };
+pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
 pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,

@@ -119,7 +119,7 @@ margin, scan budget, and acceptable provider-start gaps. The
 [value contract](0018-handoff-limits-value-contract.md) validates structural
 cap and timing relationships without choosing operational values. Claim and
 attempt-start transitions now implement the initial reservation and marker;
-decline, recovery, and the worker remain open. Pure
+prompt decline is implemented; recovery and the worker remain open. Pure
 [credit tests](0020-pure-wdrr-decision-engine.md) cover capped refund, not
 fenced once-only release or crash recovery.
 
