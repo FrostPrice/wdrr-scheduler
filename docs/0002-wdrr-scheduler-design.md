@@ -14,7 +14,8 @@ PostgreSQL schema, admission transaction, read-only inspection queries,
 fenced ring preparation, a fenced claim transaction, fenced attempt start,
 prompt prestart decline, expired unstarted handoff recovery, post-start lease
 renewal, fenced success and terminal-failure completion with outbox events,
-and bounded expiry of unleased jobs. It has no post-start lease recovery,
+bounded expiry of unleased jobs, and bounded retry recovery for expired
+started leases with remaining budget. It has no terminal started-lease recovery,
 worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
@@ -355,6 +356,10 @@ classification remain Milestone 0 decisions. Business expiry is checked at
 admission, claim, immediately before the provider call, and by a
 [bounded unleased-job reaper](0036-unleased-expiry.md). Leased expiry needs
 separate recovery because an external result may be uncertain.
+The [started-lease retry recovery slice](0037-started-lease-retry-recovery.md)
+releases an expired attempt's permit and retains the FIFO head when a caller's
+positive retry delay fits before the deadline and the attempt budget permits
+another start. Terminal recovery for other cases remains open.
 
 | Failure point | Durable outcome |
 | --- | --- |

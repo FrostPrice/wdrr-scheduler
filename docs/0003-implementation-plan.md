@@ -198,6 +198,8 @@ open. The [unleased expiry reaper](0036-unleased-expiry.md) terminalizes due
 pending and retry-wait jobs without crossing an active worker lease.
 The [outbox dispatch adapter](0035-fenced-outbox-publication.md) provides
 durable one-event claim, publication, and acknowledgement.
+The [started-lease retry reaper](0037-started-lease-retry-recovery.md) releases
+expired started reservations when another attempt fits the budget and deadline.
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate
   authorization, prompt prestart decline with bounded WDRR cost refund,

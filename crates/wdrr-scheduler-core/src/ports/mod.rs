@@ -12,6 +12,7 @@ mod inspection;
 mod lease_renewal;
 mod outbox;
 mod ring;
+mod started_lease_recovery;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use attempt_start::{
@@ -53,4 +54,8 @@ pub use outbox::{
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository,
+};
+pub use started_lease_recovery::{
+    StartedLeaseRecoveryBatch, StartedLeaseRecoveryError, StartedLeaseRecoveryFuture,
+    StartedLeaseRecoveryRepository,
 };

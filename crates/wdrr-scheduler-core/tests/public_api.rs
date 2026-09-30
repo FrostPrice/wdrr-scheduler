@@ -20,7 +20,8 @@ use wdrr_scheduler_core::{
     NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
     PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
     RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
-    SchedulerConfig, SchedulerFence, StartedAttempt, SuccessCompletionFuture,
+    SchedulerConfig, SchedulerFence, StartedAttempt, StartedLeaseRecoveryBatch,
+    StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository, SuccessCompletionFuture,
     SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
     TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
     Weight, WorkerId,
@@ -71,6 +72,8 @@ struct EmptyAttemptStartRepository;
 struct EmptyDeclineRepository;
 
 struct EmptyHandoffRecoveryRepository;
+
+struct EmptyStartedLeaseRecoveryRepository;
 
 struct EmptyLeaseRenewalRepository;
 
@@ -215,6 +218,32 @@ fn application_can_compose_handoff_recovery_port() {
             .unwrap()
             .recovered
             .is_empty()
+    );
+}
+
+impl StartedLeaseRecoveryRepository for EmptyStartedLeaseRecoveryRepository {
+    fn recover_expired(
+        &self,
+        _: NonZeroU16,
+        _: RetryPolicy,
+        _: Duration,
+    ) -> StartedLeaseRecoveryFuture<'_> {
+        Box::pin(async { Ok(StartedLeaseRecoveryBatch { retried: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_compose_started_lease_recovery_port() {
+    let repository: &dyn StartedLeaseRecoveryRepository = &EmptyStartedLeaseRecoveryRepository;
+    assert!(
+        poll_ready(repository.recover_expired(
+            NonZeroU16::new(1).unwrap(),
+            RetryPolicy::new(2).unwrap(),
+            Duration::from_secs(1),
+        ))
+        .unwrap()
+        .retried
+        .is_empty()
     );
 }
 
