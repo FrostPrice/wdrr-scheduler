@@ -74,6 +74,10 @@ against separate fresh databases per test for publisher failure and retry after
 claim expiry, durable acknowledgement, publication outside the claim
 transaction, and stale-claim takeover. The schema test checks safe replay and
 the outbox claim columns.
+Run `cargo test -p wdrr-scheduler-postgres --test expiry_postgres -- --ignored`
+against separate fresh databases per test for bounded due-job discovery,
+head and non-head FIFO transitions, exact counters, leased-job exclusion,
+concurrent reapers, and outbox rollback.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
