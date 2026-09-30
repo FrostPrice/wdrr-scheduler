@@ -191,8 +191,9 @@ attempt marker and advances provider and scoped-user rate slots. The
 claim and refunds bounded credit. The [handoff reaper](0031-unstarted-handoff-recovery.md)
 recovers expired unstarted claims. [Post-start renewal](0032-post-start-lease-renewal.md)
 is bounded by the claim-time maximum. [Successful completion](0033-success-completion-outbox.md)
-advances the FIFO and commits one outbox event. The worker loop, post-start
-lease recovery, other lifecycle outcomes, and outbox publication remain open.
+advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal-failure-completion.md)
+uses the same fenced transition. The worker loop, post-start lease recovery,
+retry, cancellation, expiry, and outbox publication remain open.
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate
   authorization, prompt prestart decline with bounded WDRR cost refund,

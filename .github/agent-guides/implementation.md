@@ -22,8 +22,8 @@ lease. Fenced attempt start now records its marker and both rate slots.
 Prompt prestart decline releases unstarted reservations and refunds bounded
 credit; a bounded reaper recovers expired unstarted handoffs. Started attempts
 can renew their lease within the claim-time maximum. Successful completion
-now advances FIFO and counters with a transactional outbox event. Post-start
-lease recovery, other lifecycle outcomes, outbox publication, worker execution,
+and terminal failure now advance FIFO and counters with transactional outbox
+events. Post-start lease recovery, retry, cancellation, expiry, outbox publication, worker execution,
 and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
