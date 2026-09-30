@@ -13,7 +13,8 @@ pure queue-local WDRR credit decisions, a reference ring test, and a
 PostgreSQL schema, admission transaction, read-only inspection queries,
 fenced ring preparation, a fenced claim transaction, fenced attempt start, and
 prompt prestart decline, and expired unstarted handoff recovery. It has no
-post-start lease recovery, worker, or management API. Product
+post-start lease recovery, worker, or management API. Post-start lease renewal
+is implemented with a persisted maximum deadline. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed

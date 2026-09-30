@@ -36,6 +36,10 @@ impl PostgresClaimRepository {
         handoff: HandoffLimits,
     ) -> Result<ClaimOutcome, ClaimError> {
         let lease_us = floor_micros(timing.lease_duration())?;
+        let max_lease_us = floor_micros(timing.max_lease_lifetime())?;
+        if lease_us <= 0 || max_lease_us < lease_us {
+            return Err(ClaimError::InvalidLimits);
+        }
         let handoff_us = exact_micros(handoff.handoff_timeout())?;
         let required_us = ceil_micros(handoff.handoff_timeout())?
             .checked_add(ceil_micros(timing.request_timeout())?)
@@ -287,6 +291,10 @@ impl PostgresClaimRepository {
             .checked_add_signed(chrono::Duration::microseconds(lease_us))
             .ok_or(ClaimError::InvalidLimits)?
             .min(expires_at);
+        let max_lease_end = now
+            .checked_add_signed(chrono::Duration::microseconds(max_lease_us))
+            .ok_or(ClaimError::InvalidLimits)?
+            .min(expires_at);
         let handoff_end = now
             .checked_add_signed(chrono::Duration::microseconds(handoff_us))
             .ok_or(ClaimError::InvalidLimits)?;
@@ -308,7 +316,8 @@ impl PostgresClaimRepository {
             "UPDATE scheduler_jobs SET state = 'leased', lease_owner = $2, lease_token = $3, \
              claimed_at = $4, lease_expires_at = $5, handoff_expires_at = $6, \
              start_budget_us = $9, claim_rate_scope = $10, \
-             claim_rate_policy_version = $11, attempt_started_at = NULL, \
+             claim_rate_policy_version = $11, max_lease_expires_at = $12, \
+             attempt_started_at = NULL, \
              transition_version = transition_version + 1 \
              WHERE job_id = $1 AND state = 'pending' AND ready_at <= clock_timestamp() \
              AND expires_at > $7 AND expires_at > \
@@ -331,6 +340,7 @@ impl PostgresClaimRepository {
         )
         .bind(scope)
         .bind(policy_version)
+        .bind(max_lease_end)
         .execute(&mut *tx)
         .await
         .map_err(job_update_error)?;

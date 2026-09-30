@@ -9,13 +9,14 @@ use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
     AttemptStartBlock, AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository,
     ClaimedJob, CoordinatorId, CoordinatorRepository, DeclineOutcome, DeclineRepository,
-    ExecutionTiming, HandoffLimits, HandoffRecoveryRepository, JobPayload, LeaseToken, NamespaceId,
-    PartitionKey, ProviderId, ProviderLimits, RingPreparationOutcome, RingPreparationRepository,
-    TenantId, WorkerId,
+    ExecutionTiming, HandoffLimits, HandoffRecoveryRepository, JobPayload, LeaseRenewalError,
+    LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId, PartitionKey, ProviderId,
+    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, StartedAttempt, TenantId,
+    WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
-    PostgresDeclineRepository, PostgresHandoffRecoveryRepository,
+    PostgresDeclineRepository, PostgresHandoffRecoveryRepository, PostgresLeaseRenewalRepository,
     PostgresRingPreparationRepository, migrate_postgres,
 };
 
@@ -318,6 +319,90 @@ async fn expired_handoff_recovery_is_bounded_and_once_only()
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(terminal_deferred, 2);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn started_lease_renewal_stays_within_claim_lifetime()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture, "renew", "user-a").await?;
+    let claim = claim(&fixture, "renew", "user-a").await?;
+    let renewals = PostgresLeaseRenewalRepository::new(fixture.pool.clone());
+    let unstarted = StartedAttempt::from_committed_start(claim.clone())?;
+    assert_eq!(
+        renewals.renew(&unstarted, Duration::from_secs(45)).await?,
+        LeaseRenewalOutcome::NotStarted
+    );
+    assert_eq!(
+        renewals.renew(&unstarted, Duration::ZERO).await,
+        Err(LeaseRenewalError::InvalidDuration)
+    );
+    assert_eq!(
+        renewals.renew(&unstarted, Duration::from_nanos(1)).await,
+        Err(LeaseRenewalError::InvalidDuration)
+    );
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    let AttemptStartOutcome::Started(started) = starts.start(&claim).await? else {
+        panic!("attempt must start")
+    };
+    let max: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT max_lease_expires_at FROM scheduler_jobs WHERE job_id = 'job-renew-user-a'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    let LeaseRenewalOutcome::Renewed { expires_at: first } =
+        renewals.renew(&started, Duration::from_secs(45)).await?
+    else {
+        panic!("started lease must extend")
+    };
+    assert!(first > claim.lease_expires_at);
+    assert!(first <= SystemTime::from(max));
+    let LeaseRenewalOutcome::Renewed { expires_at: capped } =
+        renewals.renew(&started, Duration::from_secs(70)).await?
+    else {
+        panic!("lease must extend to its cap")
+    };
+    assert_eq!(capped, SystemTime::from(max));
+    assert_eq!(
+        renewals.renew(&started, Duration::from_secs(70)).await?,
+        LeaseRenewalOutcome::Unchanged { expires_at: capped }
+    );
+    let mut forged_claim = claim.clone();
+    forged_claim.lease_token = LeaseToken::new("wrong-token")?;
+    let forged = StartedAttempt::from_committed_start(forged_claim)?;
+    assert_eq!(
+        renewals.renew(&forged, Duration::from_secs(45)).await?,
+        LeaseRenewalOutcome::StaleLease
+    );
+    let mut wrong_attempt_claim = claim.clone();
+    wrong_attempt_claim.previous_attempts = 1;
+    let wrong_attempt = StartedAttempt::from_committed_start(wrong_attempt_claim)?;
+    assert_eq!(
+        renewals
+            .renew(&wrong_attempt, Duration::from_secs(45))
+            .await?,
+        LeaseRenewalOutcome::StaleLease
+    );
+    let counts: (i32, i32) = sqlx::query_as(
+        "SELECT in_flight, unstarted FROM scheduler_partitions WHERE provider = 'renew'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counts, (1, 0));
+    sqlx::query(
+        "UPDATE scheduler_jobs SET lease_expires_at = clock_timestamp() - interval '1 second', \
+         handoff_expires_at = clock_timestamp() - interval '2 seconds' \
+         WHERE job_id = 'job-renew-user-a'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        renewals.renew(&started, Duration::from_secs(45)).await?,
+        LeaseRenewalOutcome::StaleLease
+    );
     Ok(())
 }
 

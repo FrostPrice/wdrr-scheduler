@@ -26,8 +26,10 @@ start-rate slots.
 - The transaction debits cost, saves bounded credit and cursor movement,
   increments in-flight and unstarted reservations, and stores a job lease
   owner, token, claim time, lease expiry, and nonrenewable handoff expiry. The
-  job deadline caps lease expiry. The final writes recheck the job deadline
-  and coordinator fence. Any rejection rolls back every earlier write.
+  job deadline caps lease expiry. New claims also store the maximum lease
+  deadline for [renewal](0032-post-start-lease-renewal.md). The final writes
+  recheck the job deadline and coordinator fence. Any rejection rolls back
+  every earlier write.
 - Claim uses database time and never updates `previous_attempts`, provider
   or user start-rate deadlines, pending counts, or the outbox. A worker must
   durably mark attempt start before any external call.

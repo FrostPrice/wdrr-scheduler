@@ -44,7 +44,9 @@ rejection, provider and shared tenant-user rate conflicts, concurrent
 cross-provider starts, policy changes, pause, and rollback when a delayed
 marker crosses the handoff deadline. Migration replay preserves pending
 rows. Prompt decline/refund and handoff expiry recovery are implemented
-separately. Post-start renewal and completion, and the worker loop remain open. Until those paths
+separately. Post-start renewal is implemented in
+[decision 0032](0032-post-start-lease-renewal.md). Completion and the worker
+loop remain open. Until those paths
 exist, the repository has an attempt-start adapter but no executable worker
 workflow.
 

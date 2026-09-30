@@ -61,8 +61,10 @@ Run `cargo test -p wdrr-scheduler-postgres --test attempt_start_postgres -- --ig
 against a fresh database for marker, provider-rate, and cross-provider
 scoped-user rate serialization, as well as prompt decline and once-only
 reservation release. It also covers bounded expired-handoff recovery,
-concurrent reapers, and late-worker rejection. Run the claim test against a separate fresh
-database when changing its persisted handoff fields.
+concurrent reapers, and late-worker rejection. It also checks post-start
+renewal against the persisted maximum, early repeats, stale tokens, and
+expired leases. Run the claim test against a separate fresh database when
+changing its persisted lease fields; run the schema test for migrations.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
