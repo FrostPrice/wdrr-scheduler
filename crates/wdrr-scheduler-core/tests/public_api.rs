@@ -11,18 +11,19 @@ use wdrr_scheduler_core::{
     AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository, ClaimedJob, CoordinatorError,
     CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
     DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
-    EventType, ExecutionTiming, ExecutionTimingError, FailureCompletionFuture,
-    FailureCompletionOutcome, FailureCompletionRepository, FailureEvent, HandlerFuture,
-    HandlerOutcome, HandoffLimits, HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture,
-    HandoffRecoveryRepository, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
-    JobHandler, JobId, JobPayload, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
-    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
-    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
-    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
-    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt,
-    SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
-    TenantId, TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig,
-    WdrCredit, Weight, WorkerId,
+    EventType, ExecutionTiming, ExecutionTimingError, ExpiryBatch, ExpiryEvent, ExpiryFuture,
+    ExpiryRepository, FailureCompletionFuture, FailureCompletionOutcome,
+    FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
+    HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
+    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
+    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId,
+    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
+    PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
+    RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
+    SchedulerConfig, SchedulerFence, StartedAttempt, SuccessCompletionFuture,
+    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
+    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
+    Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -76,6 +77,37 @@ struct EmptyLeaseRenewalRepository;
 struct EmptySuccessCompletionRepository;
 
 struct EmptyFailureCompletionRepository;
+
+struct EmptyExpiryRepository;
+
+impl ExpiryRepository for EmptyExpiryRepository {
+    fn expire_due<'a>(
+        &'a self,
+        _: NonZeroU16,
+        _: &'a ExpiryEvent,
+        _: OutboxLimits,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Ok(ExpiryBatch { expired: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_compose_expiry_port() {
+    let repository: &dyn ExpiryRepository = &EmptyExpiryRepository;
+    let event = ExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.expire_due(
+            NonZeroU16::new(1).unwrap(),
+            &event,
+            OutboxLimits::new(1).unwrap(),
+        )),
+        Ok(ExpiryBatch { expired: vec![] })
+    );
+}
 
 impl FailureCompletionRepository for EmptyFailureCompletionRepository {
     fn complete_failure<'a>(

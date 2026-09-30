@@ -13,8 +13,9 @@ pure queue-local WDRR credit decisions, a reference ring test, and a
 PostgreSQL schema, admission transaction, read-only inspection queries,
 fenced ring preparation, a fenced claim transaction, fenced attempt start,
 prompt prestart decline, expired unstarted handoff recovery, post-start lease
-renewal, and fenced success and terminal-failure completion with outbox events. It has no
-post-start lease recovery, worker, or management API. Product
+renewal, fenced success and terminal-failure completion with outbox events,
+and bounded expiry of unleased jobs. It has no post-start lease recovery,
+worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -351,7 +352,9 @@ head with bounded jittered backoff. The current
 [retry value contract](0006-fence-and-retry-contracts.md) only bounds the
 number of attempts, including the first; timing, jitter, and failure
 classification remain Milestone 0 decisions. Business expiry is checked at
-admission, claim, immediately before the provider call, and by a batch reaper.
+admission, claim, immediately before the provider call, and by a
+[bounded unleased-job reaper](0036-unleased-expiry.md). Leased expiry needs
+separate recovery because an external result may be uncertain.
 
 | Failure point | Durable outcome |
 | --- | --- |

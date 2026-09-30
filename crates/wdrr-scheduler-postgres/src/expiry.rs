@@ -1,0 +1,306 @@
+//! Bounded, transactional expiry of due jobs with no active worker lease.
+
+use std::num::NonZeroU16;
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, Row};
+use wdrr_scheduler_core::{
+    ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository, JobId,
+    OutboxEnvelope, OutboxLimits, TransitionVersion,
+};
+
+use crate::outbox_delivery::delivery_id;
+
+#[derive(Clone)]
+pub struct PostgresExpiryRepository {
+    pool: PgPool,
+}
+
+struct Candidate {
+    namespace: String,
+    tenant: String,
+    provider: String,
+    user: String,
+    job_id: String,
+}
+
+impl PostgresExpiryRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn expire_inner(
+        &self,
+        limit: NonZeroU16,
+        event: &ExpiryEvent,
+        limits: OutboxLimits,
+    ) -> Result<ExpiryBatch, ExpiryError> {
+        // Discovery holds no locks. Every candidate is rechecked after taking
+        // the shared state locks in the documented global/partition/queue/job order.
+        let rows = sqlx::query(
+            "SELECT namespace, tenant, provider, effective_user, job_id \
+             FROM scheduler_jobs WHERE state IN ('pending', 'retry_wait') \
+             AND expires_at <= clock_timestamp() ORDER BY expires_at, job_id LIMIT $1",
+        )
+        .bind(i64::from(limit.get()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut expired = Vec::with_capacity(rows.len());
+        for row in rows {
+            let candidate = Candidate {
+                namespace: row.try_get("namespace").map_err(inconsistent)?,
+                tenant: row.try_get("tenant").map_err(inconsistent)?,
+                provider: row.try_get("provider").map_err(inconsistent)?,
+                user: row.try_get("effective_user").map_err(inconsistent)?,
+                job_id: row.try_get("job_id").map_err(inconsistent)?,
+            };
+            if let Some(job) = self.expire_one(&candidate, event, limits).await? {
+                expired.push(job);
+            }
+        }
+        Ok(ExpiryBatch { expired })
+    }
+
+    async fn expire_one(
+        &self,
+        candidate: &Candidate,
+        event: &ExpiryEvent,
+        limits: OutboxLimits,
+    ) -> Result<Option<ExpiredJob>, ExpiryError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let capacity = sqlx::query(
+            "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(ExpiryError::InconsistentState)?;
+        let partition = sqlx::query(
+            "SELECT pending_count FROM scheduler_partitions WHERE namespace = $1 \
+             AND tenant = $2 AND provider = $3 FOR UPDATE",
+        )
+        .bind(&candidate.namespace)
+        .bind(&candidate.tenant)
+        .bind(&candidate.provider)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(partition) = partition else {
+            return Ok(None);
+        };
+        let queue = sqlx::query(
+            "SELECT head_sequence, pending_count FROM scheduler_user_queues \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+             AND effective_user = $4 FOR UPDATE",
+        )
+        .bind(&candidate.namespace)
+        .bind(&candidate.tenant)
+        .bind(&candidate.provider)
+        .bind(&candidate.user)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(queue) = queue else {
+            return Ok(None);
+        };
+        let job = sqlx::query(
+            "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
+             expires_at, transition_version FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
+        )
+        .bind(&candidate.job_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(job) = job else {
+            return Ok(None);
+        };
+        if job.try_get::<&str, _>("namespace").map_err(inconsistent)? != candidate.namespace
+            || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != candidate.tenant
+            || job.try_get::<&str, _>("provider").map_err(inconsistent)? != candidate.provider
+            || job
+                .try_get::<&str, _>("effective_user")
+                .map_err(inconsistent)?
+                != candidate.user
+        {
+            return Ok(None);
+        }
+        let state: &str = job.try_get("state").map_err(inconsistent)?;
+        if !matches!(state, "pending" | "retry_wait") {
+            return Ok(None);
+        }
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if job
+            .try_get::<DateTime<Utc>, _>("expires_at")
+            .map_err(inconsistent)?
+            > now
+        {
+            return Ok(None);
+        }
+        let count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
+        if count <= 0
+            || partition
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+            || capacity
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+        {
+            return Err(ExpiryError::InconsistentState);
+        }
+        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
+        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
+        let next_head = if head == Some(sequence) {
+            let next: Option<i64> = sqlx::query_scalar(
+                "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 \
+                 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+                 AND user_sequence > $5 AND state IN ('pending', 'leased', 'retry_wait')",
+            )
+            .bind(&candidate.namespace)
+            .bind(&candidate.tenant)
+            .bind(&candidate.provider)
+            .bind(&candidate.user)
+            .bind(sequence)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            if (count == 1) != next.is_none() {
+                return Err(ExpiryError::InconsistentState);
+            }
+            next
+        } else if head.is_some_and(|value| value < sequence) && count > 1 {
+            head
+        } else {
+            return Err(ExpiryError::InconsistentState);
+        };
+        let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
+        let next_version = old_version
+            .checked_add(1)
+            .ok_or(ExpiryError::VersionExhausted)?;
+        let version = TransitionVersion::new(
+            u64::try_from(next_version).map_err(|_| ExpiryError::InconsistentState)?,
+        )
+        .map_err(|_| ExpiryError::InconsistentState)?;
+        let job_id =
+            JobId::new(candidate.job_id.clone()).map_err(|_| ExpiryError::InconsistentState)?;
+        let delivery_id =
+            delivery_id(&candidate.job_id, next_version).ok_or(ExpiryError::InconsistentState)?;
+        limits
+            .validate_new_event(&OutboxEnvelope {
+                delivery_id: delivery_id.clone(),
+                job_id: job_id.clone(),
+                transition_version: version,
+                event_type: event.event_type.clone(),
+                payload_version: event.payload_version,
+                body: event.body.clone(),
+            })
+            .map_err(|_| ExpiryError::BodyTooLarge)?;
+        let changed = sqlx::query(
+            "UPDATE scheduler_jobs SET state = 'expired', transition_version = $2 \
+             WHERE job_id = $1 AND state IN ('pending', 'retry_wait') \
+             AND expires_at <= clock_timestamp()",
+        )
+        .bind(&candidate.job_id)
+        .bind(next_version)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Ok(None);
+        }
+        let changed = sqlx::query(
+            "UPDATE scheduler_user_queues SET pending_count = pending_count - 1, \
+             head_sequence = $5, deficit = CASE WHEN $5::bigint IS NULL THEN 0 ELSE deficit END, \
+             visit_funded = CASE WHEN $5::bigint IS NULL THEN false ELSE visit_funded END \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+             AND pending_count > 0",
+        )
+        .bind(&candidate.namespace)
+        .bind(&candidate.tenant)
+        .bind(&candidate.provider)
+        .bind(&candidate.user)
+        .bind(next_head)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(ExpiryError::InconsistentState);
+        }
+        let changed = sqlx::query(
+            "UPDATE scheduler_partitions SET pending_count = pending_count - 1 \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND pending_count > 0",
+        )
+        .bind(&candidate.namespace)
+        .bind(&candidate.tenant)
+        .bind(&candidate.provider)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(ExpiryError::InconsistentState);
+        }
+        let changed = sqlx::query(
+            "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
+             WHERE singleton = true AND pending_count > 0",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(ExpiryError::InconsistentState);
+        }
+        sqlx::query(
+            "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, \
+             event_type, payload_version, body) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(delivery_id.as_str())
+        .bind(&candidate.job_id)
+        .bind(next_version)
+        .bind(event.event_type.as_str())
+        .bind(i32::from(event.payload_version.get()))
+        .bind(&event.body)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action) \
+             VALUES ($1, $2, $3, $4, 'expiry_reaper', 'job_expired')",
+        )
+        .bind(&candidate.namespace)
+        .bind(&candidate.tenant)
+        .bind(&candidate.provider)
+        .bind(&candidate.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Some(ExpiredJob {
+            job_id,
+            delivery_id,
+            transition_version: version,
+        }))
+    }
+}
+
+impl ExpiryRepository for PostgresExpiryRepository {
+    fn expire_due<'a>(
+        &'a self,
+        limit: NonZeroU16,
+        event: &'a ExpiryEvent,
+        outbox_limits: OutboxLimits,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(self.expire_inner(limit, event, outbox_limits))
+    }
+}
+
+fn unavailable(_: sqlx::Error) -> ExpiryError {
+    ExpiryError::Unavailable
+}
+fn inconsistent(_: sqlx::Error) -> ExpiryError {
+    ExpiryError::InconsistentState
+}

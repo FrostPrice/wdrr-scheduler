@@ -1,7 +1,6 @@
 //! Fenced terminal completion with atomic FIFO and outbox transition.
 
 use chrono::{DateTime, Utc};
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
     DeliveryId, FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
@@ -9,6 +8,8 @@ use wdrr_scheduler_core::{
     SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
     SuccessCompletionRepository, SuccessEvent, TransitionVersion,
 };
+
+use crate::outbox_delivery::delivery_id;
 
 #[derive(Clone, Copy)]
 enum TerminalState {
@@ -208,7 +209,8 @@ impl PostgresTerminalCompletionRepository {
             .checked_add(1)
             .ok_or(SuccessCompletionError::VersionExhausted)?;
         let version = transition_version(next_version)?;
-        let delivery_id = delivery_id(claim.job.id.as_str(), next_version)?;
+        let delivery_id = delivery_id(claim.job.id.as_str(), next_version)
+            .ok_or(SuccessCompletionError::InconsistentState)?;
         let envelope = OutboxEnvelope {
             delivery_id: delivery_id.clone(),
             job_id: claim.job.id.clone(),
@@ -423,20 +425,6 @@ fn transition_version(value: i64) -> Result<TransitionVersion, SuccessCompletion
         .ok()
         .and_then(|value| TransitionVersion::new(value).ok())
         .ok_or(SuccessCompletionError::InconsistentState)
-}
-
-fn delivery_id(job_id: &str, version: i64) -> Result<DeliveryId, SuccessCompletionError> {
-    let mut hash = Sha256::new();
-    hash.update(b"wdrr/outbox/v1\0");
-    hash.update(
-        u16::try_from(job_id.len())
-            .map_err(|_| SuccessCompletionError::InconsistentState)?
-            .to_be_bytes(),
-    );
-    hash.update(job_id.as_bytes());
-    hash.update(version.to_be_bytes());
-    DeliveryId::new(format!("wdrr-{:x}", hash.finalize()))
-        .map_err(|_| SuccessCompletionError::InconsistentState)
 }
 
 fn unavailable(_: sqlx::Error) -> SuccessCompletionError {
