@@ -15,6 +15,7 @@ mod outbox_delivery;
 mod outbox_dispatch;
 mod provisioning;
 mod ring;
+mod started_lease_recovery;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
@@ -34,3 +35,4 @@ pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
 pub use ring::PostgresRingPreparationRepository;
+pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
