@@ -80,9 +80,20 @@ impl OutboxPublisher for ProbePublisher {
     }
 }
 
+struct AcceptSecondPublisher;
+
+impl OutboxPublisher for AcceptSecondPublisher {
+    fn publish<'a>(&'a self, envelope: &'a OutboxEnvelope) -> PublishFuture<'a> {
+        Box::pin(async move {
+            assert_eq!(envelope.delivery_id.as_str(), "delivery-2");
+            Ok(())
+        })
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
-async fn failed_delivery_is_retryable_with_the_same_id_and_ack_is_durable()
+async fn failed_delivery_retries_after_claim_expiry_with_the_same_id()
 -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
@@ -104,7 +115,7 @@ async fn failed_delivery_is_retryable_with_the_same_id_and_ack_is_durable()
         Err(OutboxDispatchError::InvalidLease)
     );
     assert!(matches!(
-        dispatcher.dispatch_one(&publisher, Duration::from_secs(5)).await?,
+        dispatcher.dispatch_one(&publisher, Duration::from_millis(250)).await?,
         OutboxDispatchOutcome::PublishFailed { delivery_id, code }
             if delivery_id.as_str() == "delivery" && code.as_str() == "synthetic-failure"
     ));
@@ -112,8 +123,26 @@ async fn failed_delivery_is_retryable_with_the_same_id_and_ack_is_durable()
         sqlx::query_as("SELECT claim_generation, claim_expires_at, published_at FROM scheduler_outbox WHERE delivery_id = 'delivery'")
             .fetch_one(&fixture.pool).await?;
     assert_eq!(after_failure.0, 1);
-    assert_eq!(after_failure.1, None);
+    assert!(after_failure.1.is_some());
     assert_eq!(after_failure.2, None);
+    sqlx::query(
+        "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, \
+         event_type, payload_version, body) VALUES ('delivery-2', 'job', 2, 'job.progress', 1, $1)",
+    )
+    .bind(vec![4_u8])
+    .execute(&fixture.pool)
+    .await?;
+    assert!(matches!(
+        dispatcher.dispatch_one(&AcceptSecondPublisher, Duration::from_secs(5)).await?,
+        OutboxDispatchOutcome::Published { delivery_id } if delivery_id.as_str() == "delivery-2"
+    ));
+    assert_eq!(
+        dispatcher
+            .dispatch_one(&publisher, Duration::from_secs(5))
+            .await?,
+        OutboxDispatchOutcome::Idle
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(matches!(
         dispatcher.dispatch_one(&publisher, Duration::from_secs(5)).await?,
         OutboxDispatchOutcome::Published { delivery_id } if delivery_id.as_str() == "delivery"

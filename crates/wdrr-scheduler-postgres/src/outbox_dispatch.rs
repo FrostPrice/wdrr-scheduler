@@ -94,17 +94,8 @@ impl PostgresOutboxDispatcher {
             .map_err(|_| OutboxDispatchError::CorruptRow)?;
         let delivery_id = envelope.delivery_id.clone();
         if let Err(error) = publisher.publish(&envelope).await {
-            // A failed send is immediately retryable. If a newer claim already
-            // exists, its generation prevents this worker from releasing it.
-            sqlx::query(
-                "UPDATE scheduler_outbox SET claim_expires_at = NULL \
-                 WHERE delivery_id = $1 AND claim_generation = $2 AND published_at IS NULL",
-            )
-            .bind(delivery_id.as_str())
-            .bind(generation)
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
+            // Keep the claim until expiry so repeated failures do not hot-loop
+            // on the oldest row and block eligible events behind it.
             return Ok(OutboxDispatchOutcome::PublishFailed {
                 delivery_id,
                 code: error.code().clone(),
