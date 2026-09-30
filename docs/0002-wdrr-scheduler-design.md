@@ -14,10 +14,10 @@ PostgreSQL schema, admission transaction, read-only inspection queries,
 fenced ring preparation, a fenced claim transaction, fenced attempt start,
 prompt prestart decline, expired unstarted handoff recovery, post-start lease
 renewal, fenced success and terminal-failure completion with outbox events,
-bounded expiry of unleased jobs, bounded retry recovery for expired started
-leases with remaining budget, and terminal recovery for exhausted attempts.
-Leased deadline and cancellation recovery, the worker, and the management API
-remain unimplemented. Product
+bounded expiry of unleased and leased jobs, bounded retry recovery for expired
+started leases with remaining budget, and terminal recovery for exhausted
+attempts. Cancellation recovery, the worker, and the management API remain
+unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -361,8 +361,10 @@ The [started-lease retry recovery slice](0037-started-lease-retry-recovery.md)
 releases an expired attempt's permit and retains the FIFO head when a caller's
 positive retry delay fits before the deadline and the attempt budget permits
 another start. The [exhausted-lease recovery slice](0038-exhausted-started-lease-recovery.md)
-terminalizes an expired started lease when its attempt budget is spent. Leased
-deadline expiry and cancellation remain open.
+terminalizes an expired started lease when its attempt budget is spent. The
+[leased-deadline expiry slice](0039-leased-deadline-expiry.md) terminalizes a
+job only after both its business deadline and worker lease have elapsed.
+Cancellation remains open.
 
 | Failure point | Durable outcome |
 | --- | --- |

@@ -11,6 +11,7 @@ mod handler;
 mod handoff_recovery;
 mod inspection;
 mod lease_renewal;
+mod leased_expiry;
 mod outbox;
 mod ring;
 mod started_lease_recovery;
@@ -51,6 +52,10 @@ pub use inspection::{
 };
 pub use lease_renewal::{
     LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
+};
+pub use leased_expiry::{
+    ExpiredLeasedJob, LeasedExpiryBatch, LeasedExpiryError, LeasedExpiryEvent, LeasedExpiryFuture,
+    LeasedExpiryRepository,
 };
 pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,

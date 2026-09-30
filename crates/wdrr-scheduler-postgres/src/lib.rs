@@ -12,6 +12,7 @@ mod expiry;
 mod handoff_recovery;
 mod inspection;
 mod lease_renewal;
+mod leased_expiry;
 mod outbox_delivery;
 mod outbox_dispatch;
 mod provisioning;
@@ -32,6 +33,7 @@ pub use expiry::PostgresExpiryRepository;
 pub use handoff_recovery::PostgresHandoffRecoveryRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use lease_renewal::PostgresLeaseRenewalRepository;
+pub use leased_expiry::PostgresLeasedExpiryRepository;
 pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOutboxDispatcher};
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
