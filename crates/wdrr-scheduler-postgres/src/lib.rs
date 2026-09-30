@@ -7,6 +7,7 @@ mod claim;
 mod completion;
 mod coordinator;
 mod decline;
+mod exhausted_lease_recovery;
 mod expiry;
 mod handoff_recovery;
 mod inspection;
@@ -26,6 +27,7 @@ pub use completion::PostgresTerminalCompletionRepository as PostgresSuccessCompl
 pub use completion::PostgresTerminalCompletionRepository as PostgresFailureCompletionRepository;
 pub use coordinator::PostgresCoordinatorRepository;
 pub use decline::PostgresDeclineRepository;
+pub use exhausted_lease_recovery::PostgresExhaustedLeaseRecoveryRepository;
 pub use expiry::PostgresExpiryRepository;
 pub use handoff_recovery::PostgresHandoffRecoveryRepository;
 pub use inspection::PostgresInspectionRepository;
