@@ -38,6 +38,7 @@ unused number when created. Numbers are never reused or changed.
 | 0028 | [Fenced PostgreSQL claim](0028-fenced-postgres-claim.md) | Accepted implementation slice | Revalidated candidate debit, capacity reservation, and unstarted job lease |
 | 0029 | [Fenced PostgreSQL attempt start](0029-fenced-attempt-start.md) | Accepted implementation slice | Lease and policy recheck, atomic start-rate charges, and attempt marker |
 | 0030 | [Prompt prestart decline](0030-prestart-decline.md) | Accepted implementation slice | Once-only unstarted release and bounded WDRR credit refund |
+| 0031 | [Expired unstarted handoff recovery](0031-unstarted-handoff-recovery.md) | Accepted implementation slice | Bounded expiry scan and once-only fenced release |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -45,7 +46,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0031-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0032-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

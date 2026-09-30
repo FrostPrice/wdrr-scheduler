@@ -8,8 +8,10 @@ The [claim transaction](0028-fenced-postgres-claim.md) creates an unstarted
 lease and reserves in-flight capacity without charging rate slots. A worker
 needs one durable marker that authorizes a provider call only after the
 current lease, FIFO head, policy, deadline, and both rate slots have been
-checked under locks. The worker and recovery paths are still open; prompt
-decline is implemented in [decision 0030](0030-prestart-decline.md).
+checked under locks. The worker and post-start recovery paths are still open;
+prompt decline and expired unstarted recovery are implemented in
+[decisions 0030](0030-prestart-decline.md) and
+[0031](0031-unstarted-handoff-recovery.md).
 
 ## Decision
 
@@ -41,8 +43,8 @@ PostgreSQL tests cover a successful marker, duplicate and forged-token
 rejection, provider and shared tenant-user rate conflicts, concurrent
 cross-provider starts, policy changes, pause, and rollback when a delayed
 marker crosses the handoff deadline. Migration replay preserves pending
-rows. Prompt decline/refund is implemented separately. Handoff expiry recovery,
-post-start renewal and completion, and the worker loop remain open. Until those paths
+rows. Prompt decline/refund and handoff expiry recovery are implemented
+separately. Post-start renewal and completion, and the worker loop remain open. Until those paths
 exist, the repository has an attempt-start adapter but no executable worker
 workflow.
 
