@@ -18,8 +18,10 @@ use wdrr_scheduler_core::{
     NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
     PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
     RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
-    SchedulerConfig, SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserQueueSummary,
-    UserRateLimit, UserRateScope, WdrConfig, WdrCredit, Weight, WorkerId,
+    SchedulerConfig, SchedulerFence, StartedAttempt, SuccessCompletionFuture,
+    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
+    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
+    Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -69,6 +71,42 @@ struct EmptyDeclineRepository;
 struct EmptyHandoffRecoveryRepository;
 
 struct EmptyLeaseRenewalRepository;
+
+struct EmptySuccessCompletionRepository;
+
+impl SuccessCompletionRepository for EmptySuccessCompletionRepository {
+    fn complete_success<'a>(
+        &'a self,
+        _: &'a StartedAttempt,
+        _: &'a SuccessEvent,
+        _: OutboxLimits,
+    ) -> SuccessCompletionFuture<'a> {
+        Box::pin(async { Ok(SuccessCompletionOutcome::StaleLease) })
+    }
+}
+
+#[test]
+fn application_can_compose_success_completion_port() {
+    let repository: &dyn SuccessCompletionRepository = &EmptySuccessCompletionRepository;
+    let claim = ClaimedJob {
+        job: job(),
+        worker: WorkerId::new("worker-1").unwrap(),
+        lease_token: LeaseToken::new("lease-1").unwrap(),
+        lease_expires_at: SystemTime::UNIX_EPOCH,
+        handoff_expires_at: SystemTime::UNIX_EPOCH,
+        previous_attempts: 0,
+    };
+    let attempt = StartedAttempt::from_committed_start(claim).unwrap();
+    let event = SuccessEvent {
+        event_type: EventType::new("job.succeeded").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![1],
+    };
+    assert_eq!(
+        poll_ready(repository.complete_success(&attempt, &event, OutboxLimits::new(1).unwrap())),
+        Ok(SuccessCompletionOutcome::StaleLease)
+    );
+}
 
 impl LeaseRenewalRepository for EmptyLeaseRenewalRepository {
     fn renew<'a>(&'a self, _: &'a StartedAttempt, _: Duration) -> LeaseRenewalFuture<'a> {
