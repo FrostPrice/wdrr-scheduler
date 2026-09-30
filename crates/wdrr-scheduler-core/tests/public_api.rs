@@ -18,9 +18,10 @@ use wdrr_scheduler_core::{
     HandlerOutcome, HandoffLimits, HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture,
     HandoffRecoveryRepository, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
     JobHandler, JobId, JobPayload, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
-    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
-    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
-    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
+    LeaseToken, LeasedExpiryBatch, LeasedExpiryEvent, LeasedExpiryFuture, LeasedExpiryRepository,
+    NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher,
+    PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture,
+    QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt,
     StartedLeaseRecoveryBatch, StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository,
     SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
@@ -83,6 +84,37 @@ struct EmptySuccessCompletionRepository;
 struct EmptyFailureCompletionRepository;
 
 struct EmptyExpiryRepository;
+
+struct EmptyLeasedExpiryRepository;
+
+impl LeasedExpiryRepository for EmptyLeasedExpiryRepository {
+    fn expire_due<'a>(
+        &'a self,
+        _: NonZeroU16,
+        _: &'a LeasedExpiryEvent,
+        _: OutboxLimits,
+    ) -> LeasedExpiryFuture<'a> {
+        Box::pin(async { Ok(LeasedExpiryBatch { expired: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_compose_leased_expiry_port() {
+    let repository: &dyn LeasedExpiryRepository = &EmptyLeasedExpiryRepository;
+    let event = LeasedExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.expire_due(
+            NonZeroU16::new(1).unwrap(),
+            &event,
+            OutboxLimits::new(1).unwrap(),
+        )),
+        Ok(LeasedExpiryBatch { expired: vec![] })
+    );
+}
 
 struct EmptyExhaustedLeaseRecoveryRepository;
 
