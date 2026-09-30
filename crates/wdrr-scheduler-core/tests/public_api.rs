@@ -14,12 +14,12 @@ use wdrr_scheduler_core::{
     EventType, ExecutionTiming, ExecutionTimingError, HandlerFuture, HandlerOutcome, HandoffLimits,
     HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
     InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
-    LeaseToken, NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits,
-    OutboxPublisher, PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError,
-    PublishFuture, QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
-    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt, TenantId,
-    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
-    Weight, WorkerId,
+    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId,
+    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
+    PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
+    RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
+    SchedulerConfig, SchedulerFence, StartedAttempt, TenantId, TransitionVersion, UserQueueSummary,
+    UserRateLimit, UserRateScope, WdrConfig, WdrCredit, Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -67,6 +67,32 @@ struct EmptyAttemptStartRepository;
 struct EmptyDeclineRepository;
 
 struct EmptyHandoffRecoveryRepository;
+
+struct EmptyLeaseRenewalRepository;
+
+impl LeaseRenewalRepository for EmptyLeaseRenewalRepository {
+    fn renew<'a>(&'a self, _: &'a StartedAttempt, _: Duration) -> LeaseRenewalFuture<'a> {
+        Box::pin(async { Ok(LeaseRenewalOutcome::StaleLease) })
+    }
+}
+
+#[test]
+fn application_can_compose_lease_renewal_port() {
+    let repository: &dyn LeaseRenewalRepository = &EmptyLeaseRenewalRepository;
+    let claim = ClaimedJob {
+        job: job(),
+        worker: WorkerId::new("worker-1").unwrap(),
+        lease_token: LeaseToken::new("lease-1").unwrap(),
+        lease_expires_at: SystemTime::UNIX_EPOCH,
+        handoff_expires_at: SystemTime::UNIX_EPOCH,
+        previous_attempts: 0,
+    };
+    let attempt = StartedAttempt::from_committed_start(claim).unwrap();
+    assert_eq!(
+        poll_ready(repository.renew(&attempt, Duration::from_secs(1))),
+        Ok(LeaseRenewalOutcome::StaleLease)
+    );
+}
 
 impl HandoffRecoveryRepository for EmptyHandoffRecoveryRepository {
     fn recover_expired(&self, _: NonZeroU16) -> HandoffRecoveryFuture<'_> {

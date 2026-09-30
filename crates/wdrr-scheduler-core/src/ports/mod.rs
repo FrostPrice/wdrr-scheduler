@@ -6,6 +6,7 @@ mod decline;
 mod handler;
 mod handoff_recovery;
 mod inspection;
+mod lease_renewal;
 mod outbox;
 mod ring;
 
@@ -27,6 +28,9 @@ pub use handoff_recovery::{
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,
     InspectionRepository, PartitionMode, PartitionSummary, StoredJobState, UserQueueSummary,
+};
+pub use lease_renewal::{
+    LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
 };
 pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
