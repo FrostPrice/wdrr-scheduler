@@ -11,10 +11,10 @@ and application handler and outbox publisher interfaces. The public contract
 separates unstarted claims from started handler attempts. The repository has
 pure queue-local WDRR credit decisions, a reference ring test, and a
 PostgreSQL schema, admission transaction, read-only inspection queries,
-fenced ring preparation, a fenced claim transaction, fenced attempt start, and
-prompt prestart decline, and expired unstarted handoff recovery. It has no
-post-start lease recovery, worker, or management API. Post-start lease renewal
-is implemented with a persisted maximum deadline. Product
+fenced ring preparation, a fenced claim transaction, fenced attempt start,
+prompt prestart decline, expired unstarted handoff recovery, post-start lease
+renewal, and fenced successful completion with an outbox event. It has no
+post-start lease recovery, worker, or management API. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -321,7 +321,8 @@ in-flight counts *leased reservations*, including the interval before the
 worker marks an external attempt started; every lease exit decrements it once.
 The [attempt-start adapter](0029-fenced-attempt-start.md) now records the
 marker and advances both rate clocks. Prompt prestart decline releases the
-claim without charging either rate clock; completion remains open.
+claim without charging either rate clock. Successful completion now releases
+capacity and records an outbox event; other lifecycle outcomes remain open.
 
 ## Worker lifecycle and failure recovery
 
