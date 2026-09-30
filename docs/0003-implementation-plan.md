@@ -188,7 +188,8 @@ exit criterion.
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
-claim and refunds bounded credit. The worker loop, handoff expiry recovery,
+claim and refunds bounded credit. The [handoff reaper](0031-unstarted-handoff-recovery.md)
+recovers expired unstarted claims. The worker loop, post-start lease recovery,
 completion, and outbox transitions remain open.
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate

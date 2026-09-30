@@ -28,8 +28,9 @@ until expiry.
 ## Consequences and remaining work
 
 The adapter is callable by a future worker when attempt start is blocked.
-Handoff expiry recovery and terminal cancellation or business expiry are
-separate transitions. The adapter does not start provider calls or implement
+Handoff expiry recovery is implemented in [decision 0031](0031-unstarted-handoff-recovery.md).
+Terminal cancellation and business expiry are separate transitions. The
+adapter does not start provider calls or implement
 a worker loop. PostgreSQL tests verify once-only release, no rate charge,
 credit refund, and refusal after a marker.
 
