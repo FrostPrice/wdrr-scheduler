@@ -202,7 +202,7 @@ impl PostgresDeclineRepository {
         let changed = sqlx::query(
             "UPDATE scheduler_jobs SET state = 'pending', lease_owner = NULL, \
              lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
-             handoff_expires_at = NULL, start_budget_us = NULL, \
+             handoff_expires_at = NULL, max_lease_expires_at = NULL, start_budget_us = NULL, \
              claim_rate_scope = NULL, claim_rate_policy_version = NULL, \
              transition_version = transition_version + 1 \
              WHERE job_id = $1 AND state = 'leased' AND lease_token = $2 \

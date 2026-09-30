@@ -83,6 +83,11 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260930114240_record_max_lease_deadline.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
 
     let capacity: (i64, i64) = sqlx::query_as(
@@ -106,6 +111,11 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
             .fetch_one(&fixture.pool)
             .await?;
     assert_eq!(marker, None);
+    let max_lease: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT max_lease_expires_at FROM scheduler_jobs WHERE job_id = 'job'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(max_lease, None);
     let marker_constraint: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_jobs'::regclass \
          AND conname = 'scheduler_jobs_attempt_start_check'",
@@ -113,6 +123,13 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(marker_constraint, 1);
+    let max_lease_constraint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_jobs'::regclass \
+         AND conname = 'scheduler_jobs_max_lease_deadline_check'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(max_lease_constraint, 1);
     assert!(
         sqlx::query(
             "UPDATE scheduler_jobs SET attempt_started_at = clock_timestamp() WHERE job_id = 'job'"

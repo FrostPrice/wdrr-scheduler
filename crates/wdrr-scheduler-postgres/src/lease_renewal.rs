@@ -1,0 +1,154 @@
+//! Token-fenced renewal after a committed attempt marker.
+
+use std::time::{Duration, SystemTime};
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, Row};
+use wdrr_scheduler_core::{
+    LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
+    StartedAttempt,
+};
+
+#[derive(Clone)]
+pub struct PostgresLeaseRenewalRepository {
+    pool: PgPool,
+}
+
+impl PostgresLeaseRenewalRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn renew_inner(
+        &self,
+        attempt: &StartedAttempt,
+        duration: Duration,
+    ) -> Result<LeaseRenewalOutcome, LeaseRenewalError> {
+        let micros = i64::try_from(duration.as_micros())
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(LeaseRenewalError::InvalidDuration)?;
+        let claim = attempt.claim();
+        let key = &claim.job.partition;
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let job = sqlx::query(
+            "SELECT state, namespace, tenant, provider, effective_user, lease_owner, \
+             lease_token, lease_expires_at, max_lease_expires_at, expires_at, \
+             attempt_started_at, previous_attempts FROM scheduler_jobs \
+             WHERE job_id = $1 FOR UPDATE",
+        )
+        .bind(claim.job.id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(job) = job else {
+            return Ok(LeaseRenewalOutcome::StaleLease);
+        };
+        if job.try_get::<&str, _>("state").map_err(inconsistent)? != "leased"
+            || job.try_get::<&str, _>("namespace").map_err(inconsistent)? != key.namespace.as_str()
+            || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != key.tenant.as_str()
+            || job.try_get::<&str, _>("provider").map_err(inconsistent)? != key.provider.as_str()
+            || job
+                .try_get::<&str, _>("effective_user")
+                .map_err(inconsistent)?
+                != claim.job.effective_user.as_str()
+            || job
+                .try_get::<Option<&str>, _>("lease_owner")
+                .map_err(inconsistent)?
+                != Some(claim.worker.as_str())
+            || job
+                .try_get::<Option<&str>, _>("lease_token")
+                .map_err(inconsistent)?
+                != Some(claim.lease_token.as_str())
+        {
+            return Ok(LeaseRenewalOutcome::StaleLease);
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("attempt_started_at")
+            .map_err(inconsistent)?
+            .is_none()
+        {
+            return Ok(LeaseRenewalOutcome::NotStarted);
+        }
+        if job
+            .try_get::<i32, _>("previous_attempts")
+            .map_err(inconsistent)?
+            != i32::try_from(attempt.attempt_number().get())
+                .map_err(|_| LeaseRenewalError::InconsistentState)?
+        {
+            return Ok(LeaseRenewalOutcome::StaleLease);
+        }
+        let current: DateTime<Utc> = job
+            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
+            .map_err(inconsistent)?
+            .ok_or(LeaseRenewalError::InconsistentState)?;
+        let max: DateTime<Utc> = job
+            .try_get::<Option<DateTime<Utc>>, _>("max_lease_expires_at")
+            .map_err(inconsistent)?
+            .ok_or(LeaseRenewalError::InconsistentState)?;
+        let business: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if current <= now || business <= now || max <= now {
+            return Ok(LeaseRenewalOutcome::StaleLease);
+        }
+        let candidate = now
+            .checked_add_signed(chrono::Duration::microseconds(micros))
+            .ok_or(LeaseRenewalError::InvalidDuration)?
+            .min(max)
+            .min(business);
+        if candidate <= current {
+            return Ok(LeaseRenewalOutcome::Unchanged {
+                expires_at: SystemTime::from(current),
+            });
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_jobs SET lease_expires_at = $4 WHERE job_id = $1 \
+             AND state = 'leased' AND lease_token = $2 AND lease_owner = $3 \
+             AND attempt_started_at IS NOT NULL AND lease_expires_at > clock_timestamp() \
+             AND expires_at > clock_timestamp() AND $4 > clock_timestamp() \
+             AND max_lease_expires_at >= $4",
+        )
+        .bind(claim.job.id.as_str())
+        .bind(claim.lease_token.as_str())
+        .bind(claim.worker.as_str())
+        .bind(candidate)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if updated.rows_affected() != 1 {
+            return Ok(LeaseRenewalOutcome::StaleLease);
+        }
+        let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if candidate <= after {
+            return Ok(LeaseRenewalOutcome::StaleLease);
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(LeaseRenewalOutcome::Renewed {
+            expires_at: SystemTime::from(candidate),
+        })
+    }
+}
+
+impl LeaseRenewalRepository for PostgresLeaseRenewalRepository {
+    fn renew<'a>(
+        &'a self,
+        attempt: &'a StartedAttempt,
+        duration: Duration,
+    ) -> LeaseRenewalFuture<'a> {
+        Box::pin(self.renew_inner(attempt, duration))
+    }
+}
+
+fn unavailable(_: sqlx::Error) -> LeaseRenewalError {
+    LeaseRenewalError::Unavailable
+}
+
+fn inconsistent(_: sqlx::Error) -> LeaseRenewalError {
+    LeaseRenewalError::InconsistentState
+}

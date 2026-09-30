@@ -8,6 +8,7 @@ mod coordinator;
 mod decline;
 mod handoff_recovery;
 mod inspection;
+mod lease_renewal;
 mod provisioning;
 mod ring;
 
@@ -19,6 +20,7 @@ pub use coordinator::PostgresCoordinatorRepository;
 pub use decline::PostgresDeclineRepository;
 pub use handoff_recovery::PostgresHandoffRecoveryRepository;
 pub use inspection::PostgresInspectionRepository;
+pub use lease_renewal::PostgresLeaseRenewalRepository;
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
