@@ -69,6 +69,10 @@ Run `cargo test -p wdrr-scheduler-postgres --test completion_postgres -- --ignor
 for fenced successful completion, FIFO and counter updates, concurrent
 idempotency, outbox rollback, and deadline/cancellation guards. It also checks
 terminal failure, concurrent repeats, cross-outcome rejection, and its outbox.
+Run `cargo test -p wdrr-scheduler-postgres --test outbox_dispatch_postgres -- --ignored`
+against separate fresh databases per test for publisher failure, durable
+acknowledgement, publication outside the claim transaction, and stale-claim
+takeover. The schema test checks safe replay and the outbox claim columns.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

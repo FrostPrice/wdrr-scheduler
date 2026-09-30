@@ -15,7 +15,7 @@ without making a broker or cache authoritative.
   database-bounded transition version, bounded event-type identifier, nonzero
   payload-format version, and opaque bytes. It deliberately does not implement
   `Debug`, to avoid accidentally formatting event bodies into logs.
-- A future repository creates the envelope and a deterministic delivery ID in
+- The terminal completion repository creates the envelope and a deterministic delivery ID in
   the same PostgreSQL transaction as the job transition. The same committed
   envelope and ID are reused for every publication attempt.
 - `OutboxPublisher` is an object-safe asynchronous application port. It sends
@@ -32,8 +32,10 @@ The core has no broker dependency. The [body limit contract](0009-outbox-body-li
 provides structural validation for new events, but the numeric limit remains
 a Milestone 0 decision. Event catalog, body encoding, sensitive-data limits,
 delivery retry/poison policy, and other lifecycle events remain later work.
-The PostgreSQL schema and successful completion now insert a durable outbox
-row. There is no publisher loop or durable publication acknowledgement.
+The PostgreSQL schema and terminal completions insert durable outbox rows.
+The [dispatch adapter](0035-fenced-outbox-publication.md) claims, publishes,
+and acknowledges one row at a time. A continuous publisher loop, retry timing,
+and poison-event policy remain application or later scheduler work.
 
 See the [active design](0002-wdrr-scheduler-design.md) and
 [milestone plan](0003-implementation-plan.md).
