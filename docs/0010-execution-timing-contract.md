@@ -6,8 +6,9 @@ Status: Accepted for the Milestone 1 worker-timing slice. Superseded by: none.
 
 An external attempt must not be allowed to run indefinitely under a finite
 job lease. Workers also need a maximum lifetime so repeated renewals cannot
-extend a lease without bound. The repository has no worker or lease storage
-yet, and Milestone 0 has not chosen deployment-specific durations.
+extend a lease without bound. The repository now stores leases and their
+claim-time maximum deadline; it still has no worker, and Milestone 0 has not
+chosen deployment-specific durations.
 
 ## Decision
 
@@ -19,19 +20,19 @@ yet, and Milestone 0 has not chosen deployment-specific durations.
 - No duration default or safety margin is hard-coded. Milestone 0 must set
   operational bounds and account for attempt-start latency, cancellation,
   network delay, renewal cadence, and clock uncertainty.
-- Future lease deadlines and expiry checks use PostgreSQL server time, not a
-  replica's wall clock. A worker must enforce the request timeout; this value
-  type alone does neither. A current lease token is still required for
-  completion and renewal.
+- Lease deadlines and expiry checks use PostgreSQL server time, not a
+  replica's wall clock. A future worker must enforce the request timeout;
+  this value type alone does not. A current lease token is required for
+  renewal and future completion.
 
 ## Consequences
 
 Adapters can validate a basic timing relationship without choosing an async
 runtime. This check does not prove that a provider call finishes before lease
 expiry: pauses, slow cancellation, and uncertain external outcomes remain
-possible. The future worker and repository must test renewal bounds, timeout
-enforcement, lease takeover, and stale-token rejection. Numeric duration
-limits and database representation remain Milestone 0 and schema decisions.
+possible. The PostgreSQL renewal adapter tests the persisted maximum and stale
+token; the future worker must test timeout enforcement and takeover races.
+Numeric duration ranges remain Milestone 0 decisions.
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [handler boundary](0007-application-handler-boundary.md), and

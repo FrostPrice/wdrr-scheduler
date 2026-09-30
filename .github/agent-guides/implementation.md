@@ -20,8 +20,9 @@ returns provisional candidates. A separate fenced claim transaction rechecks
 the candidate, debits cost, reserves capacity, and creates an unstarted job
 lease. Fenced attempt start now records its marker and both rate slots.
 Prompt prestart decline releases unstarted reservations and refunds bounded
-credit; a bounded reaper recovers expired unstarted handoffs. Post-start
-lease recovery, worker execution, and the management API remain unimplemented.
+credit; a bounded reaper recovers expired unstarted handoffs. Started attempts
+can renew their lease within the claim-time maximum. Post-start lease recovery,
+worker execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
