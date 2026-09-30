@@ -4,6 +4,7 @@ mod claim;
 mod completion;
 mod coordinator;
 mod decline;
+mod expiry;
 mod failure;
 mod handler;
 mod handoff_recovery;
@@ -26,6 +27,9 @@ pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
+pub use expiry::{
+    ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
+};
 pub use failure::{
     FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
     FailureCompletionRepository, FailureEvent,
