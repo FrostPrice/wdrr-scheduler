@@ -1,4 +1,4 @@
-//! Shared terminal recovery for expired started leases and leased deadlines.
+//! Shared terminal recovery for expired attempts, deadlines, and cancellations.
 
 use std::num::NonZeroU16;
 
@@ -30,6 +30,7 @@ struct Candidate {
 enum TerminalReason {
     Exhausted(RetryPolicy),
     Deadline,
+    Cancellation,
 }
 
 impl TerminalReason {
@@ -37,6 +38,7 @@ impl TerminalReason {
         match self {
             Self::Exhausted(_) => "failed",
             Self::Deadline => "expired",
+            Self::Cancellation => "cancelled",
         }
     }
 
@@ -44,6 +46,7 @@ impl TerminalReason {
         match self {
             Self::Exhausted(_) => "exhausted_lease_failed",
             Self::Deadline => "leased_job_expired",
+            Self::Cancellation => "leased_job_cancelled",
         }
     }
 }
@@ -87,6 +90,16 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?,
+            TerminalReason::Cancellation => sqlx::query(
+                "SELECT namespace, tenant, provider, effective_user, job_id, lease_token \
+                 FROM scheduler_jobs WHERE state = 'leased' AND cancellation_requested \
+                 AND lease_expires_at <= clock_timestamp() \
+                 ORDER BY lease_expires_at, job_id LIMIT $1",
+            )
+            .bind(i64::from(limit.get()))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?,
         };
         let mut failed = Vec::with_capacity(rows.len());
         for row in rows {
@@ -112,6 +125,16 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         limits: OutboxLimits,
     ) -> Result<Vec<FailedExhaustedLease>, ExhaustedLeaseRecoveryError> {
         self.recover_inner(limit, TerminalReason::Deadline, event, limits)
+            .await
+    }
+
+    pub(crate) async fn recover_cancellation_inner(
+        &self,
+        limit: NonZeroU16,
+        event: &ExhaustedLeaseEvent,
+        limits: OutboxLimits,
+    ) -> Result<Vec<FailedExhaustedLease>, ExhaustedLeaseRecoveryError> {
+        self.recover_inner(limit, TerminalReason::Cancellation, event, limits)
             .await
     }
 
@@ -176,6 +199,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             || job
                 .try_get::<bool, _>("cancellation_requested")
                 .map_err(inconsistent)?
+                != matches!(reason, TerminalReason::Cancellation)
         {
             return Ok(None);
         }
@@ -230,6 +254,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             || match reason {
                 TerminalReason::Exhausted(_) => expiry <= now,
                 TerminalReason::Deadline => expiry > now,
+                TerminalReason::Cancellation => false,
             }
         {
             return Ok(None);
@@ -292,6 +317,14 @@ impl PostgresExhaustedLeaseRecoveryRepository {
              WHERE job_id = $1 AND lease_token = $2 AND state = 'leased' \
              AND lease_expires_at <= clock_timestamp() AND expires_at <= clock_timestamp() \
              AND NOT cancellation_requested"
+            }
+            TerminalReason::Cancellation => {
+                "UPDATE scheduler_jobs SET state = $3, transition_version = $4, \
+             lease_owner = NULL, lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
+             handoff_expires_at = NULL, max_lease_expires_at = NULL, start_budget_us = NULL, \
+             claim_rate_scope = NULL, claim_rate_policy_version = NULL, attempt_started_at = NULL \
+             WHERE job_id = $1 AND lease_token = $2 AND state = 'leased' \
+             AND lease_expires_at <= clock_timestamp() AND cancellation_requested"
             }
         };
         let mut update = sqlx::query(update_sql)
