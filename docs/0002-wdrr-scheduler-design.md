@@ -17,8 +17,8 @@ renewal, fenced success and terminal-failure completion with outbox events,
 bounded expiry of unleased and leased jobs, bounded retry recovery for expired
 started leases with remaining budget, and terminal recovery for exhausted
 attempts. Application cancellation now terminalizes unleased jobs or records
-a durable request on leased jobs. Leased cancellation recovery, the worker,
-and the management API remain unimplemented. Product
+a durable request on leased jobs; a bounded reaper terminalizes requested
+leases after expiry. The worker and management API remain unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -367,7 +367,9 @@ terminalizes an expired started lease when its attempt budget is spent. The
 job only after both its business deadline and worker lease have elapsed.
 The [application cancellation slice](0040-application-cancellation-request.md)
 terminalizes unleased jobs and records a durable request for leased jobs;
-leased terminal recovery remains separate.
+the [leased cancellation reaper](0041-leased-cancellation-recovery.md)
+terminalizes requested jobs after the worker lease expires, even when their
+business deadline has elapsed.
 
 | Failure point | Durable outcome |
 | --- | --- |

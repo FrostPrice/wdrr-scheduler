@@ -12,6 +12,7 @@ mod handler;
 mod handoff_recovery;
 mod inspection;
 mod lease_renewal;
+mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
 mod ring;
@@ -57,6 +58,10 @@ pub use inspection::{
 };
 pub use lease_renewal::{
     LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
+};
+pub use leased_cancellation_recovery::{
+    CancelledLeasedJob, LeasedCancellationBatch, LeasedCancellationError, LeasedCancellationFuture,
+    LeasedCancellationRecoveryRepository,
 };
 pub use leased_expiry::{
     ExpiredLeasedJob, LeasedExpiryBatch, LeasedExpiryError, LeasedExpiryEvent, LeasedExpiryFuture,

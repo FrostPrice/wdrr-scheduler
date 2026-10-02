@@ -34,9 +34,10 @@ alone.
 ## Consequences and remaining work
 
 Unleased cancellation is terminal and idempotent. Leased cancellation is a
-durable request whose eventual terminal transition and outbox event still
-need a bounded recovery path. Worker behavior, optional lifecycle-version
-checks, application-issued expiry, and retry policy remain open.
+durable request whose terminal transition and outbox event are handled by
+[0041](0041-leased-cancellation-recovery.md) after lease expiry. Worker
+behavior, optional lifecycle-version checks, application-issued expiry, and
+retry policy remain open.
 
 See [active design](0002-wdrr-scheduler-design.md),
 [unleased expiry](0036-unleased-expiry.md), and
