@@ -59,7 +59,7 @@ impl PostgresRingPreparationRepository {
                 .try_get::<i64, _>("coordinator_fence")
                 .map_err(inconsistent)?
                 != fence.get() as i64
-            || !expires_at.is_some_and(|expiry| expiry > now)
+            || expires_at.is_none_or(|expiry| expiry <= now)
         {
             return Ok(RingPreparationOutcome::StaleCoordinator);
         }
@@ -416,5 +416,5 @@ async fn user_rate_due(
     .fetch_optional(&mut **tx)
     .await
     .map_err(unavailable)?;
-    Ok(!due.flatten().is_some_and(|next| next > now))
+    Ok(due.flatten().is_none_or(|next| next <= now))
 }
