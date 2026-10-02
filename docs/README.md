@@ -47,6 +47,7 @@ unused number when created. Numbers are never reused or changed.
 | 0037 | [Expired started-lease retry recovery](0037-started-lease-retry-recovery.md) | Accepted implementation slice | Bounded retry of expired started leases with token fencing and once-only permit release |
 | 0038 | [Exhausted started-lease recovery](0038-exhausted-started-lease-recovery.md) | Accepted implementation slice | Bounded terminal recovery of expired attempts with exhausted budget and atomic outbox |
 | 0039 | [Leased business-deadline expiry](0039-leased-deadline-expiry.md) | Accepted implementation slice | Bounded terminal expiry after both business deadline and worker lease, with exact reservations and outbox |
+| 0040 | [Application cancellation request](0040-application-cancellation-request.md) | Accepted implementation slice | Idempotent unleased terminal cancellation and durable leased request |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -54,7 +55,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0040-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0041-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
