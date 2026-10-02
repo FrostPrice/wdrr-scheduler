@@ -94,6 +94,11 @@ Run each test in `cargo test -p wdrr-scheduler-postgres --test cancellation_post
 against a separate fresh database for non-head and head FIFO behavior,
 concurrent idempotency, leased request persistence, exact counters, audit,
 and rollback on outbox failure.
+Run each test in `cargo test -p wdrr-scheduler-postgres --test leased_cancellation_recovery_postgres -- --ignored`
+against a separate fresh database for the command-to-reaper path, active
+lease exclusion, started and unstarted permit release, competing reapers,
+outbox rollback, and exact counters. Rerun leased expiry and exhausted-lease
+tests when changing their shared terminal transaction.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

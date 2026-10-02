@@ -31,9 +31,9 @@ with remaining budget can enter `retry_wait`; exhausted attempts can fail with
 FIFO, counter, and outbox updates. A leased deadline reaper expires started or
 unstarted claims after their leases end. Application cancellation now
 terminalizes unleased jobs and marks leased jobs with a durable request.
-Application retry, leased cancellation recovery, insufficient-window
-recovery, a continuous publisher loop, worker
-execution, and the management API remain unimplemented.
+Leased cancellation requests terminalize after lease expiry through a bounded
+reaper. Application retry, insufficient-window recovery, a continuous
+publisher loop, worker execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
