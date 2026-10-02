@@ -90,6 +90,7 @@ define_identifier!(EffectiveUserId);
 define_identifier!(OriginalUserId);
 define_identifier!(JobId);
 define_identifier!(WorkerId);
+define_identifier!(ActorId);
 define_identifier!(CoordinatorId);
 define_identifier!(LeaseToken);
 define_identifier!(ApplicationReferenceId);
