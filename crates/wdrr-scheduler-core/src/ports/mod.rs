@@ -1,5 +1,6 @@
 mod admission;
 mod attempt_start;
+mod cancellation;
 mod claim;
 mod completion;
 mod coordinator;
@@ -20,6 +21,10 @@ pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, Admission
 pub use attempt_start::{
     AttemptStartBlock, AttemptStartError, AttemptStartFuture, AttemptStartOutcome,
     AttemptStartRepository,
+};
+pub use cancellation::{
+    CancellationCommand, CancellationError, CancellationEvent, CancellationFuture,
+    CancellationOutcome, CancellationRepository,
 };
 pub use claim::{ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository};
 pub use completion::{

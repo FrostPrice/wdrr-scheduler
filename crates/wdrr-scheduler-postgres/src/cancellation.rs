@@ -1,0 +1,311 @@
+//! Idempotent application cancellation with a leased-job request boundary.
+
+use sqlx::{PgPool, Row};
+use wdrr_scheduler_core::{
+    CancellationCommand, CancellationError, CancellationEvent, CancellationFuture,
+    CancellationOutcome, CancellationRepository, DeliveryId, OutboxEnvelope, OutboxLimits,
+    TransitionVersion,
+};
+
+use crate::outbox_delivery::delivery_id;
+
+#[derive(Clone)]
+pub struct PostgresCancellationRepository {
+    pool: PgPool,
+}
+
+impl PostgresCancellationRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn cancel_inner(
+        &self,
+        command: &CancellationCommand,
+        event: &CancellationEvent,
+        limits: OutboxLimits,
+    ) -> Result<CancellationOutcome, CancellationError> {
+        // Identity discovery takes no job lock; the locked row is revalidated.
+        let identity = sqlx::query(
+            "SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1",
+        ).bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?;
+        let Some(identity) = identity else {
+            return Ok(CancellationOutcome::NotFound);
+        };
+        let namespace: String = identity.try_get("namespace").map_err(inconsistent)?;
+        let tenant: String = identity.try_get("tenant").map_err(inconsistent)?;
+        let provider: String = identity.try_get("provider").map_err(inconsistent)?;
+        let user: String = identity.try_get("effective_user").map_err(inconsistent)?;
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let capacity = sqlx::query(
+            "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(CancellationError::InconsistentState)?;
+        let partition = sqlx::query(
+            "SELECT pending_count FROM scheduler_partitions WHERE namespace = $1 \
+             AND tenant = $2 AND provider = $3 FOR UPDATE",
+        )
+        .bind(&namespace)
+        .bind(&tenant)
+        .bind(&provider)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(partition) = partition else {
+            return Err(CancellationError::InconsistentState);
+        };
+        let queue = sqlx::query(
+            "SELECT head_sequence, pending_count FROM scheduler_user_queues \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 FOR UPDATE",
+        ).bind(&namespace).bind(&tenant).bind(&provider).bind(&user)
+            .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        let Some(queue) = queue else {
+            return Err(CancellationError::InconsistentState);
+        };
+        let job = sqlx::query(
+            "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
+             cancellation_requested, transition_version FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
+        ).bind(command.job_id.as_str()).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        let Some(job) = job else {
+            return Ok(CancellationOutcome::NotFound);
+        };
+        if job.try_get::<&str, _>("namespace").map_err(inconsistent)? != namespace
+            || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != tenant
+            || job.try_get::<&str, _>("provider").map_err(inconsistent)? != provider
+            || job
+                .try_get::<&str, _>("effective_user")
+                .map_err(inconsistent)?
+                != user
+        {
+            return Err(CancellationError::InconsistentState);
+        }
+        let state: &str = job.try_get("state").map_err(inconsistent)?;
+        if state == "cancelled" {
+            let stored_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
+            let version = transition_version(stored_version)?;
+            let stored: Option<String> = sqlx::query_scalar(
+                "SELECT delivery_id FROM scheduler_outbox WHERE job_id = $1 AND transition_version = $2",
+            ).bind(command.job_id.as_str()).bind(stored_version)
+                .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+            let delivery_id = DeliveryId::new(stored.ok_or(CancellationError::InconsistentState)?)
+                .map_err(|_| CancellationError::InconsistentState)?;
+            return Ok(CancellationOutcome::AlreadyCancelled {
+                delivery_id,
+                transition_version: version,
+            });
+        }
+        if !matches!(state, "pending" | "retry_wait" | "leased") {
+            return Ok(CancellationOutcome::AlreadyTerminal);
+        }
+        if state == "leased" {
+            if job
+                .try_get::<bool, _>("cancellation_requested")
+                .map_err(inconsistent)?
+            {
+                return Ok(CancellationOutcome::AlreadyRequested);
+            }
+            let changed = sqlx::query(
+                "UPDATE scheduler_jobs SET cancellation_requested = true WHERE job_id = $1 \
+                 AND state = 'leased' AND NOT cancellation_requested",
+            )
+            .bind(command.job_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            if changed.rows_affected() != 1 {
+                return Err(CancellationError::InconsistentState);
+            }
+            insert_audit(
+                &mut tx,
+                &namespace,
+                &tenant,
+                &provider,
+                command,
+                "cancellation_requested",
+            )
+            .await?;
+            tx.commit().await.map_err(unavailable)?;
+            return Ok(CancellationOutcome::Requested);
+        }
+        let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
+        if queue_count <= 0
+            || partition
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+            || capacity
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+        {
+            return Err(CancellationError::InconsistentState);
+        }
+        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
+        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
+        let next_head = if head == Some(sequence) {
+            let next: Option<i64> = sqlx::query_scalar(
+                "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 \
+                 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+                 AND user_sequence > $5 AND state IN ('pending', 'leased', 'retry_wait')",
+            )
+            .bind(&namespace)
+            .bind(&tenant)
+            .bind(&provider)
+            .bind(&user)
+            .bind(sequence)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            if (queue_count == 1) != next.is_none() {
+                return Err(CancellationError::InconsistentState);
+            }
+            next
+        } else if head.is_some_and(|value| value < sequence) && queue_count > 1 {
+            head
+        } else {
+            return Err(CancellationError::InconsistentState);
+        };
+        let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
+        let next_version = old_version
+            .checked_add(1)
+            .ok_or(CancellationError::VersionExhausted)?;
+        let version = transition_version(next_version)?;
+        let delivery_id = delivery_id(command.job_id.as_str(), next_version)
+            .ok_or(CancellationError::InconsistentState)?;
+        limits
+            .validate_new_event(&OutboxEnvelope {
+                delivery_id: delivery_id.clone(),
+                job_id: command.job_id.clone(),
+                transition_version: version,
+                event_type: event.event_type.clone(),
+                payload_version: event.payload_version,
+                body: event.body.clone(),
+            })
+            .map_err(|_| CancellationError::BodyTooLarge)?;
+        let changed = sqlx::query(
+            "UPDATE scheduler_jobs SET state = 'cancelled', transition_version = $2 \
+             WHERE job_id = $1 AND state IN ('pending', 'retry_wait')",
+        )
+        .bind(command.job_id.as_str())
+        .bind(next_version)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(CancellationError::InconsistentState);
+        }
+        let changed = sqlx::query(
+            "UPDATE scheduler_user_queues SET pending_count = pending_count - 1, head_sequence = $5, \
+             deficit = CASE WHEN $5::bigint IS NULL THEN 0 ELSE deficit END, \
+             visit_funded = CASE WHEN $5::bigint IS NULL THEN false ELSE visit_funded END \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+             AND pending_count > 0",
+        ).bind(&namespace).bind(&tenant).bind(&provider).bind(&user).bind(next_head)
+            .execute(&mut *tx).await.map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(CancellationError::InconsistentState);
+        }
+        let changed = sqlx::query(
+            "UPDATE scheduler_partitions SET pending_count = pending_count - 1 \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND pending_count > 0",
+        )
+        .bind(&namespace)
+        .bind(&tenant)
+        .bind(&provider)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(CancellationError::InconsistentState);
+        }
+        let changed = sqlx::query(
+            "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
+             WHERE singleton = true AND pending_count > 0",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(CancellationError::InconsistentState);
+        }
+        sqlx::query(
+            "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, \
+             payload_version, body) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(delivery_id.as_str())
+        .bind(command.job_id.as_str())
+        .bind(next_version)
+        .bind(event.event_type.as_str())
+        .bind(i32::from(event.payload_version.get()))
+        .bind(&event.body)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        insert_audit(
+            &mut tx,
+            &namespace,
+            &tenant,
+            &provider,
+            command,
+            "job_cancelled",
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(CancellationOutcome::Cancelled {
+            delivery_id,
+            transition_version: version,
+        })
+    }
+}
+
+impl CancellationRepository for PostgresCancellationRepository {
+    fn cancel<'a>(
+        &'a self,
+        command: &'a CancellationCommand,
+        event: &'a CancellationEvent,
+        outbox_limits: OutboxLimits,
+    ) -> CancellationFuture<'a> {
+        Box::pin(self.cancel_inner(command, event, outbox_limits))
+    }
+}
+
+async fn insert_audit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    namespace: &str,
+    tenant: &str,
+    provider: &str,
+    command: &CancellationCommand,
+    action: &str,
+) -> Result<(), CancellationError> {
+    sqlx::query(
+        "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action, reason) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(namespace)
+    .bind(tenant)
+    .bind(provider)
+    .bind(command.job_id.as_str())
+    .bind(command.actor.as_str())
+    .bind(action)
+    .bind(command.reason.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+fn transition_version(value: i64) -> Result<TransitionVersion, CancellationError> {
+    u64::try_from(value)
+        .ok()
+        .and_then(|value| TransitionVersion::new(value).ok())
+        .ok_or(CancellationError::InconsistentState)
+}
+fn unavailable(_: sqlx::Error) -> CancellationError {
+    CancellationError::Unavailable
+}
+fn inconsistent(_: sqlx::Error) -> CancellationError {
+    CancellationError::InconsistentState
+}

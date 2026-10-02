@@ -83,7 +83,7 @@ impl PostgresClaimRepository {
                 .try_get::<i64, _>("coordinator_fence")
                 .map_err(inconsistent)?
                 != fence.get() as i64
-            || !expiry.is_some_and(|value| value > now)
+            || expiry.is_none_or(|value| value <= now)
         {
             return Ok(ClaimOutcome::StaleCoordinator);
         }

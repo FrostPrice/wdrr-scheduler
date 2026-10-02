@@ -2,6 +2,7 @@
 
 mod admission;
 mod attempt_start;
+mod cancellation;
 mod capacity_provisioning;
 mod claim;
 mod completion;
@@ -21,6 +22,7 @@ mod started_lease_recovery;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
+pub use cancellation::PostgresCancellationRepository;
 pub use capacity_provisioning::{GlobalCapacityProvision, PostgresCapacityProvisioner};
 pub use claim::PostgresClaimRepository;
 pub use completion::PostgresTerminalCompletionRepository;

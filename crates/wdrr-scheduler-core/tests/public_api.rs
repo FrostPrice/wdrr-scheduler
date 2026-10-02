@@ -7,26 +7,28 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime};
 
 use wdrr_scheduler_core::{
-    AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId,
-    AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository, ClaimedJob, CoordinatorError,
-    CoordinatorFuture, CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove,
-    DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
-    EventType, ExecutionTiming, ExecutionTimingError, ExhaustedLeaseEvent,
-    ExhaustedLeaseRecoveryBatch, ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository,
-    ExpiryBatch, ExpiryEvent, ExpiryFuture, ExpiryRepository, FailureCompletionFuture,
-    FailureCompletionOutcome, FailureCompletionRepository, FailureEvent, HandlerFuture,
-    HandlerOutcome, HandoffLimits, HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture,
-    HandoffRecoveryRepository, InspectionFuture, InspectionPage, InspectionRepository, JobCost,
-    JobHandler, JobId, JobPayload, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
-    LeaseToken, LeasedExpiryBatch, LeasedExpiryEvent, LeasedExpiryFuture, LeasedExpiryRepository,
-    NamespaceId, NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher,
-    PartitionKey, PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture,
-    QueueReadiness, RetryPolicy, RingPreparationFuture, RingPreparationOutcome,
-    RingPreparationRepository, SchedulerConfig, SchedulerFence, StartedAttempt,
-    StartedLeaseRecoveryBatch, StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository,
-    SuccessCompletionFuture, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
-    TenantId, TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig,
-    WdrCredit, Weight, WorkerId,
+    ActorId, AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository,
+    ApplicationReferenceId, AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository,
+    CancellationCommand, CancellationEvent, CancellationFuture, CancellationOutcome,
+    CancellationRepository, ClaimedJob, CoordinatorError, CoordinatorFuture, CoordinatorId,
+    CoordinatorRepository, CreditDecision, CursorMove, DeclineFuture, DeclineOutcome,
+    DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
+    ExecutionTimingError, ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch,
+    ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository, ExpiryBatch, ExpiryEvent,
+    ExpiryFuture, ExpiryRepository, FailureCompletionFuture, FailureCompletionOutcome,
+    FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
+    HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
+    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
+    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, LeasedExpiryBatch,
+    LeasedExpiryEvent, LeasedExpiryFuture, LeasedExpiryRepository, NamespaceId, NewJob,
+    OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
+    PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
+    RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
+    SchedulerConfig, SchedulerFence, StartedAttempt, StartedLeaseRecoveryBatch,
+    StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository, SuccessCompletionFuture,
+    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
+    TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
+    Weight, WorkerId,
 };
 
 fn poll_ready<T>(mut future: Pin<Box<dyn Future<Output = T> + Send + '_>>) -> T {
@@ -86,6 +88,38 @@ struct EmptyFailureCompletionRepository;
 struct EmptyExpiryRepository;
 
 struct EmptyLeasedExpiryRepository;
+
+struct EmptyCancellationRepository;
+
+impl CancellationRepository for EmptyCancellationRepository {
+    fn cancel<'a>(
+        &'a self,
+        _: &'a CancellationCommand,
+        _: &'a CancellationEvent,
+        _: OutboxLimits,
+    ) -> CancellationFuture<'a> {
+        Box::pin(async { Ok(CancellationOutcome::NotFound) })
+    }
+}
+
+#[test]
+fn application_can_compose_cancellation_port() {
+    let repository: &dyn CancellationRepository = &EmptyCancellationRepository;
+    let command = CancellationCommand {
+        job_id: JobId::new("job-1").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("requested").unwrap(),
+    };
+    let event = CancellationEvent {
+        event_type: EventType::new("job.cancelled").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.cancel(&command, &event, OutboxLimits::new(1).unwrap())),
+        Ok(CancellationOutcome::NotFound)
+    );
+}
 
 impl LeasedExpiryRepository for EmptyLeasedExpiryRepository {
     fn expire_due<'a>(

@@ -16,8 +16,9 @@ prompt prestart decline, expired unstarted handoff recovery, post-start lease
 renewal, fenced success and terminal-failure completion with outbox events,
 bounded expiry of unleased and leased jobs, bounded retry recovery for expired
 started leases with remaining budget, and terminal recovery for exhausted
-attempts. Cancellation recovery, the worker, and the management API remain
-unimplemented. Product
+attempts. Application cancellation now terminalizes unleased jobs or records
+a durable request on leased jobs. Leased cancellation recovery, the worker,
+and the management API remain unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -364,7 +365,9 @@ another start. The [exhausted-lease recovery slice](0038-exhausted-started-lease
 terminalizes an expired started lease when its attempt budget is spent. The
 [leased-deadline expiry slice](0039-leased-deadline-expiry.md) terminalizes a
 job only after both its business deadline and worker lease have elapsed.
-Cancellation remains open.
+The [application cancellation slice](0040-application-cancellation-request.md)
+terminalizes unleased jobs and records a durable request for leased jobs;
+leased terminal recovery remains separate.
 
 | Failure point | Durable outcome |
 | --- | --- |
