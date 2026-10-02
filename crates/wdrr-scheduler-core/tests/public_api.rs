@@ -19,9 +19,10 @@ use wdrr_scheduler_core::{
     FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
     HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
     InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
-    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, LeasedExpiryBatch,
-    LeasedExpiryEvent, LeasedExpiryFuture, LeasedExpiryRepository, NamespaceId, NewJob,
-    OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
+    LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken,
+    LeasedCancellationBatch, LeasedCancellationFuture, LeasedCancellationRecoveryRepository,
+    LeasedExpiryBatch, LeasedExpiryEvent, LeasedExpiryFuture, LeasedExpiryRepository, NamespaceId,
+    NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
     PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
     RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
     SchedulerConfig, SchedulerFence, StartedAttempt, StartedLeaseRecoveryBatch,
@@ -88,6 +89,38 @@ struct EmptyFailureCompletionRepository;
 struct EmptyExpiryRepository;
 
 struct EmptyLeasedExpiryRepository;
+
+struct EmptyLeasedCancellationRecoveryRepository;
+
+impl LeasedCancellationRecoveryRepository for EmptyLeasedCancellationRecoveryRepository {
+    fn recover_requested<'a>(
+        &'a self,
+        _: NonZeroU16,
+        _: &'a CancellationEvent,
+        _: OutboxLimits,
+    ) -> LeasedCancellationFuture<'a> {
+        Box::pin(async { Ok(LeasedCancellationBatch { cancelled: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_compose_leased_cancellation_recovery_port() {
+    let repository: &dyn LeasedCancellationRecoveryRepository =
+        &EmptyLeasedCancellationRecoveryRepository;
+    let event = CancellationEvent {
+        event_type: EventType::new("job.cancelled").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.recover_requested(
+            NonZeroU16::new(1).unwrap(),
+            &event,
+            OutboxLimits::new(1).unwrap(),
+        )),
+        Ok(LeasedCancellationBatch { cancelled: vec![] })
+    );
+}
 
 struct EmptyCancellationRepository;
 
