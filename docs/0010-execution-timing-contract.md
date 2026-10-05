@@ -7,7 +7,7 @@ Status: Accepted for the Milestone 1 worker-timing slice. Superseded by: none.
 An external attempt must not be allowed to run indefinitely under a finite
 job lease. Workers also need a maximum lifetime so repeated renewals cannot
 extend a lease without bound. The repository now stores leases and their
-claim-time maximum deadline; it still has no worker, and Milestone 0 has not
+claim-time maximum deadline; the single-claim worker now exists, and Milestone 0 has not
 chosen deployment-specific durations.
 
 ## Decision
@@ -21,7 +21,8 @@ chosen deployment-specific durations.
   operational bounds and account for attempt-start latency, cancellation,
   network delay, renewal cadence, and clock uncertainty.
 - Lease deadlines and expiry checks use PostgreSQL server time, not a
-  replica's wall clock. A future worker must enforce the request timeout;
+  replica's wall clock. The [single-claim worker](0044-claimed-job-execution.md)
+  enforces the handler request timeout;
   this value type alone does not. A current lease token is required for
   renewal and future completion.
 
@@ -31,7 +32,8 @@ Adapters can validate a basic timing relationship without choosing an async
 runtime. This check does not prove that a provider call finishes before lease
 expiry: pauses, slow cancellation, and uncertain external outcomes remain
 possible. The PostgreSQL renewal adapter tests the persisted maximum and stale
-token; the future worker must test timeout enforcement and takeover races.
+token; the runtime worker tests timeout enforcement, while broader takeover
+races remain milestone work.
 Numeric duration ranges remain Milestone 0 decisions.
 
 See the [active design](0002-wdrr-scheduler-design.md),

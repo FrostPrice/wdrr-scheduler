@@ -44,8 +44,9 @@ scaffold must update their handler signature. The contract tests cover first
 attempt, later attempt, count overflow, and consumer-facing handler
 composition. The [attempt-start adapter](0029-fenced-attempt-start.md) now
 constructs handler input after a database commit, with PostgreSQL tests for
-rate contention and duplicate markers. Worker crash and handler-order tests
-remain Milestone 4 work.
+rate contention and duplicate markers. The [single-claim runtime worker](0044-claimed-job-execution.md)
+now tests handler ordering and timeout; continuous worker polling and broader
+crash tests remain Milestone 4 work.
 
 See the [active design](0002-wdrr-scheduler-design.md) and
 [milestone plan](0003-implementation-plan.md).

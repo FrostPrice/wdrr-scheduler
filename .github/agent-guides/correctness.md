@@ -60,6 +60,12 @@ Milestone 0 and record the decision before coding around it.
   its bounded WDRR cost under the current cap, audit truncation, and release
   reservations once. A late worker must fail the token check. Numeric limits
   still require Milestone 0 validation.
+- Do not call the handler after an ambiguous or stale attempt start. A
+  cancellation request blocks prompt decline and keeps the lease for terminal
+  recovery, including a request that races with a different start block.
+  Bound the handler call by the claim-time request budget. A timed-out call is
+  uncertain; leave its started lease to fenced recovery instead of recording
+  a guessed result or immediately retrying it.
 
 ## Lifecycle and integration
 

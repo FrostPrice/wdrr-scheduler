@@ -10,8 +10,9 @@ architecture decisions, and milestone plan.
 
 The workspace has typed Rust core contracts, PostgreSQL admission and
 provisioning adapters, fenced ring preparation, claim and attempt start,
-durable lifecycle transitions, and a continuous outbox publisher runtime.
-The provider worker and management API described in `docs/` are still planned.
+durable lifecycle transitions, a continuous outbox publisher runtime, and a
+single-claim worker executor. Continuous claim polling and the management API
+described in `docs/` are still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

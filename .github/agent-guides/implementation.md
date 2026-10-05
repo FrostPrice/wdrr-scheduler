@@ -35,8 +35,11 @@ Leased cancellation requests terminalize after lease expiry through a bounded
 reaper. A started worker attempt can schedule a fenced retry while its lease
 is current, preserving the FIFO head and releasing in-flight capacity.
 `wdrr-scheduler-runtime` now runs the one-event PostgreSQL dispatcher in a
-stoppable Tokio loop with bounded per-dispatch time. Insufficient-window
-recovery, provider worker execution, and the management API remain unimplemented.
+stoppable Tokio loop with bounded per-dispatch time. It also executes one
+already claimed job through fenced attempt start, handler timeout, and
+durable completion or retry. A cancellation request racing with prompt
+decline keeps the job leased for terminal recovery. Continuous claim polling,
+insufficient-window recovery, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
