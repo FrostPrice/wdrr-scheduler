@@ -11,6 +11,7 @@ pub(crate) enum ReleaseOutcome {
     Released(u64),
     Stale,
     AlreadyStarted,
+    CancellationRequested,
     NotDue,
 }
 
@@ -41,6 +42,7 @@ impl PostgresDeclineRepository {
             }
             ReleaseOutcome::Stale | ReleaseOutcome::NotDue => Ok(DeclineOutcome::StaleLease),
             ReleaseOutcome::AlreadyStarted => Ok(DeclineOutcome::AlreadyStarted),
+            ReleaseOutcome::CancellationRequested => Ok(DeclineOutcome::CancellationRequested),
         }
     }
 
@@ -123,6 +125,12 @@ impl PostgresDeclineRepository {
         {
             return Ok(ReleaseOutcome::AlreadyStarted);
         }
+        if job
+            .try_get::<bool, _>("cancellation_requested")
+            .map_err(inconsistent)?
+        {
+            return Ok(ReleaseOutcome::CancellationRequested);
+        }
         if expired_only {
             let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
                 .fetch_one(&mut *tx)
@@ -136,9 +144,6 @@ impl PostgresDeclineRepository {
                     .try_get::<DateTime<Utc>, _>("expires_at")
                     .map_err(inconsistent)?
                     <= now
-                || job
-                    .try_get::<bool, _>("cancellation_requested")
-                    .map_err(inconsistent)?
             {
                 return Ok(ReleaseOutcome::NotDue);
             }
@@ -206,7 +211,7 @@ impl PostgresDeclineRepository {
              claim_rate_scope = NULL, claim_rate_policy_version = NULL, \
              transition_version = transition_version + 1 \
              WHERE job_id = $1 AND state = 'leased' AND lease_token = $2 \
-             AND attempt_started_at IS NULL",
+             AND attempt_started_at IS NULL AND NOT cancellation_requested",
         )
         .bind(job_id.as_str())
         .bind(lease_token.as_str())

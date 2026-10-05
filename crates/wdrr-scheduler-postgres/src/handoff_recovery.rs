@@ -90,7 +90,10 @@ impl PostgresHandoffRecoveryRepository {
                     job_id,
                     truncated_credit,
                 }),
-                ReleaseOutcome::Stale | ReleaseOutcome::AlreadyStarted | ReleaseOutcome::NotDue => {
+                ReleaseOutcome::Stale
+                | ReleaseOutcome::AlreadyStarted
+                | ReleaseOutcome::CancellationRequested
+                | ReleaseOutcome::NotDue => {
                     // Another actor won the race, or a terminal transition is needed.
                 }
             }
