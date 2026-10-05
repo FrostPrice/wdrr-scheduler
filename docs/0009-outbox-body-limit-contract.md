@@ -28,9 +28,10 @@ path or default body-size policy yet.
 ## Consequences
 
 Successful completion validates the body before its transactional outbox
-insert. Other future event paths must do the same. The repository has no
-publisher loop yet. A size cap does not replace outbox backlog,
-retention, or database-capacity controls.
+insert. Other new event paths must do the same. The
+[publisher loop](0043-outbox-runner.md) drains committed rows without applying
+a new body limit. A size cap does not replace outbox backlog, retention, or
+database-capacity controls.
 
 See the [publisher boundary](0008-outbox-publisher-boundary.md),
 [active design](0002-wdrr-scheduler-design.md), and

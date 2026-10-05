@@ -2,10 +2,11 @@
 
 Read the [implementation guide](implementation.md),
 [active design](../../docs/0002-wdrr-scheduler-design.md), and
-[decision 0023](../../docs/0023-cargo-workspace-boundaries.md) first. The
-workspace now has a core crate and PostgreSQL crate under a virtual root.
-Keep new responsibilities within these boundaries until a concrete
-dependency or deployment reason justifies another member.
+[decision 0023](../../docs/0023-cargo-workspace-boundaries.md) and
+[decision 0043](../../docs/0043-outbox-runner.md) first. The workspace now has
+core, PostgreSQL, and runtime crates under a virtual root. Keep new
+responsibilities within these boundaries until a concrete dependency or
+deployment reason justifies another member.
 
 ## When to consider a split
 
@@ -31,7 +32,7 @@ remain possible future members, not prescribed layout:
 | --- | --- | --- |
 | `wdrr-scheduler-core` | Generic IDs, configuration, WDRR rules, domain contracts, and ports | PostgreSQL, Redis, HTTP, or application-specific dependencies |
 | `wdrr-scheduler-postgres` | Migrations and authoritative repository transactions | Provider calls, domain-specific payload logic, or Redis correctness |
-| Runtime | Coordinator and worker orchestration using core ports | A second source of truth for rate, leases, or fairness |
+| `wdrr-scheduler-runtime` | Tokio polling and shutdown for the outbox; future coordinator and worker orchestration | A second source of truth for rate, leases, or fairness |
 | Optional adapters | HTTP, cache, or application transport integration | Hidden changes to strict WDRR or durable lifecycle semantics |
 
 Keep dependencies acyclic and directed toward the core. Do not duplicate
@@ -47,7 +48,8 @@ when it has a real deployment boundary.
    application import paths that would change. Get the architecture decision
    reviewed before a broad move.
 2. Keep public API changes explicit. Core contracts are exported by
-   `wdrr-scheduler-core`; database adapters by `wdrr-scheduler-postgres`.
+   `wdrr-scheduler-core`, database adapters by `wdrr-scheduler-postgres`, and
+   orchestration by `wdrr-scheduler-runtime`.
 3. Move one coherent boundary at a time. Keep one root lockfile, shared
    toolchain conventions, and workspace-wide format, check, test, and Clippy
    coverage. Ensure every commit builds and tests continue to exercise the

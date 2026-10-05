@@ -5,25 +5,21 @@ This repository is building a reusable, durable scheduler for provider work. It 
 application can control both a user's maximum throughput and its relative
 priority under contention.
 
-Implementation is at the early durable-admission stage. Typed IDs, WDRR bounds, user
-rate scopes, versioned job inputs, fence and retry values, provider limits,
-user-rate limits, execution and handoff timing bounds, outbox body-size
-validation, and application ports exist. The handler accepts a distinct
-started-attempt input, not an unstarted claim. A versioned PostgreSQL schema,
-idempotent admission adapter, and read-only inspection queries now exist;
-claims, workers, and administration are still planned.
+The workspace has typed core contracts, a versioned PostgreSQL schema,
+idempotent admission, fenced WDRR preparation and claims, attempt start,
+durable lifecycle transitions, and outbox publication. A runtime crate polls
+the outbox and calls an application publisher. Provider worker orchestration
+and the management API are still planned.
 
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
-deterministic ring reference test. Neither is a running scheduler or an
-in-memory source of authority; PostgreSQL claim persistence and fencing remain
-to be implemented.
+deterministic ring reference test. They do not serve as an in-memory source of
+authority; PostgreSQL persists ring visits, claim debit, and leases.
 
-A PostgreSQL integration-test fixture exercises the migration, admission
-transaction, and inspection queries. Capacity and partition policy rows must
-be explicitly provisioned before admission. The
-[inspection decision](docs/0022-read-only-inspection.md) records the latest
-slice and its limits.
+A PostgreSQL integration-test fixture exercises durable scheduling paths.
+Capacity and partition policy rows must be explicitly provisioned before
+admission. See the [ordered documentation index](docs/README.md) for the
+implemented slices and remaining milestones.
 
 ## Workspace
 
@@ -31,9 +27,10 @@ slice and its limits.
 | --- | --- |
 | `wdrr-scheduler-core` | Transport-neutral model, scheduling policy, and ports |
 | `wdrr-scheduler-postgres` | Migrations, durable adapters, and database tests |
+| `wdrr-scheduler-runtime` | Stoppable Tokio outbox polling around the durable dispatcher |
 
-Consumers import contracts from `wdrr_scheduler_core` and durable adapters
-from `wdrr_scheduler_postgres`.
+Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
+`wdrr_scheduler_postgres`, and orchestration from `wdrr_scheduler_runtime`.
 
 See the [workspace decision](docs/0023-cargo-workspace-boundaries.md) for the
 crate graph. Run checks for every package with
@@ -76,12 +73,13 @@ does. The core crate validates the two provider values but does not enforce
 them. The accepted [bounded handoff policy](docs/0017-unstarted-lease-handoff-proposal.md)
 caps short-lived unstarted claims and releases an unstarted claim if its start
 authorization can no longer proceed. Operational values are still to be set
-and the handoff is not implemented. The
-[handoff limits value](docs/0018-handoff-limits-value-contract.md) only
-validates structural capacity and lease-budget relationships.
+and the handoff is implemented by fenced claim, attempt start, decline, and
+expiry recovery. The
+[handoff limits value](docs/0018-handoff-limits-value-contract.md) validates
+structural capacity and lease-budget relationships.
 
-The user start-rate value is also validated independently of its configured
-cross-provider scope, but no rate-state persistence or authorization exists yet.
+The user start-rate value is validated independently of its configured
+cross-provider scope; attempt start commits the shared rate slot.
 
 Under enough eligible demand and provider capacity, the scheduler aims to fill
 smooth provider start slots; one blocked user's queue does not stop other

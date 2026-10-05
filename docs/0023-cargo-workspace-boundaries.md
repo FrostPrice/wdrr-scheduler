@@ -1,6 +1,6 @@
 # 0023 — Cargo workspace boundaries
 
-Status: Accepted and implemented. Superseded by: none.
+Status: Accepted initial split; expanded by 0043. Superseded by: none.
 
 ## Context
 
@@ -39,8 +39,8 @@ identifies this dependency boundary as a reason to split.
 Core-only consumers do not resolve database dependencies. The database crate
 owns its SQL and integration-test cycle. The split changes import paths and
 package names without adding scheduling, rate, lease, or lifecycle behavior.
-A future runtime or transport crate should be added only when its dependency
-or deployment boundary becomes concrete.
+A runtime crate was added when the continuous outbox loop introduced Tokio
+timing and shutdown orchestration; see [0043](0043-outbox-runner.md).
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [milestone plan](0003-implementation-plan.md), and

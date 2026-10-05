@@ -34,12 +34,14 @@ terminalizes unleased jobs and marks leased jobs with a durable request.
 Leased cancellation requests terminalize after lease expiry through a bounded
 reaper. A started worker attempt can schedule a fenced retry while its lease
 is current, preserving the FIFO head and releasing in-flight capacity.
-Insufficient-window recovery, a continuous
-publisher loop, worker execution, and the management API remain unimplemented.
+`wdrr-scheduler-runtime` now runs the one-event PostgreSQL dispatcher in a
+stoppable Tokio loop with bounded per-dispatch time. Insufficient-window
+recovery, provider worker execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
-tests live under `crates/wdrr-scheduler-core/tests/`.
+tests live under `crates/wdrr-scheduler-core/tests/`. Runtime tests live under
+`crates/wdrr-scheduler-runtime/tests/`.
 The active design describes the target system beyond this foundation.
 Inspect the current tree before assuming a binary or other repository path
 exists.

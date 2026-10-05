@@ -23,6 +23,8 @@ jobs:
         run: cargo +stable fmt --all -- --check
       - name: Check
         run: cargo +stable check --workspace --all-targets
+      - name: Check runtime library independently
+        run: cargo +stable check -p wdrr-scheduler-runtime --lib
       - name: Test
         run: cargo +stable test --workspace --all-targets
       - name: PostgreSQL integration test
@@ -33,5 +35,7 @@ jobs:
         run: cargo +stable test -p wdrr-scheduler-postgres --test admission_postgres -- --ignored
       - name: PostgreSQL inspection test
         run: cargo +stable test -p wdrr-scheduler-postgres --test inspection_postgres -- --ignored
+      - name: Outbox runner integration test
+        run: cargo +stable test -p wdrr-scheduler-runtime --test outbox_runner -- --ignored
       - name: Clippy
         run: cargo +stable clippy --workspace --all-targets -- -D warnings

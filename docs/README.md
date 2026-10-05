@@ -30,7 +30,7 @@ unused number when created. Numbers are never reused or changed.
 | 0020 | [Pure strict-WDRR credit decisions](0020-pure-wdrr-decision-engine.md) | Accepted policy slice | Queue-local credit transitions and deterministic reference ring tests |
 | 0021 | [PostgreSQL admission schema and transaction](0021-postgres-admission-schema.md) | Accepted implementation slice | Versioned schema, globally unique job IDs, exact pending quotas, and idempotent admission |
 | 0022 | [Read-only partition and user-queue inspection](0022-read-only-inspection.md) | Accepted implementation slice | Bounded partition pages and durable user-queue head inspection |
-| 0023 | [Cargo workspace boundaries](0023-cargo-workspace-boundaries.md) | Accepted and implemented | Virtual workspace with core and PostgreSQL crates |
+| 0023 | [Cargo workspace boundaries](0023-cargo-workspace-boundaries.md) | Accepted initial split; expanded by 0043 | Virtual workspace with core and PostgreSQL crates |
 | 0024 | [Create-only partition policy provisioning](0024-partition-policy-provisioning.md) | Accepted implementation slice | Validated initial policy, idempotent creation, and transactional audit |
 | 0025 | [Audited global capacity provisioning](0025-global-capacity-provisioning.md) | Accepted implementation slice | Global audit scope, validated capacity creation, and idempotent retries |
 | 0026 | [PostgreSQL partition coordinator lease](0026-postgres-coordinator-lease.md) | Accepted implementation slice | Partition lease acquisition, renewal, and monotonic fencing |
@@ -50,6 +50,7 @@ unused number when created. Numbers are never reused or changed.
 | 0040 | [Application cancellation request](0040-application-cancellation-request.md) | Accepted implementation slice | Idempotent unleased terminal cancellation and durable leased request |
 | 0041 | [Leased cancellation recovery](0041-leased-cancellation-recovery.md) | Accepted implementation slice | Bounded terminal recovery after a requested worker lease expires |
 | 0042 | [Worker retry after a started attempt](0042-worker-retry.md) | Accepted implementation slice | Fenced live retry with once-only permit release and preserved FIFO head |
+| 0043 | [Continuous outbox publisher runtime](0043-outbox-runner.md) | Accepted implementation slice | Stoppable polling loop with bounded dispatch and retry delays in a runtime crate |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -57,7 +58,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0043-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0044-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

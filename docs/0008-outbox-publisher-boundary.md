@@ -34,8 +34,9 @@ a Milestone 0 decision. Event catalog, body encoding, sensitive-data limits,
 delivery retry/poison policy, and other lifecycle events remain later work.
 The PostgreSQL schema and terminal completions insert durable outbox rows.
 The [dispatch adapter](0035-fenced-outbox-publication.md) claims, publishes,
-and acknowledges one row at a time. A continuous publisher loop, retry timing,
-and poison-event policy remain application or later scheduler work.
+and acknowledges one row at a time. The [runtime loop](0043-outbox-runner.md)
+adds continuous polling and caller-configured delays. Poison-event policy
+remains application work.
 
 See the [active design](0002-wdrr-scheduler-design.md) and
 [milestone plan](0003-implementation-plan.md).

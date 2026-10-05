@@ -33,9 +33,9 @@ as published.
 
 ## Consequences and remaining work
 
-The adapter performs one dispatch per call. Applications or a later scheduler
-loop own polling cadence and publisher concurrency. Delivery backoff, poison
-event handling, metrics, and retention policy remain open. Database tests
+The adapter performs one dispatch per call. The [runtime loop](0043-outbox-runner.md)
+now provides configurable polling cadence and sequential publication lanes.
+Poison-event handling, metrics, and retention policy remain open. Database tests
 cover failure and retry after claim expiry, progress past a failed row,
 durable acknowledgement, a publisher call outside the claim transaction,
 and takeover of an expired claim.
