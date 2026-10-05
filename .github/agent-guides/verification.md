@@ -114,6 +114,10 @@ success/failure outbox, retry and exhausted budget, handler timeout, blocked
 prestart decline, and cancellation-preserving decline. Rerun the PostgreSQL
 attempt-start test when changing decline, and check the standalone runtime
 library build after runtime changes.
+Run `cargo test -p wdrr-scheduler-runtime --test dispatch_postgres -- --ignored`
+against a fresh PostgreSQL database to verify bounded ring continuation,
+exclusive coordinator ownership, and a prestart claim without a start-rate
+charge.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

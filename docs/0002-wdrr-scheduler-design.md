@@ -267,7 +267,10 @@ temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.
 An empty queue resets its deficit and rejoins at the ring tail on new work.
 
-The coordinator follows a bounded ring walk after the persisted cursor. If a
+The [bounded runtime dispatch step](0045-partition-dispatch-step.md) now joins
+lease acquisition, ring preparation, and one claim. It returns an explicit
+continuation when the visit budget ends or a provisional candidate changes;
+continuous polling and worker readiness remain planned. The coordinator follows a bounded ring walk after the persisted cursor. If a
 batch finds no claimable queue, it persists its traversal position and returns
 a wake time when a provider-wide ceiling blocks starts or no currently
 eligible work remains, or continues promptly in later batches; exhausting a

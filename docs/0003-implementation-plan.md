@@ -39,7 +39,10 @@ scan-budget, and load-profile targets remain open. The
 [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md) settle
 provider dispatch without a second durable FIFO and claim-order fairness.
 Numeric handoff settings and performance targets remain open; the claim
-adapter is implemented, but coordinator dispatch and worker execution are not.
+adapter is implemented.
+The bounded [partition dispatch step](0045-partition-dispatch-step.md) and
+[single-claim worker](0044-claimed-job-execution.md) are now implemented;
+continuous claim polling, worker readiness, and token generation remain open.
 A pure [WDRR decision engine](0020-pure-wdrr-decision-engine.md)
 and small-ring reference tests cover queue-local credit and cursor rules.
 The [PostgreSQL claim transaction](0028-fenced-postgres-claim.md) covers
@@ -158,8 +161,11 @@ validation remains open pending the Milestone 0 load profile.
 PostgreSQL [coordinator lease acquisition and renewal](0026-postgres-coordinator-lease.md)
 and [bounded ring preparation](0027-fenced-ring-preparation.md) are
 implemented. The [fenced claim transaction](0028-fenced-postgres-claim.md)
-consumes a prepared head and reserves an unstarted lease; the coordinator
-process, wake hints, and failure recovery remain open.
+consumes a prepared head and reserves an unstarted lease. The bounded
+[partition dispatch step](0045-partition-dispatch-step.md) joins these
+transactions for one opportunity; the continuous coordinator process and wake
+hints remain open. Lease recovery adapters exist, but their continuous
+operation remains open.
 
 - Implement database-backed partition coordinator leases with owner ID,
   expiration, renewal, and monotonic fencing.
