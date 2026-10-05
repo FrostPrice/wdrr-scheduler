@@ -99,6 +99,9 @@ against a separate fresh database for the command-to-reaper path, active
 lease exclusion, started and unstarted permit release, competing reapers,
 outbox rollback, and exact counters. Rerun leased expiry and exhausted-lease
 tests when changing their shared terminal transaction.
+Run `cargo test -p wdrr-scheduler-postgres --test retry_postgres -- --ignored`
+against a fresh database for concurrent worker retry, exact permit release,
+preserved FIFO position, and pending counters.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

@@ -192,14 +192,16 @@ claim and refunds bounded credit. The [handoff reaper](0031-unstarted-handoff-re
 recovers expired unstarted claims. [Post-start renewal](0032-post-start-lease-renewal.md)
 is bounded by the claim-time maximum. [Successful completion](0033-success-completion-outbox.md)
 advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal-failure-completion.md)
-uses the same fenced transition. The worker loop, remaining post-start lease
-recovery, retry, prompt worker cancellation handling, and a continuous publisher loop
+uses the same fenced transition. The worker loop, retry classification and
+delay policy, prompt worker cancellation handling, and a continuous publisher loop
 remain open. The [unleased expiry reaper](0036-unleased-expiry.md) terminalizes due
 pending and retry-wait jobs without crossing an active worker lease.
 The [outbox dispatch adapter](0035-fenced-outbox-publication.md) provides
 durable one-event claim, publication, and acknowledgement.
 The [started-lease retry reaper](0037-started-lease-retry-recovery.md) releases
 expired started reservations when another attempt fits the budget and deadline.
+The [worker retry adapter](0042-worker-retry.md) releases a live started lease
+after a retryable result while preserving the FIFO head.
 The [exhausted-lease reaper](0038-exhausted-started-lease-recovery.md) fails
 expired started attempts whose budget is spent, with FIFO, counters, and outbox
 in one transaction.

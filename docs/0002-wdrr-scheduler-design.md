@@ -18,7 +18,8 @@ bounded expiry of unleased and leased jobs, bounded retry recovery for expired
 started leases with remaining budget, and terminal recovery for exhausted
 attempts. Application cancellation now terminalizes unleased jobs or records
 a durable request on leased jobs; a bounded reaper terminalizes requested
-leases after expiry. The worker and management API remain unimplemented. Product
+leases after expiry. A live started attempt can now schedule a fenced retry.
+The worker and management API remain unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -370,6 +371,9 @@ terminalizes unleased jobs and records a durable request for leased jobs;
 the [leased cancellation reaper](0041-leased-cancellation-recovery.md)
 terminalizes requested jobs after the worker lease expires, even when their
 business deadline has elapsed.
+
+The [worker retry slice](0042-worker-retry.md) releases a live started lease
+after a retryable result while retaining the head and pending quota.
 
 | Failure point | Durable outcome |
 | --- | --- |
