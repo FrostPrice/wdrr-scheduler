@@ -19,26 +19,30 @@ started leases with remaining budget, and terminal recovery for exhausted
 attempts. Application cancellation now terminalizes unleased jobs or records
 a durable request on leased jobs; a bounded reaper terminalizes requested
 leases after expiry. A live started attempt can now schedule a fenced retry.
-The worker and management API remain unimplemented. Product
+A runtime crate continuously polls the durable outbox through an application
+publisher. The provider worker and management API remain unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
-The virtual workspace root contains two members. `wdrr-scheduler-core`
+The virtual workspace root contains three members. `wdrr-scheduler-core`
 exports contracts and pure policy from private `model/`, `policy/`, and
 `ports/` modules. `wdrr-scheduler-postgres` exports durable adapters and
 depends on core. Core integration tests exercise public contracts; they do
 not validate durable scheduling behavior. PostgreSQL integration tests run
 from the database crate against a container or a supplied test database.
+`wdrr-scheduler-runtime` owns the Tokio outbox loop and depends on the core
+and PostgreSQL crates.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
 migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test
 exists yet.
 
-The repository is a two-package Cargo workspace. The
-[workspace decision](0023-cargo-workspace-boundaries.md) records the acyclic
-core and PostgreSQL graph. This packaging does not
+The repository is a three-package Cargo workspace. The
+[workspace decisions](0023-cargo-workspace-boundaries.md) and
+[0043](0043-outbox-runner.md) record the acyclic core, PostgreSQL, and runtime
+graph. This packaging does not
 alter fairness or authority guarantees. The
 [workspace evolution guide](../.github/agent-guides/workspace.md) gives
 criteria for future members.
@@ -433,6 +437,8 @@ mechanism; a wake-up is never a work
 record. The [outbox dispatch adapter](0035-fenced-outbox-publication.md)
 uses a database claim lease and generation fence so transport calls happen
 outside transactions and stale publishers cannot acknowledge newer claims.
+The [outbox runtime](0043-outbox-runner.md) supplies a stoppable, bounded
+polling loop with caller-configured delays and no bundled transport.
 
 L1 process memory may cache parsed policy and brief read results. L2 Redis may
 cache versioned configuration, candidate/wake hints, and management summaries.

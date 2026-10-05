@@ -102,6 +102,12 @@ tests when changing their shared terminal transaction.
 Run `cargo test -p wdrr-scheduler-postgres --test retry_postgres -- --ignored`
 against a fresh database for concurrent worker retry, exact permit release,
 preserved FIFO position, and pending counters.
+Run each test in `cargo test -p wdrr-scheduler-runtime --test outbox_runner -- --ignored`
+against a separate fresh database for continuous retry after publication
+failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a
+stalled publisher. Check
+`cargo check -p wdrr-scheduler-runtime --lib` independently so its Tokio
+features do not depend on dev-dependency feature unification.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for
