@@ -210,6 +210,34 @@ async fn decline_refunds_once_and_rejects_started_attempts()
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(audit, "truncated_credit=1");
+
+    seed(&fixture, "four", "user-d").await?;
+    let cancellation_claim = claim(&fixture, "four", "user-d").await?;
+    sqlx::query(
+        "UPDATE scheduler_jobs SET cancellation_requested = true WHERE job_id = 'job-four-user-d'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        declines.decline(&cancellation_claim).await?,
+        DeclineOutcome::CancellationRequested
+    );
+    let preserved: (String, Option<String>, i32, i32) = sqlx::query_as(
+        "SELECT j.state, j.lease_token, p.in_flight, p.unstarted FROM scheduler_jobs j \
+         JOIN scheduler_partitions p USING (namespace, tenant, provider) \
+         WHERE j.job_id = 'job-four-user-d'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(
+        preserved,
+        (
+            "leased".into(),
+            Some(cancellation_claim.lease_token.as_str().into()),
+            1,
+            1
+        )
+    );
     Ok(())
 }
 

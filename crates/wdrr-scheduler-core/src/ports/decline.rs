@@ -8,9 +8,14 @@ use crate::ClaimedJob;
 /// A decline is valid only before the attempt marker is committed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeclineOutcome {
-    Declined { truncated_credit: u64 },
+    Declined {
+        truncated_credit: u64,
+    },
     StaleLease,
     AlreadyStarted,
+    /// The application requested cancellation; keep the lease for its
+    /// terminal recovery path instead of returning a nonclaimable head.
+    CancellationRequested,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -108,6 +108,12 @@ failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a
 stalled publisher. Check
 `cargo check -p wdrr-scheduler-runtime --lib` independently so its Tokio
 features do not depend on dev-dependency feature unification.
+Run each test in `cargo test -p wdrr-scheduler-runtime --test claim_worker -- --ignored`
+against a separate fresh database for durable start-before-handler order,
+success/failure outbox, retry and exhausted budget, handler timeout, blocked
+prestart decline, and cancellation-preserving decline. Rerun the PostgreSQL
+attempt-start test when changing decline, and check the standalone runtime
+library build after runtime changes.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

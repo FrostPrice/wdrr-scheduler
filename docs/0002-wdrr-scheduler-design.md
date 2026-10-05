@@ -20,7 +20,9 @@ attempts. Application cancellation now terminalizes unleased jobs or records
 a durable request on leased jobs; a bounded reaper terminalizes requested
 leases after expiry. A live started attempt can now schedule a fenced retry.
 A runtime crate continuously polls the durable outbox through an application
-publisher. The provider worker and management API remain unimplemented. Product
+publisher and executes one already claimed job through the handler and fenced
+outcome transitions. Continuous claim polling and the management API remain
+unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -32,8 +34,8 @@ exports contracts and pure policy from private `model/`, `policy/`, and
 depends on core. Core integration tests exercise public contracts; they do
 not validate durable scheduling behavior. PostgreSQL integration tests run
 from the database crate against a container or a supplied test database.
-`wdrr-scheduler-runtime` owns the Tokio outbox loop and depends on the core
-and PostgreSQL crates.
+`wdrr-scheduler-runtime` owns the Tokio outbox loop and single-claim worker
+execution and depends on the core and PostgreSQL crates.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
 migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test
@@ -347,9 +349,10 @@ Only after that commit does it construct the handler input. The provider
 request timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](0010-execution-timing-contract.md) validates this
-ordering without choosing numeric defaults; future workers still enforce
-timeouts and use database time for deadlines. The worker supplies `job_id` as
-an idempotency key when supported.
+ordering without choosing numeric defaults; the single-claim
+[runtime worker](0044-claimed-job-execution.md) enforces the handler timeout,
+while PostgreSQL uses database time for deadlines. The application handler
+should pass `job_id` as a provider idempotency key when supported.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
 fenced transitions. The job remains the queue head while leased or waiting to
@@ -378,6 +381,9 @@ business deadline has elapsed.
 
 The [worker retry slice](0042-worker-retry.md) releases a live started lease
 after a retryable result while retaining the head and pending quota.
+The [single-claim runtime worker](0044-claimed-job-execution.md) calls the
+handler only after durable attempt start and routes its result through the
+fenced completion or retry adapters. A timeout leaves the lease to recovery.
 
 | Failure point | Durable outcome |
 | --- | --- |
