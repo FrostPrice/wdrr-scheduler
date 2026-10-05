@@ -2390,6 +2390,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wdrr-scheduler-runtime"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "testcontainers-modules",
+ "tokio",
+ "wdrr-scheduler-core",
+ "wdrr-scheduler-postgres",
+]
+
+[[package]]
 name = "webpki-roots"
 version = "0.26.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
