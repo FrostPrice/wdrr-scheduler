@@ -18,6 +18,7 @@ mod leased_expiry;
 mod outbox_delivery;
 mod outbox_dispatch;
 mod provisioning;
+mod retry;
 mod ring;
 mod started_lease_recovery;
 
@@ -42,5 +43,6 @@ pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOu
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
+pub use retry::PostgresRetryRepository;
 pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;

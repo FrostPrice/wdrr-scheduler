@@ -15,6 +15,7 @@ mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
+mod retry;
 mod ring;
 mod started_lease_recovery;
 
@@ -71,6 +72,7 @@ pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
 };
+pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository,

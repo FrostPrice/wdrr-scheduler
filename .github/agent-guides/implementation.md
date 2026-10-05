@@ -32,7 +32,9 @@ FIFO, counter, and outbox updates. A leased deadline reaper expires started or
 unstarted claims after their leases end. Application cancellation now
 terminalizes unleased jobs and marks leased jobs with a durable request.
 Leased cancellation requests terminalize after lease expiry through a bounded
-reaper. Application retry, insufficient-window recovery, a continuous
+reaper. A started worker attempt can schedule a fenced retry while its lease
+is current, preserving the FIFO head and releasing in-flight capacity.
+Insufficient-window recovery, a continuous
 publisher loop, worker execution, and the management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
