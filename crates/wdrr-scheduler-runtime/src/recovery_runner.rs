@@ -6,9 +6,10 @@ use tokio::{sync::watch, time};
 use wdrr_scheduler_core::{
     CancellationEvent, CompletionEvent, ExhaustedLeaseRecoveryError,
     ExhaustedLeaseRecoveryRepository, ExpiryError, ExpiryRepository, HandoffRecoveryError,
-    HandoffRecoveryRepository, LeasedCancellationError, LeasedCancellationRecoveryRepository,
-    LeasedExpiryError, LeasedExpiryRepository, OutboxLimits, RetryPolicy,
-    StartedLeaseRecoveryError, StartedLeaseRecoveryRepository,
+    HandoffRecoveryRepository, InsufficientWindowRecoveryError,
+    InsufficientWindowRecoveryRepository, LeasedCancellationError,
+    LeasedCancellationRecoveryRepository, LeasedExpiryError, LeasedExpiryRepository, OutboxLimits,
+    RetryPolicy, StartedLeaseRecoveryError, StartedLeaseRecoveryRepository,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub enum RecoveryRunError {
     Handoff(HandoffRecoveryError),
     UnleasedExpiry(ExpiryError),
     Exhausted(ExhaustedLeaseRecoveryError),
+    InsufficientWindow(InsufficientWindowRecoveryError),
     Started(StartedLeaseRecoveryError),
 }
 
@@ -31,6 +33,7 @@ impl RecoveryRunError {
                 | Self::Handoff(HandoffRecoveryError::Unavailable)
                 | Self::UnleasedExpiry(ExpiryError::Unavailable)
                 | Self::Exhausted(ExhaustedLeaseRecoveryError::Unavailable)
+                | Self::InsufficientWindow(InsufficientWindowRecoveryError::Unavailable)
                 | Self::Started(StartedLeaseRecoveryError::Unavailable)
         )
     }
@@ -85,6 +88,7 @@ pub struct RecoveryInputs<'a> {
     pub leased_expiry_event: &'a CompletionEvent,
     pub unleased_expiry_event: &'a CompletionEvent,
     pub exhausted_event: &'a CompletionEvent,
+    pub insufficient_window_event: &'a CompletionEvent,
     pub outbox_limits: OutboxLimits,
     pub retry_policy: RetryPolicy,
     pub started_retry_delay: Duration,
@@ -99,6 +103,7 @@ pub struct RecoveryRunner<'a> {
     pub handoff: &'a dyn HandoffRecoveryRepository,
     pub unleased_expiry: &'a dyn ExpiryRepository,
     pub exhausted: &'a dyn ExhaustedLeaseRecoveryRepository,
+    pub insufficient_window: &'a dyn InsufficientWindowRecoveryRepository,
     pub started: &'a dyn StartedLeaseRecoveryRepository,
     pub inputs: RecoveryInputs<'a>,
     pub settings: RecoveryRunSettings,
@@ -152,6 +157,19 @@ impl RecoveryRunner<'_> {
             )
             .await
             .map_err(RecoveryRunError::Exhausted)?
+            .failed
+            .len();
+        changed += self
+            .insufficient_window
+            .fail_insufficient_window(
+                limit,
+                inputs.retry_policy,
+                inputs.started_retry_delay,
+                inputs.insufficient_window_event,
+                inputs.outbox_limits,
+            )
+            .await
+            .map_err(RecoveryRunError::InsufficientWindow)?
             .failed
             .len();
         changed += self
