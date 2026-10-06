@@ -99,6 +99,10 @@ Run each test in `cargo test -p wdrr-scheduler-postgres --test cancellation_post
 against a separate fresh database for non-head and head FIFO behavior,
 concurrent idempotency, prompt unstarted lease cancellation, started lease
 request persistence, exact counters, audit, and outbox rollback.
+Run the started cancellation and confirmed-success tests in
+`cargo test -p wdrr-scheduler-postgres --test completion_postgres -- --ignored`
+against separate fresh databases for lease fencing, idempotent acknowledgement,
+exact counters, event-size rollback, and success precedence.
 Run each test in `cargo test -p wdrr-scheduler-postgres --test leased_cancellation_recovery_postgres -- --ignored`
 against a separate fresh database for the command-to-reaper path, active
 lease exclusion, started and unstarted permit release, competing reapers,
@@ -119,7 +123,8 @@ features do not depend on dev-dependency feature unification.
 Run each test in `cargo test -p wdrr-scheduler-runtime --test claim_worker -- --ignored`
 against a separate fresh database for durable start-before-handler order,
 success/failure outbox, retry and exhausted budget, handler timeout, blocked
-prestart decline, and cancellation-preserving decline. Rerun the PostgreSQL
+prestart decline, prompt started cancellation acknowledgement, confirmed-success
+precedence, and cancellation-preserving decline. Rerun the PostgreSQL
 attempt-start test when changing decline, and check the standalone runtime
 library build after runtime changes.
 Run `cargo test -p wdrr-scheduler-runtime --test dispatch_postgres -- --ignored`
