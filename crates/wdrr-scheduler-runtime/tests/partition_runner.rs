@@ -1,0 +1,208 @@
+#[path = "../../wdrr-scheduler-postgres/tests/support/postgres.rs"]
+mod postgres;
+
+use std::{
+    num::NonZeroU16,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::{Duration, SystemTime},
+};
+
+use postgres::PostgresFixture;
+use tokio::sync::watch;
+use wdrr_scheduler_core::{
+    AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, CompletionEvent, CoordinatorId,
+    EffectiveUserId, ErrorCode, EventType, ExecutionTiming, HandlerFuture, HandlerOutcome,
+    HandoffLimits, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob,
+    OutboxLimits, PartitionKey, ProviderId, ProviderLimits, RetryPolicy, StartedAttempt, TenantId,
+    WorkerId,
+};
+use wdrr_scheduler_postgres::{
+    PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresClaimRepository,
+    PostgresCoordinatorRepository, PostgresDeclineRepository, PostgresFailureCompletionRepository,
+    PostgresRetryRepository, PostgresRingPreparationRepository,
+    PostgresSuccessCompletionRepository, migrate_postgres,
+};
+use wdrr_scheduler_runtime::{
+    ClaimWorker, LeaseTokenSource, PartitionDispatch, PartitionRunError, PartitionRunSettings,
+    PartitionRunner, WorkerDecisions,
+};
+
+fn key() -> PartitionKey {
+    PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new("provider").unwrap(),
+    )
+}
+
+struct Tokens(AtomicUsize);
+impl LeaseTokenSource for Tokens {
+    fn next_token(&self) -> LeaseToken {
+        LeaseToken::new(format!("lease-{}", self.0.fetch_add(1, Ordering::SeqCst))).unwrap()
+    }
+}
+
+struct Handler {
+    active: AtomicBool,
+    calls: AtomicUsize,
+    stop: watch::Sender<bool>,
+}
+impl JobHandler for Handler {
+    fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
+        Box::pin(async move {
+            assert!(!self.active.swap(true, Ordering::SeqCst));
+            let calls = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            self.active.store(false, Ordering::SeqCst);
+            if calls == 2 {
+                self.stop.send(true).unwrap();
+            }
+            HandlerOutcome::Succeeded
+        })
+    }
+}
+
+struct Decisions;
+impl WorkerDecisions for Decisions {
+    fn success_event(&self, _: &StartedAttempt) -> Result<CompletionEvent, ErrorCode> {
+        Ok(CompletionEvent {
+            event_type: EventType::new("job.succeeded").unwrap(),
+            payload_version: NonZeroU16::new(1).unwrap(),
+            body: vec![1],
+        })
+    }
+    fn failure_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn retry_delay(&self, _: &StartedAttempt, _: &ErrorCode) -> Result<Duration, ErrorCode> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn settings_reject_zero_delay_and_timeout() {
+    let one = Duration::from_millis(1);
+    let visits = NonZeroU16::new(1).unwrap();
+    assert_eq!(
+        PartitionRunSettings::new(Duration::ZERO, one, one, visits),
+        Err(PartitionRunError::InvalidTiming)
+    );
+    assert_eq!(
+        PartitionRunSettings::new(one, Duration::ZERO, one, visits),
+        Err(PartitionRunError::InvalidTiming)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn runner_resumes_bounded_visits_and_finishes_two_jobs_sequentially()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 2, 2, 16, 10, 10, 1, 1, 1)").execute(&fixture.pool).await?;
+    let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
+    for number in 1..=2 {
+        let job = NewJob {
+            id: JobId::new(format!("job-{number}"))?,
+            partition: key(),
+            effective_user: EffectiveUserId::new("user")?,
+            original_user: None,
+            application_reference: ApplicationReferenceId::new(format!("request-{number}"))?,
+            cost: JobCost::new(2)?,
+            payload: JobPayload::Inline {
+                version: NonZeroU16::new(1).unwrap(),
+                bytes: vec![],
+            },
+            expires_at: SystemTime::now() + Duration::from_secs(3600),
+        };
+        assert_eq!(admission.admit(&job).await?, AdmissionOutcome::Accepted);
+    }
+    let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let claim = PostgresClaimRepository::new(fixture.pool.clone());
+    let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    let decline = PostgresDeclineRepository::new(fixture.pool.clone());
+    let success = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
+    let failure = PostgresFailureCompletionRepository::new(fixture.pool.clone());
+    let retry = PostgresRetryRepository::new(fixture.pool.clone());
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator")?;
+    let worker_id = WorkerId::new("worker")?;
+    let tokens = Tokens(AtomicUsize::new(0));
+    let (stop_tx, mut stop_rx) = watch::channel(false);
+    let handler = Handler {
+        active: AtomicBool::new(false),
+        calls: AtomicUsize::new(0),
+        stop: stop_tx,
+    };
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        1,
+        Duration::from_secs(2),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 1)?,
+        timing,
+    )?;
+    let decisions = Decisions;
+    let runner = PartitionRunner {
+        dispatch: PartitionDispatch {
+            coordinator: &coordinator,
+            ring: &ring,
+            claim: &claim,
+            partition: &partition,
+            owner: &owner,
+            coordinator_lease: Duration::from_secs(30),
+            visit_budget: NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        },
+        worker: ClaimWorker {
+            start: &start,
+            decline: &decline,
+            success: &success,
+            failure: &failure,
+            retry: &retry,
+            handler: &handler,
+            decisions: &decisions,
+            timing,
+            retry_policy: RetryPolicy::new(2)?,
+            outbox_limits: OutboxLimits::new(1024)?,
+        },
+        worker_id: &worker_id,
+        tokens: &tokens,
+        settings: PartitionRunSettings::new(
+            Duration::from_secs(2),
+            Duration::from_millis(1),
+            Duration::from_millis(1),
+            NonZeroU16::new(3).unwrap(),
+        )?,
+    };
+    tokio::time::timeout(Duration::from_secs(5), runner.run(&mut stop_rx)).await??;
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+    assert!(tokens.0.load(Ordering::SeqCst) >= 4);
+    let completed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduler_jobs WHERE state = 'succeeded'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(completed, 2);
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(events, 2);
+    let reservations: (i32, i32) =
+        sqlx::query_as("SELECT in_flight, unstarted FROM scheduler_partitions")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(reservations, (0, 0));
+    Ok(())
+}

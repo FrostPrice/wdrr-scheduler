@@ -10,9 +10,8 @@ idempotent admission, fenced WDRR preparation and claims, attempt start,
 durable lifecycle transitions, and outbox publication. A runtime crate polls
 the outbox and calls an application publisher. It can execute one already
 claimed job through attempt start, handler timeout, and fenced outcome
-transitions. A bounded partition step connects coordinator lease, ring
-preparation, and claim. Continuous claim polling and the management API are
-still planned.
+transitions. A sequential partition runner connects coordinator lease, ring
+preparation, claim, and worker execution. The management API is still planned.
 
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
@@ -30,7 +29,7 @@ implemented slices and remaining milestones.
 | --- | --- |
 | `wdrr-scheduler-core` | Transport-neutral model, scheduling policy, and ports |
 | `wdrr-scheduler-postgres` | Migrations, durable adapters, and database tests |
-| `wdrr-scheduler-runtime` | Tokio outbox polling, bounded partition dispatch, and single-claim worker execution |
+| `wdrr-scheduler-runtime` | Tokio outbox polling and sequential partition claim and worker execution |
 
 Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
 `wdrr_scheduler_postgres`, and orchestration from `wdrr_scheduler_runtime`.

@@ -163,9 +163,10 @@ and [bounded ring preparation](0027-fenced-ring-preparation.md) are
 implemented. The [fenced claim transaction](0028-fenced-postgres-claim.md)
 consumes a prepared head and reserves an unstarted lease. The bounded
 [partition dispatch step](0045-partition-dispatch-step.md) joins these
-transactions for one opportunity; the continuous coordinator process and wake
-hints remain open. Lease recovery adapters exist, but their continuous
-operation remains open.
+transactions for one opportunity. The sequential
+[partition runner](0046-sequential-partition-runner.md) polls and executes one
+worker lane; wake hints and a bundled multi-partition process remain open.
+Lease recovery adapters exist, but their continuous operation remains open.
 
 - Implement database-backed partition coordinator leases with owner ID,
   expiration, renewal, and monotonic fencing.
@@ -198,11 +199,12 @@ claim and refunds bounded credit. The [handoff reaper](0031-unstarted-handoff-re
 recovers expired unstarted claims. [Post-start renewal](0032-post-start-lease-renewal.md)
 is bounded by the claim-time maximum. [Successful completion](0033-success-completion-outbox.md)
 advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal-failure-completion.md)
-uses the same fenced transition. The continuous claim/worker loop, application
-retry delay policy, and prompt terminal acknowledgement after a started
-cancellation remain open. The [unleased expiry reaper](0036-unleased-expiry.md)
-terminalizes due
-pending and retry-wait jobs without crossing an active worker lease.
+uses the same fenced transition. A sequential
+[claim/worker loop](0046-sequential-partition-runner.md) is implemented;
+application retry delay policy and prompt terminal acknowledgement after a
+started cancellation remain open. The
+[unleased expiry reaper](0036-unleased-expiry.md) terminalizes due pending and
+retry-wait jobs without crossing an active worker lease.
 The [outbox dispatch adapter](0035-fenced-outbox-publication.md) provides
 durable one-event claim, publication, and acknowledgement.
 The [outbox runtime](0043-outbox-runner.md) continuously polls this adapter

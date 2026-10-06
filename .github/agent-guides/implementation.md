@@ -41,8 +41,11 @@ durable completion or retry. A cancellation request racing with prompt
 decline keeps the job leased for terminal recovery. Its bounded partition
 dispatch step acquires a coordinator fence, prepares a limited ring walk, and
 claims at most one candidate for a caller-supplied ready worker and unique
-token. A scan-budget result means continue promptly. Continuous claim polling,
-insufficient-window recovery, and the management API remain unimplemented.
+token. A scan-budget result means continue promptly. The sequential partition
+runner now polls this step and executes a claim through one ready worker lane;
+it limits consecutive immediate scans and accepts a caller-owned token source.
+Wake hints, bundled worker pools, insufficient-window recovery, and the
+management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

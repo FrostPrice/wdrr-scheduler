@@ -270,10 +270,13 @@ An empty queue resets its deficit and rejoins at the ring tail on new work.
 The [bounded runtime dispatch step](0045-partition-dispatch-step.md) now joins
 lease acquisition, ring preparation, and one claim. It returns an explicit
 continuation when the visit budget ends or a provisional candidate changes;
-continuous polling and worker readiness remain planned. The coordinator follows a bounded ring walk after the persisted cursor. If a
-batch finds no claimable queue, it persists its traversal position and returns
-a wake time when a provider-wide ceiling blocks starts or no currently
-eligible work remains, or continues promptly in later batches; exhausting a
+the [sequential partition runner](0046-sequential-partition-runner.md) now
+polls this step with one ready worker lane. The coordinator follows a bounded
+ring walk after the persisted cursor. The target design calls for a wake time
+when a provider-wide ceiling blocks starts or no eligible work remains; the
+current runner uses configured polling delays and does not return wake hints.
+If a batch finds no claimable queue, it persists its traversal position or
+continues promptly in later batches; exhausting a
 fixed scan bound alone never means idle. While provider-wide rate or
 concurrency blocks starts, the coordinator may perform bounded authoritative
 preparation for the next candidate, including one quantum per ready visit,
