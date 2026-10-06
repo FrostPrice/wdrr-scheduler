@@ -48,7 +48,9 @@ The recovery runner now polls bounded lifecycle adapters for expired handoffs,
 unleased and leased deadlines, exhausted and retryable started leases, and
 leased cancellation requests. The application supplies reason-specific
 outbox events and retry policy.
-Wake hints, bundled worker pools, insufficient-window recovery, and the
+Insufficient retry-window recovery now terminalizes an expired started lease
+with remaining budget when the caller's delay cannot fit before its deadline.
+Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
