@@ -45,5 +45,7 @@ jobs:
         run: cargo +stable test -p wdrr-scheduler-runtime --test partition_runner -- --ignored
       - name: Recovery runner integration test
         run: cargo +stable test -p wdrr-scheduler-runtime --test recovery_runner -- --ignored
+      - name: Insufficient retry-window integration tests
+        run: cargo +stable test -p wdrr-scheduler-postgres --test insufficient_window_postgres -- --ignored
       - name: Clippy
         run: cargo +stable clippy --workspace --all-targets -- -D warnings

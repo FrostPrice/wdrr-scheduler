@@ -214,6 +214,9 @@ The [recovery runtime](0047-continuous-recovery-runner.md) polls bounded
 lease and expiry transitions with reason-specific application events.
 The [started-lease retry reaper](0037-started-lease-retry-recovery.md) releases
 expired started reservations when another attempt fits the budget and deadline.
+The [insufficient-window reaper](0048-insufficient-retry-window-recovery.md)
+terminalizes expired started leases when the chosen retry delay no longer fits
+before the business deadline.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
