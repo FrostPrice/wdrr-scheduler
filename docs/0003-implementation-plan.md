@@ -42,7 +42,9 @@ Numeric handoff settings and performance targets remain open; the claim
 adapter is implemented.
 The bounded [partition dispatch step](0045-partition-dispatch-step.md) and
 [single-claim worker](0044-claimed-job-execution.md) are now implemented;
-continuous claim polling, worker readiness, and token generation remain open.
+the sequential partition runner now supplies continuous claim polling and
+worker readiness through one worker lane; token generation remains
+application supplied.
 A pure [WDRR decision engine](0020-pure-wdrr-decision-engine.md)
 and small-ring reference tests cover queue-local credit and cursor rules.
 The [PostgreSQL claim transaction](0028-fenced-postgres-claim.md) covers
@@ -217,6 +219,8 @@ expired started reservations when another attempt fits the budget and deadline.
 The [insufficient-window reaper](0048-insufficient-retry-window-recovery.md)
 terminalizes expired started leases when the chosen retry delay no longer fits
 before the business deadline.
+The [audited queue hold](0049-audited-user-queue-hold.md) blocks and releases
+one user FIFO without changing its pending quota or job order.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
@@ -247,8 +251,8 @@ those requests terminal after the worker lease expires.
 - Implement bounded head/counter reconciliation and scoped repair commands.
 - Implement application-issued idempotent cancellation and expiry alongside the
   scheduler deadline reaper.
-- Implement audited queue-hold and job-sideline quarantine, safe release, and
-  staged payload scrubbing.
+- Implement job-sideline quarantine, safe release, and staged payload
+  scrubbing; the audited queue hold is implemented.
 
 Exit criteria: fault injection covers crashes before/after provider calls,
 lease takeover, duplicate completion, outbox-publisher outage, and database
