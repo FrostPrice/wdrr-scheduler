@@ -4,8 +4,8 @@ Status: Accepted Milestone 4 implementation slice. Superseded by: none.
 
 ## Context
 
-An application cancellation request on a leased job blocks attempt start and
-completion, but it does not release an active worker's reservation. The job
+An application cancellation request on a started leased job blocks completion,
+but it does not release an active worker's reservation. The job
 must eventually leave the FIFO even if that worker disappears. A started
 attempt may have reached an external provider, so the terminal event cannot
 claim that the call was undone.
@@ -20,7 +20,8 @@ claim that the call was undone.
 - PostgreSQL discovers candidates without locks and rechecks each under
   global capacity, partition, user queue, and job locks. It verifies the
   discovered lease token, request flag, expired lease, FIFO head, and exact
-  counters. Started and unstarted claims both qualify.
+  counters. Started claims and unstarted requests persisted before
+  [0050](0050-prompt-unstarted-cancellation.md) both qualify.
 - In one transaction it marks the job `cancelled`, clears its lease, advances
   FIFO, decrements user, partition, and global pending counts, releases one
   in-flight reservation and any unstarted reservation, and writes a

@@ -16,9 +16,10 @@ prompt prestart decline, expired unstarted handoff recovery, post-start lease
 renewal, fenced success and terminal-failure completion with outbox events,
 bounded expiry of unleased and leased jobs, bounded retry recovery for expired
 started leases with remaining budget, and terminal recovery for exhausted
-attempts. Application cancellation now terminalizes unleased jobs or records
-a durable request on leased jobs; a bounded reaper terminalizes requested
-leases after expiry. A live started attempt can now schedule a fenced retry.
+attempts. Application cancellation now terminalizes unleased and unstarted
+leased jobs or records a durable request on started leases; a bounded reaper
+terminalizes requested leases after expiry. A live started attempt can now
+schedule a fenced retry.
 A runtime crate continuously polls the durable outbox through an application
 publisher and executes one already claimed job through the handler and fenced
 outcome transitions. A sequential partition runner now polls bounded claim
@@ -436,13 +437,19 @@ and effective user in a transactional audit row. Existing leases are retained.
 Quarantine has separate retention and
 capacity limits.
 
-A leased job receives a cancellation or quarantine request. Before attempt
-start the worker can honor it without contacting the provider. After an attempt
-starts, a request prevents further retries where policy permits, but cannot
-prove that the provider did no work. The eventual outcome and audit must record
+A leased job with a started attempt receives a cancellation or quarantine
+request. Before attempt start, cancellation can terminalize without contacting
+the provider. After an attempt starts, a request prevents further retries where
+policy permits, but cannot prove that the provider did no work. The eventual
+outcome and audit must record
 this uncertainty. No API deletes an active or leased job directly. Payloads
 may be scrubbed after terminal/quarantine retention and lease safety checks;
 minimal metadata remains for audit and deduplication.
+
+For cancellation, the implemented
+[prompt unstarted transition](0050-prompt-unstarted-cancellation.md) terminalizes
+a claimed job if no attempt marker has committed. A started lease still receives
+a durable request and retains its reservation until safe recovery.
 
 ## Integration, cache, and operations
 

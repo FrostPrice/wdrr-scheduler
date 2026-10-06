@@ -57,6 +57,7 @@ unused number when created. Numbers are never reused or changed.
 | 0047 | [Continuous bounded lifecycle recovery](0047-continuous-recovery-runner.md) | Accepted implementation slice | Stoppable loop over existing fenced recovery and expiry adapters |
 | 0048 | [Insufficient retry-window recovery](0048-insufficient-retry-window-recovery.md) | Accepted implementation slice | Fenced terminal failure when a retry delay cannot fit before the deadline |
 | 0049 | [Audited user queue hold](0049-audited-user-queue-hold.md) | Accepted implementation slice | Idempotent hold and release of one user FIFO with transactional audit |
+| 0050 | [Prompt cancellation before attempt start](0050-prompt-unstarted-cancellation.md) | Accepted implementation slice | Immediate terminal cancellation of an unstarted lease with exact reservation release |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -64,7 +65,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0050-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0051-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

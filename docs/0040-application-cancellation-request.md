@@ -1,6 +1,7 @@
 # 0040 — Application cancellation request
 
-Status: Accepted Milestone 4 implementation slice. Superseded by: none.
+Status: Accepted Milestone 4 implementation slice; unstarted lease behavior
+amended by [0050](0050-prompt-unstarted-cancellation.md). Superseded by: none.
 
 ## Context
 
@@ -23,17 +24,21 @@ alone.
   the same transaction. A repeat returns the committed delivery ID and
   transition version. A competing terminal outcome is reported without a
   second transition.
-- For `leased`, the command sets `cancellation_requested` and writes one
-  audit row. A repeat returns `AlreadyRequested`. The lease, FIFO, and
-  reservations remain until a worker or recovery transition safely resolves
-  them; the command does not claim the provider call was stopped. Existing
-  attempt-start and completion guards reject a requested job.
+- For a started `leased` job, the command sets `cancellation_requested` and
+  writes one audit row. A repeat returns `AlreadyRequested`. The lease, FIFO,
+  and reservations remain until a worker or recovery transition safely
+  resolves them; the command does not claim the provider call was stopped.
+  Existing attempt-start and completion guards reject a requested job. An
+  unstarted lease now follows the immediate terminal path in
+  [0050](0050-prompt-unstarted-cancellation.md).
 - Audit records retain the generic actor and reason code. Event bodies remain
   application owned, bounded, and opaque to the scheduler.
 
 ## Consequences and remaining work
 
-Unleased cancellation is terminal and idempotent. Leased cancellation is a
+Unleased cancellation is terminal and idempotent. As amended by
+[0050](0050-prompt-unstarted-cancellation.md), an unstarted lease can also be
+terminalized immediately. A started leased cancellation is a
 durable request whose terminal transition and outbox event are handled by
 [0041](0041-leased-cancellation-recovery.md) after lease expiry. Worker
 behavior, optional lifecycle-version checks, application-issued expiry, and
