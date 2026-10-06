@@ -12,7 +12,8 @@ The workspace has typed Rust core contracts, PostgreSQL admission and
 provisioning adapters, fenced ring preparation, claim and attempt start,
 durable lifecycle transitions, a continuous outbox publisher runtime, a
 sequential partition claim and worker runner, and a continuous bounded
-recovery runner, including insufficient retry-window failure. The management
+recovery runner, including insufficient retry-window failure, plus an audited
+user queue hold and release adapter. The management
 API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
