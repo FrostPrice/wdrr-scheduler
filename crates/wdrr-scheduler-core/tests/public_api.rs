@@ -27,7 +27,8 @@ use wdrr_scheduler_core::{
     NewJob, OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PartitionKey,
     PartitionSummary, ProviderId, ProviderLimits, PublishError, PublishFuture, QueueReadiness,
     RetryPolicy, RingPreparationFuture, RingPreparationOutcome, RingPreparationRepository,
-    SchedulerConfig, SchedulerFence, StartedAttempt, StartedLeaseRecoveryBatch,
+    SchedulerConfig, SchedulerFence, StartedAttempt, StartedCancellationFuture,
+    StartedCancellationOutcome, StartedCancellationRepository, StartedLeaseRecoveryBatch,
     StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository, SuccessCompletionFuture,
     SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId,
     TransitionVersion, UserQueueSummary, UserRateLimit, UserRateScope, WdrConfig, WdrCredit,
@@ -85,6 +86,42 @@ struct EmptyStartedLeaseRecoveryRepository;
 struct EmptyLeaseRenewalRepository;
 
 struct EmptySuccessCompletionRepository;
+
+struct EmptyStartedCancellationRepository;
+
+impl StartedCancellationRepository for EmptyStartedCancellationRepository {
+    fn acknowledge<'a>(
+        &'a self,
+        _: &'a StartedAttempt,
+        _: &'a CancellationEvent,
+        _: OutboxLimits,
+    ) -> StartedCancellationFuture<'a> {
+        Box::pin(async { Ok(StartedCancellationOutcome::StaleLease) })
+    }
+}
+
+#[test]
+fn application_can_compose_started_cancellation_port() {
+    let repository: &dyn StartedCancellationRepository = &EmptyStartedCancellationRepository;
+    let claim = ClaimedJob {
+        job: job(),
+        worker: WorkerId::new("worker-1").unwrap(),
+        lease_token: LeaseToken::new("lease-1").unwrap(),
+        lease_expires_at: SystemTime::UNIX_EPOCH,
+        handoff_expires_at: SystemTime::UNIX_EPOCH,
+        previous_attempts: 0,
+    };
+    let attempt = StartedAttempt::from_committed_start(claim).unwrap();
+    let event = CancellationEvent {
+        event_type: EventType::new("job.cancelled").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.acknowledge(&attempt, &event, OutboxLimits::new(1).unwrap())),
+        Ok(StartedCancellationOutcome::StaleLease)
+    );
+}
 
 struct EmptyFailureCompletionRepository;
 

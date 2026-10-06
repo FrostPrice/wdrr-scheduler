@@ -60,6 +60,8 @@ pub type SuccessCompletionFuture<'a> = Pin<
 
 /// Records a successful started attempt, releases its reservation, advances
 /// the FIFO head, and writes the outbox event in one PostgreSQL transaction.
+/// A confirmed success may win over a concurrent cancellation request; the
+/// request remains in audit history.
 pub trait SuccessCompletionRepository: Send + Sync {
     fn complete_success<'a>(
         &'a self,

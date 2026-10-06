@@ -19,6 +19,7 @@ mod outbox;
 mod queue_hold;
 mod retry;
 mod ring;
+mod started_cancellation;
 mod started_lease_recovery;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
@@ -86,6 +87,10 @@ pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository,
+};
+pub use started_cancellation::{
+    StartedCancellationError, StartedCancellationFuture, StartedCancellationOutcome,
+    StartedCancellationRepository,
 };
 pub use started_lease_recovery::{
     StartedLeaseRecoveryBatch, StartedLeaseRecoveryError, StartedLeaseRecoveryFuture,
