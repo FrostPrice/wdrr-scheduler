@@ -11,6 +11,7 @@ mod failure;
 mod handler;
 mod handoff_recovery;
 mod inspection;
+mod insufficient_window_recovery;
 mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
@@ -56,6 +57,11 @@ pub use handoff_recovery::{
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,
     InspectionRepository, PartitionMode, PartitionSummary, StoredJobState, UserQueueSummary,
+};
+pub use insufficient_window_recovery::{
+    FailedInsufficientWindowLease, InsufficientWindowEvent, InsufficientWindowRecoveryBatch,
+    InsufficientWindowRecoveryError, InsufficientWindowRecoveryFuture,
+    InsufficientWindowRecoveryRepository,
 };
 pub use lease_renewal::{
     LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,

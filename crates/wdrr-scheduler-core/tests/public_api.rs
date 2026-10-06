@@ -18,7 +18,9 @@ use wdrr_scheduler_core::{
     ExpiryFuture, ExpiryRepository, FailureCompletionFuture, FailureCompletionOutcome,
     FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
     HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
-    InspectionFuture, InspectionPage, InspectionRepository, JobCost, JobHandler, JobId, JobPayload,
+    InspectionFuture, InspectionPage, InspectionRepository, InsufficientWindowEvent,
+    InsufficientWindowRecoveryBatch, InsufficientWindowRecoveryFuture,
+    InsufficientWindowRecoveryRepository, JobCost, JobHandler, JobId, JobPayload,
     LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken,
     LeasedCancellationBatch, LeasedCancellationFuture, LeasedCancellationRecoveryRepository,
     LeasedExpiryBatch, LeasedExpiryEvent, LeasedExpiryFuture, LeasedExpiryRepository, NamespaceId,
@@ -737,4 +739,39 @@ fn application_can_evaluate_pure_wdrr_credit_without_claiming() {
         Ok(CursorMove::Retain)
     );
     assert_eq!(credit.deficit(), 1);
+}
+
+struct EmptyInsufficientWindowRepository;
+
+impl InsufficientWindowRecoveryRepository for EmptyInsufficientWindowRepository {
+    fn fail_insufficient_window<'a>(
+        &'a self,
+        _: NonZeroU16,
+        _: RetryPolicy,
+        _: Duration,
+        _: &'a InsufficientWindowEvent,
+        _: OutboxLimits,
+    ) -> InsufficientWindowRecoveryFuture<'a> {
+        Box::pin(async { Ok(InsufficientWindowRecoveryBatch { failed: vec![] }) })
+    }
+}
+
+#[test]
+fn application_can_use_insufficient_window_recovery_port() {
+    let repository: &dyn InsufficientWindowRecoveryRepository = &EmptyInsufficientWindowRepository;
+    let event = InsufficientWindowEvent {
+        event_type: EventType::new("job.failed").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.fail_insufficient_window(
+            NonZeroU16::new(1).unwrap(),
+            RetryPolicy::new(2).unwrap(),
+            Duration::from_secs(1),
+            &event,
+            OutboxLimits::new(1).unwrap(),
+        )),
+        Ok(InsufficientWindowRecoveryBatch { failed: vec![] })
+    );
 }
