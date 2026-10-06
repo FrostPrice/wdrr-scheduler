@@ -50,6 +50,8 @@ leased cancellation requests. The application supplies reason-specific
 outbox events and retry policy.
 Insufficient retry-window recovery now terminalizes an expired started lease
 with remaining budget when the caller's delay cannot fit before its deadline.
+An audited user queue hold adapter now blocks and releases one FIFO without
+changing its quota, order, or current leases.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

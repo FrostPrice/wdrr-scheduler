@@ -21,8 +21,10 @@ a durable request on leased jobs; a bounded reaper terminalizes requested
 leases after expiry. A live started attempt can now schedule a fenced retry.
 A runtime crate continuously polls the durable outbox through an application
 publisher and executes one already claimed job through the handler and fenced
-outcome transitions. Continuous claim polling and the management API remain
-unimplemented. Product
+outcome transitions. A sequential partition runner now polls bounded claim
+opportunities and executes them through one ready worker lane. An audited
+[queue hold adapter](0049-audited-user-queue-hold.md) can block and release one
+user FIFO. The management API remains unimplemented. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
@@ -428,7 +430,10 @@ non-schedulable, leaves active pending quota, advances its FIFO head, and emits
 an audit/outbox event. Later jobs may proceed. Releasing it creates a linked,
 idempotently admitted successor at the current tail; it never reuses the old
 FIFO position. A queue hold instead blocks the whole FIFO while preserving
-job order and quota until released. Quarantine has separate retention and
+job order and quota until released. The implemented
+[queue hold command](0049-audited-user-queue-hold.md) records actor, reason,
+and effective user in a transactional audit row. Existing leases are retained.
+Quarantine has separate retention and
 capacity limits.
 
 A leased job receives a cancellation or quarantine request. Before attempt

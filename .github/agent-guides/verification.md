@@ -107,6 +107,9 @@ tests when changing their shared terminal transaction.
 Run `cargo test -p wdrr-scheduler-postgres --test retry_postgres -- --ignored`
 against a fresh database for concurrent worker retry, exact permit release,
 preserved FIFO position, and pending counters.
+Run `cargo test -p wdrr-scheduler-postgres --test queue_hold_postgres -- --ignored`
+against a fresh database for idempotent hold and release, unchanged FIFO and
+quota, ring exclusion and reentry, and audited actor, target, and reason.
 Run each test in `cargo test -p wdrr-scheduler-runtime --test outbox_runner -- --ignored`
 against a separate fresh database for continuous retry after publication
 failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a
