@@ -18,8 +18,9 @@ bounded expiry of unleased and leased jobs, bounded retry recovery for expired
 started leases with remaining budget, and terminal recovery for exhausted
 attempts. Application cancellation now terminalizes unleased and unstarted
 leased jobs or records a durable request on started leases; a bounded reaper
-terminalizes requested leases after expiry. A live started attempt can now
-schedule a fenced retry.
+terminalizes requested leases after expiry. A live started worker can also
+acknowledge a request after a non-success result; confirmed success wins. A
+live started attempt can schedule a fenced retry.
 A runtime crate continuously polls the durable outbox through an application
 publisher and executes one already claimed job through the handler and fenced
 outcome transitions. A sequential partition runner now polls bounded claim
@@ -449,7 +450,10 @@ minimal metadata remains for audit and deduplication.
 For cancellation, the implemented
 [prompt unstarted transition](0050-prompt-unstarted-cancellation.md) terminalizes
 a claimed job if no attempt marker has committed. A started lease still receives
-a durable request and retains its reservation until safe recovery.
+a durable request and retains its reservation until the live worker
+[acknowledges it](0051-started-cancellation-acknowledgement.md) after a
+non-success result or the lease-safe reaper runs. A confirmed success remains
+a success and the earlier request remains audited.
 
 ## Integration, cache, and operations
 

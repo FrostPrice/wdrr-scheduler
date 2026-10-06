@@ -1,6 +1,8 @@
 # 0044 — Single-claim worker execution
 
-Status: Accepted Milestone 4 implementation slice. Superseded by: none.
+Status: Accepted Milestone 4 implementation slice; cancellation behavior
+amended by [0050](0050-prompt-unstarted-cancellation.md) and
+[0051](0051-started-cancellation-acknowledgement.md). Superseded by: none.
 
 ## Context
 
@@ -17,8 +19,8 @@ outcome without guessing the result of a timed-out external call.
   claim and an application `JobHandler` and `WorkerDecisions` implementation.
 - The worker calls fenced attempt start before invoking the handler. A stale
   or ambiguous start never invokes it. An ordinary prestart block promptly
-  declines the lease. A cancellation request preserves its lease so leased
-  cancellation recovery can terminalize it safely.
+  declines the lease. An unstarted cancellation now terminalizes the lease
+  immediately; an older persisted request remains recoverable.
 - The handler runs outside any PostgreSQL transaction under a Tokio request
   timeout. A timeout leaves the started lease and reservation unchanged for
   fenced recovery because the external result is uncertain.
@@ -29,16 +31,18 @@ outcome without guessing the result of a timed-out external call.
   fenced retry adapter when another attempt fits the policy. An exhausted
   attempt becomes terminal failure. Deadline, cancellation, stale-token, and
   repository-error outcomes retain their durable lease/recovery semantics.
+  A non-success result with a requested cancellation now calls the fenced
+  [acknowledgement adapter](0051-started-cancellation-acknowledgement.md).
+  Confirmed success remains success despite an earlier request.
 - Prompt decline now rejects a lease with `cancellation_requested`, including
-  a request racing with an earlier noncancellation start block. Otherwise it
+  an older request racing with an earlier noncancellation start block. Otherwise it
   could return a nonclaimable job to `pending` with no leased cancellation
   path. The job stays leased for the cancellation reaper.
 
 ## Consequences and remaining work
 
 One claimed job can be executed and resolved through durable adapters. A
-continuous claim/worker loop, application retry jitter and event catalog,
-prompt terminal acknowledgement of a completed started cancellation, and
+application retry jitter and event catalog, and
 provider-specific idempotency handling remain open. The handler may use the
 stable job ID as the provider idempotency key where supported. A timed-out
 call can still complete externally and later be repeated; consumers must

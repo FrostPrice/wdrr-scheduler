@@ -34,11 +34,12 @@ claim that the call was undone.
 
 ## Consequences and remaining work
 
-Requested leased cancellations now have a bounded terminal path after lease
+Requested leased cancellations have a bounded terminal path after lease
 expiry. A started attempt's external result remains uncertain, so consumers
-must interpret the application event accordingly. Prompt worker handling,
-optional lifecycle-version checks, application-issued expiry, and the worker
-loop remain open.
+must interpret the application event accordingly. A live worker can now
+[acknowledge a request](0051-started-cancellation-acknowledgement.md) after a
+non-success result. Optional lifecycle-version checks and application-issued
+expiry remain open.
 
 See [application cancellation request](0040-application-cancellation-request.md),
 [leased deadline expiry](0039-leased-deadline-expiry.md), and
