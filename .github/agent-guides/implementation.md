@@ -44,6 +44,10 @@ claims at most one candidate for a caller-supplied ready worker and unique
 token. A scan-budget result means continue promptly. The sequential partition
 runner now polls this step and executes a claim through one ready worker lane;
 it limits consecutive immediate scans and accepts a caller-owned token source.
+The recovery runner now polls bounded lifecycle adapters for expired handoffs,
+unleased and leased deadlines, exhausted and retryable started leases, and
+leased cancellation requests. The application supplies reason-specific
+outbox events and retry policy.
 Wake hints, bundled worker pools, insufficient-window recovery, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
