@@ -43,5 +43,7 @@ jobs:
         run: cargo +stable test -p wdrr-scheduler-runtime --test dispatch_postgres -- --ignored
       - name: Partition runner integration test
         run: cargo +stable test -p wdrr-scheduler-runtime --test partition_runner -- --ignored
+      - name: Recovery runner integration test
+        run: cargo +stable test -p wdrr-scheduler-runtime --test recovery_runner -- --ignored
       - name: Clippy
         run: cargo +stable clippy --workspace --all-targets -- -D warnings

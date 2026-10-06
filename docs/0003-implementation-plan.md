@@ -166,7 +166,8 @@ consumes a prepared head and reserves an unstarted lease. The bounded
 transactions for one opportunity. The sequential
 [partition runner](0046-sequential-partition-runner.md) polls and executes one
 worker lane; wake hints and a bundled multi-partition process remain open.
-Lease recovery adapters exist, but their continuous operation remains open.
+The [recovery runner](0047-continuous-recovery-runner.md) now polls the bounded
+lease and expiry adapters. Wake hints remain open.
 
 - Implement database-backed partition coordinator leases with owner ID,
   expiration, renewal, and monotonic fencing.
@@ -209,6 +210,8 @@ The [outbox dispatch adapter](0035-fenced-outbox-publication.md) provides
 durable one-event claim, publication, and acknowledgement.
 The [outbox runtime](0043-outbox-runner.md) continuously polls this adapter
 with a bounded dispatch timeout and a shutdown signal.
+The [recovery runtime](0047-continuous-recovery-runner.md) polls bounded
+lease and expiry transitions with reason-specific application events.
 The [started-lease retry reaper](0037-started-lease-retry-recovery.md) releases
 expired started reservations when another attempt fits the budget and deadline.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease

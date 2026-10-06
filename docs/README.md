@@ -54,6 +54,7 @@ unused number when created. Numbers are never reused or changed.
 | 0044 | [Single-claim worker execution](0044-claimed-job-execution.md) | Accepted implementation slice | Fenced handoff to the handler with timeout, retry, completion, and cancellation-safe decline |
 | 0045 | [Bounded partition dispatch step](0045-partition-dispatch-step.md) | Accepted implementation slice | One fenced coordinator, ring, and claim opportunity with explicit continuation |
 | 0046 | [Sequential partition runner](0046-sequential-partition-runner.md) | Accepted implementation slice | Stoppable single-worker lane for continuous fenced claim and execution |
+| 0047 | [Continuous bounded lifecycle recovery](0047-continuous-recovery-runner.md) | Accepted implementation slice | Stoppable loop over existing fenced recovery and expiry adapters |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -61,7 +62,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0047-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0048-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

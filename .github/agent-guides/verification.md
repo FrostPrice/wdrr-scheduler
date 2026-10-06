@@ -121,6 +121,9 @@ charge.
 Run `cargo test -p wdrr-scheduler-runtime --test partition_runner -- --ignored`
 against a fresh PostgreSQL database to verify resumed bounded visits, two
 sequential worker executions, exact reservations, and durable outbox results.
+Run `cargo test -p wdrr-scheduler-runtime --test recovery_runner -- --ignored`
+against a fresh PostgreSQL database to verify the continuous loop recovers an
+expired handoff and expires an unleased job, with exact counters and outbox.
 With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
 PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
 database or a temporary local database. Use a fresh dedicated database for

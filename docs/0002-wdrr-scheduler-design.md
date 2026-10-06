@@ -384,6 +384,9 @@ terminalizes unleased jobs and records a durable request for leased jobs;
 the [leased cancellation reaper](0041-leased-cancellation-recovery.md)
 terminalizes requested jobs after the worker lease expires, even when their
 business deadline has elapsed.
+The [continuous recovery runner](0047-continuous-recovery-runner.md) now polls
+these bounded reapers; each PostgreSQL transaction still owns its eligibility,
+lease fence, counters, and outbox transition.
 
 The [worker retry slice](0042-worker-retry.md) releases a live started lease
 after a retryable result while retaining the head and pending quota.
