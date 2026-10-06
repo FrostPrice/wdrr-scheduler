@@ -7,17 +7,19 @@ use std::time::{Duration, SystemTime};
 
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
-    AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
-    AttemptStartRepository, ClaimOutcome, ClaimRepository, ClaimedJob, CoordinatorId,
-    CoordinatorRepository, EffectiveUserId, EventType, ExecutionTiming, FailureCompletionOutcome,
+    ActorId, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
+    AttemptStartRepository, CancellationCommand, CancellationOutcome, CancellationRepository,
+    ClaimOutcome, ClaimRepository, ClaimedJob, CoordinatorId, CoordinatorRepository,
+    EffectiveUserId, ErrorCode, EventType, ExecutionTiming, FailureCompletionOutcome,
     FailureCompletionRepository, HandoffLimits, JobCost, JobId, JobPayload, LeaseToken,
     NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId, ProviderLimits,
-    RingPreparationOutcome, RingPreparationRepository, StartedAttempt, SuccessCompletionError,
+    RingPreparationOutcome, RingPreparationRepository, StartedAttempt, StartedCancellationError,
+    StartedCancellationOutcome, StartedCancellationRepository, SuccessCompletionError,
     SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
-    PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresClaimRepository,
-    PostgresCoordinatorRepository, PostgresFailureCompletionRepository,
+    PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresCancellationRepository,
+    PostgresClaimRepository, PostgresCoordinatorRepository, PostgresFailureCompletionRepository,
     PostgresRingPreparationRepository, PostgresSuccessCompletionRepository, migrate_postgres,
 };
 
@@ -124,6 +126,207 @@ fn event() -> SuccessEvent {
         payload_version: NonZeroU16::new(1).unwrap(),
         body: vec![1, 2],
     }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn started_cancellation_acknowledgement_is_fenced_atomic_and_idempotent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let claim = claim(&fixture, 1).await?;
+    let AttemptStartOutcome::Started(started) =
+        PostgresAttemptStartRepository::new(fixture.pool.clone())
+            .start(&claim)
+            .await?
+    else {
+        panic!("attempt must start")
+    };
+    let completion = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
+    let cancel_event = SuccessEvent {
+        event_type: EventType::new("job.cancelled")?,
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![9, 8],
+    };
+    let limits = OutboxLimits::new(2)?;
+    assert_eq!(
+        completion
+            .acknowledge(&started, &cancel_event, limits)
+            .await?,
+        StartedCancellationOutcome::NotRequested
+    );
+    let command = CancellationCommand {
+        job_id: claim.job.id.clone(),
+        actor: ActorId::new("application")?,
+        reason: ErrorCode::new("requested")?,
+    };
+    assert_eq!(
+        PostgresCancellationRepository::new(fixture.pool.clone())
+            .cancel(&command, &cancel_event, limits)
+            .await?,
+        CancellationOutcome::Requested
+    );
+    let mut forged_claim = claim.clone();
+    forged_claim.lease_token = LeaseToken::new("forged")?;
+    let forged = StartedAttempt::from_committed_start(forged_claim)?;
+    assert_eq!(
+        completion
+            .acknowledge(&forged, &cancel_event, limits)
+            .await?,
+        StartedCancellationOutcome::StaleLease
+    );
+    assert_eq!(
+        completion
+            .acknowledge(&started, &cancel_event, OutboxLimits::new(1)?)
+            .await,
+        Err(StartedCancellationError::BodyTooLarge)
+    );
+    let (a, b) = tokio::join!(
+        completion.acknowledge(&started, &cancel_event, limits),
+        completion.acknowledge(&started, &cancel_event, limits),
+    );
+    let outcomes = [a?, b?];
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(outcome, StartedCancellationOutcome::Cancelled { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(
+                outcome,
+                StartedCancellationOutcome::AlreadyCancelled { .. }
+            ))
+            .count(),
+        1
+    );
+    let state: (String, Option<String>, i64) = sqlx::query_as(
+        "SELECT state, lease_token, transition_version FROM scheduler_jobs WHERE job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("cancelled".into(), None, 2));
+    let queue: (i64, Option<i64>) = sqlx::query_as(
+        "SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'user'",
+    ).fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (1, Some(2)));
+    let counters: (i64, i32, i64) = sqlx::query_as(
+        "SELECT p.pending_count, p.in_flight, c.pending_count FROM scheduler_partitions p \
+         CROSS JOIN scheduler_capacity c",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counters, (1, 0, 1));
+    let audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE action = 'worker_cancellation_acknowledged'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(audit, 1);
+    let outbox: (String, Vec<u8>) =
+        sqlx::query_as("SELECT event_type, body FROM scheduler_outbox WHERE job_id = 'job-1'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(outbox, ("job.cancelled".into(), vec![9, 8]));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn confirmed_success_wins_over_a_started_cancellation_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let claim = claim(&fixture, 1).await?;
+    let AttemptStartOutcome::Started(started) =
+        PostgresAttemptStartRepository::new(fixture.pool.clone())
+            .start(&claim)
+            .await?
+    else {
+        panic!("attempt must start")
+    };
+    let command = CancellationCommand {
+        job_id: claim.job.id.clone(),
+        actor: ActorId::new("application")?,
+        reason: ErrorCode::new("requested")?,
+    };
+    assert_eq!(
+        PostgresCancellationRepository::new(fixture.pool.clone())
+            .cancel(&command, &event(), OutboxLimits::new(2)?)
+            .await?,
+        CancellationOutcome::Requested
+    );
+    let completion = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
+    assert!(matches!(
+        completion
+            .complete_success(&started, &event(), OutboxLimits::new(2)?)
+            .await?,
+        SuccessCompletionOutcome::Completed { .. }
+    ));
+    let state: (String, bool, Option<String>) = sqlx::query_as(
+        "SELECT state, cancellation_requested, lease_token FROM scheduler_jobs WHERE job_id = 'job-1'",
+    ).fetch_one(&fixture.pool).await?;
+    assert_eq!(state, ("succeeded".into(), false, None));
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox WHERE job_id = 'job-1'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(count, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn expired_started_cancellation_lease_stays_for_recovery()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let claim = claim(&fixture, 1).await?;
+    let AttemptStartOutcome::Started(started) =
+        PostgresAttemptStartRepository::new(fixture.pool.clone())
+            .start(&claim)
+            .await?
+    else {
+        panic!("attempt must start")
+    };
+    let command = CancellationCommand {
+        job_id: claim.job.id.clone(),
+        actor: ActorId::new("application")?,
+        reason: ErrorCode::new("requested")?,
+    };
+    assert_eq!(
+        PostgresCancellationRepository::new(fixture.pool.clone())
+            .cancel(&command, &event(), OutboxLimits::new(2)?)
+            .await?,
+        CancellationOutcome::Requested
+    );
+    sqlx::query("UPDATE scheduler_jobs SET lease_expires_at = clock_timestamp() - interval '1 second', handoff_expires_at = clock_timestamp() - interval '2 seconds' WHERE job_id = 'job-1'")
+        .execute(&fixture.pool).await?;
+    assert_eq!(
+        PostgresSuccessCompletionRepository::new(fixture.pool.clone())
+            .acknowledge(&started, &event(), OutboxLimits::new(2)?)
+            .await?,
+        StartedCancellationOutcome::StaleLease
+    );
+    let state: (String, bool, i32) = sqlx::query_as(
+        "SELECT j.state, j.cancellation_requested, p.in_flight FROM scheduler_jobs j \
+         CROSS JOIN scheduler_partitions p WHERE j.job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("leased".into(), true, 1));
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox WHERE job_id = 'job-1'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(count, 0);
+    Ok(())
 }
 
 #[tokio::test]
@@ -459,7 +662,7 @@ async fn completion_rolls_back_if_lease_expires_during_outbox_write()
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
-async fn completion_defers_cancellation_and_business_expiry()
+async fn failure_completion_defers_cancellation_and_business_expiry()
 -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
@@ -472,15 +675,15 @@ async fn completion_defers_cancellation_and_business_expiry()
     else {
         panic!("attempt must start")
     };
-    let completions = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
+    let completions = PostgresFailureCompletionRepository::new(fixture.pool.clone());
     sqlx::query("UPDATE scheduler_jobs SET cancellation_requested = true WHERE job_id = 'job-1'")
         .execute(&fixture.pool)
         .await?;
     assert_eq!(
         completions
-            .complete_success(&started, &event(), OutboxLimits::new(2)?)
+            .complete_failure(&started, &event(), OutboxLimits::new(2)?)
             .await?,
-        SuccessCompletionOutcome::CancellationRequested
+        FailureCompletionOutcome::CancellationRequested
     );
     sqlx::query(
         "UPDATE scheduler_jobs SET cancellation_requested = false, \
@@ -490,9 +693,9 @@ async fn completion_defers_cancellation_and_business_expiry()
     .await?;
     assert_eq!(
         completions
-            .complete_success(&started, &event(), OutboxLimits::new(2)?)
+            .complete_failure(&started, &event(), OutboxLimits::new(2)?)
             .await?,
-        SuccessCompletionOutcome::BusinessDeadlineElapsed
+        FailureCompletionOutcome::BusinessDeadlineElapsed
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scheduler_outbox")
