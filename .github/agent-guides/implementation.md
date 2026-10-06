@@ -54,6 +54,8 @@ An audited user queue hold adapter now blocks and releases one FIFO without
 changing its quota, order, or current leases.
 Application cancellation now terminalizes an unstarted lease before any
 provider call is authorized; started leases retain a durable request.
+The live started worker acknowledges a request after a non-success result;
+confirmed success records success, and timed-out calls remain for recovery.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

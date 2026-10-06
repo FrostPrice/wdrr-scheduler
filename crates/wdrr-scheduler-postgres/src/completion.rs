@@ -5,16 +5,18 @@ use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
     DeliveryId, FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
     FailureCompletionRepository, FailureEvent, OutboxEnvelope, OutboxLimits, StartedAttempt,
-    SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
-    SuccessCompletionRepository, SuccessEvent, TransitionVersion,
+    StartedCancellationError, StartedCancellationFuture, StartedCancellationOutcome,
+    StartedCancellationRepository, SuccessCompletionError, SuccessCompletionFuture,
+    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TransitionVersion,
 };
 
 use crate::outbox_delivery::delivery_id;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum TerminalState {
     Succeeded,
     Failed,
+    Cancelled,
 }
 
 impl TerminalState {
@@ -22,6 +24,7 @@ impl TerminalState {
         match self {
             Self::Succeeded => "succeeded",
             Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
         }
     }
 
@@ -29,6 +32,7 @@ impl TerminalState {
         match self {
             Self::Succeeded => "job_succeeded",
             Self::Failed => "job_failed",
+            Self::Cancelled => "worker_cancellation_acknowledged",
         }
     }
 }
@@ -184,16 +188,20 @@ impl PostgresTerminalCompletionRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(unavailable)?;
-        if job
+        let cancellation_requested = job
             .try_get::<bool, _>("cancellation_requested")
-            .map_err(inconsistent)?
-        {
+            .map_err(inconsistent)?;
+        if terminal == TerminalState::Cancelled && !cancellation_requested {
             return Ok(SuccessCompletionOutcome::CancellationRequested);
         }
-        if job
-            .try_get::<DateTime<Utc>, _>("expires_at")
-            .map_err(inconsistent)?
-            <= now
+        if terminal == TerminalState::Failed && cancellation_requested {
+            return Ok(SuccessCompletionOutcome::CancellationRequested);
+        }
+        if terminal != TerminalState::Cancelled
+            && job
+                .try_get::<DateTime<Utc>, _>("expires_at")
+                .map_err(inconsistent)?
+                <= now
         {
             return Ok(SuccessCompletionOutcome::BusinessDeadlineElapsed);
         }
@@ -247,10 +255,15 @@ impl PostgresTerminalCompletionRepository {
              handoff_expires_at = NULL, max_lease_expires_at = NULL, \
              start_budget_us = NULL, claim_rate_scope = NULL, \
              claim_rate_policy_version = NULL, attempt_started_at = NULL, \
-             transition_version = $4 WHERE job_id = $1 AND state = 'leased' \
+             transition_version = $4, cancellation_requested = CASE WHEN $5 = 'succeeded' \
+             THEN false ELSE cancellation_requested END \
+             WHERE job_id = $1 AND state = 'leased' \
              AND lease_token = $2 AND lease_owner = $3 \
-             AND attempt_started_at IS NOT NULL AND NOT cancellation_requested \
-             AND lease_expires_at > clock_timestamp() AND expires_at > clock_timestamp()",
+             AND attempt_started_at IS NOT NULL \
+             AND (($5 = 'cancelled' AND cancellation_requested) OR $5 = 'succeeded' \
+             OR ($5 = 'failed' AND NOT cancellation_requested)) \
+             AND lease_expires_at > clock_timestamp() \
+             AND ($5 = 'cancelled' OR expires_at > clock_timestamp())",
         )
         .bind(claim.job.id.as_str())
         .bind(claim.lease_token.as_str())
@@ -335,10 +348,11 @@ impl PostgresTerminalCompletionRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(unavailable)?;
-        if job
-            .try_get::<DateTime<Utc>, _>("expires_at")
-            .map_err(inconsistent)?
-            <= after
+        if terminal != TerminalState::Cancelled
+            && job
+                .try_get::<DateTime<Utc>, _>("expires_at")
+                .map_err(inconsistent)?
+                <= after
         {
             return Ok(SuccessCompletionOutcome::BusinessDeadlineElapsed);
         }
@@ -354,6 +368,56 @@ impl PostgresTerminalCompletionRepository {
             delivery_id,
             transition_version: version,
         })
+    }
+}
+
+impl StartedCancellationRepository for PostgresTerminalCompletionRepository {
+    fn acknowledge<'a>(
+        &'a self,
+        attempt: &'a StartedAttempt,
+        event: &'a wdrr_scheduler_core::CancellationEvent,
+        limits: OutboxLimits,
+    ) -> StartedCancellationFuture<'a> {
+        Box::pin(async move {
+            self.complete_inner(attempt, event, limits, TerminalState::Cancelled)
+                .await
+                .map(started_cancellation_outcome)
+                .map_err(started_cancellation_error)
+        })
+    }
+}
+
+fn started_cancellation_outcome(value: SuccessCompletionOutcome) -> StartedCancellationOutcome {
+    match value {
+        SuccessCompletionOutcome::Completed {
+            delivery_id,
+            transition_version,
+        } => StartedCancellationOutcome::Cancelled {
+            delivery_id,
+            transition_version,
+        },
+        SuccessCompletionOutcome::AlreadyCompleted {
+            delivery_id,
+            transition_version,
+        } => StartedCancellationOutcome::AlreadyCancelled {
+            delivery_id,
+            transition_version,
+        },
+        SuccessCompletionOutcome::CancellationRequested => StartedCancellationOutcome::NotRequested,
+        SuccessCompletionOutcome::NotStarted => StartedCancellationOutcome::NotStarted,
+        SuccessCompletionOutcome::StaleLease
+        | SuccessCompletionOutcome::BusinessDeadlineElapsed => {
+            StartedCancellationOutcome::StaleLease
+        }
+    }
+}
+
+fn started_cancellation_error(value: SuccessCompletionError) -> StartedCancellationError {
+    match value {
+        SuccessCompletionError::BodyTooLarge => StartedCancellationError::BodyTooLarge,
+        SuccessCompletionError::VersionExhausted => StartedCancellationError::VersionExhausted,
+        SuccessCompletionError::InconsistentState => StartedCancellationError::InconsistentState,
+        SuccessCompletionError::Unavailable => StartedCancellationError::Unavailable,
     }
 }
 

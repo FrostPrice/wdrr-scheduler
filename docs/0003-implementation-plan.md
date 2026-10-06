@@ -204,8 +204,10 @@ is bounded by the claim-time maximum. [Successful completion](0033-success-compl
 advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal-failure-completion.md)
 uses the same fenced transition. A sequential
 [claim/worker loop](0046-sequential-partition-runner.md) is implemented;
-application retry delay policy and prompt terminal acknowledgement after a
-started cancellation remain open. The
+application retry delay policy remains open. The
+[started cancellation acknowledgement](0051-started-cancellation-acknowledgement.md)
+terminalizes a requested job after a non-success handler result under its
+current lease; confirmed success wins. The
 [prompt unstarted cancellation](0050-prompt-unstarted-cancellation.md)
 terminalizes a leased job before its attempt marker commits. The
 [unleased expiry reaper](0036-unleased-expiry.md) terminalizes due pending and
@@ -237,7 +239,7 @@ The [application cancellation adapter](0040-application-cancellation-request.md)
 terminalizes unleased and unstarted leased jobs and marks started leases for
 safe later recovery.
 The [leased cancellation reaper](0041-leased-cancellation-recovery.md) makes
-those requests terminal after the worker lease expires.
+remaining requests terminal after the worker lease expires.
 
 - Implement attempt-start fencing, atomic provider/scoped-user rate
   authorization, prompt prestart decline with bounded WDRR cost refund,

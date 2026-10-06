@@ -17,7 +17,7 @@ use wdrr_scheduler_core::{
     EventType, ExecutionTiming, HandlerFuture, HandlerOutcome, HandoffLimits, JobCost, JobHandler,
     JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId,
     ProviderLimits, RetryPolicy, RingPreparationOutcome, RingPreparationRepository, StartedAttempt,
-    SuccessCompletionOutcome, TenantId, WorkerId,
+    StartedCancellationOutcome, SuccessCompletionOutcome, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresCancellationRepository,
@@ -116,6 +116,7 @@ struct ProbeHandler {
     pool: PgPool,
     outcome: HandlerOutcome,
     pending: bool,
+    cancel_during_call: bool,
     calls: AtomicUsize,
 }
 
@@ -127,6 +128,25 @@ impl JobHandler for ProbeHandler {
                 "SELECT previous_attempts, attempt_started_at IS NOT NULL FROM scheduler_jobs WHERE job_id = 'job-1'",
             ).fetch_one(&self.pool).await.unwrap();
             assert_eq!((attempts, marked), (1, true));
+            if self.cancel_during_call {
+                let command = CancellationCommand {
+                    job_id: JobId::new("job-1").unwrap(),
+                    actor: wdrr_scheduler_core::ActorId::new("application").unwrap(),
+                    reason: ErrorCode::new("requested").unwrap(),
+                };
+                let event = CompletionEvent {
+                    event_type: EventType::new("job.cancelled").unwrap(),
+                    payload_version: NonZeroU16::new(1).unwrap(),
+                    body: vec![3],
+                };
+                assert_eq!(
+                    PostgresCancellationRepository::new(self.pool.clone())
+                        .cancel(&command, &event, OutboxLimits::new(1024).unwrap())
+                        .await
+                        .unwrap(),
+                    CancellationOutcome::Requested
+                );
+            }
             if self.pending {
                 std::future::pending::<()>().await;
             }
@@ -154,6 +174,17 @@ impl WorkerDecisions for Decisions {
             event_type: EventType::new("job.failed").unwrap(),
             payload_version: NonZeroU16::new(1).unwrap(),
             body: vec![2],
+        })
+    }
+    fn cancellation_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        Ok(CompletionEvent {
+            event_type: EventType::new("job.cancelled").unwrap(),
+            payload_version: NonZeroU16::new(1).unwrap(),
+            body: vec![3],
         })
     }
     fn retry_delay(&self, _: &StartedAttempt, _: &ErrorCode) -> Result<Duration, ErrorCode> {
@@ -187,6 +218,7 @@ async fn run_with_policy(
         success: &success,
         failure: &failure,
         retry: &retry,
+        cancellation: &failure,
         handler,
         decisions: &decisions,
         timing: timing(),
@@ -201,8 +233,88 @@ fn handler(fixture: &PostgresFixture, outcome: HandlerOutcome, pending: bool) ->
         pool: fixture.pool.clone(),
         outcome,
         pending,
+        cancel_during_call: false,
         calls: AtomicUsize::new(0),
     }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn retryable_result_acknowledges_started_cancellation_without_waiting_for_lease_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    let mut handler = handler(
+        &fixture,
+        HandlerOutcome::Retryable {
+            code: ErrorCode::new("temporary")?,
+        },
+        false,
+    );
+    handler.cancel_during_call = true;
+    assert!(matches!(
+        run(&fixture, &claim, &handler).await?,
+        ClaimExecutionOutcome::Cancelled(StartedCancellationOutcome::Cancelled { .. })
+    ));
+    let state: (String, Option<String>, i32) = sqlx::query_as(
+        "SELECT j.state, j.lease_token, p.in_flight FROM scheduler_jobs j \
+         CROSS JOIN scheduler_partitions p WHERE j.job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("cancelled".into(), None, 0));
+    let events: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox WHERE job_id = 'job-1'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(events, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn confirmed_success_after_cancel_request_records_success()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    let mut handler = handler(&fixture, HandlerOutcome::Succeeded, false);
+    handler.cancel_during_call = true;
+    assert!(matches!(
+        run(&fixture, &claim, &handler).await?,
+        ClaimExecutionOutcome::Succeeded(SuccessCompletionOutcome::Completed { .. })
+    ));
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM scheduler_jobs WHERE job_id = 'job-1'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(state, "succeeded");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn terminal_failure_acknowledges_started_cancellation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    let mut handler = handler(
+        &fixture,
+        HandlerOutcome::TerminalFailure {
+            code: ErrorCode::new("failed")?,
+        },
+        false,
+    );
+    handler.cancel_during_call = true;
+    assert!(matches!(
+        run(&fixture, &claim, &handler).await?,
+        ClaimExecutionOutcome::Cancelled(StartedCancellationOutcome::Cancelled { .. })
+    ));
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM scheduler_jobs WHERE job_id = 'job-1'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(state, "cancelled");
+    Ok(())
 }
 
 #[tokio::test]

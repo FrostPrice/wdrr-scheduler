@@ -77,6 +77,13 @@ impl WorkerDecisions for Decisions {
     ) -> Result<CompletionEvent, ErrorCode> {
         unreachable!()
     }
+    fn cancellation_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
     fn retry_delay(&self, _: &StartedAttempt, _: &ErrorCode) -> Result<Duration, ErrorCode> {
         unreachable!()
     }
@@ -172,6 +179,7 @@ async fn runner_resumes_bounded_visits_and_finishes_two_jobs_sequentially()
             success: &success,
             failure: &failure,
             retry: &retry,
+            cancellation: &failure,
             handler: &handler,
             decisions: &decisions,
             timing,

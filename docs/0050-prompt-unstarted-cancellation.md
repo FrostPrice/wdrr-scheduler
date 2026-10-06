@@ -30,8 +30,9 @@ An application can promptly cancel a claimed job before any provider call is
 authorized. A worker holding the former claim observes a stale lease and does
 not execute the handler. Started attempts retain the uncertainty and recovery
 rules in [0040](0040-application-cancellation-request.md) and
-[0041](0041-leased-cancellation-recovery.md). Prompt handling of started
-cancellation remains separate work.
+[0041](0041-leased-cancellation-recovery.md). A live worker can now
+[acknowledge started cancellation](0051-started-cancellation-acknowledgement.md)
+after a non-success handler result.
 
 Related: [active design](0002-wdrr-scheduler-design.md) and
 [milestone plan](0003-implementation-plan.md).

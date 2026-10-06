@@ -1,7 +1,8 @@
 # 0040 — Application cancellation request
 
-Status: Accepted Milestone 4 implementation slice; unstarted lease behavior
-amended by [0050](0050-prompt-unstarted-cancellation.md). Superseded by: none.
+Status: Accepted Milestone 4 implementation slice; lease behavior amended by
+[0050](0050-prompt-unstarted-cancellation.md) and
+[0051](0051-started-cancellation-acknowledgement.md). Superseded by: none.
 
 ## Context
 
@@ -28,7 +29,9 @@ alone.
   writes one audit row. A repeat returns `AlreadyRequested`. The lease, FIFO,
   and reservations remain until a worker or recovery transition safely
   resolves them; the command does not claim the provider call was stopped.
-  Existing attempt-start and completion guards reject a requested job. An
+  Attempt-start, failure-completion, and retry guards reject a requested job;
+  confirmed success can now win as described in
+  [0051](0051-started-cancellation-acknowledgement.md). An
   unstarted lease now follows the immediate terminal path in
   [0050](0050-prompt-unstarted-cancellation.md).
 - Audit records retain the generic actor and reason code. Event bodies remain
@@ -40,8 +43,9 @@ Unleased cancellation is terminal and idempotent. As amended by
 [0050](0050-prompt-unstarted-cancellation.md), an unstarted lease can also be
 terminalized immediately. A started leased cancellation is a
 durable request whose terminal transition and outbox event are handled by
-[0041](0041-leased-cancellation-recovery.md) after lease expiry. Worker
-behavior, optional lifecycle-version checks, application-issued expiry, and
+[0051](0051-started-cancellation-acknowledgement.md) after a non-success
+worker result or [0041](0041-leased-cancellation-recovery.md) after lease
+expiry. Optional lifecycle-version checks, application-issued expiry, and
 retry policy remain open.
 
 See [active design](0002-wdrr-scheduler-design.md),
