@@ -31,8 +31,8 @@ application delivery intent.
 
 This closes the exhausted-budget case after a started lease expires. Leased
 business expiry is handled by [0039](0039-leased-deadline-expiry.md).
-Cancellation, an insufficient retry window, application
-retry, and the worker loop remain separate Milestone 4 work. The event body
+Cancellation and insufficient-window recovery are now separate implemented
+paths. Application retry policy remains caller-owned. The event body
 is application encoded; the scheduler does not infer an external outcome.
 
 See [started-lease retry recovery](0037-started-lease-retry-recovery.md),

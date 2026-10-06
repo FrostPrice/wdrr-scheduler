@@ -24,7 +24,8 @@ the job must retain its FIFO position if another attempt is allowed.
   The old worker cannot complete through its former token. Jobs with exhausted
   attempts, elapsed deadlines, cancellation, or insufficient time for the
   supplied delay remain for separate terminal lifecycle recovery. Exhausted
-  attempts are handled by [0038](0038-exhausted-started-lease-recovery.md).
+  attempts are handled by [0038](0038-exhausted-started-lease-recovery.md),
+  and insufficient retry windows by [0048](0048-insufficient-retry-window-recovery.md).
 
 ## Consequences and remaining work
 

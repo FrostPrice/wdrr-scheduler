@@ -14,7 +14,8 @@ them regularly after worker failures or missed automation.
 `wdrr-scheduler-runtime::RecoveryRunner` executes at most one caller-bounded
 batch for each category per cycle. It checks requested leased cancellation,
 leased business deadline, expired unstarted handoff, unleased business
-deadline, exhausted started lease, then remaining-budget started lease. Each
+deadline, exhausted started lease, insufficient retry window, then
+remaining-budget started lease. Each
 PostgreSQL adapter independently rechecks eligibility and lease authority, so
 multiple replicas may run recovery concurrently.
 
@@ -37,6 +38,7 @@ defaults, or change the transaction boundaries documented in
 [0036](0036-unleased-expiry.md),
 [0037](0037-started-lease-retry-recovery.md),
 [0038](0038-exhausted-started-lease-recovery.md),
+[0048](0048-insufficient-retry-window-recovery.md),
 [0039](0039-leased-deadline-expiry.md), and
 [0041](0041-leased-cancellation-recovery.md). A timeout may leave a partial
 cycle, but each completed transition remains atomic with its counters and

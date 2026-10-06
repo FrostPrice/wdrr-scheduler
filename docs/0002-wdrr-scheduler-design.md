@@ -377,6 +377,9 @@ releases an expired attempt's permit and retains the FIFO head when a caller's
 positive retry delay fits before the deadline and the attempt budget permits
 another start. The [exhausted-lease recovery slice](0038-exhausted-started-lease-recovery.md)
 terminalizes an expired started lease when its attempt budget is spent. The
+[insufficient-window recovery slice](0048-insufficient-retry-window-recovery.md)
+terminalizes an expired started lease with remaining budget when the chosen
+retry delay cannot fit before its business deadline. The
 [leased-deadline expiry slice](0039-leased-deadline-expiry.md) terminalizes a
 job only after both its business deadline and worker lease have elapsed.
 The [application cancellation slice](0040-application-cancellation-request.md)
