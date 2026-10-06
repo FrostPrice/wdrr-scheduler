@@ -13,8 +13,9 @@ provisioning adapters, fenced ring preparation, claim and attempt start,
 durable lifecycle transitions, a continuous outbox publisher runtime, a
 sequential partition claim and worker runner, and a continuous bounded
 recovery runner, including insufficient retry-window failure, plus an audited
-user queue hold and release adapter. The management
-API described in `docs/` is still planned.
+user queue hold and release adapter. Cancellation terminalizes an unstarted
+lease immediately while started leases retain the request-and-recovery path.
+The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

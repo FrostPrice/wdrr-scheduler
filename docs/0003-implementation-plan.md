@@ -206,6 +206,8 @@ uses the same fenced transition. A sequential
 [claim/worker loop](0046-sequential-partition-runner.md) is implemented;
 application retry delay policy and prompt terminal acknowledgement after a
 started cancellation remain open. The
+[prompt unstarted cancellation](0050-prompt-unstarted-cancellation.md)
+terminalizes a leased job before its attempt marker commits. The
 [unleased expiry reaper](0036-unleased-expiry.md) terminalizes due pending and
 retry-wait jobs without crossing an active worker lease.
 The [outbox dispatch adapter](0035-fenced-outbox-publication.md) provides
@@ -232,7 +234,8 @@ in one transaction.
 The [leased-deadline reaper](0039-leased-deadline-expiry.md) expires jobs after
 both their business deadline and worker lease, including unstarted claims.
 The [application cancellation adapter](0040-application-cancellation-request.md)
-terminalizes unleased jobs and marks leased jobs for safe later recovery.
+terminalizes unleased and unstarted leased jobs and marks started leases for
+safe later recovery.
 The [leased cancellation reaper](0041-leased-cancellation-recovery.md) makes
 those requests terminal after the worker lease expires.
 

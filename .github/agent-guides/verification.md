@@ -97,8 +97,8 @@ on outbox failure. Rerun exhausted-lease recovery tests when changing their
 shared terminal transaction.
 Run each test in `cargo test -p wdrr-scheduler-postgres --test cancellation_postgres -- --ignored`
 against a separate fresh database for non-head and head FIFO behavior,
-concurrent idempotency, leased request persistence, exact counters, audit,
-and rollback on outbox failure.
+concurrent idempotency, prompt unstarted lease cancellation, started lease
+request persistence, exact counters, audit, and outbox rollback.
 Run each test in `cargo test -p wdrr-scheduler-postgres --test leased_cancellation_recovery_postgres -- --ignored`
 against a separate fresh database for the command-to-reaper path, active
 lease exclusion, started and unstarted permit release, competing reapers,

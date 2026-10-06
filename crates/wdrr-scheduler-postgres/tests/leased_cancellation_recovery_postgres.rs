@@ -93,12 +93,13 @@ async fn requested_leases_terminalize_once_after_expiry_and_release_both_reserva
             .await?,
         CancellationOutcome::Requested
     );
-    assert_eq!(
-        command_repo
-            .cancel(&command("job-unstarted"), &event, limits)
-            .await?,
-        CancellationOutcome::Requested
-    );
+    // A request persisted by an older version remains recoverable. New
+    // commands terminalize an unstarted lease immediately.
+    sqlx::query(
+        "UPDATE scheduler_jobs SET cancellation_requested = true WHERE job_id = 'job-unstarted'",
+    )
+    .execute(&fixture.pool)
+    .await?;
     let (a, b) = tokio::join!(
         reaper.recover_requested(NonZeroU16::new(2).unwrap(), &event, limits),
         reaper.recover_requested(NonZeroU16::new(2).unwrap(), &event, limits),

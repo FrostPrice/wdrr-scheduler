@@ -10,13 +10,14 @@ use std::{
 use postgres::PostgresFixture;
 use sqlx::PgPool;
 use wdrr_scheduler_core::{
-    AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, CancellationCommand,
-    CancellationOutcome, CancellationRepository, ClaimOutcome, ClaimRepository, ClaimedJob,
-    CompletionEvent, CoordinatorId, CoordinatorRepository, DeclineOutcome, DeclineRepository,
-    EffectiveUserId, ErrorCode, EventType, ExecutionTiming, HandlerFuture, HandlerOutcome,
-    HandoffLimits, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob,
-    OutboxLimits, PartitionKey, ProviderId, ProviderLimits, RetryPolicy, RingPreparationOutcome,
-    RingPreparationRepository, StartedAttempt, SuccessCompletionOutcome, TenantId, WorkerId,
+    AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
+    AttemptStartRepository, CancellationCommand, CancellationOutcome, CancellationRepository,
+    ClaimOutcome, ClaimRepository, ClaimedJob, CompletionEvent, CoordinatorId,
+    CoordinatorRepository, DeclineOutcome, DeclineRepository, EffectiveUserId, ErrorCode,
+    EventType, ExecutionTiming, HandlerFuture, HandlerOutcome, HandoffLimits, JobCost, JobHandler,
+    JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId,
+    ProviderLimits, RetryPolicy, RingPreparationOutcome, RingPreparationRepository, StartedAttempt,
+    SuccessCompletionOutcome, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresCancellationRepository,
@@ -297,31 +298,69 @@ async fn cancellation_before_start_never_calls_handler_or_declines()
         payload_version: NonZeroU16::new(1).unwrap(),
         body: vec![3],
     };
-    assert_eq!(
+    assert!(matches!(
         PostgresCancellationRepository::new(fixture.pool.clone())
             .cancel(&command, &event, OutboxLimits::new(1024)?)
             .await?,
-        CancellationOutcome::Requested
-    );
+        CancellationOutcome::Cancelled { .. }
+    ));
     let handler = handler(&fixture, HandlerOutcome::Succeeded, false);
     assert_eq!(
         run(&fixture, &claim, &handler).await?,
-        ClaimExecutionOutcome::CancellationPending
+        ClaimExecutionOutcome::StaleLease
     );
     assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
     assert_eq!(
         PostgresDeclineRepository::new(fixture.pool.clone())
             .decline(&claim)
             .await?,
-        DeclineOutcome::CancellationRequested
+        DeclineOutcome::StaleLease
     );
     let (state, requested, token): (String, bool, Option<String>) = sqlx::query_as(
         "SELECT state, cancellation_requested, lease_token FROM scheduler_jobs WHERE job_id = 'job-1'",
     ).fetch_one(&fixture.pool).await?;
     assert_eq!(
         (state.as_str(), requested, token.as_deref()),
-        ("leased", true, Some("lease-1"))
+        ("cancelled", false, None)
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancellation_after_start_keeps_the_live_lease_for_safe_recovery()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    assert!(matches!(
+        PostgresAttemptStartRepository::new(fixture.pool.clone())
+            .start(&claim)
+            .await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    let command = CancellationCommand {
+        job_id: claim.job.id.clone(),
+        actor: wdrr_scheduler_core::ActorId::new("application")?,
+        reason: ErrorCode::new("cancelled")?,
+    };
+    let event = CompletionEvent {
+        event_type: EventType::new("job.cancelled")?,
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![3],
+    };
+    assert_eq!(
+        PostgresCancellationRepository::new(fixture.pool.clone())
+            .cancel(&command, &event, OutboxLimits::new(1024)?)
+            .await?,
+        CancellationOutcome::Requested
+    );
+    let state: (String, bool, Option<String>, i32) = sqlx::query_as(
+        "SELECT j.state, j.cancellation_requested, j.lease_token, p.in_flight \
+         FROM scheduler_jobs j CROSS JOIN scheduler_partitions p WHERE j.job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("leased".into(), true, Some("lease-1".into()), 1));
     Ok(())
 }
 

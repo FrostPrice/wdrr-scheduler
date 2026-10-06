@@ -22,6 +22,7 @@ pub enum CancellationOutcome {
         delivery_id: DeliveryId,
         transition_version: TransitionVersion,
     },
+    /// A started lease retains its reservation until lease-safe recovery.
     Requested,
     AlreadyRequested,
     AlreadyTerminal,
@@ -52,8 +53,9 @@ impl Error for CancellationError {}
 pub type CancellationFuture<'a> =
     Pin<Box<dyn Future<Output = Result<CancellationOutcome, CancellationError>> + Send + 'a>>;
 
-/// Cancels an unleased job immediately or records a durable request for a
-/// leased job. The caller owns the application event and audit identity.
+/// Cancels an unleased or leased-but-unstarted job immediately. A started
+/// lease receives a durable request for lease-safe recovery. The caller owns
+/// the application event and audit identity.
 pub trait CancellationRepository: Send + Sync {
     fn cancel<'a>(
         &'a self,
