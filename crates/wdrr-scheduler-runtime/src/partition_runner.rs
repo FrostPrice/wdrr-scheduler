@@ -1,0 +1,135 @@
+//! Sequential, stoppable partition claim and worker loop.
+
+use std::{num::NonZeroU16, time::Duration};
+
+use tokio::{sync::watch, time};
+use wdrr_scheduler_core::{LeaseToken, WorkerId};
+
+use crate::{ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch};
+
+/// The caller must return a fresh globally unique token on every call, even
+/// after a timed-out dispatch whose claim transaction may have committed.
+pub trait LeaseTokenSource: Send + Sync {
+    fn next_token(&self) -> LeaseToken;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartitionRunError {
+    InvalidTiming,
+    Dispatch(DispatchError),
+    Worker(ClaimExecutionError),
+}
+
+impl std::fmt::Display for PartitionRunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for PartitionRunError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartitionRunSettings {
+    dispatch_timeout: Duration,
+    idle_delay: Duration,
+    retry_delay: Duration,
+    max_continuations: NonZeroU16,
+}
+
+impl PartitionRunSettings {
+    pub fn new(
+        dispatch_timeout: Duration,
+        idle_delay: Duration,
+        retry_delay: Duration,
+        max_continuations: NonZeroU16,
+    ) -> Result<Self, PartitionRunError> {
+        if dispatch_timeout.is_zero() || idle_delay.is_zero() || retry_delay.is_zero() {
+            return Err(PartitionRunError::InvalidTiming);
+        }
+        Ok(Self {
+            dispatch_timeout,
+            idle_delay,
+            retry_delay,
+            max_continuations,
+        })
+    }
+}
+
+/// One worker lane. The next claim waits for the previous worker to return.
+/// Shutdown waits for an executing worker; its external call is bounded by
+/// `ClaimWorker`'s request timeout, while database calls need operational
+/// connection/query timeouts from their adapter or pool configuration.
+pub struct PartitionRunner<'a> {
+    pub dispatch: PartitionDispatch<'a>,
+    pub worker: ClaimWorker<'a>,
+    pub worker_id: &'a WorkerId,
+    pub tokens: &'a dyn LeaseTokenSource,
+    pub settings: PartitionRunSettings,
+}
+
+impl PartitionRunner<'_> {
+    pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionRunError> {
+        if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
+            return Err(PartitionRunError::InvalidTiming);
+        }
+        let mut continuations = 0_u16;
+        loop {
+            if *stop.borrow() || stop.has_changed().is_err() {
+                return Ok(());
+            }
+            let token = self.tokens.next_token();
+            let result = time::timeout(
+                self.settings.dispatch_timeout,
+                self.dispatch.dispatch_once(self.worker_id, &token),
+            )
+            .await;
+            let delay = match result {
+                Ok(Ok(DispatchOutcome::Claimed(claim))) => {
+                    continuations = 0;
+                    self.worker
+                        .execute(&claim)
+                        .await
+                        .map_err(PartitionRunError::Worker)?;
+                    continue;
+                }
+                Ok(Ok(DispatchOutcome::Continue)) => {
+                    continuations += 1;
+                    if continuations < self.settings.max_continuations.get() {
+                        tokio::task::yield_now().await;
+                        continue;
+                    }
+                    continuations = 0;
+                    self.settings.idle_delay
+                }
+                Ok(Ok(DispatchOutcome::NoActiveQueue | DispatchOutcome::RateUnavailable)) => {
+                    continuations = 0;
+                    self.settings.idle_delay
+                }
+                Ok(Ok(
+                    DispatchOutcome::CoordinatorUnavailable
+                    | DispatchOutcome::StaleCoordinator
+                    | DispatchOutcome::PartitionUnavailable
+                    | DispatchOutcome::CapacityUnavailable,
+                ))
+                | Ok(Err(DispatchError::Coordinator(
+                    wdrr_scheduler_core::CoordinatorError::Unavailable,
+                )))
+                | Ok(Err(DispatchError::Preparation(
+                    wdrr_scheduler_core::RingPreparationError::Unavailable,
+                )))
+                | Ok(Err(DispatchError::Claim(wdrr_scheduler_core::ClaimError::Unavailable)))
+                | Err(_) => {
+                    continuations = 0;
+                    self.settings.retry_delay
+                }
+                Ok(Err(error)) => return Err(PartitionRunError::Dispatch(error)),
+            };
+            tokio::select! {
+                _ = time::sleep(delay) => {},
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() { return Ok(()); }
+                }
+            }
+        }
+    }
+}
