@@ -29,6 +29,7 @@ struct Candidate {
 #[derive(Clone, Copy)]
 enum TerminalReason {
     Exhausted(RetryPolicy),
+    InsufficientWindow { policy: RetryPolicy, delay_us: i64 },
     Deadline,
     Cancellation,
 }
@@ -36,7 +37,7 @@ enum TerminalReason {
 impl TerminalReason {
     fn state(self) -> &'static str {
         match self {
-            Self::Exhausted(_) => "failed",
+            Self::Exhausted(_) | Self::InsufficientWindow { .. } => "failed",
             Self::Deadline => "expired",
             Self::Cancellation => "cancelled",
         }
@@ -45,6 +46,7 @@ impl TerminalReason {
     fn audit_action(self) -> &'static str {
         match self {
             Self::Exhausted(_) => "exhausted_lease_failed",
+            Self::InsufficientWindow { .. } => "insufficient_retry_window_failed",
             Self::Deadline => "leased_job_expired",
             Self::Cancellation => "leased_job_cancelled",
         }
@@ -77,6 +79,24 @@ impl PostgresExhaustedLeaseRecoveryRepository {
                     .map_err(|_| ExhaustedLeaseRecoveryError::InconsistentState)?,
             )
             .bind(i64::from(limit.get()))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?,
+            TerminalReason::InsufficientWindow { policy, delay_us } => sqlx::query(
+                "SELECT namespace, tenant, provider, effective_user, job_id, lease_token \
+                 FROM scheduler_jobs WHERE state = 'leased' AND attempt_started_at IS NOT NULL \
+                 AND lease_expires_at <= clock_timestamp() AND expires_at > clock_timestamp() \
+                 AND NOT cancellation_requested AND previous_attempts > 0 \
+                 AND previous_attempts < $1 \
+                 AND expires_at <= clock_timestamp() + ($3::bigint * interval '1 microsecond') \
+                 ORDER BY lease_expires_at, job_id LIMIT $2",
+            )
+            .bind(
+                i32::try_from(policy.max_attempts())
+                    .map_err(|_| ExhaustedLeaseRecoveryError::InconsistentState)?,
+            )
+            .bind(i64::from(limit.get()))
+            .bind(delay_us)
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?,
@@ -126,6 +146,23 @@ impl PostgresExhaustedLeaseRecoveryRepository {
     ) -> Result<Vec<FailedExhaustedLease>, ExhaustedLeaseRecoveryError> {
         self.recover_inner(limit, TerminalReason::Deadline, event, limits)
             .await
+    }
+
+    pub(crate) async fn fail_insufficient_window_inner(
+        &self,
+        limit: NonZeroU16,
+        policy: RetryPolicy,
+        delay_us: i64,
+        event: &ExhaustedLeaseEvent,
+        limits: OutboxLimits,
+    ) -> Result<Vec<FailedExhaustedLease>, ExhaustedLeaseRecoveryError> {
+        self.recover_inner(
+            limit,
+            TerminalReason::InsufficientWindow { policy, delay_us },
+            event,
+            limits,
+        )
+        .await
     }
 
     pub(crate) async fn recover_cancellation_inner(
@@ -217,6 +254,15 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         {
             return Ok(None);
         }
+        if let TerminalReason::InsufficientWindow { policy, .. } = reason
+            && (attempts <= 0
+                || attempts
+                    >= i32::try_from(policy.max_attempts())
+                        .map_err(|_| ExhaustedLeaseRecoveryError::InconsistentState)?
+                || unstarted)
+        {
+            return Ok(None);
+        }
         let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
         let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
         let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
@@ -253,6 +299,9 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             .is_none_or(|value| value > now)
             || match reason {
                 TerminalReason::Exhausted(_) => expiry <= now,
+                TerminalReason::InsufficientWindow { delay_us, .. } => {
+                    expiry <= now || expiry - now > chrono::Duration::microseconds(delay_us)
+                }
                 TerminalReason::Deadline => expiry > now,
                 TerminalReason::Cancellation => false,
             }
@@ -309,6 +358,18 @@ impl PostgresExhaustedLeaseRecoveryRepository {
              AND lease_expires_at <= clock_timestamp() AND expires_at > clock_timestamp() \
              AND NOT cancellation_requested"
             }
+            TerminalReason::InsufficientWindow { .. } => {
+                "UPDATE scheduler_jobs SET state = $3, transition_version = $4, \
+             lease_owner = NULL, lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
+             handoff_expires_at = NULL, max_lease_expires_at = NULL, start_budget_us = NULL, \
+             claim_rate_scope = NULL, claim_rate_policy_version = NULL, attempt_started_at = NULL \
+             WHERE job_id = $1 AND lease_token = $2 AND state = 'leased' \
+             AND attempt_started_at IS NOT NULL AND previous_attempts > 0 \
+             AND previous_attempts < $5 AND lease_expires_at <= clock_timestamp() \
+             AND expires_at > clock_timestamp() \
+             AND expires_at <= clock_timestamp() + ($6::bigint * interval '1 microsecond') \
+             AND NOT cancellation_requested"
+            }
             TerminalReason::Deadline => {
                 "UPDATE scheduler_jobs SET state = $3, transition_version = $4, \
              lease_owner = NULL, lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
@@ -337,6 +398,13 @@ impl PostgresExhaustedLeaseRecoveryRepository {
                 i32::try_from(policy.max_attempts())
                     .map_err(|_| ExhaustedLeaseRecoveryError::InconsistentState)?,
             );
+        }
+        if let TerminalReason::InsufficientWindow { policy, delay_us } = reason {
+            update = update.bind(
+                i32::try_from(policy.max_attempts())
+                    .map_err(|_| ExhaustedLeaseRecoveryError::InconsistentState)?,
+            );
+            update = update.bind(delay_us);
         }
         let changed = update.execute(&mut *tx).await.map_err(unavailable)?;
         if changed.rows_affected() != 1 {
@@ -408,7 +476,11 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(unavailable)?;
-        if matches!(reason, TerminalReason::Exhausted(_)) && expiry <= after {
+        if matches!(
+            reason,
+            TerminalReason::Exhausted(_) | TerminalReason::InsufficientWindow { .. }
+        ) && expiry <= after
+        {
             return Ok(None);
         }
         tx.commit().await.map_err(unavailable)?;
