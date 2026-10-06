@@ -45,7 +45,7 @@ impl PostgresCancellationRepository {
         .map_err(unavailable)?
         .ok_or(CancellationError::InconsistentState)?;
         let partition = sqlx::query(
-            "SELECT pending_count FROM scheduler_partitions WHERE namespace = $1 \
+            "SELECT pending_count, in_flight, unstarted FROM scheduler_partitions WHERE namespace = $1 \
              AND tenant = $2 AND provider = $3 FOR UPDATE",
         )
         .bind(&namespace)
@@ -67,8 +67,13 @@ impl PostgresCancellationRepository {
         };
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
-             cancellation_requested, transition_version FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
-        ).bind(command.job_id.as_str()).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+             cancellation_requested, attempt_started_at, transition_version \
+             FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
+        )
+        .bind(command.job_id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         let Some(job) = job else {
             return Ok(CancellationOutcome::NotFound);
         };
@@ -100,7 +105,14 @@ impl PostgresCancellationRepository {
         if !matches!(state, "pending" | "retry_wait" | "leased") {
             return Ok(CancellationOutcome::AlreadyTerminal);
         }
-        if state == "leased" {
+        // A leased job without an attempt marker cannot have reached the
+        // provider. The job lock serializes this decision with attempt start.
+        let unstarted_lease = state == "leased"
+            && job
+                .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("attempt_started_at")
+                .map_err(inconsistent)?
+                .is_none();
+        if state == "leased" && !unstarted_lease {
             if job
                 .try_get::<bool, _>("cancellation_requested")
                 .map_err(inconsistent)?
@@ -140,6 +152,18 @@ impl PostgresCancellationRepository {
                 .try_get::<i64, _>("pending_count")
                 .map_err(inconsistent)?
                 <= 0
+        {
+            return Err(CancellationError::InconsistentState);
+        }
+        if unstarted_lease
+            && (partition
+                .try_get::<i32, _>("in_flight")
+                .map_err(inconsistent)?
+                <= 0
+                || partition
+                    .try_get::<i32, _>("unstarted")
+                    .map_err(inconsistent)?
+                    <= 0)
         {
             return Err(CancellationError::InconsistentState);
         }
@@ -186,8 +210,12 @@ impl PostgresCancellationRepository {
             })
             .map_err(|_| CancellationError::BodyTooLarge)?;
         let changed = sqlx::query(
-            "UPDATE scheduler_jobs SET state = 'cancelled', transition_version = $2 \
-             WHERE job_id = $1 AND state IN ('pending', 'retry_wait')",
+            "UPDATE scheduler_jobs SET state = 'cancelled', transition_version = $2, \
+             lease_owner = NULL, lease_token = NULL, claimed_at = NULL, \
+             lease_expires_at = NULL, handoff_expires_at = NULL, max_lease_expires_at = NULL, \
+             start_budget_us = NULL, claim_rate_scope = NULL, claim_rate_policy_version = NULL \
+             WHERE job_id = $1 AND (state IN ('pending', 'retry_wait') \
+             OR (state = 'leased' AND attempt_started_at IS NULL))",
         )
         .bind(command.job_id.as_str())
         .bind(next_version)
@@ -209,12 +237,15 @@ impl PostgresCancellationRepository {
             return Err(CancellationError::InconsistentState);
         }
         let changed = sqlx::query(
-            "UPDATE scheduler_partitions SET pending_count = pending_count - 1 \
-             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND pending_count > 0",
+            "UPDATE scheduler_partitions SET pending_count = pending_count - 1, \
+             in_flight = in_flight - $4, unstarted = unstarted - $4 \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+             AND pending_count > 0 AND in_flight >= $4 AND unstarted >= $4",
         )
         .bind(&namespace)
         .bind(&tenant)
         .bind(&provider)
+        .bind(i32::from(unstarted_lease))
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
