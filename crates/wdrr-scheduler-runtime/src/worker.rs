@@ -8,7 +8,9 @@ use wdrr_scheduler_core::{
     CompletionEvent, DeclineError, DeclineOutcome, DeclineRepository, ErrorCode, ExecutionTiming,
     FailureCompletionError, FailureCompletionOutcome, FailureCompletionRepository, HandlerOutcome,
     JobHandler, OutboxLimits, RetryError, RetryOutcome, RetryPolicy, RetryRepository,
-    StartedAttempt, SuccessCompletionError, SuccessCompletionOutcome, SuccessCompletionRepository,
+    StartedAttempt, StartedCancellationError, StartedCancellationOutcome,
+    StartedCancellationRepository, SuccessCompletionError, SuccessCompletionOutcome,
+    SuccessCompletionRepository,
 };
 
 /// Application-owned event encoding and delay selection. Event bodies must be
@@ -16,6 +18,13 @@ use wdrr_scheduler_core::{
 pub trait WorkerDecisions: Send + Sync {
     fn success_event(&self, attempt: &StartedAttempt) -> Result<CompletionEvent, ErrorCode>;
     fn failure_event(
+        &self,
+        attempt: &StartedAttempt,
+        code: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode>;
+    /// Encode a requested cancellation after the handler has returned a
+    /// failure or retryable outcome. The body must describe external uncertainty.
+    fn cancellation_event(
         &self,
         attempt: &StartedAttempt,
         code: &ErrorCode,
@@ -44,6 +53,7 @@ pub enum ClaimExecutionOutcome {
     Succeeded(SuccessCompletionOutcome),
     Failed(FailureCompletionOutcome),
     Retried(RetryOutcome),
+    Cancelled(StartedCancellationOutcome),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +64,7 @@ pub enum ClaimExecutionError {
     Success(SuccessCompletionError),
     Failure(FailureCompletionError),
     Retry(RetryError),
+    Cancellation(StartedCancellationError),
 }
 
 impl std::fmt::Display for ClaimExecutionError {
@@ -72,6 +83,7 @@ pub struct ClaimWorker<'a> {
     pub success: &'a dyn SuccessCompletionRepository,
     pub failure: &'a dyn FailureCompletionRepository,
     pub retry: &'a dyn RetryRepository,
+    pub cancellation: &'a dyn StartedCancellationRepository,
     pub handler: &'a dyn JobHandler,
     pub decisions: &'a dyn WorkerDecisions,
     pub timing: ExecutionTiming,
@@ -159,7 +171,9 @@ impl ClaimWorker<'_> {
                     .schedule_retry(&attempt, self.retry_policy, delay)
                     .await
                     .map_err(ClaimExecutionError::Retry)?;
-                if outcome == RetryOutcome::AttemptsExhausted {
+                if outcome == RetryOutcome::CancellationRequested {
+                    self.acknowledge_cancellation(&attempt, &code).await
+                } else if outcome == RetryOutcome::AttemptsExhausted {
                     self.fail(&attempt, &code).await
                 } else {
                     Ok(ClaimExecutionOutcome::Retried(outcome))
@@ -182,6 +196,27 @@ impl ClaimWorker<'_> {
             .complete_failure(attempt, &event, self.outbox_limits)
             .await
             .map_err(ClaimExecutionError::Failure)?;
-        Ok(ClaimExecutionOutcome::Failed(outcome))
+        if outcome == FailureCompletionOutcome::CancellationRequested {
+            self.acknowledge_cancellation(attempt, code).await
+        } else {
+            Ok(ClaimExecutionOutcome::Failed(outcome))
+        }
+    }
+
+    async fn acknowledge_cancellation(
+        &self,
+        attempt: &StartedAttempt,
+        code: &ErrorCode,
+    ) -> Result<ClaimExecutionOutcome, ClaimExecutionError> {
+        let event = self
+            .decisions
+            .cancellation_event(attempt, code)
+            .map_err(ClaimExecutionError::Decision)?;
+        let outcome = self
+            .cancellation
+            .acknowledge(attempt, &event, self.outbox_limits)
+            .await
+            .map_err(ClaimExecutionError::Cancellation)?;
+        Ok(ClaimExecutionOutcome::Cancelled(outcome))
     }
 }
