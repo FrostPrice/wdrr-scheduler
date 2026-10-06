@@ -18,6 +18,8 @@ An audited queue-hold command can pause and resume one user FIFO without
 changing its jobs or pending quota.
 Cancellation now terminalizes an unstarted leased job immediately, releasing
 its reservation and advancing its FIFO in the outbox transaction.
+A started worker can acknowledge a cancellation after a non-success handler
+result; a confirmed success is recorded as success.
 
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
