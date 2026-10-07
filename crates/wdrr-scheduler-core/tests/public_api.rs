@@ -812,3 +812,35 @@ fn application_can_use_insufficient_window_recovery_port() {
         Ok(InsufficientWindowRecoveryBatch { failed: vec![] })
     );
 }
+
+struct EmptyReconciliationRepository;
+
+impl wdrr_scheduler_core::ReconciliationRepository for EmptyReconciliationRepository {
+    fn check_queue<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a EffectiveUserId,
+        _: wdrr_scheduler_core::ReconciliationLimit,
+    ) -> wdrr_scheduler_core::ReconciliationFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[test]
+fn application_can_check_one_queue_with_a_bounded_reconciliation_port() {
+    use wdrr_scheduler_core::{ReconciliationLimit, ReconciliationRepository};
+    let repository: &dyn ReconciliationRepository = &EmptyReconciliationRepository;
+    let partition = PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new("provider").unwrap(),
+    );
+    assert_eq!(
+        poll_ready(repository.check_queue(
+            &partition,
+            &EffectiveUserId::new("user").unwrap(),
+            ReconciliationLimit::new(10).unwrap(),
+        )),
+        Ok(None)
+    );
+}

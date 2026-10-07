@@ -225,6 +225,9 @@ terminalizes expired started leases when the chosen retry delay no longer fits
 before the business deadline.
 The [audited queue hold](0049-audited-user-queue-hold.md) blocks and releases
 one user FIFO without changing its pending quota or job order.
+The [bounded queue reconciliation check](0052-bounded-queue-reconciliation.md)
+now detects one FIFO's head or pending-count drift without a full queue scan;
+partition/global checks and scoped repairs remain open.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs

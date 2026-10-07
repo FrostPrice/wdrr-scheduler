@@ -114,6 +114,9 @@ preserved FIFO position, and pending counters.
 Run `cargo test -p wdrr-scheduler-postgres --test queue_hold_postgres -- --ignored`
 against a fresh database for idempotent hold and release, unchanged FIFO and
 quota, ring exclusion and reentry, and audited actor, target, and reason.
+Run `cargo test -p wdrr-scheduler-postgres --test reconciliation_postgres -- --ignored`
+against separate fresh databases per test for exact and incomplete counts,
+head drift, count drift, missing and empty queues, and read-only behavior.
 Run each test in `cargo test -p wdrr-scheduler-runtime --test outbox_runner -- --ignored`
 against a separate fresh database for continuous retry after publication
 failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a

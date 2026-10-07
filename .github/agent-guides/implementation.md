@@ -56,6 +56,9 @@ Application cancellation now terminalizes an unstarted lease before any
 provider call is authorized; started leases retain a durable request.
 The live started worker acknowledges a request after a non-success result;
 confirmed success records success, and timed-out calls remain for recovery.
+Read-only queue reconciliation now compares one stored FIFO head and pending
+count with a caller-bounded active-job sample. It does not repair state or
+check partition/global totals.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

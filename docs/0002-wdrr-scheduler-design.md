@@ -185,6 +185,10 @@ pending job from carrying a live lease, negative counters or deficits, invalid
 costs, and invalid deadlines. Head metadata is denormalized only when updated
 atomically with the underlying job transition. Bounded reconciliation verifies
 it against the lowest active FIFO sequence.
+The implemented [queue reconciliation check](0052-bounded-queue-reconciliation.md)
+compares one queue's stored head and pending count against a capped sample of
+active jobs in one database snapshot. It reports an incomplete count when the
+sample budget is exhausted; partition/global checks and repair are still open.
 
 Use partial indexes for active heads, expired jobs, expired leases, and outbox
 backlog. The ring query must touch active queue rows rather than scan all known
