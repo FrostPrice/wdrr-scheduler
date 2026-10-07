@@ -845,6 +845,34 @@ fn application_can_check_one_queue_with_a_bounded_reconciliation_port() {
     );
 }
 
+struct EmptyPartitionReconciliationRepository;
+
+impl wdrr_scheduler_core::PartitionReconciliationRepository
+    for EmptyPartitionReconciliationRepository
+{
+    fn check_partition<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: wdrr_scheduler_core::ReconciliationLimit,
+    ) -> wdrr_scheduler_core::PartitionReconciliationFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[test]
+fn application_can_check_one_partition_with_a_bounded_reconciliation_port() {
+    use wdrr_scheduler_core::{PartitionReconciliationRepository, ReconciliationLimit};
+    let repository: &dyn PartitionReconciliationRepository =
+        &EmptyPartitionReconciliationRepository;
+    assert_eq!(
+        poll_ready(repository.check_partition(
+            &partition("provider-1"),
+            ReconciliationLimit::new(10).unwrap(),
+        )),
+        Ok(None)
+    );
+}
+
 struct NoopHeadRepairRepository;
 
 impl wdrr_scheduler_core::HeadRepairRepository for NoopHeadRepairRepository {
