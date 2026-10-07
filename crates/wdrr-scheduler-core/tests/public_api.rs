@@ -844,3 +844,37 @@ fn application_can_check_one_queue_with_a_bounded_reconciliation_port() {
         Ok(None)
     );
 }
+
+struct NoopHeadRepairRepository;
+
+impl wdrr_scheduler_core::HeadRepairRepository for NoopHeadRepairRepository {
+    fn repair_head<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::HeadRepairCommand,
+    ) -> wdrr_scheduler_core::HeadRepairFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::HeadRepairOutcome::NotFound) })
+    }
+}
+
+#[test]
+fn application_can_request_scoped_head_repair() {
+    use wdrr_scheduler_core::{
+        HeadRepairCommand, HeadRepairOutcome, HeadRepairRepository, ReconciliationLimit,
+    };
+    let repository: &dyn HeadRepairRepository = &NoopHeadRepairRepository;
+    let command = HeadRepairCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("head-drift").unwrap(),
+        limit: ReconciliationLimit::new(10).unwrap(),
+    };
+    assert_eq!(
+        poll_ready(repository.repair_head(&command)),
+        Ok(HeadRepairOutcome::NotFound)
+    );
+}
