@@ -56,6 +56,10 @@ Application cancellation now terminalizes an unstarted lease before any
 provider call is authorized; started leases retain a durable request.
 The live started worker acknowledges a request after a non-success result;
 confirmed success records success, and timed-out calls remain for recovery.
+An unleased job can now be sidelined with an audit and outbox event, then
+released as one linked successor at the current FIFO tail with a new ID,
+application reference, and deadline. Leased quarantine requests, retention,
+and payload scrubbing remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
