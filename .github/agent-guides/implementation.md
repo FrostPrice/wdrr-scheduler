@@ -59,6 +59,9 @@ confirmed success records success, and timed-out calls remain for recovery.
 Read-only queue reconciliation now compares one stored FIFO head and pending
 count with a caller-bounded active-job sample. It does not repair state or
 check partition/global totals.
+An audited command can repair that queue's head when a locked, bounded check
+confirms the pending count is exact. Counter repair and broader reconciliation
+remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
