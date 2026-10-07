@@ -101,7 +101,27 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261007000001_link_quarantine_successors.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+
+    let successor_column: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'scheduler_jobs' \
+         AND column_name = 'quarantine_source_job_id'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(successor_column, 1);
+    let successor_index: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_indexes WHERE tablename = 'scheduler_jobs' \
+         AND indexname = 'scheduler_jobs_one_quarantine_successor'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(successor_index, 1);
 
     let outbox_columns: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM information_schema.columns WHERE table_name = 'scheduler_outbox' \
