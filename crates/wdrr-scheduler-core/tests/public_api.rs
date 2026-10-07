@@ -812,3 +812,57 @@ fn application_can_use_insufficient_window_recovery_port() {
         Ok(InsufficientWindowRecoveryBatch { failed: vec![] })
     );
 }
+
+struct EmptyQuarantineRepository;
+
+impl wdrr_scheduler_core::QuarantineRepository for EmptyQuarantineRepository {
+    fn quarantine<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::QuarantineCommand,
+        _: &'a wdrr_scheduler_core::QuarantineEvent,
+        _: OutboxLimits,
+    ) -> wdrr_scheduler_core::QuarantineFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::QuarantineOutcome::NotFound) })
+    }
+
+    fn release<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::QuarantineCommand,
+        _: &'a JobId,
+        _: &'a ApplicationReferenceId,
+        _: SystemTime,
+    ) -> wdrr_scheduler_core::ReleaseFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::ReleaseOutcome::NotFound) })
+    }
+}
+
+#[test]
+fn application_can_use_quarantine_port() {
+    use wdrr_scheduler_core::{
+        QuarantineCommand, QuarantineOutcome, QuarantineRepository, ReleaseOutcome,
+    };
+    let repository: &dyn QuarantineRepository = &EmptyQuarantineRepository;
+    let command = QuarantineCommand {
+        job_id: JobId::new("job").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("review").unwrap(),
+    };
+    let event = wdrr_scheduler_core::QuarantineEvent {
+        event_type: EventType::new("job.sidelined").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.quarantine(&command, &event, OutboxLimits::new(1).unwrap())),
+        Ok(QuarantineOutcome::NotFound)
+    );
+    assert_eq!(
+        poll_ready(repository.release(
+            &command,
+            &JobId::new("successor").unwrap(),
+            &ApplicationReferenceId::new("reference").unwrap(),
+            SystemTime::now()
+        )),
+        Ok(ReleaseOutcome::NotFound)
+    );
+}

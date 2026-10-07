@@ -16,6 +16,7 @@ mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
+mod quarantine;
 mod queue_hold;
 mod retry;
 mod ring;
@@ -79,6 +80,10 @@ pub use leased_expiry::{
 pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
+};
+pub use quarantine::{
+    QuarantineCommand, QuarantineError, QuarantineEvent, QuarantineFuture, QuarantineOutcome,
+    QuarantineRepository, ReleaseFuture, ReleaseOutcome,
 };
 pub use queue_hold::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
