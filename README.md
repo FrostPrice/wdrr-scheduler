@@ -14,6 +14,8 @@ transitions. A sequential partition runner connects coordinator lease, ring
 preparation, claim, and worker execution. A recovery runner polls the durable
 lease and expiry adapters, including terminal recovery when a retry delay no
 longer fits before the business deadline. The management API is still planned.
+The partition runner declines a returned unstarted claim when it observes
+shutdown before worker execution.
 An audited queue-hold command can pause and resume one user FIFO without
 changing its jobs or pending quota.
 Cancellation now terminalizes an unstarted leased job immediately, releasing

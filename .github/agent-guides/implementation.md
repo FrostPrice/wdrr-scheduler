@@ -44,6 +44,9 @@ claims at most one candidate for a caller-supplied ready worker and unique
 token. A scan-budget result means continue promptly. The sequential partition
 runner now polls this step and executes a claim through one ready worker lane;
 it limits consecutive immediate scans and accepts a caller-owned token source.
+When shutdown is observed after a claim returns, the runner declines that
+unstarted claim before exiting; a decline error leaves the durable lease for
+recovery.
 The recovery runner now polls bounded lifecycle adapters for expired handoffs,
 unleased and leased deadlines, exhausted and retryable started leases, and
 leased cancellation requests. The application supplies reason-specific

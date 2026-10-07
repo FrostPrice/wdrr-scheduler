@@ -287,6 +287,8 @@ polls this step with one ready worker lane. The coordinator follows a bounded
 ring walk after the persisted cursor. The target design calls for a wake time
 when a provider-wide ceiling blocks starts or no eligible work remains; the
 current runner uses configured polling delays and does not return wake hints.
+When shutdown is observed after a claim returns, the runner
+[declines the unstarted handoff](0054-shutdown-after-claim.md) before exiting.
 If a batch finds no claimable queue, it persists its traversal position or
 continues promptly in later batches; exhausting a
 fixed scan bound alone never means idle. While provider-wide rate or

@@ -28,7 +28,9 @@ use the retry delay. Inconsistent durable state stops the runner. A worker
 error stops the lane and leaves any durable lease for recovery.
 
 A Tokio watch signal stops polling between dispatches or after the current
-worker completes. The runner does not cancel a provider call on shutdown.
+worker completes. If shutdown is observed after a claim returns and before
+worker execution, the runner [declines the unstarted claim](0054-shutdown-after-claim.md)
+and exits. The runner does not cancel a provider call on shutdown.
 The worker bounds the handler call with its request timeout; database calls
 need operational connection and query timeouts configured by the application.
 
