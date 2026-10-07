@@ -43,7 +43,8 @@ adapter is implemented.
 The bounded [partition dispatch step](0045-partition-dispatch-step.md) and
 [single-claim worker](0044-claimed-job-execution.md) are now implemented;
 the sequential partition runner now supplies continuous claim polling and
-worker readiness through one worker lane; token generation remains
+worker readiness through one worker lane. It now declines a returned claim
+when shutdown is observed before worker execution; token generation remains
 application supplied.
 A pure [WDRR decision engine](0020-pure-wdrr-decision-engine.md)
 and small-ring reference tests cover queue-local credit and cursor rules.
@@ -204,7 +205,9 @@ is bounded by the claim-time maximum. [Successful completion](0033-success-compl
 advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal-failure-completion.md)
 uses the same fenced transition. A sequential
 [claim/worker loop](0046-sequential-partition-runner.md) is implemented;
-application retry delay policy remains open. The
+its [shutdown handoff](0054-shutdown-after-claim.md) declines an unstarted
+claim when the stop signal is observed after dispatch. Application retry
+delay policy remains open. The
 [started cancellation acknowledgement](0051-started-cancellation-acknowledgement.md)
 terminalizes a requested job after a non-success handler result under its
 current lease; confirmed success wins. The

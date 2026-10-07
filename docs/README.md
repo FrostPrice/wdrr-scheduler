@@ -61,6 +61,7 @@ unused number when created. Numbers are never reused or changed.
 | 0051 | [Started cancellation acknowledgement](0051-started-cancellation-acknowledgement.md) | Accepted implementation slice | Fenced worker acknowledgement after non-success and confirmed-success precedence |
 | 0052 | [Bounded user-queue reconciliation](0052-bounded-queue-reconciliation.md) | Accepted implementation slice | Read-only, capped comparison of stored FIFO head and pending count with active jobs |
 | 0053 | [Scoped FIFO head repair](0053-scoped-fifo-head-repair.md) | Accepted implementation slice | Audited correction of one queue head after exact bounded verification |
+| 0054 | [Shutdown after a fenced claim](0054-shutdown-after-claim.md) | Accepted implementation slice | Decline a returned unstarted claim when shutdown is observed before worker execution |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -68,7 +69,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0054-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0055-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
@@ -81,5 +82,4 @@ provides the short project overview.
 4. Use synthetic examples. Do not publish customer identities, internal service
    names, credentials, real workload figures, or private deployment details.
 
-`0026` is an example of the next available number at the time of this index;
-always inspect the directory before assigning it.
+Always inspect the directory before assigning the next number.

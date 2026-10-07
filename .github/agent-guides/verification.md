@@ -141,7 +141,8 @@ exclusive coordinator ownership, and a prestart claim without a start-rate
 charge.
 Run `cargo test -p wdrr-scheduler-runtime --test partition_runner -- --ignored`
 against a fresh PostgreSQL database to verify resumed bounded visits, two
-sequential worker executions, exact reservations, and durable outbox results.
+sequential worker executions, exact reservations, durable outbox results, and
+decline of a claim returned after shutdown without starting a provider call.
 Run `cargo test -p wdrr-scheduler-runtime --test recovery_runner -- --ignored`
 against a fresh PostgreSQL database to verify the continuous loop recovers an
 expired handoff, expires an unleased job, and terminalizes an insufficient
