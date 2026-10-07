@@ -101,7 +101,39 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261007000001_record_head_repair_audit.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+
+    let repair_columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'scheduler_audit' \
+         AND column_name IN ('previous_head_sequence', 'corrected_head_sequence') \
+         AND data_type = 'bigint'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(repair_columns, 2);
+    let repair_constraint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_audit'::regclass \
+         AND conname = 'scheduler_audit_head_repair_values_check' \
+         AND pg_get_constraintdef(oid) LIKE '%previous_head_sequence%' \
+         AND pg_get_constraintdef(oid) LIKE '%corrected_head_sequence%'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(repair_constraint, 1);
+    assert!(
+        sqlx::query(
+            "INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action) \
+         VALUES ('sample', 'tenant', 'provider', 'operator', 'queue-head-repaired')",
+        )
+        .execute(&fixture.pool)
+        .await
+        .is_err()
+    );
 
     let outbox_columns: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM information_schema.columns WHERE table_name = 'scheduler_outbox' \

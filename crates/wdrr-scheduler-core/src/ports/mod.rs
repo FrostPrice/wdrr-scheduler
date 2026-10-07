@@ -10,6 +10,7 @@ mod expiry;
 mod failure;
 mod handler;
 mod handoff_recovery;
+mod head_repair;
 mod inspection;
 mod insufficient_window_recovery;
 mod lease_renewal;
@@ -56,6 +57,9 @@ pub use handler::{HandlerFuture, HandlerOutcome, JobHandler};
 pub use handoff_recovery::{
     HandoffRecoveryBatch, HandoffRecoveryError, HandoffRecoveryFuture, HandoffRecoveryRepository,
     RecoveredHandoff,
+};
+pub use head_repair::{
+    HeadRepairCommand, HeadRepairError, HeadRepairFuture, HeadRepairOutcome, HeadRepairRepository,
 };
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,

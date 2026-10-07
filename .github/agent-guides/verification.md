@@ -117,6 +117,11 @@ quota, ring exclusion and reentry, and audited actor, target, and reason.
 Run `cargo test -p wdrr-scheduler-postgres --test reconciliation_postgres -- --ignored`
 against separate fresh databases per test for exact and incomplete counts,
 head drift, count drift, missing and empty queues, and read-only behavior.
+Run `cargo test -p wdrr-scheduler-postgres --test head_repair_postgres -- --ignored`
+against separate fresh databases per test for exact head correction, unchanged
+quotas, reset WDRR credit, idempotence, before/after audit, refusal on count
+mismatch or budget exhaustion, recheck after a concurrent head change, and
+rollback when audit insertion fails.
 Run each test in `cargo test -p wdrr-scheduler-runtime --test outbox_runner -- --ignored`
 against a separate fresh database for continuous retry after publication
 failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a
