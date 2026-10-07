@@ -2,7 +2,8 @@ use std::{error::Error, fmt, future::Future, pin::Pin};
 
 use crate::{EffectiveUserId, PartitionKey};
 
-/// Maximum active jobs examined for one queue in a reconciliation check.
+/// Budget for an exact count; the adapter may read one extra row to detect
+/// whether the queue exceeds this budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReconciliationLimit(u16);
 

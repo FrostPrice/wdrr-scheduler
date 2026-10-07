@@ -59,6 +59,7 @@ unused number when created. Numbers are never reused or changed.
 | 0049 | [Audited user queue hold](0049-audited-user-queue-hold.md) | Accepted implementation slice | Idempotent hold and release of one user FIFO with transactional audit |
 | 0050 | [Prompt cancellation before attempt start](0050-prompt-unstarted-cancellation.md) | Accepted implementation slice | Immediate terminal cancellation of an unstarted lease with exact reservation release |
 | 0051 | [Started cancellation acknowledgement](0051-started-cancellation-acknowledgement.md) | Accepted implementation slice | Fenced worker acknowledgement after non-success and confirmed-success precedence |
+| 0052 | [Bounded user-queue reconciliation](0052-bounded-queue-reconciliation.md) | Accepted implementation slice | Read-only, capped comparison of stored FIFO head and pending count with active jobs |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -66,7 +67,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0052-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0053-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

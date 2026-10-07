@@ -20,6 +20,7 @@ mod outbox_delivery;
 mod outbox_dispatch;
 mod provisioning;
 mod queue_hold;
+mod reconciliation;
 mod retry;
 mod ring;
 mod started_lease_recovery;
@@ -47,6 +48,7 @@ pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
 pub use queue_hold::PostgresQueueHoldRepository;
+pub use reconciliation::PostgresReconciliationRepository;
 pub use retry::PostgresRetryRepository;
 pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
