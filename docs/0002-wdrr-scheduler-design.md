@@ -188,11 +188,14 @@ it against the lowest active FIFO sequence.
 The implemented [queue reconciliation check](0052-bounded-queue-reconciliation.md)
 compares one queue's stored head and pending count against a capped sample of
 active jobs in one database snapshot. It reports an incomplete count when the
-sample budget is exhausted; partition/global checks remain open.
+sample budget is exhausted. The
+[partition reconciliation check](0055-bounded-partition-reconciliation.md)
+compares one partition's pending, in-flight, and unstarted counters with a
+capped active-job sample; global capacity reconciliation remains open.
 The [scoped head repair](0053-scoped-fifo-head-repair.md) now corrects one
 queue's stored head after a bounded exact count confirms that its pending
 counter is sound. It resets WDRR credit and audits the change; counter repair
-and partition/global reconciliation remain open.
+and global capacity reconciliation remain open.
 
 Use partial indexes for active heads, expired jobs, expired leases, and outbox
 backlog. The ring query must touch active queue rows rather than scan all known

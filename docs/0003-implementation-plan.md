@@ -230,7 +230,9 @@ The [audited queue hold](0049-audited-user-queue-hold.md) blocks and releases
 one user FIFO without changing its pending quota or job order.
 The [bounded queue reconciliation check](0052-bounded-queue-reconciliation.md)
 now detects one FIFO's head or pending-count drift without a full queue scan;
-partition/global checks remain open. The [scoped head repair](0053-scoped-fifo-head-repair.md)
+the [partition reconciliation check](0055-bounded-partition-reconciliation.md)
+now compares one partition's pending and lease counters with a capped sample.
+Global capacity reconciliation remains open. The [scoped head repair](0053-scoped-fifo-head-repair.md)
 now corrects a drifted FIFO head when a locked, bounded check proves its
 pending count is exact; counter repair remains open.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease

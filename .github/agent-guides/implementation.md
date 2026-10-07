@@ -60,8 +60,10 @@ provider call is authorized; started leases retain a durable request.
 The live started worker acknowledges a request after a non-success result;
 confirmed success records success, and timed-out calls remain for recovery.
 Read-only queue reconciliation now compares one stored FIFO head and pending
-count with a caller-bounded active-job sample. It does not repair state or
-check partition/global totals.
+count with a caller-bounded active-job sample. It does not repair state.
+A separate read-only partition check compares
+pending, in-flight, and unstarted counters with a bounded sample of active
+jobs. Global capacity reconciliation remains open.
 An audited command can repair that queue's head when a locked, bounded check
 confirms the pending count is exact. Counter repair and broader reconciliation
 remain open.
