@@ -17,6 +17,7 @@ mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
 mod queue_hold;
+mod reconciliation;
 mod retry;
 mod ring;
 mod started_cancellation;
@@ -82,6 +83,10 @@ pub use outbox::{
 };
 pub use queue_hold::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
+};
+pub use reconciliation::{
+    QueueReconciliation, ReconciliationError, ReconciliationFuture, ReconciliationLimit,
+    ReconciliationLimitError, ReconciliationRepository,
 };
 pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
 pub use ring::{
