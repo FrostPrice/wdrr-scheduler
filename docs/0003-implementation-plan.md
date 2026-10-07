@@ -225,6 +225,8 @@ terminalizes expired started leases when the chosen retry delay no longer fits
 before the business deadline.
 The [audited queue hold](0049-audited-user-queue-hold.md) blocks and releases
 one user FIFO without changing its pending quota or job order.
+The [job quarantine adapter](0052-job-quarantine-and-tail-release.md) sidelines
+one unleased job and admits a linked successor at the current FIFO tail.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs

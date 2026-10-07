@@ -437,6 +437,10 @@ job order and quota until released. The implemented
 and effective user in a transactional audit row. Existing leases are retained.
 Quarantine has separate retention and
 capacity limits.
+The implemented [unleased quarantine and release](0052-job-quarantine-and-tail-release.md)
+copies the old job's payload into a new successor with a caller-supplied job
+ID, application reference, and deadline. Retention and quarantine capacity
+limits remain open.
 
 A leased job with a started attempt receives a cancellation or quarantine
 request. Before attempt start, cancellation can terminalize without contacting

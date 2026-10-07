@@ -19,6 +19,7 @@ mod leased_expiry;
 mod outbox_delivery;
 mod outbox_dispatch;
 mod provisioning;
+mod quarantine;
 mod queue_hold;
 mod retry;
 mod ring;
@@ -46,6 +47,7 @@ pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOu
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
+pub use quarantine::PostgresQuarantineRepository;
 pub use queue_hold::PostgresQueueHoldRepository;
 pub use retry::PostgresRetryRepository;
 pub use ring::PostgresRingPreparationRepository;
