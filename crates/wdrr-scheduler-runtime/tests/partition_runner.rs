@@ -214,3 +214,130 @@ async fn runner_resumes_bounded_visits_and_finishes_two_jobs_sequentially()
     assert_eq!(reservations, (0, 0));
     Ok(())
 }
+
+struct StopOnToken {
+    stop: watch::Sender<bool>,
+    calls: AtomicUsize,
+}
+
+impl LeaseTokenSource for StopOnToken {
+    fn next_token(&self) -> LeaseToken {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.stop.send(true).unwrap();
+        LeaseToken::new("shutdown-lease").unwrap()
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn shutdown_after_claim_declines_without_starting_provider_call()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 1, 1, 16, 10, 10, 1, 1, 1)")
+        .execute(&fixture.pool).await?;
+    let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
+    let job = NewJob {
+        id: JobId::new("job-shutdown")?,
+        partition: key(),
+        effective_user: EffectiveUserId::new("user")?,
+        original_user: None,
+        application_reference: ApplicationReferenceId::new("request-shutdown")?,
+        cost: JobCost::new(1)?,
+        payload: JobPayload::Inline {
+            version: NonZeroU16::new(1).unwrap(),
+            bytes: vec![],
+        },
+        expires_at: SystemTime::now() + Duration::from_secs(3600),
+    };
+    assert_eq!(admission.admit(&job).await?, AdmissionOutcome::Accepted);
+
+    let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let claim = PostgresClaimRepository::new(fixture.pool.clone());
+    let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    let decline = PostgresDeclineRepository::new(fixture.pool.clone());
+    let completion = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
+    let failure = PostgresFailureCompletionRepository::new(fixture.pool.clone());
+    let retry = PostgresRetryRepository::new(fixture.pool.clone());
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator")?;
+    let worker_id = WorkerId::new("worker")?;
+    let (stop_tx, mut stop_rx) = watch::channel(false);
+    let tokens = StopOnToken {
+        stop: stop_tx.clone(),
+        calls: AtomicUsize::new(0),
+    };
+    let handler = Handler {
+        active: AtomicBool::new(false),
+        calls: AtomicUsize::new(0),
+        stop: stop_tx,
+    };
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        1,
+        Duration::from_secs(2),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 1)?,
+        timing,
+    )?;
+    let decisions = Decisions;
+    let runner = PartitionRunner {
+        dispatch: PartitionDispatch {
+            coordinator: &coordinator,
+            ring: &ring,
+            claim: &claim,
+            partition: &partition,
+            owner: &owner,
+            coordinator_lease: Duration::from_secs(30),
+            visit_budget: NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        },
+        worker: ClaimWorker {
+            start: &start,
+            decline: &decline,
+            success: &completion,
+            failure: &failure,
+            retry: &retry,
+            cancellation: &failure,
+            handler: &handler,
+            decisions: &decisions,
+            timing,
+            retry_policy: RetryPolicy::new(2)?,
+            outbox_limits: OutboxLimits::new(1024)?,
+        },
+        worker_id: &worker_id,
+        tokens: &tokens,
+        settings: PartitionRunSettings::new(
+            Duration::from_secs(2),
+            Duration::from_millis(1),
+            Duration::from_millis(1),
+            NonZeroU16::new(3).unwrap(),
+        )?,
+    };
+    tokio::time::timeout(Duration::from_secs(5), runner.run(&mut stop_rx)).await??;
+    assert_eq!(tokens.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+    let job_state: (String, Option<String>, bool) =
+        sqlx::query_as("SELECT state, lease_token, attempt_started_at IS NULL FROM scheduler_jobs WHERE job_id = 'job-shutdown'")
+            .fetch_one(&fixture.pool).await?;
+    assert_eq!(job_state, ("pending".into(), None, true));
+    let reservations: (i32, i32) =
+        sqlx::query_as("SELECT in_flight, unstarted FROM scheduler_partitions")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(reservations, (0, 0));
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(events, 0);
+    Ok(())
+}

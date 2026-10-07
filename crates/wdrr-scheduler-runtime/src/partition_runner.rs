@@ -56,7 +56,8 @@ impl PartitionRunSettings {
 }
 
 /// One worker lane. The next claim waits for the previous worker to return.
-/// Shutdown waits for an executing worker; its external call is bounded by
+/// Shutdown declines a claim whose handoff has not started, then waits for an
+/// already executing worker; its external call is bounded by
 /// `ClaimWorker`'s request timeout, while database calls need operational
 /// connection/query timeouts from their adapter or pool configuration.
 pub struct PartitionRunner<'a> {
@@ -86,6 +87,16 @@ impl PartitionRunner<'_> {
             let delay = match result {
                 Ok(Ok(DispatchOutcome::Claimed(claim))) => {
                     continuations = 0;
+                    if *stop.borrow() || stop.has_changed().is_err() {
+                        // A claim can commit while shutdown is requested.
+                        // Release its unstarted reservation before exiting;
+                        // cancellation or a stale token retains its normal
+                        // fenced recovery path.
+                        self.worker.decline.decline(&claim).await.map_err(|error| {
+                            PartitionRunError::Worker(ClaimExecutionError::Decline(error))
+                        })?;
+                        return Ok(());
+                    }
                     self.worker
                         .execute(&claim)
                         .await
