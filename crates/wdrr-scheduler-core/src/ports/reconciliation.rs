@@ -94,6 +94,60 @@ pub trait ReconciliationRepository: Send + Sync {
     ) -> ReconciliationFuture<'a>;
 }
 
+/// Counts in one partition, observed from at most `limit + 1` active jobs.
+/// An incomplete sample cannot verify any stored counter exactly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionReconciliation {
+    pub stored_pending: u64,
+    pub stored_in_flight: u64,
+    pub stored_unstarted: u64,
+    pub observed_pending: u16,
+    pub observed_in_flight: u16,
+    pub observed_unstarted: u16,
+    pub complete: bool,
+}
+
+impl PartitionReconciliation {
+    pub fn pending_matches(&self) -> Option<bool> {
+        self.complete
+            .then(|| self.stored_pending == u64::from(self.observed_pending))
+    }
+
+    pub fn in_flight_matches(&self) -> Option<bool> {
+        self.complete
+            .then(|| self.stored_in_flight == u64::from(self.observed_in_flight))
+    }
+
+    pub fn unstarted_matches(&self) -> Option<bool> {
+        self.complete
+            .then(|| self.stored_unstarted == u64::from(self.observed_unstarted))
+    }
+
+    pub fn is_consistent(&self) -> bool {
+        self.pending_matches() == Some(true)
+            && self.in_flight_matches() == Some(true)
+            && self.unstarted_matches() == Some(true)
+    }
+}
+
+pub type PartitionReconciliationFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<Option<PartitionReconciliation>, ReconciliationError>>
+            + Send
+            + 'a,
+    >,
+>;
+
+/// Read-only check of one partition's pending and lease counters. A later
+/// write may change the snapshot; this report does not authorize repair.
+pub trait PartitionReconciliationRepository: Send + Sync {
+    fn check_partition<'a>(
+        &'a self,
+        partition: &'a PartitionKey,
+        limit: ReconciliationLimit,
+    ) -> PartitionReconciliationFuture<'a>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

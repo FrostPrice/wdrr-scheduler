@@ -2,13 +2,84 @@
 
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
-    EffectiveUserId, PartitionKey, QueueReconciliation, ReconciliationError, ReconciliationFuture,
-    ReconciliationLimit, ReconciliationRepository,
+    EffectiveUserId, PartitionKey, PartitionReconciliation, PartitionReconciliationFuture,
+    PartitionReconciliationRepository, QueueReconciliation, ReconciliationError,
+    ReconciliationFuture, ReconciliationLimit, ReconciliationRepository,
 };
 
 #[derive(Clone)]
 pub struct PostgresReconciliationRepository {
     pool: PgPool,
+}
+
+impl PartitionReconciliationRepository for PostgresReconciliationRepository {
+    fn check_partition<'a>(
+        &'a self,
+        partition: &'a PartitionKey,
+        limit: ReconciliationLimit,
+    ) -> PartitionReconciliationFuture<'a> {
+        Box::pin(async move {
+            // The partition row and bounded active-job sample share one
+            // statement snapshot. The active FIFO index covers the partition
+            // prefix, so this never scans unrelated partitions.
+            let row = sqlx::query(
+                "SELECT p.pending_count, p.in_flight, p.unstarted, \
+                 sampled.observed_pending, sampled.observed_in_flight, \
+                 sampled.observed_unstarted FROM scheduler_partitions p \
+                 CROSS JOIN LATERAL ( \
+                   SELECT count(*) AS observed_pending, \
+                     count(*) FILTER (WHERE state = 'leased') AS observed_in_flight, \
+                     count(*) FILTER (WHERE state = 'leased' AND attempt_started_at IS NULL) \
+                       AS observed_unstarted \
+                   FROM ( \
+                     SELECT state, attempt_started_at FROM scheduler_jobs j \
+                     WHERE j.namespace = p.namespace AND j.tenant = p.tenant \
+                       AND j.provider = p.provider \
+                       AND j.state IN ('pending', 'leased', 'retry_wait') \
+                     ORDER BY effective_user, user_sequence LIMIT $4 \
+                   ) active_jobs \
+                 ) sampled \
+                 WHERE p.namespace = $1 AND p.tenant = $2 AND p.provider = $3",
+            )
+            .bind(partition.namespace.as_str())
+            .bind(partition.tenant.as_str())
+            .bind(partition.provider.as_str())
+            .bind(i64::from(limit.get()) + 1)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| ReconciliationError::Unavailable)?;
+            row.map(|row| {
+                let stored_pending: i64 = row.try_get("pending_count").map_err(inconsistent)?;
+                let stored_in_flight: i32 = row.try_get("in_flight").map_err(inconsistent)?;
+                let stored_unstarted: i32 = row.try_get("unstarted").map_err(inconsistent)?;
+                let observed_pending: i64 =
+                    row.try_get("observed_pending").map_err(inconsistent)?;
+                let observed_in_flight: i64 =
+                    row.try_get("observed_in_flight").map_err(inconsistent)?;
+                let observed_unstarted: i64 =
+                    row.try_get("observed_unstarted").map_err(inconsistent)?;
+                if observed_pending < 0
+                    || observed_pending > i64::from(limit.get()) + 1
+                    || observed_in_flight < 0
+                    || observed_in_flight > observed_pending
+                    || observed_unstarted < 0
+                    || observed_unstarted > observed_in_flight
+                {
+                    return Err(ReconciliationError::InconsistentState);
+                }
+                Ok(PartitionReconciliation {
+                    stored_pending: u64::try_from(stored_pending).map_err(inconsistent)?,
+                    stored_in_flight: u64::try_from(stored_in_flight).map_err(inconsistent)?,
+                    stored_unstarted: u64::try_from(stored_unstarted).map_err(inconsistent)?,
+                    observed_pending: u16::try_from(observed_pending).map_err(inconsistent)?,
+                    observed_in_flight: u16::try_from(observed_in_flight).map_err(inconsistent)?,
+                    observed_unstarted: u16::try_from(observed_unstarted).map_err(inconsistent)?,
+                    complete: observed_pending <= i64::from(limit.get()),
+                })
+            })
+            .transpose()
+        })
+    }
 }
 
 impl PostgresReconciliationRepository {

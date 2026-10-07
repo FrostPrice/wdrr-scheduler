@@ -18,6 +18,8 @@ The partition runner declines a returned unstarted claim when it observes
 shutdown before worker execution.
 An audited queue-hold command can pause and resume one user FIFO without
 changing its jobs or pending quota.
+Read-only reconciliation checks compare stored queue and partition counters
+with bounded active-job samples.
 Cancellation now terminalizes an unstarted leased job immediately, releasing
 its reservation and advancing its FIFO in the outbox transaction.
 A started worker can acknowledge a cancellation after a non-success handler

@@ -17,6 +17,8 @@ user queue hold and release adapter. Cancellation terminalizes an unstarted
 lease immediately while started leases retain the request-and-recovery path.
 Live started workers can acknowledge requested cancellation after a
 non-success result; confirmed success remains success.
+Read-only bounded checks compare stored state for one queue or partition with
+active jobs; global capacity reconciliation remains planned.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
