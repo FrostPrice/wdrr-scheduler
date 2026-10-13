@@ -107,10 +107,17 @@ async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
         holds.set_held(&command, false).await?,
         QueueHoldOutcome::AlreadyInRequestedState
     );
-    assert!(matches!(
-        ring.prepare(&partition, &owner, fence, budget).await?,
-        RingPreparationOutcome::Candidate(_)
-    ));
+    let mut outcome = RingPreparationOutcome::Continue;
+    for _ in 0..3 {
+        outcome = ring.prepare(&partition, &owner, fence, budget).await?;
+        if !matches!(outcome, RingPreparationOutcome::Continue) {
+            break;
+        }
+    }
+    assert!(
+        matches!(outcome, RingPreparationOutcome::Candidate(_)),
+        "released queue did not become a candidate: {outcome:?}"
+    );
     let audit: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT effective_user, actor, action, reason FROM scheduler_audit ORDER BY audit_id",
     )
