@@ -119,6 +119,8 @@ against separate fresh databases per test for exact and incomplete counts,
 head drift, count drift, missing and empty queues, and read-only behavior. It
 also checks exact and incomplete partition pending, in-flight, and unstarted
 counts, counter drift, and an absent partition.
+It also checks global capacity absence, exact and incomplete counts, drift,
+and read-only behavior across active jobs.
 Run `cargo test -p wdrr-scheduler-postgres --test head_repair_postgres -- --ignored`
 against separate fresh databases per test for exact head correction, unchanged
 quotas, reset WDRR credit, idempotence, before/after audit, refusal on count
