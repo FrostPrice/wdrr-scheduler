@@ -48,7 +48,13 @@ Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
 
 See the [workspace decision](docs/0023-cargo-workspace-boundaries.md) for the
 crate graph. Run checks for every package with
-`cargo test --workspace --all-targets`.
+`cargo nextest run --workspace --all-targets`. With Docker running, include
+the PostgreSQL tests using
+`cargo nextest run --workspace --all-targets --run-ignored all --test-threads 4`.
+Nextest is available in the devenv shell. If it is unavailable, use
+`cargo test --workspace --all-targets` or
+`cargo test --workspace --all-targets -- --include-ignored --test-threads=4`.
+Run doctests separately with `cargo test --workspace --doc`.
 
 The scheduler is designed for containerized applications with multiple
 replicas. All replicas share one durable scheduler state; no pod-local cursor,

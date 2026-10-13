@@ -40,6 +40,9 @@ not validate durable scheduling behavior. PostgreSQL integration tests run
 from the database crate against a container or a supplied test database.
 `wdrr-scheduler-runtime` owns the Tokio outbox loop and single-claim worker
 execution and depends on the core and PostgreSQL crates.
+The repository prefers cargo-nextest for local and CI test execution, with
+`cargo test` as a local fallback and for doctests. This runner choice does not
+change scheduler behavior or test isolation requirements.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
 migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test

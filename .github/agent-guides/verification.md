@@ -28,36 +28,46 @@ reads, plus a labeled candidate ring lookup. Run it against a disposable
 database when changing those query shapes or indexes, and record the database
 version, plan nodes, filtered rows, and buffer counts. It does not replace a
 representative load profile or contention measurements.
-The [`Rust` workflow](../workflows/rust.yml) is configured to run format,
-check, test, and Clippy on pull requests targeting `main` and pushes to
-`main`; it does not exercise claim concurrency or production throughput.
-For Rust changes, use the available toolchain to run:
+The [`Rust` workflow](../workflows/rust.yml) runs format, check, all unit and
+integration tests (including ignored PostgreSQL tests), doctests, and Clippy
+on pull requests targeting `main` and pushes to `main`. It does not exercise
+claim concurrency or production throughput. `cargo-nextest` is available in
+the devenv shell. Prefer it locally for Rust tests:
 
 ```sh
 cargo fmt --all -- --check
 cargo check --workspace --all-targets
-cargo test --workspace --all-targets
+cargo nextest run --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Run `cargo test -p wdrr-scheduler-postgres --test postgres_integration -- --ignored`,
-`cargo test -p wdrr-scheduler-postgres --test schema_postgres -- --ignored`,
-`cargo test -p wdrr-scheduler-postgres --test admission_postgres -- --ignored`,
-`cargo test -p wdrr-scheduler-postgres --test provisioning_postgres -- --ignored`,
-`cargo test -p wdrr-scheduler-postgres --test capacity_postgres -- --ignored`,
-`cargo test -p wdrr-scheduler-postgres --test audit_scope_postgres -- --ignored`,
-and `cargo test -p wdrr-scheduler-postgres --test inspection_postgres -- --ignored`
+To include PostgreSQL tests, start Docker and run
+`cargo nextest run --workspace --all-targets --run-ignored all --test-threads 4`.
+The concurrency bound limits simultaneous test containers. Nextest does not
+run doctests, so run `cargo test --workspace --doc` separately. If nextest is
+unavailable, use `cargo test --workspace --all-targets` for the ordinary suite
+and `cargo test --workspace --all-targets -- --include-ignored --test-threads=4`
+for the full suite. For a targeted command below, replace `cargo nextest run`
+with `cargo test` and replace `--run-ignored only` with `-- --ignored`.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test postgres_integration --run-ignored only`,
+`cargo nextest run -p wdrr-scheduler-postgres --test schema_postgres --run-ignored only`,
+`cargo nextest run -p wdrr-scheduler-postgres --test admission_postgres --run-ignored only`,
+`cargo nextest run -p wdrr-scheduler-postgres --test provisioning_postgres --run-ignored only`,
+`cargo nextest run -p wdrr-scheduler-postgres --test capacity_postgres --run-ignored only`,
+`cargo nextest run -p wdrr-scheduler-postgres --test audit_scope_postgres --run-ignored only`,
+and `cargo nextest run -p wdrr-scheduler-postgres --test inspection_postgres --run-ignored only`
 to check the database paths.
-Run `cargo test -p wdrr-scheduler-postgres --test coordinator_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test coordinator_postgres --run-ignored only`
 for partition lease acquisition, expiry, renewal, and fencing. With an
 explicit `WDRR_TEST_DATABASE_URL`, run its two tests separately against fresh
 databases, or run the binary with separate container fixtures.
-Run `cargo test -p wdrr-scheduler-postgres --test ring_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test ring_postgres --run-ignored only`
 for bounded WDRR preparation, cursor and credit persistence, stale fences,
 and rollback after an expiring lease. Use a fresh database. Rerun the
 [query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
 when changing the ring query or indexes.
-Run `cargo test -p wdrr-scheduler-postgres --test attempt_start_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test attempt_start_postgres --run-ignored only`
 against a fresh database for marker, provider-rate, and cross-provider
 scoped-user rate serialization, as well as prompt decline and once-only
 reservation release. It also covers bounded expired-handoff recovery,
@@ -65,89 +75,89 @@ concurrent reapers, and late-worker rejection. It also checks post-start
 renewal against the persisted maximum, early repeats, stale tokens, and
 expired leases. Run the claim test against a separate fresh database when
 changing its persisted lease fields; run the schema test for migrations.
-Run `cargo test -p wdrr-scheduler-postgres --test completion_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test completion_postgres --run-ignored only`
 for fenced successful completion, FIFO and counter updates, concurrent
 idempotency, outbox rollback, and deadline/cancellation guards. It also checks
 terminal failure, concurrent repeats, cross-outcome rejection, and its outbox.
-Run `cargo test -p wdrr-scheduler-postgres --test outbox_dispatch_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test outbox_dispatch_postgres --run-ignored only`
 against separate fresh databases per test for publisher failure and retry after
 claim expiry, durable acknowledgement, publication outside the claim
 transaction, and stale-claim takeover. The schema test checks safe replay and
 the outbox claim columns.
-Run `cargo test -p wdrr-scheduler-postgres --test expiry_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test expiry_postgres --run-ignored only`
 against separate fresh databases per test for bounded due-job discovery,
 head and non-head FIFO transitions, exact counters, leased-job exclusion,
 concurrent reapers, and outbox rollback.
-Run `cargo test -p wdrr-scheduler-postgres --test started_lease_recovery_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test started_lease_recovery_postgres --run-ignored only`
 against a fresh database for concurrent started-lease recovery, FIFO and
 counter preservation, and exhausted-budget exclusion.
-Run each test in `cargo test -p wdrr-scheduler-postgres --test insufficient_window_postgres -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test insufficient_window_postgres --run-ignored only`
 against a separate fresh database for the deadline boundary, competing
 reapers, exact FIFO and counters, outbox, and rollback on publication failure.
 Rerun started-lease and exhausted-lease recovery tests when changing the
 shared terminal path.
-Run each test in `cargo test -p wdrr-scheduler-postgres --test exhausted_lease_recovery_postgres -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test exhausted_lease_recovery_postgres --run-ignored only`
 against a separate fresh database for concurrent terminal recovery, exact
 FIFO and counters, one outbox event, body-size rejection, and rollback on
 outbox failure.
-Run each test in `cargo test -p wdrr-scheduler-postgres --test leased_expiry_postgres -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test leased_expiry_postgres --run-ignored only`
 against a separate fresh database for started and unstarted deadline expiry,
 active-lease exclusion, exact reservations, concurrent reapers, and rollback
 on outbox failure. Rerun exhausted-lease recovery tests when changing their
 shared terminal transaction.
-Run each test in `cargo test -p wdrr-scheduler-postgres --test cancellation_postgres -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test cancellation_postgres --run-ignored only`
 against a separate fresh database for non-head and head FIFO behavior,
 concurrent idempotency, prompt unstarted lease cancellation, started lease
 request persistence, exact counters, audit, and outbox rollback.
 Run the started cancellation and confirmed-success tests in
-`cargo test -p wdrr-scheduler-postgres --test completion_postgres -- --ignored`
+`cargo nextest run -p wdrr-scheduler-postgres --test completion_postgres --run-ignored only`
 against separate fresh databases for lease fencing, idempotent acknowledgement,
 exact counters, event-size rollback, and success precedence.
-Run each test in `cargo test -p wdrr-scheduler-postgres --test leased_cancellation_recovery_postgres -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test leased_cancellation_recovery_postgres --run-ignored only`
 against a separate fresh database for the command-to-reaper path, active
 lease exclusion, started and unstarted permit release, competing reapers,
 outbox rollback, and exact counters. Rerun leased expiry and exhausted-lease
 tests when changing their shared terminal transaction.
-Run `cargo test -p wdrr-scheduler-postgres --test retry_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test retry_postgres --run-ignored only`
 against a fresh database for concurrent worker retry, exact permit release,
 preserved FIFO position, and pending counters.
-Run `cargo test -p wdrr-scheduler-postgres --test queue_hold_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_hold_postgres --run-ignored only`
 against a fresh database for idempotent hold and release, unchanged FIFO and
 quota, ring exclusion and reentry, and audited actor, target, and reason.
-Run `cargo test -p wdrr-scheduler-postgres --test reconciliation_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test reconciliation_postgres --run-ignored only`
 against separate fresh databases per test for exact and incomplete counts,
 head drift, count drift, missing and empty queues, and read-only behavior. It
 also checks exact and incomplete partition pending, in-flight, and unstarted
 counts, counter drift, and an absent partition.
 It also checks global capacity absence, exact and incomplete counts, drift,
 and read-only behavior across active jobs.
-Run `cargo test -p wdrr-scheduler-postgres --test head_repair_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-postgres --test head_repair_postgres --run-ignored only`
 against separate fresh databases per test for exact head correction, unchanged
 quotas, reset WDRR credit, idempotence, before/after audit, refusal on count
 mismatch or budget exhaustion, recheck after a concurrent head change, and
 rollback when audit insertion fails.
-Run each test in `cargo test -p wdrr-scheduler-runtime --test outbox_runner -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-runtime --test outbox_runner --run-ignored only`
 against a separate fresh database for continuous retry after publication
 failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a
 stalled publisher. Check
 `cargo check -p wdrr-scheduler-runtime --lib` independently so its Tokio
 features do not depend on dev-dependency feature unification.
-Run each test in `cargo test -p wdrr-scheduler-runtime --test claim_worker -- --ignored`
+Run each test in `cargo nextest run -p wdrr-scheduler-runtime --test claim_worker --run-ignored only`
 against a separate fresh database for durable start-before-handler order,
 success/failure outbox, retry and exhausted budget, handler timeout, blocked
 prestart decline, prompt started cancellation acknowledgement, confirmed-success
 precedence, and cancellation-preserving decline. Rerun the PostgreSQL
 attempt-start test when changing decline, and check the standalone runtime
 library build after runtime changes.
-Run `cargo test -p wdrr-scheduler-runtime --test dispatch_postgres -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-runtime --test dispatch_postgres --run-ignored only`
 against a fresh PostgreSQL database to verify bounded ring continuation,
 exclusive coordinator ownership, and a prestart claim without a start-rate
 charge.
-Run `cargo test -p wdrr-scheduler-runtime --test partition_runner -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-runtime --test partition_runner --run-ignored only`
 against a fresh PostgreSQL database to verify resumed bounded visits, two
 sequential worker executions, exact reservations, durable outbox results, and
 decline of a claim returned after shutdown without starting a provider call.
-Run `cargo test -p wdrr-scheduler-runtime --test recovery_runner -- --ignored`
+Run `cargo nextest run -p wdrr-scheduler-runtime --test recovery_runner --run-ignored only`
 against a fresh PostgreSQL database to verify the continuous loop recovers an
 expired handoff, expires an unleased job, and terminalizes an insufficient
 retry window, with exact counters and outbox.
