@@ -89,9 +89,10 @@ pub use queue_hold::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
 };
 pub use reconciliation::{
-    PartitionReconciliation, PartitionReconciliationFuture, PartitionReconciliationRepository,
-    QueueReconciliation, ReconciliationError, ReconciliationFuture, ReconciliationLimit,
-    ReconciliationLimitError, ReconciliationRepository,
+    GlobalCapacityReconciliation, GlobalCapacityReconciliationFuture,
+    GlobalCapacityReconciliationRepository, PartitionReconciliation, PartitionReconciliationFuture,
+    PartitionReconciliationRepository, QueueReconciliation, ReconciliationError,
+    ReconciliationFuture, ReconciliationLimit, ReconciliationLimitError, ReconciliationRepository,
 };
 pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
 pub use ring::{

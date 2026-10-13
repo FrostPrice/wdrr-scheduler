@@ -148,6 +148,42 @@ pub trait PartitionReconciliationRepository: Send + Sync {
     ) -> PartitionReconciliationFuture<'a>;
 }
 
+/// Global pending capacity compared with a bounded sample across partitions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalCapacityReconciliation {
+    pub stored_pending: u64,
+    pub observed_pending: u16,
+    pub complete: bool,
+}
+
+impl GlobalCapacityReconciliation {
+    pub fn pending_matches(&self) -> Option<bool> {
+        self.complete
+            .then(|| self.stored_pending == u64::from(self.observed_pending))
+    }
+
+    pub fn is_consistent(&self) -> bool {
+        self.pending_matches() == Some(true)
+    }
+}
+
+pub type GlobalCapacityReconciliationFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<Option<GlobalCapacityReconciliation>, ReconciliationError>>
+            + Send
+            + 'a,
+    >,
+>;
+
+/// Read-only singleton check. An incomplete sample cannot verify the counter;
+/// a complete snapshot may become stale after the check returns.
+pub trait GlobalCapacityReconciliationRepository: Send + Sync {
+    fn check_global_capacity(
+        &self,
+        limit: ReconciliationLimit,
+    ) -> GlobalCapacityReconciliationFuture<'_>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

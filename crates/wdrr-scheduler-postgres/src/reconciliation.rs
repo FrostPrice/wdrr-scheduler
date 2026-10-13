@@ -2,10 +2,47 @@
 
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
-    EffectiveUserId, PartitionKey, PartitionReconciliation, PartitionReconciliationFuture,
-    PartitionReconciliationRepository, QueueReconciliation, ReconciliationError,
-    ReconciliationFuture, ReconciliationLimit, ReconciliationRepository,
+    EffectiveUserId, GlobalCapacityReconciliation, GlobalCapacityReconciliationFuture,
+    GlobalCapacityReconciliationRepository, PartitionKey, PartitionReconciliation,
+    PartitionReconciliationFuture, PartitionReconciliationRepository, QueueReconciliation,
+    ReconciliationError, ReconciliationFuture, ReconciliationLimit, ReconciliationRepository,
 };
+
+impl GlobalCapacityReconciliationRepository for PostgresReconciliationRepository {
+    fn check_global_capacity(
+        &self,
+        limit: ReconciliationLimit,
+    ) -> GlobalCapacityReconciliationFuture<'_> {
+        Box::pin(async move {
+            // The singleton and bounded job sample share one statement snapshot.
+            let row = sqlx::query(
+                "SELECT c.pending_count, sampled.observed_pending FROM scheduler_capacity c \
+                 CROSS JOIN LATERAL (SELECT count(*) AS observed_pending FROM ( \
+                   SELECT job_id FROM scheduler_jobs \
+                   WHERE state IN ('pending', 'leased', 'retry_wait') \
+                   ORDER BY job_id LIMIT $1 \
+                 ) active_jobs) sampled WHERE c.singleton = true",
+            )
+            .bind(i64::from(limit.get()) + 1)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| ReconciliationError::Unavailable)?;
+            row.map(|row| {
+                let stored: i64 = row.try_get("pending_count").map_err(inconsistent)?;
+                let observed: i64 = row.try_get("observed_pending").map_err(inconsistent)?;
+                if observed < 0 || observed > i64::from(limit.get()) + 1 {
+                    return Err(ReconciliationError::InconsistentState);
+                }
+                Ok(GlobalCapacityReconciliation {
+                    stored_pending: u64::try_from(stored).map_err(inconsistent)?,
+                    observed_pending: u16::try_from(observed).map_err(inconsistent)?,
+                    complete: observed <= i64::from(limit.get()),
+                })
+            })
+            .transpose()
+        })
+    }
+}
 
 #[derive(Clone)]
 pub struct PostgresReconciliationRepository {
