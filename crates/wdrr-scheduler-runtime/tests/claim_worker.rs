@@ -37,7 +37,7 @@ fn key() -> PartitionKey {
 
 fn timing() -> ExecutionTiming {
     ExecutionTiming::new(
-        Duration::from_millis(20),
+        Duration::from_secs(1),
         Duration::from_secs(30),
         Duration::from_secs(60),
     )
