@@ -136,6 +136,12 @@ against separate fresh databases per test for exact head correction, unchanged
 quotas, reset WDRR credit, idempotence, before/after audit, refusal on count
 mismatch or budget exhaustion, recheck after a concurrent head change, and
 rollback when audit insertion fails.
+Run `cargo nextest run -p wdrr-scheduler-postgres --test counter_repair_postgres --run-ignored only`
+against separate fresh databases per test for partition and global pending
+repair, active-state and expired-lease counts, concurrent duplicate correction,
+missing and empty scopes, budget and policy refusal, locked-writer recount,
+unchanged jobs and user queues, audit values, and rollback on audit failure.
+Run the schema test for the counter-audit migration, catalog shape, and replay.
 Run each test in `cargo nextest run -p wdrr-scheduler-runtime --test outbox_runner --run-ignored only`
 against a separate fresh database for continuous retry after publication
 failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a

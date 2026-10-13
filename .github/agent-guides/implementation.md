@@ -66,8 +66,11 @@ pending, in-flight, and unstarted counters with a bounded sample of active
 jobs. A separate bounded global capacity check compares its pending counter
 with active jobs across partitions.
 An audited command can repair that queue's head when a locked, bounded check
-confirms the pending count is exact. Counter repair and broader reconciliation
-remain open.
+confirms the pending count is exact. An audited counter repair adapter now
+corrects one partition's pending and lease counters or global pending capacity
+after an exact bounded recount under normal writer locks. It refuses budget
+exhaustion and counts above current limits. User-queue pending-counter repair
+and broader reconciliation remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

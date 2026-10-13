@@ -46,6 +46,11 @@ Milestone 0 and record the decision before coding around it.
 - Idempotent admission must not allocate another FIFO sequence or charge quota
   for the same logical job. Terminal transitions update head, counters, and
   outbox exactly once. Verify stale lease tokens fail safely.
+- Administrative counter repair must recount authoritative jobs after taking
+  the normal scope writer lock: partition for its pending and lease counters,
+  global capacity for global pending membership. Refuse incomplete samples and
+  counts above policy limits. Commit before/after audit with the correction;
+  a prior read-only report cannot supply repair values.
 - A worker atomically rechecks and charges provider/scoped-user start-rate
   slots and marks attempt start in a fenced transaction before calling an
   external provider. Only after that commit may it pass `StartedAttempt` to

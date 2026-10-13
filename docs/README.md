@@ -64,6 +64,7 @@ unused number when created. Numbers are never reused or changed.
 | 0054 | [Shutdown after a fenced claim](0054-shutdown-after-claim.md) | Accepted implementation slice | Decline a returned unstarted claim when shutdown is observed before worker execution |
 | 0055 | [Bounded partition counter reconciliation](0055-bounded-partition-reconciliation.md) | Accepted implementation slice | Read-only capped comparison of one partition's pending and lease counters with active jobs |
 | 0056 | [Bounded global capacity reconciliation](0056-bounded-global-capacity-reconciliation.md) | Accepted implementation slice | Read-only capped comparison of global pending capacity with active jobs |
+| 0057 | [Audited scoped counter repair](0057-scoped-counter-repair.md) | Accepted implementation slice | Locked bounded recount and audited correction of partition counters or global pending capacity |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -71,7 +72,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0057-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0058-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

@@ -49,6 +49,10 @@ the repository and hosting settings when those facts matter.
   that cannot run. Do not rewrite commits already shared remotely without
   explicit authorization and coordination. Never push or force-push unless
   the user has authorized it.
+- Keep milestone progress documentation in a separate `docs(milestone)`
+  commit within the feature branch. Complete the cohesive feature across
+  multiple small implementation commits when needed before recording its
+  final milestone status.
 - Keep the PR focused on the branch's cohesive feature or implementation.
   Before calling it ready for review, check that its in-scope behavior, tests,
   documentation, and acceptance criteria are complete. Include the milestone,
