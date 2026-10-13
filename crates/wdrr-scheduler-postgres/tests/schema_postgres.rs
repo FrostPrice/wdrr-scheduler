@@ -106,6 +106,11 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261013182744_record_counter_repair_audit.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
     sqlx::migrate!("./migrations").run(&fixture.pool).await?;
 
     let repair_columns: i64 = sqlx::query_scalar(
@@ -116,6 +121,33 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(repair_columns, 2);
+    let counter_repair_columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() \
+         AND table_name = 'scheduler_audit' AND data_type = 'bigint' AND column_name IN \
+         ('previous_pending_count', 'corrected_pending_count', 'previous_in_flight', \
+         'corrected_in_flight', 'previous_unstarted', 'corrected_unstarted')",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counter_repair_columns, 6);
+    let counter_repair_constraint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_audit'::regclass \
+         AND conname = 'scheduler_audit_counter_repair_values_check' \
+         AND pg_get_constraintdef(oid) LIKE '%partition-counters-repaired%' \
+         AND pg_get_constraintdef(oid) LIKE '%global-capacity-repaired%'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counter_repair_constraint, 1);
+    assert!(
+        sqlx::query(
+            "INSERT INTO scheduler_audit (scope, actor, action, reason) \
+             VALUES ('global', 'operator', 'global-capacity-repaired', 'counter-drift')",
+        )
+        .execute(&fixture.pool)
+        .await
+        .is_err()
+    );
     let repair_constraint: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_constraint WHERE conrelid = 'scheduler_audit'::regclass \
          AND conname = 'scheduler_audit_head_repair_values_check' \

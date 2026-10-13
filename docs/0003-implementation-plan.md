@@ -236,7 +236,11 @@ The [global capacity check](0056-bounded-global-capacity-reconciliation.md)
 compares the singleton pending counter with a capped sample across partitions.
 The [scoped head repair](0053-scoped-fifo-head-repair.md)
 now corrects a drifted FIFO head when a locked, bounded check proves its
-pending count is exact; counter repair remains open.
+pending count is exact. The [audited counter repair](0057-scoped-counter-repair.md)
+now corrects one partition's pending and lease counters or global pending
+capacity after an exact bounded recount under normal writer locks. Counts
+above policy limits and incomplete samples are refused. User-queue pending
+counter repair remains open.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs

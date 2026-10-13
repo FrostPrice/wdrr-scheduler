@@ -4,6 +4,7 @@ mod cancellation;
 mod claim;
 mod completion;
 mod coordinator;
+mod counter_repair;
 mod decline;
 mod exhausted_lease_recovery;
 mod expiry;
@@ -40,6 +41,11 @@ pub use completion::{
 };
 pub use coordinator::{
     CoordinatorError, CoordinatorFuture, CoordinatorLease, CoordinatorRepository,
+};
+pub use counter_repair::{
+    CounterRepairError, CounterRepairFuture, CounterRepairOutcome, GlobalCapacityRepairCommand,
+    GlobalCapacityRepairRepository, PartitionCounterRepairCommand,
+    PartitionCounterRepairRepository, PartitionCounterValues,
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
 pub use exhausted_lease_recovery::{

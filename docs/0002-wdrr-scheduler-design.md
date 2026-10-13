@@ -43,6 +43,9 @@ execution and depends on the core and PostgreSQL crates.
 The repository prefers cargo-nextest for local and CI test execution, with
 `cargo test` as a local fallback and for doctests. This runner choice does not
 change scheduler behavior or test isolation requirements.
+CI caches Cargo downloads and compiled dependencies, with successful `main`
+runs saving the cache and pull requests restoring it. Every test still runs
+with the same fixture isolation.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
 migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test
@@ -194,11 +197,16 @@ active jobs in one database snapshot. It reports an incomplete count when the
 sample budget is exhausted. The
 [partition reconciliation check](0055-bounded-partition-reconciliation.md)
 compares one partition's pending, in-flight, and unstarted counters with a
-capped active-job sample; global capacity reconciliation remains open.
+capped active-job sample. The [global capacity check](0056-bounded-global-capacity-reconciliation.md)
+compares the singleton pending count with active jobs across partitions.
 The [scoped head repair](0053-scoped-fifo-head-repair.md) now corrects one
 queue's stored head after a bounded exact count confirms that its pending
-counter is sound. It resets WDRR credit and audits the change; counter repair
-and global capacity reconciliation remain open.
+counter is sound. It resets WDRR credit and audits the change.
+The [scoped counter repair](0057-scoped-counter-repair.md) corrects one
+partition's pending and lease counters, or global pending capacity, after an
+exact bounded recount under the normal writer lock. It refuses incomplete
+samples or counts exceeding current limits and audits before/after values in
+the correction transaction. User-queue pending-counter repair remains open.
 
 Use partial indexes for active heads, expired jobs, expired leases, and outbox
 backlog. The ring query must touch active queue rows rather than scan all known
