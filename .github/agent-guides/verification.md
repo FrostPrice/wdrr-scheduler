@@ -30,8 +30,12 @@ version, plan nodes, filtered rows, and buffer counts. It does not replace a
 representative load profile or contention measurements.
 The [`Rust` workflow](../workflows/rust.yml) runs format, check, all unit and
 integration tests (including ignored PostgreSQL tests), doctests, and Clippy
-on pull requests targeting `main` and pushes to `main`. It does not exercise
-claim concurrency or production throughput. `cargo-nextest` is available in
+on pull requests targeting `main` and pushes to `main`. It restores Cargo
+downloads and compiled dependency artifacts after selecting stable Rust;
+successful runs on `main` save the cache for later runs and pull requests.
+All tests still execute, including fresh PostgreSQL fixtures. Cache performance
+must be measured in GitHub Actions rather than inferred from local runs.
+The workflow does not measure production throughput. `cargo-nextest` is available in
 the devenv shell. Prefer it locally for Rust tests:
 
 ```sh

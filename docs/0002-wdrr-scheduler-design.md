@@ -43,6 +43,9 @@ execution and depends on the core and PostgreSQL crates.
 The repository prefers cargo-nextest for local and CI test execution, with
 `cargo test` as a local fallback and for doctests. This runner choice does not
 change scheduler behavior or test isolation requirements.
+CI caches Cargo downloads and compiled dependencies, with successful `main`
+runs saving the cache and pull requests restoring it. Every test still runs
+with the same fixture isolation.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
 migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test
