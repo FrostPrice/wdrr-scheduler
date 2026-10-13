@@ -4,8 +4,9 @@ mod support {
 
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
-    EffectiveUserId, NamespaceId, PartitionKey, PartitionReconciliationRepository, ProviderId,
-    ReconciliationLimit, ReconciliationRepository, TenantId,
+    EffectiveUserId, GlobalCapacityReconciliationRepository, NamespaceId, PartitionKey,
+    PartitionReconciliationRepository, ProviderId, ReconciliationLimit, ReconciliationRepository,
+    TenantId,
 };
 use wdrr_scheduler_postgres::{PostgresReconciliationRepository, migrate_postgres};
 
@@ -15,6 +16,47 @@ fn partition() -> PartitionKey {
         TenantId::new("tenant").unwrap(),
         ProviderId::new("provider").unwrap(),
     )
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn global_capacity_reconciliation_is_bounded_and_read_only()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    let repository = PostgresReconciliationRepository::new(fixture.pool.clone());
+    assert_eq!(
+        repository
+            .check_global_capacity(ReconciliationLimit::new(1)?)
+            .await?,
+        None
+    );
+    seed(&fixture).await?;
+    let incomplete = repository
+        .check_global_capacity(ReconciliationLimit::new(2)?)
+        .await?
+        .unwrap();
+    assert_eq!(incomplete.observed_pending, 3);
+    assert_eq!(incomplete.pending_matches(), None);
+    assert!(!incomplete.is_consistent());
+    let exact = repository
+        .check_global_capacity(ReconciliationLimit::new(3)?)
+        .await?
+        .unwrap();
+    assert!(exact.is_consistent());
+    sqlx::query("UPDATE scheduler_capacity SET pending_count = 2")
+        .execute(&fixture.pool)
+        .await?;
+    let drift = repository
+        .check_global_capacity(ReconciliationLimit::new(3)?)
+        .await?
+        .unwrap();
+    assert_eq!(drift.pending_matches(), Some(false));
+    let stored: i64 = sqlx::query_scalar("SELECT pending_count FROM scheduler_capacity")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(stored, 2);
+    Ok(())
 }
 
 async fn seed(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {

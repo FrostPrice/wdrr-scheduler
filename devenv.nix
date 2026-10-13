@@ -57,6 +57,7 @@
 
     packages = [
       pkgs.sqlx-cli
+      pkgs.cargo-nextest
     ];
   };
 }
