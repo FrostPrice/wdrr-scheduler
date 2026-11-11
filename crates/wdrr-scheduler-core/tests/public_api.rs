@@ -906,3 +906,37 @@ fn application_can_request_scoped_head_repair() {
         Ok(HeadRepairOutcome::NotFound)
     );
 }
+
+struct NoopQueueRepairRepository;
+
+impl wdrr_scheduler_core::QueueRepairRepository for NoopQueueRepairRepository {
+    fn repair_queue<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::QueueRepairCommand,
+    ) -> wdrr_scheduler_core::QueueRepairFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::QueueRepairOutcome::NotFound) })
+    }
+}
+
+#[test]
+fn application_can_request_atomic_queue_repair() {
+    use wdrr_scheduler_core::{
+        QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository, ReconciliationLimit,
+    };
+    let repository: &dyn QueueRepairRepository = &NoopQueueRepairRepository;
+    let command = QueueRepairCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("queue-drift").unwrap(),
+        limit: ReconciliationLimit::new(10).unwrap(),
+    };
+    assert_eq!(
+        poll_ready(repository.repair_queue(&command)),
+        Ok(QueueRepairOutcome::NotFound)
+    );
+}

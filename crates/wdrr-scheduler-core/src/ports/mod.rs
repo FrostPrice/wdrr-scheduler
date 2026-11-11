@@ -19,6 +19,7 @@ mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
 mod queue_hold;
+mod queue_repair;
 mod reconciliation;
 mod retry;
 mod ring;
@@ -93,6 +94,10 @@ pub use outbox::{
 };
 pub use queue_hold::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
+};
+pub use queue_repair::{
+    QueueRepairCommand, QueueRepairError, QueueRepairFuture, QueueRepairOutcome,
+    QueueRepairRepository, QueueRepairValues,
 };
 pub use reconciliation::{
     GlobalCapacityReconciliation, GlobalCapacityReconciliationFuture,
