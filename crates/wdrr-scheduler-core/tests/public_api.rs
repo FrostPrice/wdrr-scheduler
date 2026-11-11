@@ -1007,3 +1007,56 @@ fn application_can_expire_a_partition_through_a_public_port() {
         Ok(ExpiryBatch { expired: vec![] })
     );
 }
+
+struct NoopPolicyControls;
+impl wdrr_scheduler_core::PartitionPauseRepository for NoopPolicyControls {
+    fn set_paused<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::PartitionPauseCommand,
+    ) -> wdrr_scheduler_core::PolicyControlFuture<'a, wdrr_scheduler_core::PartitionPauseOutcome>
+    {
+        Box::pin(async { Ok(wdrr_scheduler_core::PartitionPauseOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::QueueWeightRepository for NoopPolicyControls {
+    fn set_weight<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::QueueWeightCommand,
+    ) -> wdrr_scheduler_core::PolicyControlFuture<'a, wdrr_scheduler_core::QueueWeightOutcome> {
+        Box::pin(async { Ok(wdrr_scheduler_core::QueueWeightOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_compose_audited_policy_controls() {
+    use wdrr_scheduler_core::{
+        PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, QueueWeightCommand,
+        QueueWeightOutcome, QueueWeightRepository,
+    };
+    let pause = PartitionPauseCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("maintenance").unwrap(),
+        paused: true,
+    };
+    let weights = QueueWeightCommand {
+        partition: pause.partition.clone(),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        actor: pause.actor.clone(),
+        reason: pause.reason.clone(),
+        weight: Weight::new(2).unwrap(),
+    };
+    let pause_repository: &dyn PartitionPauseRepository = &NoopPolicyControls;
+    let weight_repository: &dyn QueueWeightRepository = &NoopPolicyControls;
+    assert_eq!(
+        poll_ready(pause_repository.set_paused(&pause)),
+        Ok(PartitionPauseOutcome::NotFound)
+    );
+    assert_eq!(
+        poll_ready(weight_repository.set_weight(&weights)),
+        Ok(QueueWeightOutcome::NotFound)
+    );
+}
