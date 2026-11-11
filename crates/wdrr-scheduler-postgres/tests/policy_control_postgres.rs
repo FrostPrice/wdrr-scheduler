@@ -254,3 +254,138 @@ async fn pause_preserves_unstarted_lease_and_started_worker_can_finish()
     assert_eq!(counters, (0, 0, 0));
     Ok(())
 }
+
+fn weight_command(value: u32) -> QueueWeightCommand {
+    let cmd = pause(true);
+    QueueWeightCommand {
+        partition: cmd.partition,
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        actor: cmd.actor,
+        reason: cmd.reason,
+        weight: Weight::new(value).unwrap(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn weight_changes_preserve_funded_credit_and_only_new_visits_earn_new_quantum()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let repository = PostgresQueueWeightRepository::new(fixture.pool.clone());
+    let cmd = weight_command(3);
+    let (a, b) = tokio::join!(repository.set_weight(&cmd), repository.set_weight(&cmd));
+    let outcomes = [a?, b?];
+    assert!(outcomes.contains(&QueueWeightOutcome::Changed {
+        previous: Weight::new(1)?,
+        current: Weight::new(3)?
+    }));
+    assert!(outcomes.contains(&QueueWeightOutcome::AlreadyInRequestedState));
+    let credit: (i64, bool) =
+        sqlx::query_as("SELECT deficit, visit_funded FROM scheduler_user_queues")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(credit, (0, false));
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&cmd.partition, &owner, Duration::from_secs(60))
+        .await?
+        .unwrap()
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    assert!(matches!(
+        ring.prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
+            .await?,
+        RingPreparationOutcome::Candidate(_)
+    ));
+    repository.set_weight(&weight_command(1)).await?;
+    assert!(matches!(
+        ring.prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
+            .await?,
+        RingPreparationOutcome::Candidate(_)
+    ));
+    let queue: (i32, i64, bool, i64, Option<i64>, bool) = sqlx::query_as("SELECT weight, deficit, visit_funded, pending_count, head_sequence, held FROM scheduler_user_queues").fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (1, 3, true, 1, Some(1), false));
+    let audits: Vec<(i64, i64, String, String, String)> = sqlx::query_as("SELECT previous_queue_weight, corrected_queue_weight, effective_user, actor, reason FROM scheduler_audit WHERE action = 'queue-weight-changed' ORDER BY audit_id").fetch_all(&fixture.pool).await?;
+    assert_eq!(
+        audits,
+        [
+            (1, 3, "user".into(), "operator".into(), "maintenance".into()),
+            (3, 1, "user".into(), "operator".into(), "maintenance".into())
+        ]
+    );
+    let counts: (i64, i64) = sqlx::query_as("SELECT (SELECT pending_count FROM scheduler_capacity), pending_count FROM scheduler_partitions").fetch_one(&fixture.pool).await?;
+    assert_eq!(counts, (1, 1));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn weight_refuses_missing_and_over_limit_and_audit_failure_rolls_back()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let repository = PostgresQueueWeightRepository::new(fixture.pool.clone());
+    for value in [5, u32::MAX] {
+        assert_eq!(
+            repository.set_weight(&weight_command(value)).await?,
+            QueueWeightOutcome::ExceedsMaximum {
+                maximum: Weight::new(4)?
+            }
+        );
+    }
+    let mut missing = weight_command(2);
+    missing.effective_user = EffectiveUserId::new("missing")?;
+    assert_eq!(
+        repository.set_weight(&missing).await?,
+        QueueWeightOutcome::NotFound
+    );
+    missing.partition.provider = ProviderId::new("missing")?;
+    assert_eq!(
+        repository.set_weight(&missing).await?,
+        QueueWeightOutcome::NotFound
+    );
+    sqlx::query("DROP TABLE scheduler_audit")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        repository.set_weight(&weight_command(2)).await,
+        Err(PolicyControlError::Unavailable)
+    );
+    let weight: i32 = sqlx::query_scalar("SELECT weight FROM scheduler_user_queues")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(weight, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn weight_rechecks_policy_after_waiting_for_normal_writer_lock()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let mut tx = fixture.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_partitions FOR UPDATE")
+        .fetch_one(&mut *tx)
+        .await?;
+    let repository = PostgresQueueWeightRepository::new(fixture.pool.clone());
+    let updating = tokio::spawn(async move { repository.set_weight(&weight_command(3)).await });
+    sqlx::query("UPDATE scheduler_partitions SET max_weight = 1")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    assert_eq!(
+        updating.await??,
+        QueueWeightOutcome::ExceedsMaximum {
+            maximum: Weight::new(1)?
+        }
+    );
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE action = 'queue-weight-changed'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(audits, 0);
+    Ok(())
+}
