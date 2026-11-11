@@ -293,6 +293,14 @@ rate ceilings under contention and policy changes.
 
 ## Milestone 5 — operations and administration
 
+The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
+now provide application-authorized partition pause/resume and existing-queue
+weight changes. Pause preserves leases and lets started attempts finish; draining
+mode is refused by this command. Weight changes preserve bounded earned deficit
+and funded visits and apply the new quantum on the next unfunded eligible visit.
+Both changes commit before/after audit atomically. The authenticated router,
+drain control, other policy mutations, observability, and runbooks remain open.
+
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
