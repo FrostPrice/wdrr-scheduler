@@ -57,3 +57,35 @@ pub trait ExpiryRepository: Send + Sync {
         outbox_limits: OutboxLimits,
     ) -> ExpiryFuture<'a>;
 }
+
+/// Application-authorized expiry of one job after its persisted deadline.
+pub struct JobExpiryCommand {
+    pub job_id: JobId,
+    pub actor: crate::ActorId,
+    pub reason: crate::ErrorCode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobExpiryOutcome {
+    Expired(ExpiredJob),
+    AlreadyExpired(ExpiredJob),
+    NotDue,
+    /// Leased work requires the separate lease-safe recovery path.
+    Leased,
+    AlreadyTerminal,
+    NotFound,
+}
+
+pub type JobExpiryFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<JobExpiryOutcome, ExpiryError>> + Send + 'a>>;
+
+/// Uses database time and commits FIFO, counters, audit, and outbox together.
+/// The application authorizes the actor before calling this port.
+pub trait JobExpiryRepository: Send + Sync {
+    fn expire_job<'a>(
+        &'a self,
+        command: &'a JobExpiryCommand,
+        event: &'a ExpiryEvent,
+        outbox_limits: OutboxLimits,
+    ) -> JobExpiryFuture<'a>;
+}

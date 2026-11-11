@@ -940,3 +940,34 @@ fn application_can_request_atomic_queue_repair() {
         Ok(QueueRepairOutcome::NotFound)
     );
 }
+
+struct NoopJobExpiryRepository;
+impl wdrr_scheduler_core::JobExpiryRepository for NoopJobExpiryRepository {
+    fn expire_job<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::JobExpiryCommand,
+        _: &'a ExpiryEvent,
+        _: OutboxLimits,
+    ) -> wdrr_scheduler_core::JobExpiryFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::JobExpiryOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_expire_one_job_through_a_public_port() {
+    use wdrr_scheduler_core::{JobExpiryCommand, JobExpiryOutcome, JobExpiryRepository};
+    let repository: &dyn JobExpiryRepository = &NoopJobExpiryRepository;
+    let command = JobExpiryCommand {
+        job_id: JobId::new("sample-job").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("deadline").unwrap(),
+    };
+    let event = ExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.expire_job(&command, &event, OutboxLimits::new(16).unwrap())),
+        Ok(JobExpiryOutcome::NotFound)
+    );
+}
