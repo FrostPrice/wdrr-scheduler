@@ -1,6 +1,6 @@
 # 0036 — Unleased job expiry
 
-Status: Accepted Milestone 4 implementation slice. Superseded by: none.
+Status: Accepted Milestone 4 implementation slice; extended by [0059](0059-application-and-partition-expiry.md).
 
 ## Context
 
@@ -34,8 +34,8 @@ The reaper can remove an expired non-head job without allowing later work to
 overtake the current head. Database tests cover FIFO movement, exact counters,
 leased-job exclusion, outbox failure rollback, and competing reapers. Expiry
 of leased work is handled by [0039](0039-leased-deadline-expiry.md).
-Application-issued expiry, cancellation, retry, and remaining post-start
-recovery remain separate lifecycle work.
+Application-issued single-job and partition-scoped expiry now share this
+transaction as described in [0059](0059-application-and-partition-expiry.md).
 
 See the [active design](0002-wdrr-scheduler-design.md),
 [transactional outbox](0033-success-completion-outbox.md), and

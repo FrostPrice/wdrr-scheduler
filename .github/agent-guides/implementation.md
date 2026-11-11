@@ -74,6 +74,11 @@ now corrects the FIFO head and pending count together under partition and queue
 locks. It preserves credit for a
 counter-only correction and resets credit when the head changes. Broader
 reconciliation remains open.
+Application-issued expiry now targets one stable job ID or a bounded pass of
+due unleased work in one partition. Both use the existing expiry transaction
+and record caller actor and reason. Single-job retries return the original
+expiry delivery; partition passes can retain earlier commits after a later
+error. Neither command expires leased work.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

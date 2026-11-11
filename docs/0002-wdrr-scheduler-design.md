@@ -447,6 +447,12 @@ policy. Bounded maintenance jobs recover expired leases, advance expired
 heads, verify head/counter drift, and retry outbox publication. Repairs are
 scoped and repeatable; no unbounded full-table repair runs in the claim path.
 
+The [application and partition expiry commands](0059-application-and-partition-expiry.md)
+now enforce a persisted deadline for one job or a bounded set of due jobs in
+one partition. Both record the caller's actor and reason and share the reaper's
+atomic FIFO, counter, and outbox transition. Leased work remains with lease-safe
+recovery; a partition pass commits each job independently.
+
 ## Application lifecycle and quarantine
 
 Applications own business deadlines and may issue idempotent `cancel`,

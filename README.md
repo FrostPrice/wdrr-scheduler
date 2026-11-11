@@ -28,6 +28,10 @@ its reservation and advancing its FIFO in the outbox transaction.
 A started worker can acknowledge a cancellation after a non-success handler
 result; a confirmed success is recorded as success.
 
+Applications can expire a due unleased job by ID or run a bounded expiry pass
+within one partition, with actor/reason audit and atomic FIFO, quota, and outbox
+updates.
+
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
 deterministic ring reference test. They do not serve as an in-memory source of

@@ -22,6 +22,8 @@ state with active jobs. Audited bounded repair corrects one partition's
 counters or global pending capacity under normal writer locks. Audited bounded
 queue repair corrects the FIFO head and pending count together under partition
 and queue locks.
+Application-issued expiry targets one job or a bounded pass of due unleased
+work within one partition, with transactional caller audit identity.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

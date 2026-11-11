@@ -91,7 +91,10 @@ the outbox claim columns.
 Run `cargo nextest run -p wdrr-scheduler-postgres --test expiry_postgres --run-ignored only`
 against separate fresh databases per test for bounded due-job discovery,
 head and non-head FIFO transitions, exact counters, leased-job exclusion,
-concurrent reapers, and outbox rollback.
+concurrent reapers, and outbox rollback. It also covers application-issued
+single-job expiry, caller audit identity, duplicate delivery lookup, early and
+leased-job refusal, partition isolation, bounded batches, cross-command races,
+and retry after partially committed partition passes.
 Run `cargo nextest run -p wdrr-scheduler-postgres --test started_lease_recovery_postgres --run-ignored only`
 against a fresh database for concurrent started-lease recovery, FIFO and
 counter preservation, and exhausted-budget exclusion.
