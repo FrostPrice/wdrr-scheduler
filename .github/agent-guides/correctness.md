@@ -74,6 +74,14 @@ Milestone 0 and record the decision before coding around it.
   uncertain; leave its started lease to fenced recovery instead of recording
   a guessed result or immediately retrying it.
 
+- Partition pause/resume must preserve existing leases and serialize with
+  admission, claim, and attempt start under the partition lock. Started workers
+  can still finish. Refuse draining mode until drain semantics are implemented.
+- Weight changes must check the locked partition maximum without minting new
+  credit or clearing a funded visit. Preserve deficit on increases and decreases;
+  use the new quantum only at the next unfunded eligible visit. Audit the change
+  in the same transaction.
+
 ## Lifecycle and integration
 
 - Applications may request idempotent cancel, expire, quarantine, and release.

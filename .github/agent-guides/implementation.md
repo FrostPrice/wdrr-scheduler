@@ -79,6 +79,10 @@ due unleased work in one partition. Both use the existing expiry transaction
 and record caller actor and reason. Single-job retries return the original
 expiry delivery; partition passes can retain earlier commits after a later
 error. Neither command expires leased work.
+Audited partition pause/resume now updates active or paused mode under the
+partition lock, refusing draining mode. Audited queue weight updates take the
+partition and queue locks, validate the current maximum, and preserve earned
+credit and funded visits. Both retain jobs, leases, counters, and rate slots.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

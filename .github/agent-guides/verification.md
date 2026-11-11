@@ -227,3 +227,9 @@ more than running a Rust test unrelated to the change.
 Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_repair_postgres --run-ignored only`
 for atomic queue head/count repair, empty transitions, concurrent retries,
 quota/budget refusal, audit rollback, and migration replay checks.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test policy_control_postgres --run-ignored only`
+for partition pause/resume, admission and dispatch gates, retained claims,
+started completion while paused, queue weight limits, serialized no-ops,
+funded-credit preservation, policy revalidation after writer locks, and audit
+rollback. Run `schema_postgres` for the before/after audit migration and replay.

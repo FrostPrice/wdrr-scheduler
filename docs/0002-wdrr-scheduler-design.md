@@ -523,11 +523,21 @@ change, scoped cancellation/quarantine, and scoped repair. Metrics use provider
 and result labels; arbitrary user IDs stay in authenticated queries and
 bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
 
+The [audited pause and weight controls](0060-audited-pause-and-weight-controls.md)
+now let an authorized application pause/resume an active or paused partition and
+change an existing queue's weight within its current maximum. Pause retains
+leases and lets started workers finish; new admission, claim, and attempt start
+remain gated by durable mode. Draining partitions are refused by this control.
+Weight updates preserve earned credit and funded visits, applying the new quantum
+at the next unfunded eligible visit. Both mutations audit before/after values
+atomically. The authenticated management router and other policy changes remain
+planned.
+
 The current [inspection slice](0022-read-only-inspection.md) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
-inconsistent. Authentication, broader eligibility diagnostics, and mutations
-remain planned.
+inconsistent. Authentication and broader eligibility diagnostics remain planned;
+administrative adapters are exposed separately from this read-only port.
 
 ## Capacity and validation
 

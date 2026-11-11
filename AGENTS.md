@@ -24,6 +24,8 @@ queue repair corrects the FIFO head and pending count together under partition
 and queue locks.
 Application-issued expiry targets one job or a bounded pass of due unleased
 work within one partition, with transactional caller audit identity.
+Audited controls now pause/resume active or paused partitions and update queue
+weights within current limits while preserving earned WDRR credit and leases.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

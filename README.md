@@ -32,6 +32,10 @@ Applications can expire a due unleased job by ID or run a bounded expiry pass
 within one partition, with actor/reason audit and atomic FIFO, quota, and outbox
 updates.
 
+Audited controls can pause/resume a partition and change one queue weight
+within current limits. Pausing retains existing leases; weight changes preserve
+earned WDRR credit.
+
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
 deterministic ring reference test. They do not serve as an in-memory source of
