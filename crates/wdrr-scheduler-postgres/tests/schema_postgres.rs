@@ -293,5 +293,18 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
             .await
             .is_err()
     );
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261111000100_index_partition_due_jobs.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+    let due_index: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'scheduler_jobs_partition_due'"
+    ).fetch_one(&fixture.pool).await?;
+    assert!(due_index.contains("(namespace, tenant, provider, expires_at, job_id)"));
+    assert!(due_index.contains("pending"));
+    assert!(due_index.contains("retry_wait"));
+    assert!(!due_index.contains("leased"));
     Ok(())
 }
