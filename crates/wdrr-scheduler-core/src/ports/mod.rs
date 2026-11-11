@@ -18,7 +18,9 @@ mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
+mod policy_control;
 mod queue_hold;
+mod queue_repair;
 mod reconciliation;
 mod retry;
 mod ring;
@@ -54,6 +56,8 @@ pub use exhausted_lease_recovery::{
 };
 pub use expiry::{
     ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
+    JobExpiryCommand, JobExpiryFuture, JobExpiryOutcome, JobExpiryRepository,
+    PartitionExpiryCommand, PartitionExpiryRepository,
 };
 pub use failure::{
     FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
@@ -91,8 +95,16 @@ pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
 };
+pub use policy_control::{
+    PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
+    PolicyControlFuture, QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
+};
 pub use queue_hold::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
+};
+pub use queue_repair::{
+    QueueRepairCommand, QueueRepairError, QueueRepairFuture, QueueRepairOutcome,
+    QueueRepairRepository, QueueRepairValues,
 };
 pub use reconciliation::{
     GlobalCapacityReconciliation, GlobalCapacityReconciliationFuture,

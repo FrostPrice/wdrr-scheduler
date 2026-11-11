@@ -91,7 +91,10 @@ the outbox claim columns.
 Run `cargo nextest run -p wdrr-scheduler-postgres --test expiry_postgres --run-ignored only`
 against separate fresh databases per test for bounded due-job discovery,
 head and non-head FIFO transitions, exact counters, leased-job exclusion,
-concurrent reapers, and outbox rollback.
+concurrent reapers, and outbox rollback. It also covers application-issued
+single-job expiry, caller audit identity, duplicate delivery lookup, early and
+leased-job refusal, partition isolation, bounded batches, cross-command races,
+and retry after partially committed partition passes.
 Run `cargo nextest run -p wdrr-scheduler-postgres --test started_lease_recovery_postgres --run-ignored only`
 against a fresh database for concurrent started-lease recovery, FIFO and
 counter preservation, and exhausted-budget exclusion.
@@ -220,3 +223,13 @@ private details.
 For documentation-only changes, check local links, headings, code fences,
 and references against the current tree. Readability and consistency matter
 more than running a Rust test unrelated to the change.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_repair_postgres --run-ignored only`
+for atomic queue head/count repair, empty transitions, concurrent retries,
+quota/budget refusal, audit rollback, and migration replay checks.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test policy_control_postgres --run-ignored only`
+for partition pause/resume, admission and dispatch gates, retained claims,
+started completion while paused, queue weight limits, serialized no-ops,
+funded-credit preservation, policy revalidation after writer locks, and audit
+rollback. Run `schema_postgres` for the before/after audit migration and replay.

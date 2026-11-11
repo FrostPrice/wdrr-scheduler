@@ -1,0 +1,61 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+INSERT 0 2
+INSERT 0 20000
+INSERT 0 10100
+ANALYZE
+ANALYZE
+ANALYZE
+                                         version
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+Partition expiry: sparse
+                                                                          QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..16.18 rows=10 width=40) (actual time=0.011..0.012 rows=1 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using scheduler_jobs_partition_due on scheduler_jobs  (cost=0.29..157.64 rows=99 width=40) (actual time=0.010..0.011 rows=1 loops=1)
+         Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text) AND (expires_at <= statement_timestamp()))
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=42 read=1
+ Planning Time: 0.214 ms
+ Execution Time: 0.021 ms
+(9 rows)
+
+Partition expiry: dense
+                                                                               QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.37..1.53 rows=10 width=40) (actual time=0.025..0.026 rows=10 loops=1)
+   Buffers: shared hit=3
+   ->  Incremental Sort  (cost=0.37..1160.32 rows=9950 width=40) (actual time=0.025..0.025 rows=10 loops=1)
+         Sort Key: expires_at, job_id
+         Presorted Key: expires_at
+         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+         Buffers: shared hit=3
+         ->  Index Scan using scheduler_jobs_expiry on scheduler_jobs  (cost=0.29..712.57 rows=9950 width=40) (actual time=0.014..0.016 rows=11 loops=1)
+               Index Cond: (expires_at <= statement_timestamp())
+               Filter: ((state = ANY ('{pending,retry_wait}'::text[])) AND (namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+               Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.074 ms
+ Execution Time: 0.035 ms
+(15 rows)
+
+ROLLBACK

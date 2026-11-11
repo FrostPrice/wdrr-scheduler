@@ -50,7 +50,9 @@ Milestone 0 and record the decision before coding around it.
   the normal scope writer lock: partition for its pending and lease counters,
   global capacity for global pending membership. Refuse incomplete samples and
   counts above policy limits. Commit before/after audit with the correction;
-  a prior read-only report cannot supply repair values.
+  a prior read-only report cannot supply repair values. User-queue repair takes
+  partition then queue locks, corrects head and pending count together, and
+  clears WDRR credit only when the head changes.
 - A worker atomically rechecks and charges provider/scoped-user start-rate
   slots and marks attempt start in a fenced transaction before calling an
   external provider. Only after that commit may it pass `StartedAttempt` to
@@ -71,6 +73,14 @@ Milestone 0 and record the decision before coding around it.
   Bound the handler call by the claim-time request budget. A timed-out call is
   uncertain; leave its started lease to fenced recovery instead of recording
   a guessed result or immediately retrying it.
+
+- Partition pause/resume must preserve existing leases and serialize with
+  admission, claim, and attempt start under the partition lock. Started workers
+  can still finish. Refuse draining mode until drain semantics are implemented.
+- Weight changes must check the locked partition maximum without minting new
+  credit or clearing a funded visit. Preserve deficit on increases and decreases;
+  use the new quantum only at the next unfunded eligible visit. Audit the change
+  in the same transaction.
 
 ## Lifecycle and integration
 

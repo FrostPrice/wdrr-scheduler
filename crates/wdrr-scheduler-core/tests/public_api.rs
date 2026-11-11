@@ -906,3 +906,157 @@ fn application_can_request_scoped_head_repair() {
         Ok(HeadRepairOutcome::NotFound)
     );
 }
+
+struct NoopQueueRepairRepository;
+
+impl wdrr_scheduler_core::QueueRepairRepository for NoopQueueRepairRepository {
+    fn repair_queue<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::QueueRepairCommand,
+    ) -> wdrr_scheduler_core::QueueRepairFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::QueueRepairOutcome::NotFound) })
+    }
+}
+
+#[test]
+fn application_can_request_atomic_queue_repair() {
+    use wdrr_scheduler_core::{
+        QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository, ReconciliationLimit,
+    };
+    let repository: &dyn QueueRepairRepository = &NoopQueueRepairRepository;
+    let command = QueueRepairCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("queue-drift").unwrap(),
+        limit: ReconciliationLimit::new(10).unwrap(),
+    };
+    assert_eq!(
+        poll_ready(repository.repair_queue(&command)),
+        Ok(QueueRepairOutcome::NotFound)
+    );
+}
+
+struct NoopJobExpiryRepository;
+impl wdrr_scheduler_core::JobExpiryRepository for NoopJobExpiryRepository {
+    fn expire_job<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::JobExpiryCommand,
+        _: &'a ExpiryEvent,
+        _: OutboxLimits,
+    ) -> wdrr_scheduler_core::JobExpiryFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::JobExpiryOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_expire_one_job_through_a_public_port() {
+    use wdrr_scheduler_core::{JobExpiryCommand, JobExpiryOutcome, JobExpiryRepository};
+    let repository: &dyn JobExpiryRepository = &NoopJobExpiryRepository;
+    let command = JobExpiryCommand {
+        job_id: JobId::new("sample-job").unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("deadline").unwrap(),
+    };
+    let event = ExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.expire_job(&command, &event, OutboxLimits::new(16).unwrap())),
+        Ok(JobExpiryOutcome::NotFound)
+    );
+}
+
+struct NoopPartitionExpiryRepository;
+impl wdrr_scheduler_core::PartitionExpiryRepository for NoopPartitionExpiryRepository {
+    fn expire_partition<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::PartitionExpiryCommand,
+        _: &'a ExpiryEvent,
+        _: OutboxLimits,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Ok(ExpiryBatch { expired: vec![] }) })
+    }
+}
+#[test]
+fn application_can_expire_a_partition_through_a_public_port() {
+    use wdrr_scheduler_core::{PartitionExpiryCommand, PartitionExpiryRepository};
+    let repository: &dyn PartitionExpiryRepository = &NoopPartitionExpiryRepository;
+    let command = PartitionExpiryCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("deadline").unwrap(),
+        limit: NonZeroU16::new(10).unwrap(),
+    };
+    let event = ExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.expire_partition(&command, &event, OutboxLimits::new(16).unwrap())),
+        Ok(ExpiryBatch { expired: vec![] })
+    );
+}
+
+struct NoopPolicyControls;
+impl wdrr_scheduler_core::PartitionPauseRepository for NoopPolicyControls {
+    fn set_paused<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::PartitionPauseCommand,
+    ) -> wdrr_scheduler_core::PolicyControlFuture<'a, wdrr_scheduler_core::PartitionPauseOutcome>
+    {
+        Box::pin(async { Ok(wdrr_scheduler_core::PartitionPauseOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::QueueWeightRepository for NoopPolicyControls {
+    fn set_weight<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::QueueWeightCommand,
+    ) -> wdrr_scheduler_core::PolicyControlFuture<'a, wdrr_scheduler_core::QueueWeightOutcome> {
+        Box::pin(async { Ok(wdrr_scheduler_core::QueueWeightOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_compose_audited_policy_controls() {
+    use wdrr_scheduler_core::{
+        PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, QueueWeightCommand,
+        QueueWeightOutcome, QueueWeightRepository,
+    };
+    let pause = PartitionPauseCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("maintenance").unwrap(),
+        paused: true,
+    };
+    let weights = QueueWeightCommand {
+        partition: pause.partition.clone(),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        actor: pause.actor.clone(),
+        reason: pause.reason.clone(),
+        weight: Weight::new(2).unwrap(),
+    };
+    let pause_repository: &dyn PartitionPauseRepository = &NoopPolicyControls;
+    let weight_repository: &dyn QueueWeightRepository = &NoopPolicyControls;
+    assert_eq!(
+        poll_ready(pause_repository.set_paused(&pause)),
+        Ok(PartitionPauseOutcome::NotFound)
+    );
+    assert_eq!(
+        poll_ready(weight_repository.set_weight(&weights)),
+        Ok(QueueWeightOutcome::NotFound)
+    );
+}

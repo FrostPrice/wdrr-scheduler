@@ -21,11 +21,20 @@ changing its jobs or pending quota.
 Read-only reconciliation checks compare stored queue, partition, and global
 capacity counters with bounded active-job samples. Audited repair commands
 can correct one partition's counters or global pending capacity after an
-exact bounded recount under normal writer locks.
+exact bounded recount under normal writer locks. An atomic queue repair
+corrects one user FIFO head and pending count together, including empty queues.
 Cancellation now terminalizes an unstarted leased job immediately, releasing
 its reservation and advancing its FIFO in the outbox transaction.
 A started worker can acknowledge a cancellation after a non-success handler
 result; a confirmed success is recorded as success.
+
+Applications can expire a due unleased job by ID or run a bounded expiry pass
+within one partition, with actor/reason audit and atomic FIFO, quota, and outbox
+updates.
+
+Audited controls can pause/resume a partition and change one queue weight
+within current limits. Pausing retains existing leases; weight changes preserve
+earned WDRR credit.
 
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a

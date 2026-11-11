@@ -69,8 +69,20 @@ An audited command can repair that queue's head when a locked, bounded check
 confirms the pending count is exact. An audited counter repair adapter now
 corrects one partition's pending and lease counters or global pending capacity
 after an exact bounded recount under normal writer locks. It refuses budget
-exhaustion and counts above current limits. User-queue pending-counter repair
-and broader reconciliation remain open.
+exhaustion and counts above current limits. An atomic user-queue repair adapter
+now corrects the FIFO head and pending count together under partition and queue
+locks. It preserves credit for a
+counter-only correction and resets credit when the head changes. Broader
+reconciliation remains open.
+Application-issued expiry now targets one stable job ID or a bounded pass of
+due unleased work in one partition. Both use the existing expiry transaction
+and record caller actor and reason. Single-job retries return the original
+expiry delivery; partition passes can retain earlier commits after a later
+error. Neither command expires leased work.
+Audited partition pause/resume now updates active or paused mode under the
+partition lock, refusing draining mode. Audited queue weight updates take the
+partition and queue locks, validate the current maximum, and preserve earned
+credit and funded visits. Both retain jobs, leases, counters, and rate slots.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

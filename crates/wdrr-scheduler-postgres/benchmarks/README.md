@@ -55,3 +55,24 @@ rows. The current-cursor lookup recorded 6 shared hits in sparse mode and 3
 in dense mode; both advance lookups recorded 3. These observations remain
 synthetic and do not prove the future claim transaction's plan or workload
 performance.
+
+## Partition expiry discovery
+
+Run `partition_expiry_plans.sql` with the same disposable-database command
+above, replacing the script filename. It applies the base schema and partition
+expiry index inside a rolled-back transaction. Both profiles have 10,000 user
+queues: sparse has 100 active jobs with one due; dense has 10,000 active jobs,
+all due. Both partitions coexist so the query must filter by provider.
+The query matches `PostgresExpiryRepository::expire_partition`, including the
+stable database-time discovery cutoff and ten-candidate budget. The transaction
+still rechecks each job using current database time after locking.
+
+The [captured plans](partition-expiry-pg17.txt) were recorded on 2026-11-11
+with PostgreSQL 17.11, default container settings, warm buffers, and one session.
+The sparse lookup used `scheduler_jobs_partition_due`, with partition and time
+conditions in the index condition, returning one row with three shared hits.
+The dense lookup chose `scheduler_jobs_expiry` plus incremental sort, read
+eleven rows to return ten, and recorded three shared hits with no rows removed
+by its filter. The planner can choose a different index as data changes. These
+synthetic observations do not establish production latency, bounded lock waits,
+or behavior under skewed deadlines, churn, or contention.

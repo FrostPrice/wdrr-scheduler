@@ -206,7 +206,11 @@ The [scoped counter repair](0057-scoped-counter-repair.md) corrects one
 partition's pending and lease counters, or global pending capacity, after an
 exact bounded recount under the normal writer lock. It refuses incomplete
 samples or counts exceeding current limits and audits before/after values in
-the correction transaction. User-queue pending-counter repair remains open.
+the correction transaction.
+The [atomic user-queue repair](0058-atomic-user-queue-repair.md) now corrects
+one FIFO head and pending count together after an exact bounded recount under
+partition and queue locks. Head changes reset WDRR credit; counter-only changes
+preserve it. Partition and global counters require separate repair commands.
 
 Use partial indexes for active heads, expired jobs, expired leases, and outbox
 backlog. The ring query must touch active queue rows rather than scan all known
@@ -443,6 +447,12 @@ policy. Bounded maintenance jobs recover expired leases, advance expired
 heads, verify head/counter drift, and retry outbox publication. Repairs are
 scoped and repeatable; no unbounded full-table repair runs in the claim path.
 
+The [application and partition expiry commands](0059-application-and-partition-expiry.md)
+now enforce a persisted deadline for one job or a bounded set of due jobs in
+one partition. Both record the caller's actor and reason and share the reaper's
+atomic FIFO, counter, and outbox transition. Leased work remains with lease-safe
+recovery; a partition pass commits each job independently.
+
 ## Application lifecycle and quarantine
 
 Applications own business deadlines and may issue idempotent `cancel`,
@@ -513,11 +523,21 @@ change, scoped cancellation/quarantine, and scoped repair. Metrics use provider
 and result labels; arbitrary user IDs stay in authenticated queries and
 bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
 
+The [audited pause and weight controls](0060-audited-pause-and-weight-controls.md)
+now let an authorized application pause/resume an active or paused partition and
+change an existing queue's weight within its current maximum. Pause retains
+leases and lets started workers finish; new admission, claim, and attempt start
+remain gated by durable mode. Draining partitions are refused by this control.
+Weight updates preserve earned credit and funded visits, applying the new quantum
+at the next unfunded eligible visit. Both mutations audit before/after values
+atomically. The authenticated management router and other policy changes remain
+planned.
+
 The current [inspection slice](0022-read-only-inspection.md) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
-inconsistent. Authentication, broader eligibility diagnostics, and mutations
-remain planned.
+inconsistent. Authentication and broader eligibility diagnostics remain planned;
+administrative adapters are exposed separately from this read-only port.
 
 ## Capacity and validation
 

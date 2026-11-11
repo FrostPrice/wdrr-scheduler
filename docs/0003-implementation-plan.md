@@ -239,8 +239,12 @@ now corrects a drifted FIFO head when a locked, bounded check proves its
 pending count is exact. The [audited counter repair](0057-scoped-counter-repair.md)
 now corrects one partition's pending and lease counters or global pending
 capacity after an exact bounded recount under normal writer locks. Counts
-above policy limits and incomplete samples are refused. User-queue pending
-counter repair remains open.
+above policy limits and incomplete samples are refused. The
+[atomic user-queue repair](0058-atomic-user-queue-repair.md) now corrects a
+queue pending count and FIFO head together after a bounded exact recount under
+partition and queue locks. It handles empty queues, preserves credit on
+counter-only corrections, and audits before/after values atomically. Broader
+reconciliation, quarantine/release, and payload scrubbing remain open.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
@@ -251,6 +255,13 @@ expired started attempts whose budget is spent, with FIFO, counters, and outbox
 in one transaction.
 The [leased-deadline reaper](0039-leased-deadline-expiry.md) expires jobs after
 both their business deadline and worker lease, including unstarted claims.
+The [application expiry commands](0059-application-and-partition-expiry.md)
+now expire a due unleased job by ID or a bounded set within one partition.
+They record caller actor and reason and share the existing atomic expiry
+transaction. Per-job retries return the original delivery; scoped passes
+commit each candidate independently and can resume after partial progress.
+Leased jobs still require lease-safe recovery. Quarantine/release and payload
+scrubbing remain open.
 The [application cancellation adapter](0040-application-cancellation-request.md)
 terminalizes unleased and unstarted leased jobs and marks started leases for
 safe later recovery.
@@ -281,6 +292,14 @@ outage. Multi-replica attempt-start tests prove provider and scoped-user
 rate ceilings under contention and policy changes.
 
 ## Milestone 5 — operations and administration
+
+The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
+now provide application-authorized partition pause/resume and existing-queue
+weight changes. Pause preserves leases and lets started attempts finish; draining
+mode is refused by this command. Weight changes preserve bounded earned deficit
+and funded visits and apply the new quantum on the next unfunded eligible visit.
+Both changes commit before/after audit atomically. The authenticated router,
+drain control, other policy mutations, observability, and runbooks remain open.
 
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,

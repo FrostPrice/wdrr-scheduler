@@ -293,5 +293,46 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
             .await
             .is_err()
     );
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261111000100_index_partition_due_jobs.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+    let due_index: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'scheduler_jobs_partition_due'"
+    ).fetch_one(&fixture.pool).await?;
+    assert!(due_index.contains("(namespace, tenant, provider, expires_at, job_id)"));
+    assert!(due_index.contains("pending"));
+    assert!(due_index.contains("retry_wait"));
+    assert!(!due_index.contains("leased"));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn policy_control_audit_schema_replays_and_requires_changed_values()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+    sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action) VALUES ('sample', 'tenant', 'provider', 'operator', 'existing-action')").execute(&fixture.pool).await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261111000200_record_policy_control_audit.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::migrate!("./migrations").run(&fixture.pool).await?;
+    let definition: String = sqlx::query_scalar("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'scheduler_audit_policy_control_values_check'").fetch_one(&fixture.pool).await?;
+    assert!(definition.contains("queue-weight-changed"));
+    assert!(definition.contains("partition-pause-changed"));
+    for action in ["partition-pause-changed", "queue-weight-changed"] {
+        assert!(sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason) VALUES ('sample', 'tenant', 'provider', 'operator', $1, 'maintenance')").bind(action).execute(&fixture.pool).await.is_err());
+    }
+    sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_partition_mode, corrected_partition_mode) VALUES ('sample', 'tenant', 'provider', 'operator', 'partition-pause-changed', 'maintenance', 'active', 'paused')").execute(&fixture.pool).await?;
+    assert!(sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, actor, action, reason, previous_queue_weight, corrected_queue_weight) VALUES ('sample', 'tenant', 'provider', 'user', 'operator', 'queue-weight-changed', 'maintenance', 1, 1)").execute(&fixture.pool).await.is_err());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_audit")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(count, 2);
     Ok(())
 }

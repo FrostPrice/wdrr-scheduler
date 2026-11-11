@@ -20,8 +20,11 @@ mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox_delivery;
 mod outbox_dispatch;
+mod partition_pause;
 mod provisioning;
 mod queue_hold;
+mod queue_repair;
+mod queue_weight;
 mod reconciliation;
 mod retry;
 mod ring;
@@ -48,10 +51,13 @@ pub use lease_renewal::PostgresLeaseRenewalRepository;
 pub use leased_cancellation_recovery::PostgresLeasedCancellationRecoveryRepository;
 pub use leased_expiry::PostgresLeasedExpiryRepository;
 pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOutboxDispatcher};
+pub use partition_pause::PostgresPartitionPauseRepository;
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
 pub use queue_hold::PostgresQueueHoldRepository;
+pub use queue_repair::PostgresQueueRepairRepository;
+pub use queue_weight::PostgresQueueWeightRepository;
 pub use reconciliation::PostgresReconciliationRepository;
 pub use retry::PostgresRetryRepository;
 pub use ring::PostgresRingPreparationRepository;
