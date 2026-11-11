@@ -19,8 +19,9 @@ Live started workers can acknowledge requested cancellation after a
 non-success result; confirmed success remains success.
 Read-only bounded checks compare stored queue, partition, and global capacity
 state with active jobs. Audited bounded repair corrects one partition's
-counters or global pending capacity under normal writer locks; user-queue
-pending-counter repair remains planned.
+counters or global pending capacity under normal writer locks. Audited bounded
+queue repair corrects the FIFO head and pending count together under partition
+and queue locks.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

@@ -50,7 +50,9 @@ Milestone 0 and record the decision before coding around it.
   the normal scope writer lock: partition for its pending and lease counters,
   global capacity for global pending membership. Refuse incomplete samples and
   counts above policy limits. Commit before/after audit with the correction;
-  a prior read-only report cannot supply repair values.
+  a prior read-only report cannot supply repair values. User-queue repair takes
+  partition then queue locks, corrects head and pending count together, and
+  clears WDRR credit only when the head changes.
 - A worker atomically rechecks and charges provider/scoped-user start-rate
   slots and marks attempt start in a fenced transaction before calling an
   external provider. Only after that commit may it pass `StartedAttempt` to

@@ -69,8 +69,11 @@ An audited command can repair that queue's head when a locked, bounded check
 confirms the pending count is exact. An audited counter repair adapter now
 corrects one partition's pending and lease counters or global pending capacity
 after an exact bounded recount under normal writer locks. It refuses budget
-exhaustion and counts above current limits. User-queue pending-counter repair
-and broader reconciliation remain open.
+exhaustion and counts above current limits. An atomic user-queue repair adapter
+now corrects the FIFO head and pending count together under partition and queue
+locks. It preserves credit for a
+counter-only correction and resets credit when the head changes. Broader
+reconciliation remains open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

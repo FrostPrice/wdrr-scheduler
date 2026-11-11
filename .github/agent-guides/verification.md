@@ -220,3 +220,7 @@ private details.
 For documentation-only changes, check local links, headings, code fences,
 and references against the current tree. Readability and consistency matter
 more than running a Rust test unrelated to the change.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_repair_postgres --run-ignored only`
+for atomic queue head/count repair, empty transitions, concurrent retries,
+quota/budget refusal, audit rollback, and migration replay checks.

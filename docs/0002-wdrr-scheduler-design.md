@@ -206,7 +206,11 @@ The [scoped counter repair](0057-scoped-counter-repair.md) corrects one
 partition's pending and lease counters, or global pending capacity, after an
 exact bounded recount under the normal writer lock. It refuses incomplete
 samples or counts exceeding current limits and audits before/after values in
-the correction transaction. User-queue pending-counter repair remains open.
+the correction transaction.
+The [atomic user-queue repair](0058-atomic-user-queue-repair.md) now corrects
+one FIFO head and pending count together after an exact bounded recount under
+partition and queue locks. Head changes reset WDRR credit; counter-only changes
+preserve it. Partition and global counters require separate repair commands.
 
 Use partial indexes for active heads, expired jobs, expired leases, and outbox
 backlog. The ring query must touch active queue rows rather than scan all known

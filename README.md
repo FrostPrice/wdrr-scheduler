@@ -21,7 +21,8 @@ changing its jobs or pending quota.
 Read-only reconciliation checks compare stored queue, partition, and global
 capacity counters with bounded active-job samples. Audited repair commands
 can correct one partition's counters or global pending capacity after an
-exact bounded recount under normal writer locks.
+exact bounded recount under normal writer locks. An atomic queue repair
+corrects one user FIFO head and pending count together, including empty queues.
 Cancellation now terminalizes an unstarted leased job immediately, releasing
 its reservation and advancing its FIFO in the outbox transaction.
 A started worker can acknowledge a cancellation after a non-success handler
