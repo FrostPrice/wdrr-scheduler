@@ -221,3 +221,146 @@ async fn expiry_rolls_back_on_outbox_failure_and_serializes_competing_reapers()
     assert_eq!(pending, 4 - expired);
     Ok(())
 }
+
+fn command(id: &str) -> wdrr_scheduler_core::JobExpiryCommand {
+    wdrr_scheduler_core::JobExpiryCommand {
+        job_id: wdrr_scheduler_core::JobId::new(id).unwrap(),
+        actor: wdrr_scheduler_core::ActorId::new("operator").unwrap(),
+        reason: wdrr_scheduler_core::ErrorCode::new("business-deadline").unwrap(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn application_expiry_is_audited_idempotent_and_preserves_fifo()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{JobExpiryOutcome, JobExpiryRepository};
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let repository = PostgresExpiryRepository::new(fixture.pool.clone());
+    let cmd = command("job-3");
+    let evt = event();
+    let limits = OutboxLimits::new(2)?;
+    let (a, b) = tokio::join!(
+        repository.expire_job(&cmd, &evt, limits),
+        repository.expire_job(&cmd, &evt, limits)
+    );
+    let (first, repeated) = match (a?, b?) {
+        (JobExpiryOutcome::Expired(a), JobExpiryOutcome::AlreadyExpired(b))
+        | (JobExpiryOutcome::AlreadyExpired(b), JobExpiryOutcome::Expired(a)) => (a, b),
+        other => panic!("unexpected concurrent outcomes: {other:?}"),
+    };
+    assert_eq!(first, repeated);
+    // Idempotent retries return the original delivery even with a smaller body limit.
+    assert_eq!(
+        repository
+            .expire_job(&cmd, &evt, OutboxLimits::new(1)?)
+            .await?,
+        JobExpiryOutcome::AlreadyExpired(first)
+    );
+    let queue: (i64, Option<i64>) = sqlx::query_as("SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'user'").fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (2, Some(1)));
+    assert!(matches!(
+        repository
+            .expire_job(&command("job-1"), &evt, limits)
+            .await?,
+        JobExpiryOutcome::Expired(_)
+    ));
+    let queue: (i64, Option<i64>) = sqlx::query_as("SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'user'").fetch_one(&fixture.pool).await?;
+    assert_eq!(queue, (1, Some(2)));
+    let totals: (i64, i64, i32, i32) = sqlx::query_as("SELECT (SELECT pending_count FROM scheduler_capacity), pending_count, in_flight, unstarted FROM scheduler_partitions").fetch_one(&fixture.pool).await?;
+    assert_eq!(totals, (2, 2, 1, 1));
+    let audits: Vec<(String, String)> =
+        sqlx::query_as("SELECT actor, reason FROM scheduler_audit ORDER BY audit_id")
+            .fetch_all(&fixture.pool)
+            .await?;
+    assert_eq!(
+        audits,
+        vec![("operator".into(), "business-deadline".into()); 2]
+    );
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(events, 2);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn application_expiry_refuses_early_leased_and_terminal_work()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{JobExpiryOutcome, JobExpiryRepository};
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let repository = PostgresExpiryRepository::new(fixture.pool.clone());
+    let limits = OutboxLimits::new(2)?;
+    assert_eq!(
+        repository
+            .expire_job(&command("missing"), &event(), limits)
+            .await?,
+        JobExpiryOutcome::NotFound
+    );
+    assert_eq!(
+        repository
+            .expire_job(&command("job-2"), &event(), limits)
+            .await?,
+        JobExpiryOutcome::NotDue
+    );
+    assert_eq!(
+        repository
+            .expire_job(&command("job-leased"), &event(), limits)
+            .await?,
+        JobExpiryOutcome::Leased
+    );
+    sqlx::query("UPDATE scheduler_jobs SET state = 'failed' WHERE job_id = 'job-3'")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        repository
+            .expire_job(&command("job-3"), &event(), limits)
+            .await?,
+        JobExpiryOutcome::AlreadyTerminal
+    );
+    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_audit")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(audits, 0);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn application_expiry_rolls_back_on_event_and_audit_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::JobExpiryRepository;
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let repository = PostgresExpiryRepository::new(fixture.pool.clone());
+    assert_eq!(
+        repository
+            .expire_job(&command("job-1"), &event(), OutboxLimits::new(1)?)
+            .await,
+        Err(ExpiryError::BodyTooLarge)
+    );
+    sqlx::query("DROP TABLE scheduler_audit")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        repository
+            .expire_job(&command("job-1"), &event(), OutboxLimits::new(2)?)
+            .await,
+        Err(ExpiryError::Unavailable)
+    );
+    let state: (String, i64) = sqlx::query_as(
+        "SELECT state, transition_version FROM scheduler_jobs WHERE job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(state, ("pending".into(), 0));
+    let counts: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT pending_count FROM scheduler_capacity), (SELECT pending_count FROM scheduler_partitions), (SELECT pending_count FROM scheduler_user_queues WHERE effective_user = 'user'), (SELECT count(*) FROM scheduler_outbox)").fetch_one(&fixture.pool).await?;
+    assert_eq!(counts, (4, 4, 3, 0));
+    Ok(())
+}
