@@ -255,6 +255,13 @@ expired started attempts whose budget is spent, with FIFO, counters, and outbox
 in one transaction.
 The [leased-deadline reaper](0039-leased-deadline-expiry.md) expires jobs after
 both their business deadline and worker lease, including unstarted claims.
+The [application expiry commands](0059-application-and-partition-expiry.md)
+now expire a due unleased job by ID or a bounded set within one partition.
+They record caller actor and reason and share the existing atomic expiry
+transaction. Per-job retries return the original delivery; scoped passes
+commit each candidate independently and can resume after partial progress.
+Leased jobs still require lease-safe recovery. Quarantine/release and payload
+scrubbing remain open.
 The [application cancellation adapter](0040-application-cancellation-request.md)
 terminalizes unleased and unstarted leased jobs and marks started leases for
 safe later recovery.
