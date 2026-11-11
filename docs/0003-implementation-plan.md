@@ -239,8 +239,12 @@ now corrects a drifted FIFO head when a locked, bounded check proves its
 pending count is exact. The [audited counter repair](0057-scoped-counter-repair.md)
 now corrects one partition's pending and lease counters or global pending
 capacity after an exact bounded recount under normal writer locks. Counts
-above policy limits and incomplete samples are refused. User-queue pending
-counter repair remains open.
+above policy limits and incomplete samples are refused. The
+[atomic user-queue repair](0058-atomic-user-queue-repair.md) now corrects a
+queue pending count and FIFO head together after a bounded exact recount under
+partition and queue locks. It handles empty queues, preserves credit on
+counter-only corrections, and audits before/after values atomically. Broader
+reconciliation, quarantine/release, and payload scrubbing remain open.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
