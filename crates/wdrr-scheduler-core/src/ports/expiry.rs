@@ -89,3 +89,24 @@ pub trait JobExpiryRepository: Send + Sync {
         outbox_limits: OutboxLimits,
     ) -> JobExpiryFuture<'a>;
 }
+
+/// A bounded expiry pass restricted to one fairness partition.
+/// Each job commits independently; an error can follow committed expiries.
+pub struct PartitionExpiryCommand {
+    pub partition: crate::PartitionKey,
+    pub actor: crate::ActorId,
+    pub reason: crate::ErrorCode,
+    pub limit: NonZeroU16,
+}
+
+/// Application-authorized, partition-scoped cleanup of due unleased work.
+/// A bounded pass may skip candidates changed by another writer. Repeat passes
+/// to drain the backlog; an empty result is not a claim about leased work.
+pub trait PartitionExpiryRepository: Send + Sync {
+    fn expire_partition<'a>(
+        &'a self,
+        command: &'a PartitionExpiryCommand,
+        event: &'a ExpiryEvent,
+        outbox_limits: OutboxLimits,
+    ) -> ExpiryFuture<'a>;
+}

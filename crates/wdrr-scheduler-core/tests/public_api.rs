@@ -971,3 +971,39 @@ fn application_can_expire_one_job_through_a_public_port() {
         Ok(JobExpiryOutcome::NotFound)
     );
 }
+
+struct NoopPartitionExpiryRepository;
+impl wdrr_scheduler_core::PartitionExpiryRepository for NoopPartitionExpiryRepository {
+    fn expire_partition<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::PartitionExpiryCommand,
+        _: &'a ExpiryEvent,
+        _: OutboxLimits,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Ok(ExpiryBatch { expired: vec![] }) })
+    }
+}
+#[test]
+fn application_can_expire_a_partition_through_a_public_port() {
+    use wdrr_scheduler_core::{PartitionExpiryCommand, PartitionExpiryRepository};
+    let repository: &dyn PartitionExpiryRepository = &NoopPartitionExpiryRepository;
+    let command = PartitionExpiryCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("deadline").unwrap(),
+        limit: NonZeroU16::new(10).unwrap(),
+    };
+    let event = ExpiryEvent {
+        event_type: EventType::new("job.expired").unwrap(),
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    assert_eq!(
+        poll_ready(repository.expire_partition(&command, &event, OutboxLimits::new(16).unwrap())),
+        Ok(ExpiryBatch { expired: vec![] })
+    );
+}

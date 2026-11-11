@@ -56,6 +56,7 @@ pub use exhausted_lease_recovery::{
 pub use expiry::{
     ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
     JobExpiryCommand, JobExpiryFuture, JobExpiryOutcome, JobExpiryRepository,
+    PartitionExpiryCommand, PartitionExpiryRepository,
 };
 pub use failure::{
     FailureCompletionError, FailureCompletionFuture, FailureCompletionOutcome,
