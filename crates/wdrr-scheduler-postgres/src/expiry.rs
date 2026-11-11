@@ -7,7 +7,8 @@ use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
     DeliveryId, ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
     JobExpiryCommand, JobExpiryFuture, JobExpiryOutcome, JobExpiryRepository, JobId,
-    OutboxEnvelope, OutboxLimits, TransitionVersion,
+    OutboxEnvelope, OutboxLimits, PartitionExpiryCommand, PartitionExpiryRepository,
+    TransitionVersion,
 };
 
 use crate::outbox_delivery::delivery_id;
@@ -58,6 +59,50 @@ impl PostgresExpiryRepository {
             };
             if let JobExpiryOutcome::Expired(job) = self
                 .expire_one(&candidate, event, limits, "expiry_reaper", None)
+                .await?
+            {
+                expired.push(job);
+            }
+        }
+        Ok(ExpiryBatch { expired })
+    }
+
+    async fn expire_partition_inner(
+        &self,
+        command: &PartitionExpiryCommand,
+        event: &ExpiryEvent,
+        limits: OutboxLimits,
+    ) -> Result<ExpiryBatch, ExpiryError> {
+        let key = &command.partition;
+        let rows = sqlx::query(
+            "SELECT effective_user, job_id FROM scheduler_jobs WHERE namespace = $1 \
+             AND tenant = $2 AND provider = $3 AND state IN ('pending', 'retry_wait') \
+             AND expires_at <= statement_timestamp() ORDER BY expires_at, job_id LIMIT $4",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(i64::from(command.limit.get()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut expired = Vec::with_capacity(rows.len());
+        for row in rows {
+            let candidate = Candidate {
+                namespace: key.namespace.as_str().to_owned(),
+                tenant: key.tenant.as_str().to_owned(),
+                provider: key.provider.as_str().to_owned(),
+                user: row.try_get("effective_user").map_err(inconsistent)?,
+                job_id: row.try_get("job_id").map_err(inconsistent)?,
+            };
+            if let JobExpiryOutcome::Expired(job) = self
+                .expire_one(
+                    &candidate,
+                    event,
+                    limits,
+                    command.actor.as_str(),
+                    Some(command.reason.as_str()),
+                )
                 .await?
             {
                 expired.push(job);
@@ -370,5 +415,16 @@ impl JobExpiryRepository for PostgresExpiryRepository {
         outbox_limits: OutboxLimits,
     ) -> JobExpiryFuture<'a> {
         Box::pin(self.expire_job_inner(command, event, outbox_limits))
+    }
+}
+
+impl PartitionExpiryRepository for PostgresExpiryRepository {
+    fn expire_partition<'a>(
+        &'a self,
+        command: &'a PartitionExpiryCommand,
+        event: &'a ExpiryEvent,
+        outbox_limits: OutboxLimits,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(self.expire_partition_inner(command, event, outbox_limits))
     }
 }
