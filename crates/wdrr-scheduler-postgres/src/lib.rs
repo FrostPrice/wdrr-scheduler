@@ -22,6 +22,7 @@ mod outbox_delivery;
 mod outbox_dispatch;
 mod provisioning;
 mod queue_hold;
+mod queue_repair;
 mod reconciliation;
 mod retry;
 mod ring;
@@ -52,6 +53,7 @@ pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };
 pub use queue_hold::PostgresQueueHoldRepository;
+pub use queue_repair::PostgresQueueRepairRepository;
 pub use reconciliation::PostgresReconciliationRepository;
 pub use retry::PostgresRetryRepository;
 pub use ring::PostgresRingPreparationRepository;
