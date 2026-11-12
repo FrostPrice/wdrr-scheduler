@@ -21,6 +21,7 @@ mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
 mod outbox_backlog;
+mod partition_health;
 mod policy_control;
 mod provider_concurrency;
 mod provider_rate;
@@ -110,6 +111,9 @@ pub use outbox::{
 pub use outbox_backlog::{
     OutboxBacklogCursor, OutboxBacklogHealth, OutboxBacklogInspectionRepository, OutboxBacklogPage,
     OutboxHealthInspectionRepository, OutboxHealthLimit, OutboxHealthLimitError,
+};
+pub use partition_health::{
+    CoordinatorStatus, PartitionDispatchBlock, PartitionHealth, PartitionHealthInspectionRepository,
 };
 pub use policy_control::{
     PartitionDrainCommand, PartitionDrainOutcome, PartitionDrainRepository, PartitionPauseCommand,

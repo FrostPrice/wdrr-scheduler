@@ -1327,3 +1327,22 @@ fn application_can_change_and_inspect_unstarted_capacity() {
         Ok(None)
     );
 }
+
+struct NoopPartitionHealth;
+impl wdrr_scheduler_core::PartitionHealthInspectionRepository for NoopPartitionHealth {
+    fn partition_health<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::PartitionHealth>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_inspect_partition_health_without_scheduling_authority() {
+    let repository: &dyn wdrr_scheduler_core::PartitionHealthInspectionRepository =
+        &NoopPartitionHealth;
+    assert_eq!(
+        poll_ready(repository.partition_health(&partition("provider"))),
+        Ok(None)
+    );
+}
