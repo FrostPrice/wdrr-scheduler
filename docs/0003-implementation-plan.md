@@ -343,8 +343,19 @@ and bounds the minimum accepted maximum. Read-only concurrency inspection
 reports limits, counts, and policy version. Integration coverage includes
 concurrent no-ops, locked-policy revalidation, audit rollback, overflow,
 read-only inspection, FIFO retry progression, and migration upgrade/replay.
-User-rate and unstarted-cap mutations, management HTTP, observability,
+User-rate mutations, management HTTP, observability,
 dashboards, reporting projections, and runbooks remain open.
+
+The [unstarted capacity control](0068-unstarted-capacity-control.md) now exposes
+an audited, versioned cap setter and read-only policy inspection. It refuses
+values above current concurrency or below current unstarted reservations.
+Existing handoffs retain their tokens and deadlines. Compatible claim writers
+use the smaller of caller and stored caps, so a durable decrease applies without
+refreshing the caller; smaller local caps stay conservative after increases.
+This enables a cap decrease followed by a concurrency decrease through supported
+adapters. Legacy claim writers still fail closed on mismatched caps until
+reconfigured/upgraded. User-rate policy mutation, timing changes, management
+HTTP, and broader observability remain open.
 
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
