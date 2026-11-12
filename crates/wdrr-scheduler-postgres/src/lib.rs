@@ -31,6 +31,7 @@ mod reconciliation;
 mod retry;
 mod ring;
 mod started_lease_recovery;
+mod unstarted_capacity;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
@@ -67,3 +68,5 @@ pub use reconciliation::PostgresReconciliationRepository;
 pub use retry::PostgresRetryRepository;
 pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
+
+pub use unstarted_capacity::PostgresUnstartedCapacityRepository;
