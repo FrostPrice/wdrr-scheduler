@@ -1104,3 +1104,24 @@ fn application_can_page_delivery_metadata_without_event_bodies() {
             .is_empty()
     );
 }
+
+struct NoopOutboxBacklog;
+impl wdrr_scheduler_core::OutboxBacklogInspectionRepository for NoopOutboxBacklog {
+    fn unpublished_deliveries<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::OutboxBacklogPage,
+    ) -> InspectionFuture<'a, Vec<wdrr_scheduler_core::DeliverySummary>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+}
+#[test]
+fn application_can_inspect_the_global_unpublished_backlog() {
+    let repository: &dyn wdrr_scheduler_core::OutboxBacklogInspectionRepository =
+        &NoopOutboxBacklog;
+    let page = wdrr_scheduler_core::OutboxBacklogPage::new(None, 10).unwrap();
+    assert!(
+        poll_ready(repository.unpublished_deliveries(&page))
+            .unwrap()
+            .is_empty()
+    );
+}

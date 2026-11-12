@@ -20,6 +20,7 @@ mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
+mod outbox_backlog;
 mod policy_control;
 mod queue_hold;
 mod queue_repair;
@@ -101,6 +102,9 @@ pub use leased_expiry::{
 pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
+};
+pub use outbox_backlog::{
+    OutboxBacklogCursor, OutboxBacklogInspectionRepository, OutboxBacklogPage,
 };
 pub use policy_control::{
     PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
