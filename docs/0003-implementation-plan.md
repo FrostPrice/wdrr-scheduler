@@ -301,6 +301,12 @@ and funded visits and apply the new quantum on the next unfunded eligible visit.
 Both changes commit before/after audit atomically. The authenticated router,
 drain control, other policy mutations, observability, and runbooks remain open.
 
+The [job and delivery inspection adapters](0061-job-and-delivery-inspection.md)
+now add read-only job lifecycle/lease snapshots and bounded per-job delivery
+history. Pages use transition-version continuation and database-time claim and
+publication observations. Payload bodies and mutation tokens are omitted; no
+management router or publication control is added.
+
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
