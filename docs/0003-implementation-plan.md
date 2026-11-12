@@ -307,6 +307,12 @@ history. Pages use transition-version continuation and database-time claim and
 publication observations. Payload bodies and mutation tokens are omitted; no
 management router or publication control is added.
 
+The [bounded backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
+now add global unpublished pages and an oldest-prefix health sample. Health
+reports sampled ready/claimed/exhausted counts and explicit completeness;
+incomplete samples do not establish global totals or publisher idleness.
+Both reads use the existing backlog index without mutating publication state.
+
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
