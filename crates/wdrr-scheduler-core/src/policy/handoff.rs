@@ -7,8 +7,9 @@ use crate::{ExecutionTiming, ProviderLimits};
 
 /// Structural bounds for a claimed job before its external attempt starts.
 ///
-/// These values neither reserve a permit nor enforce a deadline. A future
-/// PostgreSQL-backed claim path must apply them to authoritative state.
+/// These values alone neither reserve a permit nor enforce a deadline.
+/// PostgreSQL claims apply their timing bounds and use the smaller of this
+/// caller cap and the authoritative partition cap for unstarted reservations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HandoffLimits {
     max_unstarted: NonZeroU32,

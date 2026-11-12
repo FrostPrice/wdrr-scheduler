@@ -93,13 +93,15 @@ impl PostgresClaimRepository {
         ) {
             return Ok(ClaimOutcome::PartitionUnavailable);
         }
-        if partition
-            .try_get::<i32, _>("max_unstarted")
-            .map_err(inconsistent)?
-            != i32::try_from(handoff.max_unstarted()).map_err(|_| ClaimError::InvalidLimits)?
-        {
-            return Err(ClaimError::InvalidLimits);
+        let caller_cap =
+            i32::try_from(handoff.max_unstarted()).map_err(|_| ClaimError::InvalidLimits)?;
+        let stored_cap: i32 = partition.try_get("max_unstarted").map_err(inconsistent)?;
+        if stored_cap <= 0 {
+            return Err(ClaimError::InconsistentState);
         }
+        // Durable policy is the global ceiling; a smaller caller cap remains
+        // conservative without requiring exact equality after a policy update.
+        let effective_cap = stored_cap.min(caller_cap);
         if partition
             .try_get::<i32, _>("in_flight")
             .map_err(inconsistent)?
@@ -107,7 +109,7 @@ impl PostgresClaimRepository {
             || partition
                 .try_get::<i32, _>("unstarted")
                 .map_err(inconsistent)?
-                >= partition.try_get("max_unstarted").map_err(inconsistent)?
+                >= effective_cap
         {
             return Ok(ClaimOutcome::CapacityUnavailable);
         }
@@ -359,7 +361,7 @@ impl PostgresClaimRepository {
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
              AND mode IN ('active', 'draining') AND coordinator_owner = $6 AND coordinator_fence = $7 \
              AND coordinator_expires_at > clock_timestamp() \
-             AND in_flight < max_in_flight AND unstarted < max_unstarted",
+             AND in_flight < max_in_flight AND unstarted < LEAST(max_unstarted, $8)",
         )
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
@@ -368,6 +370,7 @@ impl PostgresClaimRepository {
         .bind(turn)
         .bind(owner.as_str())
         .bind(fence.get() as i64)
+        .bind(caller_cap)
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
