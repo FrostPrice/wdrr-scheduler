@@ -1238,8 +1238,24 @@ impl wdrr_scheduler_core::PartitionDrainRepository for NoopOperationalControls {
         Box::pin(async { Ok(wdrr_scheduler_core::PartitionDrainOutcome::NotFound) })
     }
 }
+impl wdrr_scheduler_core::ProviderConcurrencyRepository for NoopOperationalControls {
+    fn set_concurrency<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::ProviderConcurrencyCommand,
+    ) -> wdrr_scheduler_core::ProviderConcurrencyFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::ProviderConcurrencyOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::ProviderConcurrencyInspectionRepository for NoopOperationalControls {
+    fn provider_concurrency<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::ProviderConcurrencySnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
 #[test]
-fn application_can_drain_through_an_authorized_port() {
+fn application_can_drain_and_change_concurrency_through_separate_ports() {
     use wdrr_scheduler_core::*;
     let drain = PartitionDrainCommand {
         partition: PartitionKey::new(
@@ -1255,5 +1271,21 @@ fn application_can_drain_through_an_authorized_port() {
     assert_eq!(
         poll_ready(control.set_draining(&drain)),
         Ok(PartitionDrainOutcome::NotFound)
+    );
+    let command = ProviderConcurrencyCommand {
+        partition: drain.partition,
+        actor: drain.actor,
+        reason: drain.reason,
+        max_in_flight: std::num::NonZeroU32::new(2).unwrap(),
+    };
+    let control: &dyn ProviderConcurrencyRepository = &NoopOperationalControls;
+    assert_eq!(
+        poll_ready(control.set_concurrency(&command)),
+        Ok(ProviderConcurrencyOutcome::NotFound)
+    );
+    let inspection: &dyn ProviderConcurrencyInspectionRepository = &NoopOperationalControls;
+    assert_eq!(
+        poll_ready(inspection.provider_concurrency(&command.partition)),
+        Ok(None)
     );
 }
