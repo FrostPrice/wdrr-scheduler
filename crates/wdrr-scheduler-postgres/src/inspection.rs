@@ -377,3 +377,64 @@ fn delivery_summary(row: &PgRow) -> Result<wdrr_scheduler_core::DeliverySummary,
         publication_state,
     })
 }
+
+impl wdrr_scheduler_core::OutboxBacklogInspectionRepository for PostgresInspectionRepository {
+    fn unpublished_deliveries<'a>(
+        &'a self,
+        page: &'a wdrr_scheduler_core::OutboxBacklogPage,
+    ) -> InspectionFuture<'a, Vec<wdrr_scheduler_core::DeliverySummary>> {
+        Box::pin(async move {
+            let cursor = page
+                .after
+                .as_ref()
+                .map(|cursor| backlog_cursor_time(cursor.created_at))
+                .transpose()?;
+            // Separate statement shapes allow the continuation to be an index
+            // range bound, without a nullable-OR cursor predicate.
+            let continuation = if cursor.is_some() {
+                " AND (created_at, delivery_id) > ($2, $3)"
+            } else {
+                ""
+            };
+            let sql = format!(
+                "SELECT delivery_id, job_id, transition_version, event_type, payload_version, \
+                 octet_length(body)::bigint AS body_size, created_at, published_at, \
+                 claim_generation, claim_expires_at, statement_timestamp() AS observed_at \
+                 FROM scheduler_outbox WHERE published_at IS NULL{continuation} \
+                 ORDER BY created_at, delivery_id LIMIT $1"
+            );
+            let mut query = sqlx::query(&sql).bind(i64::from(page.limit()));
+            if let (Some(timestamp), Some(after)) = (cursor, &page.after) {
+                query = query.bind(timestamp).bind(after.delivery_id.as_str());
+            }
+            let rows = query.fetch_all(&self.pool).await.map_err(backlog_error)?;
+            rows.iter().map(delivery_summary).collect()
+        })
+    }
+}
+
+fn backlog_cursor_time(value: SystemTime) -> Result<DateTime<Utc>, InspectionError> {
+    let (duration, negative) = match value.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(duration) => (duration, false),
+        Err(error) => (error.duration(), true),
+    };
+    if !duration.subsec_nanos().is_multiple_of(1_000) {
+        return Err(InspectionError::InvalidCursor);
+    }
+    let mut micros =
+        i64::try_from(duration.as_micros()).map_err(|_| InspectionError::InvalidCursor)?;
+    if negative {
+        micros = micros.checked_neg().ok_or(InspectionError::InvalidCursor)?;
+    }
+    DateTime::from_timestamp_micros(micros).ok_or(InspectionError::InvalidCursor)
+}
+fn backlog_error(error: sqlx::Error) -> InspectionError {
+    match error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .as_deref()
+    {
+        Some("22008" | "22003") => InspectionError::InvalidCursor,
+        _ => InspectionError::Unavailable,
+    }
+}

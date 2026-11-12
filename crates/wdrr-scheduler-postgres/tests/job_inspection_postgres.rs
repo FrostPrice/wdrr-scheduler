@@ -307,3 +307,140 @@ async fn delivery_inspection_is_read_only_and_sanitizes_invalid_claim_state()
     pool.close().await;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn unpublished_pages_preserve_ties_and_resume_after_publication()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        OutboxBacklogCursor, OutboxBacklogInspectionRepository, OutboxBacklogPage,
+    };
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    sqlx::query("UPDATE scheduler_outbox SET created_at = '2020-01-01 00:00:00.123456+00' WHERE job_id = 'first'").execute(&fixture.pool).await?;
+    let repository = PostgresInspectionRepository::new(fixture.pool.clone());
+    let first = repository
+        .unpublished_deliveries(&OutboxBacklogPage::new(None, 2)?)
+        .await?;
+    assert_eq!(
+        first.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        ["delivery-1", "delivery-2"]
+    );
+    let last = first.last().unwrap();
+    let mut cursor = Some(OutboxBacklogCursor {
+        created_at: last.created_at,
+        delivery_id: last.id.clone(),
+    });
+    sqlx::query("UPDATE scheduler_outbox SET published_at = clock_timestamp() WHERE delivery_id = 'delivery-2'").execute(&fixture.pool).await?;
+    sqlx::query("INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, payload_version, body, created_at) VALUES ('delivery-2a', 'first', 7, 'job.updated', 1, ''::bytea, '2020-01-01 00:00:00.123456+00')").execute(&fixture.pool).await?;
+    let mut ids = first
+        .iter()
+        .map(|row| row.id.as_str().to_owned())
+        .collect::<Vec<_>>();
+    loop {
+        let rows = repository
+            .unpublished_deliveries(&OutboxBacklogPage::new(cursor, 2)?)
+            .await?;
+        if rows.is_empty() {
+            break;
+        }
+        assert!(rows.len() <= 2);
+        assert!(rows.iter().all(|row| row.published_at.is_none()));
+        ids.extend(rows.iter().map(|row| row.id.as_str().to_owned()));
+        cursor = rows.last().map(|row| OutboxBacklogCursor {
+            created_at: row.created_at,
+            delivery_id: row.id.clone(),
+        });
+    }
+    assert_eq!(
+        ids,
+        [
+            "delivery-1",
+            "delivery-2",
+            "delivery-2a",
+            "delivery-3",
+            "delivery-5",
+            "delivery-6",
+            "other-delivery"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn backlog_cursor_rejects_rounding_and_supports_pre_epoch_dates()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        DeliveryId, InspectionError, OutboxBacklogCursor, OutboxBacklogInspectionRepository,
+        OutboxBacklogPage,
+    };
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    let repository = PostgresInspectionRepository::new(fixture.pool.clone());
+    let page = |created_at| {
+        OutboxBacklogPage::new(
+            Some(OutboxBacklogCursor {
+                created_at,
+                delivery_id: DeliveryId::new("delivery").unwrap(),
+            }),
+            1,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        repository
+            .unpublished_deliveries(&page(SystemTime::UNIX_EPOCH + Duration::from_nanos(1)))
+            .await,
+        Err(InspectionError::InvalidCursor)
+    );
+    if let Some(out_of_range) =
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(9_000_000_000_000))
+    {
+        assert_eq!(
+            repository.unpublished_deliveries(&page(out_of_range)).await,
+            Err(InspectionError::InvalidCursor)
+        );
+    }
+    assert_eq!(
+        repository
+            .unpublished_deliveries(&page(SystemTime::UNIX_EPOCH - Duration::from_secs(1)))
+            .await?
+            .len(),
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn backlog_browsing_works_in_read_only_transactions() -> Result<(), Box<dyn std::error::Error>>
+{
+    use wdrr_scheduler_core::{OutboxBacklogInspectionRepository, OutboxBacklogPage};
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET default_transaction_read_only = on")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with((*fixture.pool.connect_options()).clone())
+        .await?;
+    let repository = PostgresInspectionRepository::new(pool.clone());
+    assert_eq!(
+        repository
+            .unpublished_deliveries(&OutboxBacklogPage::new(None, 100)?)
+            .await?
+            .len(),
+        6
+    );
+    pool.close().await;
+    Ok(())
+}
