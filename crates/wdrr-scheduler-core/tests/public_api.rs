@@ -1078,3 +1078,29 @@ fn application_can_inspect_a_job_without_execution_authority() {
         Ok(None)
     );
 }
+
+struct NoopDeliveryInspection;
+impl wdrr_scheduler_core::JobDeliveryInspectionRepository for NoopDeliveryInspection {
+    fn job_deliveries<'a>(
+        &'a self,
+        _: &'a JobId,
+        _: &'a wdrr_scheduler_core::DeliveryInspectionPage,
+    ) -> InspectionFuture<'a, Vec<wdrr_scheduler_core::DeliverySummary>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+}
+#[test]
+fn application_can_page_delivery_metadata_without_event_bodies() {
+    let repository: &dyn wdrr_scheduler_core::JobDeliveryInspectionRepository =
+        &NoopDeliveryInspection;
+    let page = wdrr_scheduler_core::DeliveryInspectionPage::new(
+        Some(TransitionVersion::new(2).unwrap()),
+        10,
+    )
+    .unwrap();
+    assert!(
+        poll_ready(repository.job_deliveries(&JobId::new("job").unwrap(), &page))
+            .unwrap()
+            .is_empty()
+    );
+}

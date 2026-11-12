@@ -6,6 +6,7 @@ mod completion;
 mod coordinator;
 mod counter_repair;
 mod decline;
+mod delivery_inspection;
 mod exhausted_lease_recovery;
 mod expiry;
 mod failure;
@@ -51,6 +52,10 @@ pub use counter_repair::{
     PartitionCounterRepairRepository, PartitionCounterValues,
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
+pub use delivery_inspection::{
+    DeliveryInspectionPage, DeliveryPublicationState, DeliverySummary,
+    JobDeliveryInspectionRepository,
+};
 pub use exhausted_lease_recovery::{
     ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch, ExhaustedLeaseRecoveryError,
     ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository, FailedExhaustedLease,
