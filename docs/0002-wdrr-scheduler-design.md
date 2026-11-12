@@ -594,6 +594,11 @@ limits, counts, and policy version. Counter repair still conservatively refuses
 counts above policy limits. Neither control changes rate slots or worker timing.
 The management router and user-rate/unstarted-cap mutations remain planned.
 
+The next operational-control contract is [0068](0068-unstarted-capacity-control.md):
+audited unstarted-cap changes with busy-decrease refusal and a claim ceiling
+bounded by both caller configuration and durable policy. This contract is
+accepted; its adapter and claim integration are not yet implemented.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
