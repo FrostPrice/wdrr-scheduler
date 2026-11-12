@@ -438,3 +438,64 @@ fn backlog_error(error: sqlx::Error) -> InspectionError {
         _ => InspectionError::Unavailable,
     }
 }
+
+impl wdrr_scheduler_core::OutboxHealthInspectionRepository for PostgresInspectionRepository {
+    fn backlog_health<'a>(
+        &'a self,
+        limit: wdrr_scheduler_core::OutboxHealthLimit,
+    ) -> InspectionFuture<'a, wdrr_scheduler_core::OutboxBacklogHealth> {
+        Box::pin(async move {
+            // Windowing and aggregation operate on the capped index prefix,
+            // not the whole backlog. The extra row only determines completeness.
+            let row = sqlx::query(
+                "WITH bounded AS ( \
+                   SELECT created_at, delivery_id, claim_generation, claim_expires_at \
+                   FROM scheduler_outbox WHERE published_at IS NULL \
+                   ORDER BY created_at, delivery_id LIMIT ($1::bigint + 1) \
+                 ), sample AS ( \
+                   SELECT *, row_number() OVER (ORDER BY created_at, delivery_id) AS position \
+                   FROM bounded \
+                 ) SELECT statement_timestamp() AS observed_at, \
+                   count(*) FILTER (WHERE position <= $1) AS sampled_count, \
+                   count(*) <= $1 AS complete, \
+                   min(created_at) FILTER (WHERE position <= $1) AS oldest_created_at, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_generation < 9223372036854775807 \
+                     AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS ready_to_claim, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_expires_at > statement_timestamp()) AS claimed, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_generation = 9223372036854775807 \
+                     AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS generation_exhausted, \
+                   count(*) FILTER (WHERE position <= $1 AND (claim_generation < 0 \
+                     OR (claim_generation = 0 AND claim_expires_at IS NOT NULL))) AS invalid_count \
+                 FROM sample"
+            ).bind(i64::from(limit.get())).fetch_one(&self.pool).await
+                .map_err(|_| InspectionError::Unavailable)?;
+            if row.try_get::<i64, _>("invalid_count").map_err(invalid)? != 0 {
+                return Err(InspectionError::InconsistentState);
+            }
+            let count = |name: &str| -> Result<u16, InspectionError> {
+                u16::try_from(row.try_get::<i64, _>(name).map_err(invalid)?).map_err(invalid)
+            };
+            let sampled_count = count("sampled_count")?;
+            let ready_to_claim = count("ready_to_claim")?;
+            let claimed = count("claimed")?;
+            let generation_exhausted = count("generation_exhausted")?;
+            let oldest_created_at = optional_time(&row, "oldest_created_at")?;
+            if sampled_count > limit.get()
+                || u32::from(ready_to_claim) + u32::from(claimed) + u32::from(generation_exhausted)
+                    != u32::from(sampled_count)
+                || (sampled_count == 0) != oldest_created_at.is_none()
+            {
+                return Err(InspectionError::InconsistentState);
+            }
+            Ok(wdrr_scheduler_core::OutboxBacklogHealth {
+                observed_at: required_time(&row, "observed_at")?,
+                sampled_count,
+                complete: row.try_get("complete").map_err(invalid)?,
+                oldest_created_at,
+                ready_to_claim,
+                claimed,
+                generation_exhausted,
+            })
+        })
+    }
+}

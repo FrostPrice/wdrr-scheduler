@@ -444,3 +444,136 @@ async fn backlog_browsing_works_in_read_only_transactions() -> Result<(), Box<dy
     pool.close().await;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn backlog_health_distinguishes_full_and_partial_prefix_counts()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{OutboxHealthInspectionRepository, OutboxHealthLimit};
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    sqlx::query("UPDATE scheduler_outbox SET created_at = '2020-01-01 00:00:00+00'::timestamptz - transition_version * interval '1 second' WHERE job_id = 'first'").execute(&fixture.pool).await?;
+    let repository = PostgresInspectionRepository::new(fixture.pool.clone());
+    let partial = repository
+        .backlog_health(OutboxHealthLimit::new(1)?)
+        .await?;
+    assert_eq!((partial.sampled_count, partial.complete), (1, false));
+    assert_eq!(
+        (
+            partial.ready_to_claim,
+            partial.claimed,
+            partial.generation_exhausted
+        ),
+        (0, 1, 0)
+    );
+    let full = repository
+        .backlog_health(OutboxHealthLimit::new(6)?)
+        .await?;
+    assert_eq!((full.sampled_count, full.complete), (6, true));
+    assert_eq!(
+        (full.ready_to_claim, full.claimed, full.generation_exhausted),
+        (3, 2, 1)
+    );
+    assert_eq!(full.oldest_created_at, partial.oldest_created_at);
+    assert!(full.oldest_created_at.unwrap() <= full.observed_at);
+    let five = repository
+        .backlog_health(OutboxHealthLimit::new(5)?)
+        .await?;
+    assert_eq!((five.sampled_count, five.complete), (5, false));
+    assert_eq!(
+        (five.ready_to_claim, five.claimed, five.generation_exhausted),
+        (2, 2, 1)
+    );
+    assert_eq!(
+        repository
+            .backlog_health(OutboxHealthLimit::new(1000)?)
+            .await?
+            .sampled_count,
+        6
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn empty_backlog_health_has_observation_time_and_no_oldest_delivery()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{OutboxHealthInspectionRepository, OutboxHealthLimit};
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let repository = PostgresInspectionRepository::new(fixture.pool.clone());
+    let empty = repository
+        .backlog_health(OutboxHealthLimit::new(1)?)
+        .await?;
+    assert_eq!(
+        (empty.sampled_count, empty.complete, empty.oldest_created_at),
+        (0, true, None)
+    );
+    assert_eq!(
+        (
+            empty.ready_to_claim,
+            empty.claimed,
+            empty.generation_exhausted
+        ),
+        (0, 0, 0)
+    );
+    assert!(empty.observed_at > SystemTime::UNIX_EPOCH);
+    seed_deliveries(&fixture).await?;
+    sqlx::query("UPDATE scheduler_outbox SET published_at = clock_timestamp()")
+        .execute(&fixture.pool)
+        .await?;
+    let published = repository
+        .backlog_health(OutboxHealthLimit::new(1)?)
+        .await?;
+    assert_eq!(
+        (
+            published.sampled_count,
+            published.complete,
+            published.oldest_created_at
+        ),
+        (0, true, None)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn backlog_health_is_read_only_and_rejects_invalid_sampled_claims()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        InspectionError, OutboxHealthInspectionRepository, OutboxHealthLimit,
+    };
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET default_transaction_read_only = on")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with((*fixture.pool.connect_options()).clone())
+        .await?;
+    let repository = PostgresInspectionRepository::new(pool.clone());
+    let limit = OutboxHealthLimit::new(6)?;
+    assert_eq!(repository.backlog_health(limit).await?.sampled_count, 6);
+    sqlx::query(
+        "UPDATE scheduler_outbox SET claim_generation = 0 WHERE delivery_id = 'delivery-6'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        repository.backlog_health(limit).await,
+        Err(InspectionError::InconsistentState)
+    );
+    pool.close().await;
+    assert_eq!(
+        repository.backlog_health(limit).await,
+        Err(InspectionError::Unavailable)
+    );
+    Ok(())
+}
