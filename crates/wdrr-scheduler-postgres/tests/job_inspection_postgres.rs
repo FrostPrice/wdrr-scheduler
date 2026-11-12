@@ -148,3 +148,162 @@ async fn job_inspection_works_with_read_only_database_transactions()
     pool.close().await;
     Ok(())
 }
+
+async fn seed_deliveries(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    for (version, generation, seconds, published) in [
+        (1_i64, 0_i64, None, false),
+        (2, 1, Some(3600_i64), false),
+        (3, 2, Some(-3600), false),
+        (4, 3, Some(3600), true),
+        (5, i64::MAX, Some(-3600), false),
+        (6, i64::MAX, Some(3600), false),
+    ] {
+        sqlx::query("INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, payload_version, body, claim_generation, claim_expires_at, published_at, created_at) VALUES ($1, 'first', $2, 'job.updated', 1, $3, $4, clock_timestamp() + $5::bigint * interval '1 second', CASE WHEN $6 THEN clock_timestamp() ELSE NULL END, clock_timestamp() - $2::bigint * interval '1 second')")
+            .bind(format!("delivery-{version}")).bind(version).bind(b"opaque-event-body".as_slice())
+            .bind(generation).bind(seconds).bind(published).execute(&fixture.pool).await?;
+    }
+    sqlx::query("INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, payload_version, body) VALUES ('other-delivery', 'second', 1, 'job.updated', 1, ''::bytea)").execute(&fixture.pool).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn delivery_inspection_reports_publication_claim_and_generation_states()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        DeliveryInspectionPage, DeliveryPublicationState as State, JobDeliveryInspectionRepository,
+    };
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    let repository = PostgresInspectionRepository::new(fixture.pool.clone());
+    let rows = repository
+        .job_deliveries(
+            &JobId::new("first")?,
+            &DeliveryInspectionPage::new(None, 100)?,
+        )
+        .await?;
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.publication_state)
+            .collect::<Vec<_>>(),
+        [
+            State::Pending,
+            State::Claimed,
+            State::ClaimExpired,
+            State::Published,
+            State::GenerationExhausted,
+            State::Claimed
+        ]
+    );
+    assert!(
+        rows.iter()
+            .all(|row| row.observed_at == rows[0].observed_at)
+    );
+    assert!(rows[0].created_at > rows[1].created_at);
+    for row in &rows {
+        assert_eq!(row.job_id.as_str(), "first");
+        assert_eq!(row.body_size, b"opaque-event-body".len() as u64);
+        assert!(!format!("{row:?}").contains("opaque-event-body"));
+    }
+    let claims: Vec<(i64, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as("SELECT claim_generation, claim_expires_at FROM scheduler_outbox WHERE job_id = 'first' ORDER BY transition_version").fetch_all(&fixture.pool).await?;
+    assert_eq!(claims[0], (0, None));
+    assert_eq!(claims[4].0, i64::MAX);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn delivery_history_pages_by_version_and_does_not_freeze_later_pages()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{DeliveryInspectionPage, JobDeliveryInspectionRepository};
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    let repository = PostgresInspectionRepository::new(fixture.pool.clone());
+    let id = JobId::new("first")?;
+    let first = repository
+        .job_deliveries(&id, &DeliveryInspectionPage::new(None, 2)?)
+        .await?;
+    assert_eq!(
+        first
+            .iter()
+            .map(|row| row.transition_version.get())
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+    sqlx::query("INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, payload_version, body) VALUES ('later-delivery', 'first', 7, 'job.updated', 1, ''::bytea)").execute(&fixture.pool).await?;
+    let mut versions = vec![1, 2];
+    let mut after = first.last().map(|row| row.transition_version);
+    loop {
+        let rows = repository
+            .job_deliveries(&id, &DeliveryInspectionPage::new(after, 2)?)
+            .await?;
+        if rows.is_empty() {
+            break;
+        }
+        assert!(rows.len() <= 2);
+        versions.extend(rows.iter().map(|row| row.transition_version.get()));
+        after = rows.last().map(|row| row.transition_version);
+    }
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7]);
+    assert!(
+        repository
+            .job_deliveries(
+                &JobId::new("missing")?,
+                &DeliveryInspectionPage::new(None, 1)?
+            )
+            .await?
+            .is_empty()
+    );
+    let other = repository
+        .job_deliveries(
+            &JobId::new("second")?,
+            &DeliveryInspectionPage::new(None, 100)?,
+        )
+        .await?;
+    assert_eq!(other.len(), 1);
+    assert_eq!(other[0].id.as_str(), "other-delivery");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn delivery_inspection_is_read_only_and_sanitizes_invalid_claim_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        DeliveryInspectionPage, InspectionError, JobDeliveryInspectionRepository,
+    };
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    seed_deliveries(&fixture).await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET default_transaction_read_only = on")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with((*fixture.pool.connect_options()).clone())
+        .await?;
+    let repository = PostgresInspectionRepository::new(pool.clone());
+    let page = DeliveryInspectionPage::new(None, 100)?;
+    assert_eq!(
+        repository
+            .job_deliveries(&JobId::new("first")?, &page)
+            .await?
+            .len(),
+        6
+    );
+    sqlx::query("UPDATE scheduler_outbox SET claim_expires_at = clock_timestamp() WHERE delivery_id = 'delivery-1'").execute(&fixture.pool).await?;
+    assert_eq!(
+        repository
+            .job_deliveries(&JobId::new("first")?, &page)
+            .await,
+        Err(InspectionError::InconsistentState)
+    );
+    pool.close().await;
+    Ok(())
+}

@@ -306,3 +306,74 @@ fn optional_time(row: &PgRow, column: &str) -> Result<Option<SystemTime>, Inspec
 fn required_time(row: &PgRow, column: &str) -> Result<SystemTime, InspectionError> {
     optional_time(row, column)?.ok_or(InspectionError::InconsistentState)
 }
+
+impl wdrr_scheduler_core::JobDeliveryInspectionRepository for PostgresInspectionRepository {
+    fn job_deliveries<'a>(
+        &'a self,
+        job: &'a JobId,
+        page: &'a wdrr_scheduler_core::DeliveryInspectionPage,
+    ) -> InspectionFuture<'a, Vec<wdrr_scheduler_core::DeliverySummary>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT delivery_id, job_id, transition_version, event_type, payload_version, \
+                 octet_length(body)::bigint AS body_size, created_at, published_at, \
+                 claim_generation, claim_expires_at, statement_timestamp() AS observed_at \
+                 FROM scheduler_outbox WHERE job_id = $1 AND transition_version > $2 \
+                 ORDER BY transition_version LIMIT $3",
+            )
+            .bind(job.as_str())
+            .bind(page.after.map(|version| version.get() as i64).unwrap_or(0))
+            .bind(i64::from(page.limit()))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| InspectionError::Unavailable)?;
+            rows.iter().map(delivery_summary).collect()
+        })
+    }
+}
+
+fn delivery_summary(row: &PgRow) -> Result<wdrr_scheduler_core::DeliverySummary, InspectionError> {
+    use std::num::NonZeroU16;
+    use wdrr_scheduler_core::{
+        DeliveryId, DeliveryPublicationState, DeliverySummary, EventType, TransitionVersion,
+    };
+    let generation: i64 = row.try_get("claim_generation").map_err(invalid)?;
+    let claim_expires_at = optional_time(row, "claim_expires_at")?;
+    if generation < 0 || (generation == 0 && claim_expires_at.is_some()) {
+        return Err(InspectionError::InconsistentState);
+    }
+    let observed_at = required_time(row, "observed_at")?;
+    let published_at = optional_time(row, "published_at")?;
+    let publication_state = if published_at.is_some() {
+        DeliveryPublicationState::Published
+    } else if claim_expires_at.is_some_and(|expiry| expiry > observed_at) {
+        DeliveryPublicationState::Claimed
+    } else if generation == i64::MAX {
+        DeliveryPublicationState::GenerationExhausted
+    } else if claim_expires_at.is_some() {
+        DeliveryPublicationState::ClaimExpired
+    } else {
+        DeliveryPublicationState::Pending
+    };
+    let payload_version: i32 = row.try_get("payload_version").map_err(invalid)?;
+    Ok(DeliverySummary {
+        id: DeliveryId::new(row.try_get::<String, _>("delivery_id").map_err(invalid)?)
+            .map_err(invalid)?,
+        job_id: JobId::new(row.try_get::<String, _>("job_id").map_err(invalid)?)
+            .map_err(invalid)?,
+        transition_version: TransitionVersion::new(positive_u64(
+            row.try_get("transition_version").map_err(invalid)?,
+        )?)
+        .map_err(invalid)?,
+        event_type: EventType::new(row.try_get::<String, _>("event_type").map_err(invalid)?)
+            .map_err(invalid)?,
+        payload_version: NonZeroU16::new(u16::try_from(payload_version).map_err(invalid)?)
+            .ok_or(InspectionError::InconsistentState)?,
+        body_size: positive_u64(row.try_get("body_size").map_err(invalid)?)?,
+        created_at: required_time(row, "created_at")?,
+        published_at,
+        claim_expires_at,
+        observed_at,
+        publication_state,
+    })
+}
