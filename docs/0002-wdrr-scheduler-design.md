@@ -605,6 +605,10 @@ a lower caller cap remains conservative after a stored increase until refreshed.
 Older claim writers reject a mismatch and may stop until reconfigured/upgraded.
 Timing, rates, FIFO, and WDRR credit are unaffected by the cap setter.
 
+[0069](0069-partition-operational-diagnostics.md) defines the next read-only
+operational slice: partition health and bounded active-queue pages. Its ports
+and adapters are planned; it does not add an authenticated management router.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
