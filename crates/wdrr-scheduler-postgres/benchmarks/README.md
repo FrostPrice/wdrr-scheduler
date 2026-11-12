@@ -94,3 +94,22 @@ by the head filter. The delivery page after version 500 used
 sort or filtered rows, and recorded seven shared hits. No new index was needed.
 These synthetic observations do not establish production throughput, cold-I/O
 behavior, or latency under concurrent writers and publishers.
+
+## Global unpublished backlog diagnostics
+
+Run `outbox_backlog_plans.sql` against a disposable database with the command
+above, replacing the script filename. It extends the diagnostic fixture with
+published and live-claim rows, leaving 10,599 unpublished deliveries. Fixture
+setup uses an offset only to choose a late continuation key; adapter queries
+use timestamp/ID keyset continuation.
+
+The [captured plans](outbox-backlog-pg17.txt) were recorded on 2026-11-12 with
+PostgreSQL 17.11, default container settings, warm buffers, and one session.
+First and continuation pages used `scheduler_outbox_backlog`, returned ten rows,
+and recorded three shared buffer hits each. Continuation appeared as a row-key
+index condition without filtering an earlier prefix. The 100-delivery health
+sample used `Aggregate -> WindowAgg -> Limit -> Index Scan`: 101 index rows
+entered windowing and aggregation, with four shared hits. This confirms the
+sample limit precedes aggregation in this fixture. No new index was added.
+These synthetic observations do not establish production latency or physical
+I/O bounds under dead tuples, churn, concurrent publication, or contention.
