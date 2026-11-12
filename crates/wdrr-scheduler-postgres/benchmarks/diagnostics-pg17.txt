@@ -1,0 +1,89 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+CREATE INDEX
+ALTER TABLE
+CREATE INDEX
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+INSERT 0 2
+INSERT 0 20000
+INSERT 0 10100
+ANALYZE
+ANALYZE
+ANALYZE
+INSERT 0 10099
+INSERT 0 1000
+ANALYZE
+                                         version
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+Job inspection: sparse
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_jobs_pkey on scheduler_jobs j  (cost=0.29..16.74 rows=1 width=177) (actual time=0.024..0.025 rows=1 loops=1)
+   Index Cond: (job_id = 'job-sparse-user-00100'::text)
+   Buffers: shared hit=7
+   SubPlan 1
+     ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=0) (actual time=0.010..0.010 rows=1 loops=1)
+           Index Cond: ((namespace = j.namespace) AND (tenant = j.tenant) AND (provider = j.provider) AND (effective_user = j.effective_user))
+           Filter: (head_sequence = j.user_sequence)
+           Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=85
+ Planning Time: 0.376 ms
+ Execution Time: 0.058 ms
+(12 rows)
+
+Job inspection: dense
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_jobs_pkey on scheduler_jobs j  (cost=0.29..16.74 rows=1 width=177) (actual time=0.020..0.021 rows=1 loops=1)
+   Index Cond: (job_id = 'job-dense-user-00050'::text)
+   Buffers: shared hit=7
+   SubPlan 1
+     ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=0) (actual time=0.008..0.008 rows=1 loops=1)
+           Index Cond: ((namespace = j.namespace) AND (tenant = j.tenant) AND (provider = j.provider) AND (effective_user = j.effective_user))
+           Filter: (head_sequence = j.user_sequence)
+           Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.069 ms
+ Execution Time: 0.042 ms
+(12 rows)
+
+Delivery history after version 500
+                                                                                 QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..32.93 rows=10 width=121) (actual time=0.017..0.021 rows=10 loops=1)
+   Buffers: shared hit=7
+   ->  Index Scan using scheduler_outbox_job_id_transition_version_key on scheduler_outbox  (cost=0.29..147.19 rows=45 width=121) (actual time=0.016..0.020 rows=10 loops=1)
+         Index Cond: ((job_id = 'job-dense-user-00050'::text) AND (transition_version > 500))
+         Buffers: shared hit=7
+ Planning:
+   Buffers: shared hit=40
+ Planning Time: 0.138 ms
+ Execution Time: 0.033 ms
+(9 rows)
+
+ROLLBACK
