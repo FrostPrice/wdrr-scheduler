@@ -31,6 +31,9 @@ per-job delivery pages expose outbox publication and claim metadata without
 payload bodies or mutation tokens.
 Global unpublished outbox pages and bounded oldest-prefix health observations
 now expose backlog state with explicit sample completeness.
+Due retry-wait heads now resume through fenced preparation and claim after
+their delay. Queue dispatch snapshots combine head, capacity, and shared-rate
+blockers in one read-only observation without authorizing execution.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

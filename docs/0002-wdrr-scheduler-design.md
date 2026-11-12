@@ -557,6 +557,14 @@ completeness and sample-only ready, claimed, and exhausted counts. Incomplete
 samples cannot establish a global total or publisher idleness. Both ports use
 statement snapshots and the existing backlog index without claiming deliveries.
 
+The [queue dispatch diagnostic snapshot](0064-queue-dispatch-diagnostics.md)
+now combines the stored queue/head, partition ceilings, and resolved shared
+user-rate state in one read-only statement. It reports simultaneous observed
+blockers, timing, and credit metadata without granting credit or authorizing a
+claim. No blockers does not establish coordinator/cursor authority or sufficient
+execution budget. Broader eligibility counts and the management router remain
+planned.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

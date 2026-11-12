@@ -93,6 +93,9 @@ completeness and do not estimate unsampled work. These reads use the existing
 backlog index and neither claim deliveries nor expose mutation tokens.
 Due `retry_wait` heads now resume directly through fenced preparation and claim
 after database time reaches `ready_at`; no manual promotion is required.
+Queue dispatch inspection now joins one stored head with partition capacity
+and the resolved shared user-rate key in a single read-only statement. It
+reports simultaneous blockers and credit metadata without authorizing dispatch.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

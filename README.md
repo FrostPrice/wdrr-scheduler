@@ -42,6 +42,10 @@ delivery history for one job. Payload bodies and mutation tokens are omitted.
 Outbox diagnostics also offer global unpublished pages and a bounded health
 sample with explicit completeness and ready/claimed/exhausted counts.
 
+Queue dispatch snapshots explain combined holds, head timing, rate, capacity,
+and policy blockers without granting credit or authorizing a claim. Due retry
+heads resume through the normal fenced claim path after their delay.
+
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
 deterministic ring reference test. They do not serve as an in-memory source of

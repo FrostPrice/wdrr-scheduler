@@ -248,3 +248,10 @@ empty/published-only health, exact-budget completeness, partial readiness counts
 claim-generation precedence, and read-only/error behavior. Run the outbox backlog
 plan fixture when changing these query shapes; health aggregation must remain
 after the candidate limit.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_dispatch_postgres --run-ignored only`
+for simultaneous queue/partition/head blockers, all three shared-rate key scopes,
+interval mismatch, due versus future retries, leased-head preservation, absent
+and empty queues, and read-only behavior. Rerun `retry_postgres`, `ring_postgres`,
+and `claim_postgres` for due retry resumption, future readiness revalidation,
+fresh-token fencing, preserved counters, and the next authorized attempt count.
