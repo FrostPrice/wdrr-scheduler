@@ -205,3 +205,104 @@ impl InspectionRepository for PostgresInspectionRepository {
         })
     }
 }
+
+impl wdrr_scheduler_core::JobInspectionRepository for PostgresInspectionRepository {
+    fn job<'a>(
+        &'a self,
+        id: &'a JobId,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::JobSummary>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT j.job_id, j.namespace, j.tenant, j.provider, j.effective_user, \
+                 j.user_sequence, j.cost, j.state, j.admitted_at, j.ready_at, j.expires_at, \
+                 j.previous_attempts, j.transition_version, j.cancellation_requested, \
+                 j.lease_owner, j.lease_expires_at, j.handoff_expires_at, \
+                 j.max_lease_expires_at, j.attempt_started_at, \
+                 EXISTS (SELECT 1 FROM scheduler_user_queues q WHERE q.namespace = j.namespace \
+                   AND q.tenant = j.tenant AND q.provider = j.provider \
+                   AND q.effective_user = j.effective_user AND q.head_sequence = j.user_sequence) \
+                   AS is_queue_head \
+                 FROM scheduler_jobs j WHERE j.job_id = $1",
+            )
+            .bind(id.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| InspectionError::Unavailable)?;
+            row.as_ref().map(job_summary).transpose()
+        })
+    }
+}
+
+fn job_summary(row: &PgRow) -> Result<wdrr_scheduler_core::JobSummary, InspectionError> {
+    use wdrr_scheduler_core::{JobLeaseSummary, JobSummary, WorkerId};
+    let state = match row.try_get::<&str, _>("state").map_err(invalid)? {
+        "pending" => StoredJobState::Pending,
+        "leased" => StoredJobState::Leased,
+        "retry_wait" => StoredJobState::RetryWait,
+        "succeeded" => StoredJobState::Succeeded,
+        "failed" => StoredJobState::Failed,
+        "expired" => StoredJobState::Expired,
+        "cancelled" => StoredJobState::Cancelled,
+        "sidelined" => StoredJobState::Sidelined,
+        _ => return Err(InspectionError::InconsistentState),
+    };
+    let owner: Option<String> = row.try_get("lease_owner").map_err(invalid)?;
+    let expires = optional_time(row, "lease_expires_at")?;
+    let handoff = optional_time(row, "handoff_expires_at")?;
+    let max_expires_at = optional_time(row, "max_lease_expires_at")?;
+    let attempt_started_at = optional_time(row, "attempt_started_at")?;
+    let lease = if state == StoredJobState::Leased {
+        Some(JobLeaseSummary {
+            worker: WorkerId::new(owner.ok_or(InspectionError::InconsistentState)?)
+                .map_err(invalid)?,
+            expires_at: expires.ok_or(InspectionError::InconsistentState)?,
+            handoff_expires_at: handoff.ok_or(InspectionError::InconsistentState)?,
+            max_expires_at,
+            attempt_started_at,
+        })
+    } else {
+        if owner.is_some()
+            || expires.is_some()
+            || handoff.is_some()
+            || max_expires_at.is_some()
+            || attempt_started_at.is_some()
+        {
+            return Err(InspectionError::InconsistentState);
+        }
+        None
+    };
+    let sequence = positive_u64(row.try_get("user_sequence").map_err(invalid)?)?;
+    if sequence == 0 {
+        return Err(InspectionError::InconsistentState);
+    }
+    Ok(JobSummary {
+        id: JobId::new(row.try_get::<String, _>("job_id").map_err(invalid)?).map_err(invalid)?,
+        partition: partition_key(row)?,
+        effective_user: EffectiveUserId::new(
+            row.try_get::<String, _>("effective_user")
+                .map_err(invalid)?,
+        )
+        .map_err(invalid)?,
+        sequence,
+        cost: JobCost::new(positive_u32(row.try_get("cost").map_err(invalid)?)?)
+            .map_err(invalid)?,
+        state,
+        admitted_at: required_time(row, "admitted_at")?,
+        ready_at: required_time(row, "ready_at")?,
+        expires_at: required_time(row, "expires_at")?,
+        attempt_count: positive_u32(row.try_get("previous_attempts").map_err(invalid)?)?,
+        transition_version: positive_u64(row.try_get("transition_version").map_err(invalid)?)?,
+        cancellation_requested: row.try_get("cancellation_requested").map_err(invalid)?,
+        is_queue_head: row.try_get("is_queue_head").map_err(invalid)?,
+        lease,
+    })
+}
+fn optional_time(row: &PgRow, column: &str) -> Result<Option<SystemTime>, InspectionError> {
+    Ok(row
+        .try_get::<Option<DateTime<Utc>>, _>(column)
+        .map_err(invalid)?
+        .map(SystemTime::from))
+}
+fn required_time(row: &PgRow, column: &str) -> Result<SystemTime, InspectionError> {
+    optional_time(row, column)?.ok_or(InspectionError::InconsistentState)
+}
