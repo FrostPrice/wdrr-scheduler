@@ -104,7 +104,8 @@ pub use outbox::{
     TransitionVersion, TransitionVersionError,
 };
 pub use outbox_backlog::{
-    OutboxBacklogCursor, OutboxBacklogInspectionRepository, OutboxBacklogPage,
+    OutboxBacklogCursor, OutboxBacklogHealth, OutboxBacklogInspectionRepository, OutboxBacklogPage,
+    OutboxHealthInspectionRepository, OutboxHealthLimit, OutboxHealthLimitError,
 };
 pub use policy_control::{
     PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,

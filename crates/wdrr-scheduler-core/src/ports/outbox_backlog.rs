@@ -56,3 +56,60 @@ mod tests {
         assert_eq!(page.after, Some(cursor));
     }
 }
+
+/// Maximum unpublished deliveries classified in one health observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutboxHealthLimit(u16);
+impl OutboxHealthLimit {
+    pub const MAX_LIMIT: u16 = 1000;
+    pub fn new(limit: u16) -> Result<Self, OutboxHealthLimitError> {
+        if !(1..=Self::MAX_LIMIT).contains(&limit) {
+            return Err(OutboxHealthLimitError);
+        }
+        Ok(Self(limit))
+    }
+    pub fn get(self) -> u16 {
+        self.0
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutboxHealthLimitError;
+impl std::fmt::Display for OutboxHealthLimitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("outbox health sample limit must be between 1 and 1000")
+    }
+}
+impl std::error::Error for OutboxHealthLimitError {}
+
+/// Counts describe the oldest sampled prefix, never an estimated global total.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxBacklogHealth {
+    pub observed_at: SystemTime,
+    pub sampled_count: u16,
+    /// True only when the entire unpublished backlog fit in this sample.
+    pub complete: bool,
+    pub oldest_created_at: Option<SystemTime>,
+    pub ready_to_claim: u16,
+    pub claimed: u16,
+    pub generation_exhausted: u16,
+}
+
+/// Global application-authorized health reads. An incomplete sample with zero
+/// ready deliveries does not prove the publisher has no claimable work.
+pub trait OutboxHealthInspectionRepository: Send + Sync {
+    fn backlog_health<'a>(
+        &'a self,
+        limit: OutboxHealthLimit,
+    ) -> InspectionFuture<'a, OutboxBacklogHealth>;
+}
+
+#[cfg(test)]
+mod health_tests {
+    use super::*;
+    #[test]
+    fn health_budget_rejects_zero_and_unbounded_samples() {
+        assert!(OutboxHealthLimit::new(0).is_err());
+        assert!(OutboxHealthLimit::new(1001).is_err());
+        assert_eq!(OutboxHealthLimit::new(1000).unwrap().get(), 1000);
+    }
+}

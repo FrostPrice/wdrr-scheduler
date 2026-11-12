@@ -1125,3 +1125,32 @@ fn application_can_inspect_the_global_unpublished_backlog() {
             .is_empty()
     );
 }
+
+impl wdrr_scheduler_core::OutboxHealthInspectionRepository for NoopOutboxBacklog {
+    fn backlog_health<'a>(
+        &'a self,
+        _: wdrr_scheduler_core::OutboxHealthLimit,
+    ) -> InspectionFuture<'a, wdrr_scheduler_core::OutboxBacklogHealth> {
+        Box::pin(async {
+            Ok(wdrr_scheduler_core::OutboxBacklogHealth {
+                observed_at: SystemTime::UNIX_EPOCH,
+                sampled_count: 0,
+                complete: true,
+                oldest_created_at: None,
+                ready_to_claim: 0,
+                claimed: 0,
+                generation_exhausted: 0,
+            })
+        })
+    }
+}
+#[test]
+fn application_can_read_a_bounded_outbox_health_sample() {
+    let repository: &dyn wdrr_scheduler_core::OutboxHealthInspectionRepository = &NoopOutboxBacklog;
+    let health = poll_ready(
+        repository.backlog_health(wdrr_scheduler_core::OutboxHealthLimit::new(10).unwrap()),
+    )
+    .unwrap();
+    assert!(health.complete);
+    assert_eq!(health.sampled_count, 0);
+}
