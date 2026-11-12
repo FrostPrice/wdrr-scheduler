@@ -22,6 +22,7 @@ mod leased_expiry;
 mod outbox;
 mod outbox_backlog;
 mod policy_control;
+mod provider_rate;
 mod queue_dispatch_inspection;
 mod queue_hold;
 mod queue_repair;
@@ -111,6 +112,10 @@ pub use outbox_backlog::{
 pub use policy_control::{
     PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
     PolicyControlFuture, QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
+};
+pub use provider_rate::{
+    ProviderRateCommand, ProviderRateError, ProviderRateFuture, ProviderRateInspectionRepository,
+    ProviderRateOutcome, ProviderRateRepository, ProviderRateSnapshot,
 };
 pub use queue_dispatch_inspection::{
     QueueDispatchBlock, QueueDispatchInspectionRepository, QueueDispatchSnapshot,
