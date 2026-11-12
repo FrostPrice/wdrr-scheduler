@@ -108,7 +108,12 @@ Provider concurrency updates now version and audit the maximum under the
 partition lock. Existing reservations can exceed a decreased ceiling; new
 claims wait until usage falls below it. The unchanged unstarted cap is the
 minimum accepted ceiling. Read-only concurrency inspection exposes limits,
-counts, and version; unstarted-cap changes remain open.
+counts, and version. An audited unstarted-cap setter now validates current
+concurrency and existing unstarted reservations, increments a dedicated policy
+version, and commits before/after audit. Busy decreases are refused. Read-only
+inspection exposes this policy and counts. Claims now use the smaller of caller
+and stored unstarted caps, so compatible writers safely retain older local
+configuration after a durable cap update. User-rate mutation remains open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

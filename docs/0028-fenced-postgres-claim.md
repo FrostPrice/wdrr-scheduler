@@ -1,6 +1,8 @@
 # 0028 — Fenced PostgreSQL claim
 
 Status: Accepted Milestone 3 implementation slice. Superseded by: none.
+Drain-mode eligibility is extended by [0067](0067-partition-operational-controls.md);
+caller/stored cap comparison is amended by [0068](0068-unstarted-capacity-control.md).
 
 ## Context
 

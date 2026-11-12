@@ -75,7 +75,7 @@ unused number when created. Numbers are never reused or changed.
 | 0065 | [Audited provider start-rate updates](0065-audited-provider-rate-updates.md) | Accepted implementation slice | Versioned interval changes, conservative next-slot bounds, last-start tracking, and read-only inspection |
 | 0066 | [Capability branch scope](0066-capability-branch-scope.md) | Accepted | Larger capability packages with related outcomes and small buildable commits |
 | 0067 | [Partition operational controls](0067-partition-operational-controls.md) | Accepted | Audited drain/resume and non-revoking provider concurrency changes |
-| 0068 | [Audited unstarted capacity control](0068-unstarted-capacity-control.md) | Accepted contract | Versioned handoff-cap updates and conservative caller/stored claim bounds |
+| 0068 | [Audited unstarted capacity control](0068-unstarted-capacity-control.md) | Accepted implementation slice | Versioned handoff-cap updates and conservative caller/stored claim bounds |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root

@@ -40,6 +40,9 @@ and compatibility tracking for legacy start writers.
 Audited drain/resume now blocks new admission while accepted FIFO work continues.
 Versioned provider concurrency changes preserve existing reservations above a
 decreased ceiling and block new claims until capacity is available.
+Audited unstarted-cap updates now refuse busy decreases and values above current
+concurrency. Claims enforce the smaller of caller and durable caps, allowing
+compatible writers to retain conservative older configuration after updates.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

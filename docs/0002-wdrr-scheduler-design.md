@@ -592,12 +592,18 @@ ceiling; new claims wait until usage falls below it. The unchanged unstarted cap
 is the minimum permitted concurrency setting. A read-only inspection port reports
 limits, counts, and policy version. Counter repair still conservatively refuses
 counts above policy limits. Neither control changes rate slots or worker timing.
-The management router and user-rate/unstarted-cap mutations remain planned.
+The management router and user-rate mutations remain planned. Unstarted-cap
+mutation is implemented separately by 0068.
 
-The next operational-control contract is [0068](0068-unstarted-capacity-control.md):
-audited unstarted-cap changes with busy-decrease refusal and a claim ceiling
-bounded by both caller configuration and durable policy. This contract is
-accepted; its adapter and claim integration are not yet implemented.
+[Audited unstarted capacity control](0068-unstarted-capacity-control.md) now
+versions and audits handoff-cap changes under the partition lock. It refuses a
+cap above current concurrency or below current unstarted reservations, preserving
+all existing leases. Read-only inspection exposes the policy version and counts.
+Claims use the smaller of caller and stored caps, including in their final
+reservation update. A lower stored cap applies immediately to compatible writers;
+a lower caller cap remains conservative after a stored increase until refreshed.
+Older claim writers reject a mismatch and may stop until reconfigured/upgraded.
+Timing, rates, FIFO, and WDRR credit are unaffected by the cap setter.
 
 ## Capacity and validation
 

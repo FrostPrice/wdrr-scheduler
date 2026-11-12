@@ -1,6 +1,6 @@
 # 0068 — Audited unstarted capacity control
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Accepted Milestone 5 implementation slice.
 Amends the claim-cap comparison in [0028](0028-fenced-postgres-claim.md) and
 extends [0067](0067-partition-operational-controls.md).
 

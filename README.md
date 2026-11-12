@@ -62,8 +62,11 @@ implemented slices and remaining milestones.
 
 Audited partition drain/resume stops new admission while accepted work continues.
 Versioned provider concurrency updates preserve existing leases when lowering
-the ceiling; new claims wait for capacity. The unstarted cap remains unchanged.
-See [operational controls](docs/0067-partition-operational-controls.md).
+the ceiling; new claims wait for capacity. An audited unstarted-cap setter
+supports changes within current concurrency and reservation counts. Claims
+honor the smaller of caller and durable caps after reconfiguration.
+See [operational controls](docs/0067-partition-operational-controls.md) and
+[unstarted capacity](docs/0068-unstarted-capacity-control.md).
 
 ## Workspace
 

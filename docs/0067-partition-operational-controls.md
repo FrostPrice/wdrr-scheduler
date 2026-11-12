@@ -1,6 +1,8 @@
 # 0067 — Partition operational controls
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Accepted implementation contract for Milestone 5. Extended by
+[0068](0068-unstarted-capacity-control.md) for unstarted-cap mutation and
+conservative caller/stored claim bounds.
 
 ## Context
 

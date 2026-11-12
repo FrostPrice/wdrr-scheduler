@@ -93,6 +93,12 @@ Milestone 0 and record the decision before coding around it.
   capacity under the lock and again on its reservation update. Attempt start
   retains its already-reserved permit. Do not restore the old database check
   requiring current in-flight usage below the configured ceiling.
+- Unstarted-cap changes must lock the partition and refuse values above current
+  concurrency or below current unstarted reservations. Preserve existing leases,
+  handoff deadlines, rates, credit, and the schema's count bounds. Version and
+  audit actual changes atomically. Claims must enforce the smaller of caller and
+  stored caps on the shared count under the lock and on the final reservation
+  update; a stale caller cap cannot bypass a lower durable cap.
 - Weight changes must check the locked partition maximum without minting new
   credit or clearing a funded visit. Preserve deficit on increases and decreases;
   use the new quantum only at the next unfunded eligible visit. Audit the change

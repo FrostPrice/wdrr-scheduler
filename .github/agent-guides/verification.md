@@ -275,3 +275,14 @@ until permits are released, versioned concurrent no-ops, read-only inspection,
 locked-policy revalidation, invalid limits, version exhaustion, and rollback.
 Rerun admission, ring, claim, attempt start, retry, queue dispatch inspection,
 and runtime dispatch/partition-runner tests when changing these controls.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test unstarted_capacity_schema_postgres --run-ignored only`
+for policy upgrade, live-count preservation, DDL/migrator replay, catalog shape,
+and audit/version constraints. Run `unstarted_capacity_postgres` for serialized
+setters, no-op, missing scopes, over-concurrency and busy-decrease refusals,
+locked-policy revalidation, version overflow, audit rollback, read-only inspection,
+and sanitized errors. Run `claim_capacity_postgres` for both caller/stored cap
+orderings, shared counts across workers, unchanged prestart rate/attempt state,
+existing handoff start/decline, and reducing the cap before concurrency without
+refreshing the caller. Rerun existing claim, attempt-start, decline/recovery,
+policy-control, and runtime dispatch/partition-runner tests for regressions.
