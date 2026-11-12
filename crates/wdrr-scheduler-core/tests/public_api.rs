@@ -1060,3 +1060,21 @@ fn application_can_compose_audited_policy_controls() {
         Ok(QueueWeightOutcome::NotFound)
     );
 }
+
+struct NoopJobInspection;
+impl wdrr_scheduler_core::JobInspectionRepository for NoopJobInspection {
+    fn job<'a>(
+        &'a self,
+        _: &'a JobId,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::JobSummary>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_inspect_a_job_without_execution_authority() {
+    let repository: &dyn wdrr_scheduler_core::JobInspectionRepository = &NoopJobInspection;
+    assert_eq!(
+        poll_ready(repository.job(&JobId::new("job").unwrap())),
+        Ok(None)
+    );
+}

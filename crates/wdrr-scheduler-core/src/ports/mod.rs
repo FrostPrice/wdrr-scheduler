@@ -14,6 +14,7 @@ mod handoff_recovery;
 mod head_repair;
 mod inspection;
 mod insufficient_window_recovery;
+mod job_inspection;
 mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
@@ -80,6 +81,7 @@ pub use insufficient_window_recovery::{
     InsufficientWindowRecoveryError, InsufficientWindowRecoveryFuture,
     InsufficientWindowRecoveryRepository,
 };
+pub use job_inspection::{JobInspectionRepository, JobLeaseSummary, JobSummary};
 pub use lease_renewal::{
     LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
 };
