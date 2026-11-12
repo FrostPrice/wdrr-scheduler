@@ -37,6 +37,9 @@ blockers in one read-only observation without authorizing execution.
 Provider start-rate updates now version and audit conservative next-slot
 changes using a durable last-start anchor, with read-only policy inspection
 and compatibility tracking for legacy start writers.
+Audited drain/resume now blocks new admission while accepted FIFO work continues.
+Versioned provider concurrency changes preserve existing reservations above a
+decreased ceiling and block new claims until capacity is available.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

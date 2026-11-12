@@ -263,3 +263,15 @@ for repeated rate increases/decreases, retained anchors/slots, concurrent no-ops
 version/timestamp refusals, audit rollback, read-only inspection, legacy starts,
 and downtime. Rerun `attempt_start_postgres` for atomic anchor persistence,
 unchanged blocked/duplicate starts, and changed policy on an existing handoff.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test operational_control_schema_postgres --run-ignored only`
+for upgrade from the original concurrency constraint, preservation of existing
+reservations, DDL and migrator replay, catalog checks, and audit validation.
+The `policy_control_postgres` suite also verifies drain admission blocking,
+idempotent admission, pre-drain leases, retries and FIFO completion while
+draining, paused-mode isolation, diagnostic agreement, and audit rollback.
+It covers concurrency decreases below existing reservations, new-claim gating
+until permits are released, versioned concurrent no-ops, read-only inspection,
+locked-policy revalidation, invalid limits, version exhaustion, and rollback.
+Rerun admission, ring, claim, attempt start, retry, queue dispatch inspection,
+and runtime dispatch/partition-runner tests when changing these controls.

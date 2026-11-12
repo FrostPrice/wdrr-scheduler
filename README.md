@@ -60,6 +60,11 @@ Capacity and partition policy rows must be explicitly provisioned before
 admission. See the [ordered documentation index](docs/README.md) for the
 implemented slices and remaining milestones.
 
+Audited partition drain/resume stops new admission while accepted work continues.
+Versioned provider concurrency updates preserve existing leases when lowering
+the ceiling; new claims wait for capacity. The unstarted cap remains unchanged.
+See [operational controls](docs/0067-partition-operational-controls.md).
+
 ## Workspace
 
 | Package | Responsibility |

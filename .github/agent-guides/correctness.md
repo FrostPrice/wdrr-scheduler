@@ -78,12 +78,21 @@ Milestone 0 and record the decision before coding around it.
 
 - Partition pause/resume must preserve existing leases and serialize with
   admission, claim, and attempt start under the partition lock. Started workers
-  can still finish. Refuse draining mode until drain semantics are implemented.
+  can still finish. This control refuses draining mode; use the explicit drain
+  port to enter or leave drain. Drain blocks new admission but permits existing
+  FIFO work, retries, claims, and starts. Stopping drain must not resume paused
+  mode; an empty draining partition stays draining until explicitly resumed.
 - Provider interval updates must take the partition lock and retain the maximum
   of database time, the old next slot, and the last authorized anchor plus the
   new interval. Audit and version the actual change atomically. Matching settings
   do not move slots or increment versions. Preserve legacy start-anchor tracking
   during mixed-version deployment; policy writes are not provider starts.
+- Concurrency changes must lock the partition, preserve existing reservations,
+  version and audit actual changes, and refuse a maximum below the unchanged
+  unstarted cap. Counts above a decreased maximum are valid; claim must check
+  capacity under the lock and again on its reservation update. Attempt start
+  retains its already-reserved permit. Do not restore the old database check
+  requiring current in-flight usage below the configured ceiling.
 - Weight changes must check the locked partition maximum without minting new
   credit or clearing a funded visit. Preserve deficit on increases and decreases;
   use the new quantum only at the next unfunded eligible visit. Audit the change

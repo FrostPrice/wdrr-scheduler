@@ -100,7 +100,15 @@ Audited provider start-rate changes now preserve committed slots and the
 persisted last-start bound, increment a policy version, and record before/after
 values atomically. Attempt start records the anchor; a migration trigger supports
 legacy start writers. Matching settings are no-ops. A separate read-only port
-inspects provider rate policy; concurrency and user-rate updates remain open.
+inspects provider rate policy; user-rate updates remain open.
+Audited drain/resume now rejects new admission while accepted jobs continue
+through fenced preparation, claim, retry, and attempt start. Stopping drain
+cannot resume paused mode, and ordinary pause/resume still refuses draining.
+Provider concurrency updates now version and audit the maximum under the
+partition lock. Existing reservations can exceed a decreased ceiling; new
+claims wait until usage falls below it. The unchanged unstarted cap is the
+minimum accepted ceiling. Read-only concurrency inspection exposes limits,
+counts, and version; unstarted-cap changes remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

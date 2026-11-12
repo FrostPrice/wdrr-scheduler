@@ -7,7 +7,9 @@ independent provider limits. The later
 [attempt-start adapter](0029-fenced-attempt-start.md) implements durable
 start-rate authorization. [Audited interval updates](0065-audited-provider-rate-updates.md)
 now implement the conservative rate-reconfiguration rule with a persisted
-last-start anchor and policy version. Concurrency reconfiguration remains open.
+last-start anchor and policy version. [Operational controls](0067-partition-operational-controls.md)
+now implement versioned concurrency reconfiguration without revoking reservations;
+the unchanged unstarted cap bounds the minimum accepted maximum.
 
 ## Context
 

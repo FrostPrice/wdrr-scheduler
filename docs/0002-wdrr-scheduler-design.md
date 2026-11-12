@@ -574,9 +574,25 @@ updates one partition's interval with a durable version and atomic before/after
 audit. It preserves both the committed next slot and the last-start-plus-new-
 interval bound, including across repeated changes and downtime. Successful
 attempt start persists its rate anchor, with a compatibility trigger for older
-writers. A separate point inspection exposes the stored policy. Concurrency,
-user rates, permits, and FIFO state are unchanged; their mutation APIs and the
-management router remain separate work.
+writers. A separate point inspection exposes the stored policy. This rate command
+preserves concurrency,
+user rates, permits, and FIFO state. Concurrency updates are provided separately
+by 0067; user-rate mutation and the management router remain planned.
+
+The [partition operational controls](0067-partition-operational-controls.md)
+now add audited drain/resume and versioned provider concurrency updates. Drain
+rejects new admission while existing FIFO work, retries, and reserved attempts
+continue through normal fences and rate checks. Pause/resume still refuses
+draining; stopping drain cannot resume a paused partition. Empty partitions
+remain draining until an explicit resume. Legacy dispatch writers block drain
+progress until upgraded.
+
+Concurrency decreases preserve all existing reservations, even above the new
+ceiling; new claims wait until usage falls below it. The unchanged unstarted cap
+is the minimum permitted concurrency setting. A read-only inspection port reports
+limits, counts, and policy version. Counter repair still conservatively refuses
+counts above policy limits. Neither control changes rate slots or worker timing.
+The management router and user-rate/unstarted-cap mutations remain planned.
 
 ## Capacity and validation
 
