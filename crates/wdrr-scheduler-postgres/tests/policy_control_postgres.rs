@@ -399,6 +399,15 @@ fn drain(draining: bool) -> PartitionDrainCommand {
         draining,
     }
 }
+fn concurrency(maximum: u32) -> ProviderConcurrencyCommand {
+    let cmd = pause(false);
+    ProviderConcurrencyCommand {
+        partition: cmd.partition,
+        actor: cmd.actor,
+        reason: cmd.reason,
+        max_in_flight: std::num::NonZeroU32::new(maximum).unwrap(),
+    }
+}
 async fn claim_next(
     fixture: &PostgresFixture,
     token: &str,
@@ -607,5 +616,231 @@ async fn drain_handles_paused_missing_and_failed_audit() -> Result<(), Box<dyn s
     );
     let stored: (String, i64, i64, bool) = sqlx::query_as("SELECT p.mode, p.pending_count, q.deficit, q.visit_funded FROM scheduler_partitions p JOIN scheduler_user_queues q USING (namespace, tenant, provider)").fetch_one(&fixture.pool).await?;
     assert_eq!(stored, ("draining".into(), 1, 0, false));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn concurrency_decrease_keeps_reserved_attempts_and_blocks_new_claims()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    sqlx::query("UPDATE scheduler_partitions SET max_unstarted = 1")
+        .execute(&fixture.pool)
+        .await?;
+    let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
+    for name in ["second", "third"] {
+        let mut input = job(name);
+        input.effective_user = EffectiveUserId::new(name)?;
+        admission.admit(&input).await?;
+    }
+    let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    let first = match claim_next(&fixture, "first", 1).await? {
+        ClaimOutcome::Claimed(c) => c,
+        other => panic!("{other:?}"),
+    };
+    let first = match start.start(&first).await? {
+        AttemptStartOutcome::Started(a) => a,
+        other => panic!("{other:?}"),
+    };
+    let second = match claim_next(&fixture, "second", 1).await? {
+        ClaimOutcome::Claimed(c) => c,
+        other => panic!("{other:?}"),
+    };
+    let controls = PostgresProviderConcurrencyRepository::new(fixture.pool.clone());
+    assert!(matches!(
+        controls.set_concurrency(&concurrency(1)).await?,
+        ProviderConcurrencyOutcome::Changed(ProviderConcurrencySnapshot {
+            in_flight: 2,
+            unstarted: 1,
+            version: 2,
+            ..
+        })
+    ));
+    let second = match start.start(&second).await? {
+        AttemptStartOutcome::Started(a) => a,
+        other => panic!("{other:?}"),
+    };
+    let diagnostic = PostgresInspectionRepository::new(fixture.pool.clone())
+        .queue_dispatch(&pause(false).partition, &EffectiveUserId::new("third")?)
+        .await?
+        .unwrap();
+    assert!(
+        diagnostic
+            .blockers
+            .contains(&QueueDispatchBlock::ProviderConcurrency)
+    );
+    assert_eq!(
+        claim_next(&fixture, "blocked", 1).await?,
+        ClaimOutcome::CapacityUnavailable
+    );
+    finish(&fixture, &first).await?;
+    assert_eq!(
+        claim_next(&fixture, "still-blocked", 1).await?,
+        ClaimOutcome::CapacityUnavailable
+    );
+    finish(&fixture, &second).await?;
+    let third = match claim_next(&fixture, "third", 1).await? {
+        ClaimOutcome::Claimed(c) => c,
+        other => panic!("{other:?}"),
+    };
+    let third = match start.start(&third).await? {
+        AttemptStartOutcome::Started(a) => a,
+        other => panic!("{other:?}"),
+    };
+    finish(&fixture, &third).await?;
+    let snapshot = controls
+        .provider_concurrency(&pause(false).partition)
+        .await?
+        .unwrap();
+    assert_eq!(
+        (
+            snapshot.max_in_flight.get(),
+            snapshot.in_flight,
+            snapshot.unstarted,
+            snapshot.version
+        ),
+        (1, 0, 0, 2)
+    );
+    let counters: (i64, i64) = sqlx::query_as("SELECT pending_count, (SELECT pending_count FROM scheduler_capacity) FROM scheduler_partitions").fetch_one(&fixture.pool).await?;
+    assert_eq!(counters, (0, 0));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn concurrency_setters_validate_audit_serialize_and_inspect_read_only()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let controls = PostgresProviderConcurrencyRepository::new(fixture.pool.clone());
+    let cmd = concurrency(3);
+    let (a, b) = tokio::join!(
+        controls.set_concurrency(&cmd),
+        controls.set_concurrency(&cmd)
+    );
+    let results = [a?, b?];
+    assert_eq!(
+        results
+            .iter()
+            .filter(|o| matches!(o, ProviderConcurrencyOutcome::Changed(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|o| matches!(o, ProviderConcurrencyOutcome::AlreadyInRequestedState(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        controls.set_concurrency(&concurrency(1)).await?,
+        ProviderConcurrencyOutcome::BelowUnstartedCap {
+            minimum: std::num::NonZeroU32::new(2).unwrap()
+        }
+    );
+    assert_eq!(
+        controls.set_concurrency(&concurrency(u32::MAX)).await,
+        Err(ProviderConcurrencyError::InvalidLimit)
+    );
+    let mut missing = concurrency(3);
+    missing.partition.provider = ProviderId::new("missing")?;
+    assert_eq!(
+        controls.set_concurrency(&missing).await?,
+        ProviderConcurrencyOutcome::NotFound
+    );
+    assert_eq!(
+        controls.provider_concurrency(&missing.partition).await?,
+        None
+    );
+    let audits: (i64, i64, i64, i64, String, String) = sqlx::query_as("SELECT previous_max_in_flight, corrected_max_in_flight, previous_concurrency_version, corrected_concurrency_version, actor, reason FROM scheduler_audit WHERE action = 'provider-concurrency-changed'").fetch_one(&fixture.pool).await?;
+    assert_eq!(
+        audits,
+        (2, 3, 1, 2, "operator".into(), "maintenance".into())
+    );
+    // Force every pooled connection read-only, proving inspection does not write.
+    let mut connections = Vec::new();
+    for _ in 0..4 {
+        let mut conn = fixture.pool.acquire().await?;
+        sqlx::query("SET default_transaction_read_only = on")
+            .execute(&mut *conn)
+            .await?;
+        connections.push(conn);
+    }
+    drop(connections);
+    let snapshot = controls
+        .provider_concurrency(&cmd.partition)
+        .await?
+        .unwrap();
+    assert_eq!((snapshot.version, snapshot.max_in_flight.get()), (2, 3));
+    let mut connections = Vec::new();
+    for _ in 0..4 {
+        let mut conn = fixture.pool.acquire().await?;
+        sqlx::query("SET default_transaction_read_only = off")
+            .execute(&mut *conn)
+            .await?;
+        connections.push(conn);
+    }
+    drop(connections);
+    sqlx::query(
+        "UPDATE scheduler_partitions SET provider_concurrency_version = 9223372036854775807",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        controls.set_concurrency(&concurrency(4)).await,
+        Err(ProviderConcurrencyError::VersionExhausted)
+    );
+    assert!(matches!(
+        controls.set_concurrency(&cmd).await?,
+        ProviderConcurrencyOutcome::AlreadyInRequestedState(_)
+    ));
+    sqlx::query("UPDATE scheduler_partitions SET provider_concurrency_version = 2")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("DROP TABLE scheduler_audit")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        controls.set_concurrency(&concurrency(4)).await,
+        Err(ProviderConcurrencyError::Unavailable)
+    );
+    let snapshot = controls
+        .provider_concurrency(&cmd.partition)
+        .await?
+        .unwrap();
+    assert_eq!((snapshot.version, snapshot.max_in_flight.get()), (2, 3));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn concurrency_rechecks_unstarted_cap_after_waiting_for_writer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let mut tx = fixture.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_partitions FOR UPDATE")
+        .fetch_one(&mut *tx)
+        .await?;
+    let repository = PostgresProviderConcurrencyRepository::new(fixture.pool.clone());
+    let updating = tokio::spawn(async move { repository.set_concurrency(&concurrency(3)).await });
+    sqlx::query("UPDATE scheduler_partitions SET max_in_flight = 4, max_unstarted = 4")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    assert_eq!(
+        updating.await??,
+        ProviderConcurrencyOutcome::BelowUnstartedCap {
+            minimum: std::num::NonZeroU32::new(4).unwrap()
+        }
+    );
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE action = 'provider-concurrency-changed'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(audits, 0);
     Ok(())
 }
