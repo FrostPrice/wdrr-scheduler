@@ -113,3 +113,20 @@ entered windowing and aggregation, with four shared hits. This confirms the
 sample limit precedes aggregation in this fixture. No new index was added.
 These synthetic observations do not establish production latency or physical
 I/O bounds under dead tuples, churn, concurrent publication, or contention.
+
+## Queue dispatch snapshots
+
+Run `queue_dispatch_plans.sql` with the disposable-database command above,
+replacing the script filename. It uses the queue profiles from the diagnostic
+fixture, 10,102 shared-rate rows, and 1,000 terminal jobs before the target FIFO
+head. The same point query runs with provider, tenant, and namespace rate scopes.
+
+The [captured plans](queue-dispatch-pg17.txt) were recorded on 2026-11-12 with
+PostgreSQL 17.11, default container settings, warm buffers, and one session.
+All three scopes used queue and rate primary-key index scans. The bounded
+lateral head lookup used the full FIFO unique index condition, including
+`user_sequence = q.head_sequence`, and returned one row despite the historical
+prefix. Each query recorded fourteen shared buffer hits. PostgreSQL chose a
+sequential scan of the two-row partition fixture, filtering one row. No index
+was added. These synthetic plans do not establish production latency or behavior
+under large partition populations, churn, or concurrent policy changes.
