@@ -1,6 +1,7 @@
 # Branching and release guide for agents
 
-Follow [decision 0004](../../docs/0004-branching-and-release-strategy.md).
+Follow [decision 0004](../../docs/0004-branching-and-release-strategy.md),
+as amended by [decision 0066](../../docs/0066-capability-branch-scope.md).
 This guide turns that decision into a procedure for repository work. Do not
 assume CI, branch protection, or deployment automation already exists; inspect
 the repository and hosting settings when those facts matter.
@@ -13,16 +14,18 @@ the repository and hosting settings when those facts matter.
    integration point on `main`. If local `main` may be stale, check its
    relationship to the remote before choosing a base. Do not discard local
    commits or unrelated edits to obtain a clean base.
-3. Define one cohesive feature or implementation outcome for the branch. It
-   may require several related code, migration, test, and documentation
-   changes. Do not create a new branch for every value type, file, or commit;
+3. Define a capability package and its acceptance checklist before coding.
+   Prefer completing several related implementation outcomes on one branch,
+   including contracts, adapters, runtime integration, migrations, tests, and
+   documentation where needed. Do not create a new branch for every value
+   type, file, or commit;
    also do not collect unrelated features merely because they share a
    milestone. Name the branch for that outcome, for example:
 
    ```text
    docs/0005-wdrr-eligibility
    feat/m2-admission-schema
-   feat/m3-coordinator-lease
+   feat/m5-partition-operational-controls
    fix/m3-expired-lease-race
    ```
 
@@ -35,8 +38,10 @@ the repository and hosting settings when those facts matter.
   feature. Each commit should have one reviewable purpose, contain the tests
   and documentation needed for that purpose, and leave the branch in a
   buildable state. Keep commit size distinct from branch scope: do not stop a
-  feature branch merely to keep its PR as small as one commit. Split unrelated
-  outcomes into separate branches even when they share a milestone.
+  feature branch merely to keep its PR as small as one commit. Keep related
+  outcomes on the same branch until its acceptance checklist is
+  complete; split work that has a separate operational purpose or unrelated
+  invariants.
 - Use Conventional Commit subjects: `type(scope): imperative summary`, with
   a narrow, lowercase scope and a concise summary. For example,
   `feat(core): add typed queue identifiers`,
@@ -53,7 +58,7 @@ the repository and hosting settings when those facts matter.
   commit within the feature branch. Complete the cohesive feature across
   multiple small implementation commits when needed before recording its
   final milestone status.
-- Keep the PR focused on the branch's cohesive feature or implementation.
+- Keep the PR focused on the branch's capability package and acceptance checklist.
   Before calling it ready for review, check that its in-scope behavior, tests,
   documentation, and acceptance criteria are complete. Include the milestone,
   design document ID, affected invariants, and verification evidence in its

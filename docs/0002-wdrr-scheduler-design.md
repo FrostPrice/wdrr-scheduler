@@ -63,6 +63,10 @@ The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload
 references, and handlers. They retain ownership of their business state.
 
+Branch delivery follows [0066](0066-capability-branch-scope.md): complete related
+implementation outcomes as one capability package with an acceptance checklist,
+while preserving small buildable commits and milestone exit criteria.
+
 ## Guarantees and limits
 
 - Strict weighted deficit round robin (WDRR) operates independently per

@@ -74,7 +74,8 @@ the current task; do not silently treat either as already correct.
   exactly once external execution.
 - Implement only the milestone in scope. Optional sharding and transport
   adapters must not quietly change the strict WDRR contract.
-- Use a branch for a cohesive feature or implementation, with multiple small,
+- Use a branch for a capability package spanning related implementation outcomes,
+  with an explicit acceptance checklist and multiple small,
   coherent Conventional Commits as needed. Keep each commit buildable and
   review its staged diff. See the branching guide for the format and
   history-rewrite rules; do not push without authorization.

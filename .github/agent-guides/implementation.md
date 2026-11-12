@@ -160,8 +160,10 @@ PostgreSQL transactions.
 
 ## Change discipline
 
-- Make a narrow, reviewable milestone change with its invariants and failure
-  cases. Avoid building optional partitioned mode during strict-mode work.
+- Deliver a reviewable capability package with an explicit acceptance checklist,
+  related implementation outcomes, invariants, and failure cases. Keep small
+  buildable commits within the branch; do not stop after each adapter. Avoid
+  building optional partitioned mode during strict-mode work.
 - Add configuration with validation and documented scope. Weight, cost, rate,
   quotas, lease lifetime, retry policy, and retention need bounded values.
   `ProviderLimits` validates independent positive start intervals and leased
