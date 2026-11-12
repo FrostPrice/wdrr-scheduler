@@ -565,6 +565,15 @@ claim. No blockers does not establish coordinator/cursor authority or sufficient
 execution budget. Broader eligibility counts and the management router remain
 planned.
 
+The [provider start-rate control](0065-audited-provider-rate-updates.md) now
+updates one partition's interval with a durable version and atomic before/after
+audit. It preserves both the committed next slot and the last-start-plus-new-
+interval bound, including across repeated changes and downtime. Successful
+attempt start persists its rate anchor, with a compatibility trigger for older
+writers. A separate point inspection exposes the stored policy. Concurrency,
+user rates, permits, and FIFO state are unchanged; their mutation APIs and the
+management router remain separate work.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

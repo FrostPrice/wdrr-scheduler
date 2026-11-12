@@ -79,6 +79,11 @@ Milestone 0 and record the decision before coding around it.
 - Partition pause/resume must preserve existing leases and serialize with
   admission, claim, and attempt start under the partition lock. Started workers
   can still finish. Refuse draining mode until drain semantics are implemented.
+- Provider interval updates must take the partition lock and retain the maximum
+  of database time, the old next slot, and the last authorized anchor plus the
+  new interval. Audit and version the actual change atomically. Matching settings
+  do not move slots or increment versions. Preserve legacy start-anchor tracking
+  during mixed-version deployment; policy writes are not provider starts.
 - Weight changes must check the locked partition maximum without minting new
   credit or clearing a funded visit. Preserve deficit on increases and decreases;
   use the new quantum only at the next unfunded eligible visit. Audit the change

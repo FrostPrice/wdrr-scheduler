@@ -96,6 +96,11 @@ after database time reaches `ready_at`; no manual promotion is required.
 Queue dispatch inspection now joins one stored head with partition capacity
 and the resolved shared user-rate key in a single read-only statement. It
 reports simultaneous blockers and credit metadata without authorizing dispatch.
+Audited provider start-rate changes now preserve committed slots and the
+persisted last-start bound, increment a policy version, and record before/after
+values atomically. Attempt start records the anchor; a migration trigger supports
+legacy start writers. Matching settings are no-ops. A separate read-only port
+inspects provider rate policy; concurrency and user-rate updates remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

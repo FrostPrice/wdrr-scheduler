@@ -5,7 +5,9 @@ Status: Accepted Milestone 0 policy. Superseded by: none.
 The [value contract](0015-provider-limits-value-contract.md) validates
 independent provider limits. The later
 [attempt-start adapter](0029-fenced-attempt-start.md) implements durable
-start-rate authorization.
+start-rate authorization. [Audited interval updates](0065-audited-provider-rate-updates.md)
+now implement the conservative rate-reconfiguration rule with a persisted
+last-start anchor and policy version. Concurrency reconfiguration remains open.
 
 ## Context
 
