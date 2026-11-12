@@ -68,6 +68,7 @@ unused number when created. Numbers are never reused or changed.
 | 0058 | [Atomic user-queue repair](0058-atomic-user-queue-repair.md) | Accepted implementation slice | Audited bounded correction of one queue pending count and FIFO head together |
 | 0059 | [Application and partition expiry](0059-application-and-partition-expiry.md) | Accepted implementation slice | Idempotent per-job and bounded per-partition expiry with caller audit identity |
 | 0060 | [Audited pause and weight controls](0060-audited-pause-and-weight-controls.md) | Accepted adapter slice | Partition pause/resume and queue weight updates with atomic before/after audit |
+| 0061 | [Job and delivery inspection](0061-job-and-delivery-inspection.md) | Accepted adapter slice | Read-only lifecycle/lease snapshots and bounded per-job delivery metadata |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -75,7 +76,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0061-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0062-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

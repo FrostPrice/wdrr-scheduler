@@ -539,6 +539,15 @@ port. It reports stored state and flags a missing or terminal head as
 inconsistent. Authentication and broader eligibility diagnostics remain planned;
 administrative adapters are exposed separately from this read-only port.
 
+The [job and delivery inspection ports](0061-job-and-delivery-inspection.md)
+now expose a job's stored lifecycle and lease metadata and bounded per-job outbox
+history. Reads return neither payload bodies nor mutation tokens, use one
+statement snapshot per call, and work with read-only database transactions.
+Delivery pages use transition-version continuation and a 1–100 limit. Publication
+and claim states are observations at database time; they never authorize a
+provider call or outbox acknowledgement. Authentication and a management router
+remain application responsibilities or planned work.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

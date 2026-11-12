@@ -83,6 +83,10 @@ Audited partition pause/resume now updates active or paused mode under the
 partition lock, refusing draining mode. Audited queue weight updates take the
 partition and queue locks, validate the current maximum, and preserve earned
 credit and funded visits. Both retain jobs, leases, counters, and rate slots.
+Job inspection now returns stored lifecycle, FIFO-head, and lease metadata by
+ID. Per-job delivery inspection pages outbox metadata by transition version
+with a 1–100 limit and database-time publication/claim observations. Neither
+port returns payloads or mutation tokens, takes row locks, or repairs state.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

@@ -1,6 +1,6 @@
 # 0022 — Read-only partition and user-queue inspection
 
-Status: Accepted Milestone 2 implementation slice. Superseded by: none.
+Status: Accepted Milestone 2 implementation slice; extended by [0061](0061-job-and-delivery-inspection.md).
 
 ## Context
 
@@ -31,7 +31,9 @@ SQL. Inspection needs a bounded surface before an administrative API exists.
 
 ## Consequences and remaining work
 
-The port supports diagnostic reads without granting mutation capability. An
+The port supports diagnostic reads without granting mutation capability.
+[Job and delivery inspection](0061-job-and-delivery-inspection.md) now adds
+separate point and bounded-history ports on the same PostgreSQL adapter. An
 authenticated management API and its authorization policy remain Milestone 5
 work. Milestone 2 still needs explicit policy provisioning, additional
 admission validation, and representative query-plan measurements. A future

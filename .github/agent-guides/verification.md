@@ -233,3 +233,11 @@ for partition pause/resume, admission and dispatch gates, retained claims,
 started completion while paused, queue weight limits, serialized no-ops,
 funded-credit preservation, policy revalidation after writer locks, and audit
 rollback. Run `schema_postgres` for the before/after audit migration and replay.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test job_inspection_postgres --run-ignored only`
+for lifecycle-state and FIFO metadata, expired started/unstarted leases,
+delivery pagination and job isolation, publication/claim state precedence,
+generation exhaustion, concurrent insertion between pages, sanitized invalid
+state, and read-only transaction compatibility. Rerun `inspection_postgres`
+and `outbox_dispatch_postgres` for regressions in shared inspection/publication
+paths. The diagnostic query-plan fixture records the new access paths.

@@ -36,6 +36,9 @@ Audited controls can pause/resume a partition and change one queue weight
 within current limits. Pausing retains existing leases; weight changes preserve
 earned WDRR credit.
 
+Read-only diagnostics expose job lifecycle and lease metadata, plus bounded
+delivery history for one job. Payload bodies and mutation tokens are omitted.
+
 The core also has pure, queue-local
 [WDRR credit decisions](docs/0020-pure-wdrr-decision-engine.md) and a
 deterministic ring reference test. They do not serve as an in-memory source of
