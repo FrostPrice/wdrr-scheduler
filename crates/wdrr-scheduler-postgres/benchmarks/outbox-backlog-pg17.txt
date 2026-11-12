@@ -1,0 +1,86 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+CREATE INDEX
+ALTER TABLE
+CREATE INDEX
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+INSERT 0 2
+INSERT 0 20000
+INSERT 0 10100
+ANALYZE
+ANALYZE
+ANALYZE
+INSERT 0 10099
+INSERT 0 1000
+ANALYZE
+                                         version
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+UPDATE 500
+UPDATE 500
+ANALYZE
+Unpublished first page
+                                                                        QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..1.28 rows=10 width=121) (actual time=0.010..0.012 rows=10 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using scheduler_outbox_backlog on scheduler_outbox  (cost=0.29..1052.02 rows=10599 width=121) (actual time=0.009..0.010 rows=10 loops=1)
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=45
+ Planning Time: 0.141 ms
+ Execution Time: 0.022 ms
+(8 rows)
+
+Unpublished continuation after a late cursor
+                                                                         QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..1.59 rows=10 width=121) (actual time=0.006..0.008 rows=10 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using scheduler_outbox_backlog on scheduler_outbox  (cost=0.29..757.70 rows=5825 width=121) (actual time=0.006..0.007 rows=10 loops=1)
+         Index Cond: (ROW(created_at, delivery_id) > ROW('2026-11-12 14:02:05.615142+00'::timestamp with time zone, 'delivery-job-dense-user-04953'::text))
+         Buffers: shared hit=3
+ Planning Time: 0.031 ms
+ Execution Time: 0.032 ms
+(7 rows)
+
+Health sample with a 100-delivery budget
+                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=18.13..18.15 rows=1 width=57) (actual time=0.052..0.052 rows=1 loops=1)
+   Buffers: shared hit=4
+   ->  WindowAgg  (cost=0.39..11.32 rows=101 width=60) (actual time=0.009..0.037 rows=101 loops=1)
+         Buffers: shared hit=4
+         ->  Limit  (cost=0.29..9.55 rows=101 width=52) (actual time=0.005..0.018 rows=101 loops=1)
+               Buffers: shared hit=4
+               ->  Index Scan using scheduler_outbox_backlog on scheduler_outbox  (cost=0.29..972.53 rows=10599 width=52) (actual time=0.005..0.015 rows=101 loops=1)
+                     Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.087 ms
+ Execution Time: 0.083 ms
+(12 rows)
+
+ROLLBACK

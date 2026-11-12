@@ -6,6 +6,7 @@ mod completion;
 mod coordinator;
 mod counter_repair;
 mod decline;
+mod delivery_inspection;
 mod exhausted_lease_recovery;
 mod expiry;
 mod failure;
@@ -14,11 +15,14 @@ mod handoff_recovery;
 mod head_repair;
 mod inspection;
 mod insufficient_window_recovery;
+mod job_inspection;
 mod lease_renewal;
 mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
+mod outbox_backlog;
 mod policy_control;
+mod queue_dispatch_inspection;
 mod queue_hold;
 mod queue_repair;
 mod reconciliation;
@@ -50,6 +54,10 @@ pub use counter_repair::{
     PartitionCounterRepairRepository, PartitionCounterValues,
 };
 pub use decline::{DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository};
+pub use delivery_inspection::{
+    DeliveryInspectionPage, DeliveryPublicationState, DeliverySummary,
+    JobDeliveryInspectionRepository,
+};
 pub use exhausted_lease_recovery::{
     ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch, ExhaustedLeaseRecoveryError,
     ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository, FailedExhaustedLease,
@@ -80,6 +88,7 @@ pub use insufficient_window_recovery::{
     InsufficientWindowRecoveryError, InsufficientWindowRecoveryFuture,
     InsufficientWindowRecoveryRepository,
 };
+pub use job_inspection::{JobInspectionRepository, JobLeaseSummary, JobSummary};
 pub use lease_renewal::{
     LeaseRenewalError, LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository,
 };
@@ -95,9 +104,16 @@ pub use outbox::{
     OutboxEnvelope, OutboxLimitError, OutboxLimits, OutboxPublisher, PublishError, PublishFuture,
     TransitionVersion, TransitionVersionError,
 };
+pub use outbox_backlog::{
+    OutboxBacklogCursor, OutboxBacklogHealth, OutboxBacklogInspectionRepository, OutboxBacklogPage,
+    OutboxHealthInspectionRepository, OutboxHealthLimit, OutboxHealthLimitError,
+};
 pub use policy_control::{
     PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
     PolicyControlFuture, QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
+};
+pub use queue_dispatch_inspection::{
+    QueueDispatchBlock, QueueDispatchInspectionRepository, QueueDispatchSnapshot,
 };
 pub use queue_hold::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,

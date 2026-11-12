@@ -105,6 +105,7 @@ pub struct UserQueueSummary {
 /// Does not include storage errors, SQL, payloads, or user-supplied values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InspectionError {
+    InvalidCursor,
     Unavailable,
     InconsistentState,
 }
@@ -112,6 +113,7 @@ pub enum InspectionError {
 impl Display for InspectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidCursor => f.write_str("inspection cursor timestamp is invalid"),
             Self::Unavailable => f.write_str("scheduler inspection unavailable"),
             Self::InconsistentState => f.write_str("scheduler state is inconsistent"),
         }

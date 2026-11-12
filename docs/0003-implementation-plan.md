@@ -291,6 +291,11 @@ lease takeover, duplicate completion, outbox-publisher outage, and database
 outage. Multi-replica attempt-start tests prove provider and scoped-user
 rate ceilings under contention and policy changes.
 
+Due retry resumption is now corrected through the normal fenced preparation
+and claim path, as described in [0063](0063-due-retry-resumption.md). A due
+`retry_wait` head no longer needs manual promotion to pending; future retries
+remain blocked and new attempt start retains its normal rate/token checks.
+
 ## Milestone 5 — operations and administration
 
 The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
@@ -300,6 +305,24 @@ mode is refused by this command. Weight changes preserve bounded earned deficit
 and funded visits and apply the new quantum on the next unfunded eligible visit.
 Both changes commit before/after audit atomically. The authenticated router,
 drain control, other policy mutations, observability, and runbooks remain open.
+
+The [job and delivery inspection adapters](0061-job-and-delivery-inspection.md)
+now add read-only job lifecycle/lease snapshots and bounded per-job delivery
+history. Pages use transition-version continuation and database-time claim and
+publication observations. Payload bodies and mutation tokens are omitted; no
+management router or publication control is added.
+
+The [bounded backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
+now add global unpublished pages and an oldest-prefix health sample. Health
+reports sampled ready/claimed/exhausted counts and explicit completeness;
+incomplete samples do not establish global totals or publisher idleness.
+Both reads use the existing backlog index without mutating publication state.
+
+The [queue dispatch snapshot](0064-queue-dispatch-diagnostics.md) now combines
+stored queue/head, partition limits, and resolved user-rate state in one
+read-only point query. It reports combined blockers and credit metadata without
+authorizing a claim or charging slots. Global eligibility counts and the
+management router remain open.
 
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,

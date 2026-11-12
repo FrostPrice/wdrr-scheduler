@@ -1,0 +1,142 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+CREATE INDEX
+ALTER TABLE
+CREATE INDEX
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+INSERT 0 2
+INSERT 0 20000
+INSERT 0 10100
+ANALYZE
+ANALYZE
+ANALYZE
+INSERT 0 10100
+INSERT 0 2
+ANALYZE
+                                         version
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+UPDATE 1
+UPDATE 1
+INSERT 0 1000
+ANALYZE
+ANALYZE
+UPDATE 1
+ANALYZE
+Queue dispatch: provider scope
+                                                                                                                                                              QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=1.24..26.39 rows=1 width=195) (actual time=0.051..0.053 rows=1 loops=1)
+   Buffers: shared hit=14
+   ->  Nested Loop Left Join  (cost=0.82..17.93 rows=1 width=197) (actual time=0.038..0.040 rows=1 loops=1)
+         Buffers: shared hit=10
+         ->  Nested Loop  (cost=0.41..9.48 rows=1 width=171) (actual time=0.022..0.023 rows=1 loops=1)
+               Buffers: shared hit=6
+               ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=72) (actual time=0.016..0.016 rows=1 loops=1)
+                     Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+                     Buffers: shared hit=5
+               ->  Seq Scan on scheduler_partitions p  (cost=0.00..1.03 rows=1 width=99) (actual time=0.003..0.004 rows=1 loops=1)
+                     Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+                     Rows Removed by Filter: 1
+                     Buffers: shared hit=1
+         ->  Limit  (cost=0.41..8.44 rows=1 width=57) (actual time=0.015..0.015 rows=1 loops=1)
+               Buffers: shared hit=4
+               ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs  (cost=0.41..8.44 rows=1 width=57) (actual time=0.014..0.014 rows=1 loops=1)
+                     Index Cond: ((namespace = q.namespace) AND (tenant = q.tenant) AND (provider = q.provider) AND (effective_user = q.effective_user) AND (user_sequence = q.head_sequence))
+                     Buffers: shared hit=4
+   ->  Index Scan using scheduler_user_rates_pkey on scheduler_user_rates r  (cost=0.41..8.44 rows=1 width=65) (actual time=0.009..0.009 rows=1 loops=1)
+         Index Cond: ((scope = p.user_rate_scope) AND (namespace = 'synthetic'::text) AND (tenant = CASE WHEN (p.user_rate_scope = 'namespace'::text) THEN ''::text ELSE p.tenant END) AND (provider = CASE WHEN (p.user_rate_scope = 'provider'::text) THEN p.provider ELSE ''::text END) AND (effective_user = 'user-00050'::text))
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=276
+ Planning Time: 0.929 ms
+ Execution Time: 0.120 ms
+(25 rows)
+
+UPDATE 1
+ANALYZE
+Queue dispatch: tenant scope
+                                                                                                                                                              QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=1.24..26.39 rows=1 width=194) (actual time=0.067..0.070 rows=1 loops=1)
+   Buffers: shared hit=14
+   ->  Nested Loop Left Join  (cost=0.82..17.93 rows=1 width=196) (actual time=0.049..0.051 rows=1 loops=1)
+         Buffers: shared hit=10
+         ->  Nested Loop  (cost=0.41..9.48 rows=1 width=170) (actual time=0.027..0.028 rows=1 loops=1)
+               Buffers: shared hit=6
+               ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=72) (actual time=0.019..0.020 rows=1 loops=1)
+                     Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+                     Buffers: shared hit=5
+               ->  Seq Scan on scheduler_partitions p  (cost=0.00..1.03 rows=1 width=98) (actual time=0.005..0.006 rows=1 loops=1)
+                     Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+                     Rows Removed by Filter: 1
+                     Buffers: shared hit=1
+         ->  Limit  (cost=0.41..8.44 rows=1 width=57) (actual time=0.020..0.020 rows=1 loops=1)
+               Buffers: shared hit=4
+               ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs  (cost=0.41..8.44 rows=1 width=57) (actual time=0.019..0.019 rows=1 loops=1)
+                     Index Cond: ((namespace = q.namespace) AND (tenant = q.tenant) AND (provider = q.provider) AND (effective_user = q.effective_user) AND (user_sequence = q.head_sequence))
+                     Buffers: shared hit=4
+   ->  Index Scan using scheduler_user_rates_pkey on scheduler_user_rates r  (cost=0.41..8.44 rows=1 width=65) (actual time=0.015..0.015 rows=1 loops=1)
+         Index Cond: ((scope = p.user_rate_scope) AND (namespace = 'synthetic'::text) AND (tenant = CASE WHEN (p.user_rate_scope = 'namespace'::text) THEN ''::text ELSE p.tenant END) AND (provider = CASE WHEN (p.user_rate_scope = 'provider'::text) THEN p.provider ELSE ''::text END) AND (effective_user = 'user-00050'::text))
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=86
+ Planning Time: 0.797 ms
+ Execution Time: 0.171 ms
+(25 rows)
+
+UPDATE 1
+ANALYZE
+Queue dispatch: namespace scope
+                                                                                                                                                              QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=1.24..26.39 rows=1 width=195) (actual time=0.066..0.068 rows=1 loops=1)
+   Buffers: shared hit=14
+   ->  Nested Loop Left Join  (cost=0.82..17.93 rows=1 width=197) (actual time=0.051..0.053 rows=1 loops=1)
+         Buffers: shared hit=10
+         ->  Nested Loop  (cost=0.41..9.48 rows=1 width=171) (actual time=0.027..0.029 rows=1 loops=1)
+               Buffers: shared hit=6
+               ->  Index Scan using scheduler_user_queues_pkey on scheduler_user_queues q  (cost=0.41..8.44 rows=1 width=72) (actual time=0.020..0.020 rows=1 loops=1)
+                     Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+                     Buffers: shared hit=5
+               ->  Seq Scan on scheduler_partitions p  (cost=0.00..1.03 rows=1 width=99) (actual time=0.006..0.006 rows=1 loops=1)
+                     Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+                     Rows Removed by Filter: 1
+                     Buffers: shared hit=1
+         ->  Limit  (cost=0.41..8.44 rows=1 width=57) (actual time=0.021..0.022 rows=1 loops=1)
+               Buffers: shared hit=4
+               ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs  (cost=0.41..8.44 rows=1 width=57) (actual time=0.020..0.020 rows=1 loops=1)
+                     Index Cond: ((namespace = q.namespace) AND (tenant = q.tenant) AND (provider = q.provider) AND (effective_user = q.effective_user) AND (user_sequence = q.head_sequence))
+                     Buffers: shared hit=4
+   ->  Index Scan using scheduler_user_rates_pkey on scheduler_user_rates r  (cost=0.41..8.44 rows=1 width=65) (actual time=0.012..0.012 rows=1 loops=1)
+         Index Cond: ((scope = p.user_rate_scope) AND (namespace = 'synthetic'::text) AND (tenant = CASE WHEN (p.user_rate_scope = 'namespace'::text) THEN ''::text ELSE p.tenant END) AND (provider = CASE WHEN (p.user_rate_scope = 'provider'::text) THEN p.provider ELSE ''::text END) AND (effective_user = 'user-00050'::text))
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=102
+ Planning Time: 0.818 ms
+ Execution Time: 0.183 ms
+(25 rows)
+
+ROLLBACK

@@ -233,3 +233,25 @@ for partition pause/resume, admission and dispatch gates, retained claims,
 started completion while paused, queue weight limits, serialized no-ops,
 funded-credit preservation, policy revalidation after writer locks, and audit
 rollback. Run `schema_postgres` for the before/after audit migration and replay.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test job_inspection_postgres --run-ignored only`
+for lifecycle-state and FIFO metadata, expired started/unstarted leases,
+delivery pagination and job isolation, publication/claim state precedence,
+generation exhaustion, concurrent insertion between pages, sanitized invalid
+state, and read-only transaction compatibility. Rerun `inspection_postgres`
+and `outbox_dispatch_postgres` for regressions in shared inspection/publication
+paths. The diagnostic query-plan fixture records the new access paths.
+
+The `job_inspection_postgres` tests also cover global unpublished keyset pages,
+timestamp ties and precision, continuation after publication, cross-job scope,
+empty/published-only health, exact-budget completeness, partial readiness counts,
+claim-generation precedence, and read-only/error behavior. Run the outbox backlog
+plan fixture when changing these query shapes; health aggregation must remain
+after the candidate limit.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_dispatch_postgres --run-ignored only`
+for simultaneous queue/partition/head blockers, all three shared-rate key scopes,
+interval mismatch, due versus future retries, leased-head preservation, absent
+and empty queues, and read-only behavior. Rerun `retry_postgres`, `ring_postgres`,
+and `claim_postgres` for due retry resumption, future readiness revalidation,
+fresh-token fencing, preserved counters, and the next authorized attempt count.

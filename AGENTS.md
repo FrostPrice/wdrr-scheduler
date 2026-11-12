@@ -26,6 +26,14 @@ Application-issued expiry targets one job or a bounded pass of due unleased
 work within one partition, with transactional caller audit identity.
 Audited controls now pause/resume active or paused partitions and update queue
 weights within current limits while preserving earned WDRR credit and leases.
+Read-only job inspection now exposes lifecycle and lease metadata. Bounded
+per-job delivery pages expose outbox publication and claim metadata without
+payload bodies or mutation tokens.
+Global unpublished outbox pages and bounded oldest-prefix health observations
+now expose backlog state with explicit sample completeness.
+Due retry-wait heads now resume through fenced preparation and claim after
+their delay. Queue dispatch snapshots combine head, capacity, and shared-rate
+blockers in one read-only observation without authorizing execution.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

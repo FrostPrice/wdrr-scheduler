@@ -76,3 +76,57 @@ eleven rows to return ten, and recorded three shared hits with no rows removed
 by its filter. The planner can choose a different index as data changes. These
 synthetic observations do not establish production latency, bounded lock waits,
 or behavior under skewed deadlines, churn, or contention.
+
+## Job and delivery diagnostics
+
+Run `diagnostic_plans.sql` with the disposable-database command above, replacing
+the script filename. The rolled-back fixture applies the schema columns used by
+the diagnostic queries, seeds the same sparse/dense queue profiles, and adds
+one delivery per other job plus 1,000 versions for the dense target job. Copied
+queries match the job point lookup and delivery-history page in `src/inspection.rs`.
+
+The [captured plans](diagnostics-pg17.txt) were recorded on 2026-11-12 with
+PostgreSQL 17.11, default container settings, warm buffers, and one session.
+Both job lookups used `scheduler_jobs_pkey` and a queue-primary-key subplan for
+the stored-head flag, with seven shared buffer hits each and no rows removed
+by the head filter. The delivery page after version 500 used
+`scheduler_outbox_job_id_transition_version_key`, returned ten rows without a
+sort or filtered rows, and recorded seven shared hits. No new index was needed.
+These synthetic observations do not establish production throughput, cold-I/O
+behavior, or latency under concurrent writers and publishers.
+
+## Global unpublished backlog diagnostics
+
+Run `outbox_backlog_plans.sql` against a disposable database with the command
+above, replacing the script filename. It extends the diagnostic fixture with
+published and live-claim rows, leaving 10,599 unpublished deliveries. Fixture
+setup uses an offset only to choose a late continuation key; adapter queries
+use timestamp/ID keyset continuation.
+
+The [captured plans](outbox-backlog-pg17.txt) were recorded on 2026-11-12 with
+PostgreSQL 17.11, default container settings, warm buffers, and one session.
+First and continuation pages used `scheduler_outbox_backlog`, returned ten rows,
+and recorded three shared buffer hits each. Continuation appeared as a row-key
+index condition without filtering an earlier prefix. The 100-delivery health
+sample used `Aggregate -> WindowAgg -> Limit -> Index Scan`: 101 index rows
+entered windowing and aggregation, with four shared hits. This confirms the
+sample limit precedes aggregation in this fixture. No new index was added.
+These synthetic observations do not establish production latency or physical
+I/O bounds under dead tuples, churn, concurrent publication, or contention.
+
+## Queue dispatch snapshots
+
+Run `queue_dispatch_plans.sql` with the disposable-database command above,
+replacing the script filename. It uses the queue profiles from the diagnostic
+fixture, 10,102 shared-rate rows, and 1,000 terminal jobs before the target FIFO
+head. The same point query runs with provider, tenant, and namespace rate scopes.
+
+The [captured plans](queue-dispatch-pg17.txt) were recorded on 2026-11-12 with
+PostgreSQL 17.11, default container settings, warm buffers, and one session.
+All three scopes used queue and rate primary-key index scans. The bounded
+lateral head lookup used the full FIFO unique index condition, including
+`user_sequence = q.head_sequence`, and returned one row despite the historical
+prefix. Each query recorded fourteen shared buffer hits. PostgreSQL chose a
+sequential scan of the two-row partition fixture, filtering one row. No index
+was added. These synthetic plans do not establish production latency or behavior
+under large partition populations, churn, or concurrent policy changes.

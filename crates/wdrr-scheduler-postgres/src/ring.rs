@@ -258,7 +258,7 @@ fn readiness(
     if !matches!(state, "pending" | "leased" | "retry_wait") {
         return Err(RingPreparationError::InconsistentState);
     }
-    if state != "pending"
+    if !matches!(state, "pending" | "retry_wait")
         || head
             .try_get::<bool, _>("cancellation_requested")
             .map_err(inconsistent)?

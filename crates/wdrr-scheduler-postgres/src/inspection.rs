@@ -1,3 +1,5 @@
+mod queue_dispatch;
+
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
@@ -202,6 +204,300 @@ impl InspectionRepository for PostgresInspectionRepository {
             .map_err(|_| InspectionError::Unavailable)?;
             row.map(|row| queue_summary(&row, partition, user))
                 .transpose()
+        })
+    }
+}
+
+impl wdrr_scheduler_core::JobInspectionRepository for PostgresInspectionRepository {
+    fn job<'a>(
+        &'a self,
+        id: &'a JobId,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::JobSummary>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT j.job_id, j.namespace, j.tenant, j.provider, j.effective_user, \
+                 j.user_sequence, j.cost, j.state, j.admitted_at, j.ready_at, j.expires_at, \
+                 j.previous_attempts, j.transition_version, j.cancellation_requested, \
+                 j.lease_owner, j.lease_expires_at, j.handoff_expires_at, \
+                 j.max_lease_expires_at, j.attempt_started_at, \
+                 EXISTS (SELECT 1 FROM scheduler_user_queues q WHERE q.namespace = j.namespace \
+                   AND q.tenant = j.tenant AND q.provider = j.provider \
+                   AND q.effective_user = j.effective_user AND q.head_sequence = j.user_sequence) \
+                   AS is_queue_head \
+                 FROM scheduler_jobs j WHERE j.job_id = $1",
+            )
+            .bind(id.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| InspectionError::Unavailable)?;
+            row.as_ref().map(job_summary).transpose()
+        })
+    }
+}
+
+fn job_summary(row: &PgRow) -> Result<wdrr_scheduler_core::JobSummary, InspectionError> {
+    use wdrr_scheduler_core::{JobLeaseSummary, JobSummary, WorkerId};
+    let state = match row.try_get::<&str, _>("state").map_err(invalid)? {
+        "pending" => StoredJobState::Pending,
+        "leased" => StoredJobState::Leased,
+        "retry_wait" => StoredJobState::RetryWait,
+        "succeeded" => StoredJobState::Succeeded,
+        "failed" => StoredJobState::Failed,
+        "expired" => StoredJobState::Expired,
+        "cancelled" => StoredJobState::Cancelled,
+        "sidelined" => StoredJobState::Sidelined,
+        _ => return Err(InspectionError::InconsistentState),
+    };
+    let owner: Option<String> = row.try_get("lease_owner").map_err(invalid)?;
+    let expires = optional_time(row, "lease_expires_at")?;
+    let handoff = optional_time(row, "handoff_expires_at")?;
+    let max_expires_at = optional_time(row, "max_lease_expires_at")?;
+    let attempt_started_at = optional_time(row, "attempt_started_at")?;
+    let lease = if state == StoredJobState::Leased {
+        Some(JobLeaseSummary {
+            worker: WorkerId::new(owner.ok_or(InspectionError::InconsistentState)?)
+                .map_err(invalid)?,
+            expires_at: expires.ok_or(InspectionError::InconsistentState)?,
+            handoff_expires_at: handoff.ok_or(InspectionError::InconsistentState)?,
+            max_expires_at,
+            attempt_started_at,
+        })
+    } else {
+        if owner.is_some()
+            || expires.is_some()
+            || handoff.is_some()
+            || max_expires_at.is_some()
+            || attempt_started_at.is_some()
+        {
+            return Err(InspectionError::InconsistentState);
+        }
+        None
+    };
+    let sequence = positive_u64(row.try_get("user_sequence").map_err(invalid)?)?;
+    if sequence == 0 {
+        return Err(InspectionError::InconsistentState);
+    }
+    Ok(JobSummary {
+        id: JobId::new(row.try_get::<String, _>("job_id").map_err(invalid)?).map_err(invalid)?,
+        partition: partition_key(row)?,
+        effective_user: EffectiveUserId::new(
+            row.try_get::<String, _>("effective_user")
+                .map_err(invalid)?,
+        )
+        .map_err(invalid)?,
+        sequence,
+        cost: JobCost::new(positive_u32(row.try_get("cost").map_err(invalid)?)?)
+            .map_err(invalid)?,
+        state,
+        admitted_at: required_time(row, "admitted_at")?,
+        ready_at: required_time(row, "ready_at")?,
+        expires_at: required_time(row, "expires_at")?,
+        attempt_count: positive_u32(row.try_get("previous_attempts").map_err(invalid)?)?,
+        transition_version: positive_u64(row.try_get("transition_version").map_err(invalid)?)?,
+        cancellation_requested: row.try_get("cancellation_requested").map_err(invalid)?,
+        is_queue_head: row.try_get("is_queue_head").map_err(invalid)?,
+        lease,
+    })
+}
+fn optional_time(row: &PgRow, column: &str) -> Result<Option<SystemTime>, InspectionError> {
+    Ok(row
+        .try_get::<Option<DateTime<Utc>>, _>(column)
+        .map_err(invalid)?
+        .map(SystemTime::from))
+}
+fn required_time(row: &PgRow, column: &str) -> Result<SystemTime, InspectionError> {
+    optional_time(row, column)?.ok_or(InspectionError::InconsistentState)
+}
+
+impl wdrr_scheduler_core::JobDeliveryInspectionRepository for PostgresInspectionRepository {
+    fn job_deliveries<'a>(
+        &'a self,
+        job: &'a JobId,
+        page: &'a wdrr_scheduler_core::DeliveryInspectionPage,
+    ) -> InspectionFuture<'a, Vec<wdrr_scheduler_core::DeliverySummary>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT delivery_id, job_id, transition_version, event_type, payload_version, \
+                 octet_length(body)::bigint AS body_size, created_at, published_at, \
+                 claim_generation, claim_expires_at, statement_timestamp() AS observed_at \
+                 FROM scheduler_outbox WHERE job_id = $1 AND transition_version > $2 \
+                 ORDER BY transition_version LIMIT $3",
+            )
+            .bind(job.as_str())
+            .bind(page.after.map(|version| version.get() as i64).unwrap_or(0))
+            .bind(i64::from(page.limit()))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| InspectionError::Unavailable)?;
+            rows.iter().map(delivery_summary).collect()
+        })
+    }
+}
+
+fn delivery_summary(row: &PgRow) -> Result<wdrr_scheduler_core::DeliverySummary, InspectionError> {
+    use std::num::NonZeroU16;
+    use wdrr_scheduler_core::{
+        DeliveryId, DeliveryPublicationState, DeliverySummary, EventType, TransitionVersion,
+    };
+    let generation: i64 = row.try_get("claim_generation").map_err(invalid)?;
+    let claim_expires_at = optional_time(row, "claim_expires_at")?;
+    if generation < 0 || (generation == 0 && claim_expires_at.is_some()) {
+        return Err(InspectionError::InconsistentState);
+    }
+    let observed_at = required_time(row, "observed_at")?;
+    let published_at = optional_time(row, "published_at")?;
+    let publication_state = if published_at.is_some() {
+        DeliveryPublicationState::Published
+    } else if claim_expires_at.is_some_and(|expiry| expiry > observed_at) {
+        DeliveryPublicationState::Claimed
+    } else if generation == i64::MAX {
+        DeliveryPublicationState::GenerationExhausted
+    } else if claim_expires_at.is_some() {
+        DeliveryPublicationState::ClaimExpired
+    } else {
+        DeliveryPublicationState::Pending
+    };
+    let payload_version: i32 = row.try_get("payload_version").map_err(invalid)?;
+    Ok(DeliverySummary {
+        id: DeliveryId::new(row.try_get::<String, _>("delivery_id").map_err(invalid)?)
+            .map_err(invalid)?,
+        job_id: JobId::new(row.try_get::<String, _>("job_id").map_err(invalid)?)
+            .map_err(invalid)?,
+        transition_version: TransitionVersion::new(positive_u64(
+            row.try_get("transition_version").map_err(invalid)?,
+        )?)
+        .map_err(invalid)?,
+        event_type: EventType::new(row.try_get::<String, _>("event_type").map_err(invalid)?)
+            .map_err(invalid)?,
+        payload_version: NonZeroU16::new(u16::try_from(payload_version).map_err(invalid)?)
+            .ok_or(InspectionError::InconsistentState)?,
+        body_size: positive_u64(row.try_get("body_size").map_err(invalid)?)?,
+        created_at: required_time(row, "created_at")?,
+        published_at,
+        claim_expires_at,
+        observed_at,
+        publication_state,
+    })
+}
+
+impl wdrr_scheduler_core::OutboxBacklogInspectionRepository for PostgresInspectionRepository {
+    fn unpublished_deliveries<'a>(
+        &'a self,
+        page: &'a wdrr_scheduler_core::OutboxBacklogPage,
+    ) -> InspectionFuture<'a, Vec<wdrr_scheduler_core::DeliverySummary>> {
+        Box::pin(async move {
+            let cursor = page
+                .after
+                .as_ref()
+                .map(|cursor| backlog_cursor_time(cursor.created_at))
+                .transpose()?;
+            // Separate statement shapes allow the continuation to be an index
+            // range bound, without a nullable-OR cursor predicate.
+            let continuation = if cursor.is_some() {
+                " AND (created_at, delivery_id) > ($2, $3)"
+            } else {
+                ""
+            };
+            let sql = format!(
+                "SELECT delivery_id, job_id, transition_version, event_type, payload_version, \
+                 octet_length(body)::bigint AS body_size, created_at, published_at, \
+                 claim_generation, claim_expires_at, statement_timestamp() AS observed_at \
+                 FROM scheduler_outbox WHERE published_at IS NULL{continuation} \
+                 ORDER BY created_at, delivery_id LIMIT $1"
+            );
+            let mut query = sqlx::query(&sql).bind(i64::from(page.limit()));
+            if let (Some(timestamp), Some(after)) = (cursor, &page.after) {
+                query = query.bind(timestamp).bind(after.delivery_id.as_str());
+            }
+            let rows = query.fetch_all(&self.pool).await.map_err(backlog_error)?;
+            rows.iter().map(delivery_summary).collect()
+        })
+    }
+}
+
+fn backlog_cursor_time(value: SystemTime) -> Result<DateTime<Utc>, InspectionError> {
+    let (duration, negative) = match value.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(duration) => (duration, false),
+        Err(error) => (error.duration(), true),
+    };
+    if !duration.subsec_nanos().is_multiple_of(1_000) {
+        return Err(InspectionError::InvalidCursor);
+    }
+    let mut micros =
+        i64::try_from(duration.as_micros()).map_err(|_| InspectionError::InvalidCursor)?;
+    if negative {
+        micros = micros.checked_neg().ok_or(InspectionError::InvalidCursor)?;
+    }
+    DateTime::from_timestamp_micros(micros).ok_or(InspectionError::InvalidCursor)
+}
+fn backlog_error(error: sqlx::Error) -> InspectionError {
+    match error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .as_deref()
+    {
+        Some("22008" | "22003") => InspectionError::InvalidCursor,
+        _ => InspectionError::Unavailable,
+    }
+}
+
+impl wdrr_scheduler_core::OutboxHealthInspectionRepository for PostgresInspectionRepository {
+    fn backlog_health<'a>(
+        &'a self,
+        limit: wdrr_scheduler_core::OutboxHealthLimit,
+    ) -> InspectionFuture<'a, wdrr_scheduler_core::OutboxBacklogHealth> {
+        Box::pin(async move {
+            // Windowing and aggregation operate on the capped index prefix,
+            // not the whole backlog. The extra row only determines completeness.
+            let row = sqlx::query(
+                "WITH bounded AS ( \
+                   SELECT created_at, delivery_id, claim_generation, claim_expires_at \
+                   FROM scheduler_outbox WHERE published_at IS NULL \
+                   ORDER BY created_at, delivery_id LIMIT ($1::bigint + 1) \
+                 ), sample AS ( \
+                   SELECT *, row_number() OVER (ORDER BY created_at, delivery_id) AS position \
+                   FROM bounded \
+                 ) SELECT statement_timestamp() AS observed_at, \
+                   count(*) FILTER (WHERE position <= $1) AS sampled_count, \
+                   count(*) <= $1 AS complete, \
+                   min(created_at) FILTER (WHERE position <= $1) AS oldest_created_at, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_generation < 9223372036854775807 \
+                     AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS ready_to_claim, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_expires_at > statement_timestamp()) AS claimed, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_generation = 9223372036854775807 \
+                     AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS generation_exhausted, \
+                   count(*) FILTER (WHERE position <= $1 AND (claim_generation < 0 \
+                     OR (claim_generation = 0 AND claim_expires_at IS NOT NULL))) AS invalid_count \
+                 FROM sample"
+            ).bind(i64::from(limit.get())).fetch_one(&self.pool).await
+                .map_err(|_| InspectionError::Unavailable)?;
+            if row.try_get::<i64, _>("invalid_count").map_err(invalid)? != 0 {
+                return Err(InspectionError::InconsistentState);
+            }
+            let count = |name: &str| -> Result<u16, InspectionError> {
+                u16::try_from(row.try_get::<i64, _>(name).map_err(invalid)?).map_err(invalid)
+            };
+            let sampled_count = count("sampled_count")?;
+            let ready_to_claim = count("ready_to_claim")?;
+            let claimed = count("claimed")?;
+            let generation_exhausted = count("generation_exhausted")?;
+            let oldest_created_at = optional_time(&row, "oldest_created_at")?;
+            if sampled_count > limit.get()
+                || u32::from(ready_to_claim) + u32::from(claimed) + u32::from(generation_exhausted)
+                    != u32::from(sampled_count)
+                || (sampled_count == 0) != oldest_created_at.is_none()
+            {
+                return Err(InspectionError::InconsistentState);
+            }
+            Ok(wdrr_scheduler_core::OutboxBacklogHealth {
+                observed_at: required_time(&row, "observed_at")?,
+                sampled_count,
+                complete: row.try_get("complete").map_err(invalid)?,
+                oldest_created_at,
+                ready_to_claim,
+                claimed,
+                generation_exhausted,
+            })
         })
     }
 }

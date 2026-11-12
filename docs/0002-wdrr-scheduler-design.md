@@ -291,7 +291,9 @@ reached, and no queue hold. A candidate claim additionally requires provider
 concurrency and a prospective provider/user rate opportunity; rate eligibility
 is rechecked and charged only at fenced attempt start. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
-or retry readiness. The accepted
+or retry readiness. [Due retry resumption](0063-due-retry-resumption.md) now
+accepts `retry_wait` heads directly in preparation and fenced claim once
+`ready_at` is reached, without a separate promotion transaction. The accepted
 [work-conserving policy](0013-work-conserving-provider-flow.md) skips a
 temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.
@@ -538,6 +540,30 @@ PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
 inconsistent. Authentication and broader eligibility diagnostics remain planned;
 administrative adapters are exposed separately from this read-only port.
+
+The [job and delivery inspection ports](0061-job-and-delivery-inspection.md)
+now expose a job's stored lifecycle and lease metadata and bounded per-job outbox
+history. Reads return neither payload bodies nor mutation tokens, use one
+statement snapshot per call, and work with read-only database transactions.
+Delivery pages use transition-version continuation and a 1–100 limit. Publication
+and claim states are observations at database time; they never authorize a
+provider call or outbox acknowledgement. Authentication and a management router
+remain application responsibilities or planned work.
+
+The [bounded outbox backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
+now add global unpublished pages ordered by creation timestamp and delivery ID,
+plus a capped health sample of the oldest unpublished prefix. Health reports
+completeness and sample-only ready, claimed, and exhausted counts. Incomplete
+samples cannot establish a global total or publisher idleness. Both ports use
+statement snapshots and the existing backlog index without claiming deliveries.
+
+The [queue dispatch diagnostic snapshot](0064-queue-dispatch-diagnostics.md)
+now combines the stored queue/head, partition ceilings, and resolved shared
+user-rate state in one read-only statement. It reports simultaneous observed
+blockers, timing, and credit metadata without granting credit or authorizing a
+claim. No blockers does not establish coordinator/cursor authority or sufficient
+execution budget. Broader eligibility counts and the management router remain
+planned.
 
 ## Capacity and validation
 

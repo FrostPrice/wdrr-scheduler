@@ -27,6 +27,8 @@ Milestone 0 and record the decision before coding around it.
   deadline, prospective rate, cost, and concurrency before committing a job
   lease. Existing job leases remain valid after coordinator takeover and are
   fenced by their own tokens.
+- Both pending and retry-wait heads must recheck database-time readiness at
+  preparation and claim. A due retry needs no separate state-promotion write.
 - There is at most one leased head in a user/provider FIFO in strict mode.
   Retry or a queue hold blocks only that FIFO. Continue promptly past an
   ineligible user while another is ready; a bounded scan cannot report idle
@@ -90,6 +92,10 @@ Milestone 0 and record the decision before coding around it.
 - A sidelined quarantined job leaves the active FIFO; release admits a linked
   successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
+- Outbox health aggregation must operate on a capped prefix plus a completeness
+  lookahead. Never present incomplete sample counts as global totals or infer
+  publisher idleness from a partial sample. Backlog page continuation uses both
+  creation time and delivery ID without timestamp rounding.
 - Record outcome and delivery intent together in the transactional outbox.
   The publisher may repeat a delivery ID; consumers must be idempotent.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or
