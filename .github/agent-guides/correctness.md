@@ -27,6 +27,8 @@ Milestone 0 and record the decision before coding around it.
   deadline, prospective rate, cost, and concurrency before committing a job
   lease. Existing job leases remain valid after coordinator takeover and are
   fenced by their own tokens.
+- Both pending and retry-wait heads must recheck database-time readiness at
+  preparation and claim. A due retry needs no separate state-promotion write.
 - There is at most one leased head in a user/provider FIFO in strict mode.
   Retry or a queue hold blocks only that FIFO. Continue promptly past an
   ineligible user while another is ready; a bounded scan cannot report idle

@@ -291,7 +291,9 @@ reached, and no queue hold. A candidate claim additionally requires provider
 concurrency and a prospective provider/user rate opportunity; rate eligibility
 is rechecked and charged only at fenced attempt start. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
-or retry readiness. The accepted
+or retry readiness. [Due retry resumption](0063-due-retry-resumption.md) now
+accepts `retry_wait` heads directly in preparation and fenced claim once
+`ready_at` is reached, without a separate promotion transaction. The accepted
 [work-conserving policy](0013-work-conserving-provider-flow.md) skips a
 temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.

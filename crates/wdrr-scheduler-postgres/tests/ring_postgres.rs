@@ -66,6 +66,9 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
         .execute(&fixture.pool)
         .await?;
     }
+    // A retry is blocked by its future readiness time, not by its state alone.
+    sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() + interval '1 hour' WHERE state = 'retry_wait'")
+        .execute(&fixture.pool).await?;
     let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
     let partition = key();
@@ -208,7 +211,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     sqlx::query("UPDATE scheduler_user_queues SET held = false WHERE effective_user = 'b'")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("UPDATE scheduler_jobs SET state = 'pending' WHERE job_id = 'job-b'")
+    sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-b'")
         .execute(&fixture.pool)
         .await?;
     sqlx::query(

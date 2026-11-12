@@ -84,5 +84,85 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
             .fetch_one(&fixture.pool)
             .await?;
     assert_eq!(audit, 1);
+    // Due retry heads re-enter the same fenced selection and claim path.
+    use wdrr_scheduler_core::{
+        AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository, CoordinatorId,
+        CoordinatorRepository, ExecutionTiming, HandoffLimits, ProviderLimits,
+        RingPreparationOutcome, RingPreparationRepository,
+    };
+    use wdrr_scheduler_postgres::{
+        PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
+        PostgresRingPreparationRepository,
+    };
+    let partition = &attempt.claim().job.partition;
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(partition, &owner, Duration::from_secs(60))
+        .await?
+        .unwrap()
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    assert!(!matches!(
+        ring.prepare(partition, &owner, fence, NonZeroU16::new(1).unwrap())
+            .await?,
+        RingPreparationOutcome::Candidate(_)
+    ));
+    sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-1'").execute(&fixture.pool).await?;
+    let candidate = match ring
+        .prepare(partition, &owner, fence, NonZeroU16::new(1).unwrap())
+        .await?
+    {
+        RingPreparationOutcome::Candidate(candidate) => candidate,
+        other => panic!("expected due retry candidate: {other:?}"),
+    };
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(10),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        2,
+        Duration::from_secs(10),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 2)?,
+        timing,
+    )?;
+    let claiming = PostgresClaimRepository::new(fixture.pool.clone());
+    let worker = WorkerId::new("next-worker")?;
+    let token = LeaseToken::new("token-2")?;
+    // Revalidate readiness after provisional selection; a later delay must win.
+    sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() + interval '1 hour' WHERE job_id = 'job-1'").execute(&fixture.pool).await?;
+    assert_eq!(
+        claiming
+            .claim(
+                partition, &owner, fence, &candidate, &worker, &token, timing, handoff
+            )
+            .await?,
+        ClaimOutcome::StaleCandidate
+    );
+    sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-1'").execute(&fixture.pool).await?;
+    let resumed = match claiming
+        .claim(
+            partition, &owner, fence, &candidate, &worker, &token, timing, handoff,
+        )
+        .await?
+    {
+        ClaimOutcome::Claimed(claim) => claim,
+        other => panic!("expected fenced retry claim: {other:?}"),
+    };
+    assert_eq!(resumed.previous_attempts, 1);
+    assert_eq!(resumed.job.id.as_str(), "job-1");
+    let counts: (i64, i32, i32, i64) = sqlx::query_as("SELECT p.pending_count, p.in_flight, p.unstarted, c.pending_count FROM scheduler_partitions p CROSS JOIN scheduler_capacity c").fetch_one(&fixture.pool).await?;
+    assert_eq!(counts, (2, 1, 1, 2));
+    let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    assert_eq!(
+        start.start(attempt.claim()).await?,
+        AttemptStartOutcome::StaleLease
+    );
+    let resumed_attempt = match start.start(&resumed).await? {
+        AttemptStartOutcome::Started(attempt) => attempt,
+        other => panic!("expected next authorized attempt: {other:?}"),
+    };
+    assert_eq!(resumed_attempt.attempt_number().get(), 2);
     Ok(())
 }

@@ -218,7 +218,10 @@ impl PostgresClaimRepository {
             .checked_add_signed(chrono::Duration::microseconds(required_us))
             .ok_or(ClaimError::InvalidLimits)?;
         if job.try_get::<&str, _>("job_id").map_err(inconsistent)? != candidate.job_id.as_str()
-            || job.try_get::<&str, _>("state").map_err(inconsistent)? != "pending"
+            || !matches!(
+                job.try_get::<&str, _>("state").map_err(inconsistent)?,
+                "pending" | "retry_wait"
+            )
             || job
                 .try_get::<bool, _>("cancellation_requested")
                 .map_err(inconsistent)?
@@ -319,7 +322,7 @@ impl PostgresClaimRepository {
              claim_rate_policy_version = $11, max_lease_expires_at = $12, \
              attempt_started_at = NULL, \
              transition_version = transition_version + 1 \
-             WHERE job_id = $1 AND state = 'pending' AND ready_at <= clock_timestamp() \
+             WHERE job_id = $1 AND state IN ('pending', 'retry_wait') AND ready_at <= clock_timestamp() \
              AND expires_at > $7 AND expires_at > \
                  clock_timestamp() + ($8::bigint * interval '1 microsecond') \
              AND $6 > clock_timestamp() AND $5 > clock_timestamp() \

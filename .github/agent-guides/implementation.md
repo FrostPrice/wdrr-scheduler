@@ -91,6 +91,8 @@ Global unpublished outbox inspection now supports bounded timestamp/ID keyset
 pages and a capped oldest-prefix health sample. Health counts explicitly report
 completeness and do not estimate unsampled work. These reads use the existing
 backlog index and neither claim deliveries nor expose mutation tokens.
+Due `retry_wait` heads now resume directly through fenced preparation and claim
+after database time reaches `ready_at`; no manual promotion is required.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

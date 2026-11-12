@@ -70,6 +70,7 @@ unused number when created. Numbers are never reused or changed.
 | 0060 | [Audited pause and weight controls](0060-audited-pause-and-weight-controls.md) | Accepted adapter slice | Partition pause/resume and queue weight updates with atomic before/after audit |
 | 0061 | [Job and delivery inspection](0061-job-and-delivery-inspection.md) | Accepted adapter slice | Read-only lifecycle/lease snapshots and bounded per-job delivery metadata |
 | 0062 | [Bounded outbox backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md) | Accepted adapter slice | Global unpublished pages and capped health observations with explicit completeness |
+| 0063 | [Due retry resumption](0063-due-retry-resumption.md) | Accepted correctness fix | Prepare and claim due retry-wait heads without manual state promotion |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -77,7 +78,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0063-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0064-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
