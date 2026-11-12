@@ -1,6 +1,6 @@
 # 0061 — Job and delivery inspection
 
-Status: Accepted Milestone 5 adapter slice.
+Status: Accepted Milestone 5 adapter slice; extended by [0062](0062-bounded-outbox-backlog-diagnostics.md).
 
 ## Context
 
@@ -67,6 +67,9 @@ execution inputs or mutation tokens. The same reads work with read-only database
 transactions. No authenticated management router, global backlog scan, automatic
 repair, or publishing control is added. Synthetic query plans document access
 paths, not production latency or contention guarantees.
+
+Global unpublished browsing and bounded backlog health are now provided by
+separate ports described in [0062](0062-bounded-outbox-backlog-diagnostics.md).
 
 Related: [initial inspection](0022-read-only-inspection.md),
 [outbox publication](0035-fenced-outbox-publication.md),

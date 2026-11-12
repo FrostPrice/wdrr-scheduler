@@ -29,6 +29,8 @@ weights within current limits while preserving earned WDRR credit and leases.
 Read-only job inspection now exposes lifecycle and lease metadata. Bounded
 per-job delivery pages expose outbox publication and claim metadata without
 payload bodies or mutation tokens.
+Global unpublished outbox pages and bounded oldest-prefix health observations
+now expose backlog state with explicit sample completeness.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

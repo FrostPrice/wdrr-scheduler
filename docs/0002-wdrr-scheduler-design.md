@@ -548,6 +548,13 @@ and claim states are observations at database time; they never authorize a
 provider call or outbox acknowledgement. Authentication and a management router
 remain application responsibilities or planned work.
 
+The [bounded outbox backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
+now add global unpublished pages ordered by creation timestamp and delivery ID,
+plus a capped health sample of the oldest unpublished prefix. Health reports
+completeness and sample-only ready, claimed, and exhausted counts. Incomplete
+samples cannot establish a global total or publisher idleness. Both ports use
+statement snapshots and the existing backlog index without claiming deliveries.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

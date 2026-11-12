@@ -87,6 +87,10 @@ Job inspection now returns stored lifecycle, FIFO-head, and lease metadata by
 ID. Per-job delivery inspection pages outbox metadata by transition version
 with a 1–100 limit and database-time publication/claim observations. Neither
 port returns payloads or mutation tokens, takes row locks, or repairs state.
+Global unpublished outbox inspection now supports bounded timestamp/ID keyset
+pages and a capped oldest-prefix health sample. Health counts explicitly report
+completeness and do not estimate unsampled work. These reads use the existing
+backlog index and neither claim deliveries nor expose mutation tokens.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

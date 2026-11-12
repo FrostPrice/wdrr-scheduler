@@ -90,6 +90,10 @@ Milestone 0 and record the decision before coding around it.
 - A sidelined quarantined job leaves the active FIFO; release admits a linked
   successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
+- Outbox health aggregation must operate on a capped prefix plus a completeness
+  lookahead. Never present incomplete sample counts as global totals or infer
+  publisher idleness from a partial sample. Backlog page continuation uses both
+  creation time and delivery ID without timestamp rounding.
 - Record outcome and delivery intent together in the transactional outbox.
   The publisher may repeat a delivery ID; consumers must be idempotent.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or

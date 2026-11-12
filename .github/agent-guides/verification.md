@@ -241,3 +241,10 @@ generation exhaustion, concurrent insertion between pages, sanitized invalid
 state, and read-only transaction compatibility. Rerun `inspection_postgres`
 and `outbox_dispatch_postgres` for regressions in shared inspection/publication
 paths. The diagnostic query-plan fixture records the new access paths.
+
+The `job_inspection_postgres` tests also cover global unpublished keyset pages,
+timestamp ties and precision, continuation after publication, cross-job scope,
+empty/published-only health, exact-budget completeness, partial readiness counts,
+claim-generation precedence, and read-only/error behavior. Run the outbox backlog
+plan fixture when changing these query shapes; health aggregation must remain
+after the candidate limit.
