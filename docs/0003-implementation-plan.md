@@ -304,7 +304,7 @@ weight changes. Pause preserves leases and lets started attempts finish; drainin
 mode is refused by this command. Weight changes preserve bounded earned deficit
 and funded visits and apply the new quantum on the next unfunded eligible visit.
 Both changes commit before/after audit atomically. The authenticated router,
-drain control, other policy mutations, observability, and runbooks remain open.
+remaining policy mutations, observability, and runbooks remain open.
 
 The [job and delivery inspection adapters](0061-job-and-delivery-inspection.md)
 now add read-only job lifecycle/lease snapshots and bounded per-job delivery
@@ -328,7 +328,23 @@ The [provider start-rate update adapter](0065-audited-provider-rate-updates.md)
 now applies audited, versioned interval changes without pulling committed slots
 forward or forgetting the last-start bound. Attempt start persists that anchor,
 and a compatibility trigger handles older writers. Policy inspection is read-only;
-concurrency reconfiguration and scoped-user rate mutation remain open.
+scoped-user rate mutation remains open.
+
+The [partition operational controls](0067-partition-operational-controls.md)
+now provide audited drain/resume and versioned provider concurrency updates.
+Drain rejects new admission while existing FIFO jobs, retries, claims, and
+attempts continue under normal fences and rate checks. Stopping drain cannot
+resume a paused partition; the existing pause port still refuses draining.
+Empty partitions stay draining until explicitly resumed. Legacy dispatch
+writers remain safe but block drain progress until upgraded.
+Concurrency decreases retain existing reservations above the new ceiling and
+block new claims until usage falls below it. The unstarted cap is unchanged
+and bounds the minimum accepted maximum. Read-only concurrency inspection
+reports limits, counts, and policy version. Integration coverage includes
+concurrent no-ops, locked-policy revalidation, audit rollback, overflow,
+read-only inspection, FIFO retry progression, and migration upgrade/replay.
+User-rate and unstarted-cap mutations, management HTTP, observability,
+dashboards, reporting projections, and runbooks remain open.
 
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
