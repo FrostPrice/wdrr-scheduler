@@ -111,3 +111,18 @@ mod tests {
         );
     }
 }
+
+/// Provider start spacing independent of concurrency, without defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderRateLimit(StartInterval);
+impl ProviderRateLimit {
+    pub fn new(interval: Duration) -> Result<Self, ConfigError> {
+        Ok(Self(StartInterval::new(
+            interval,
+            "provider start interval",
+        )?))
+    }
+    pub fn start_interval(self) -> Duration {
+        self.0.as_duration()
+    }
+}

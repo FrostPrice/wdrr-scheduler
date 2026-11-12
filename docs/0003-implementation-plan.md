@@ -324,6 +324,12 @@ read-only point query. It reports combined blockers and credit metadata without
 authorizing a claim or charging slots. Global eligibility counts and the
 management router remain open.
 
+The [provider start-rate update adapter](0065-audited-provider-rate-updates.md)
+now applies audited, versioned interval changes without pulling committed slots
+forward or forgetting the last-start bound. Attempt start persists that anchor,
+and a compatibility trigger handles older writers. Policy inspection is read-only;
+concurrency reconfiguration and scoped-user rate mutation remain open.
+
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.

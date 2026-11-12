@@ -12,7 +12,7 @@ pub use config::{
 };
 pub use fence::{FenceError, SchedulerFence};
 pub use handoff::{HandoffLimits, HandoffLimitsError};
-pub use provider::ProviderLimits;
+pub use provider::{ProviderLimits, ProviderRateLimit};
 pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};

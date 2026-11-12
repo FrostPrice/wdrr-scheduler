@@ -360,6 +360,7 @@ impl PostgresAttemptStartRepository {
         }
         let updated = sqlx::query(
             "UPDATE scheduler_partitions SET unstarted = unstarted - 1, \
+             provider_last_start_at = $4, \
              provider_next_slot_at = GREATEST($4, \
                  COALESCE(provider_next_slot_at, $4)) + \
                  ($5::bigint * interval '1 microsecond') \

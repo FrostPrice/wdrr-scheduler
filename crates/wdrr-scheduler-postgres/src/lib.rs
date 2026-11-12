@@ -21,6 +21,7 @@ mod leased_expiry;
 mod outbox_delivery;
 mod outbox_dispatch;
 mod partition_pause;
+mod provider_rate;
 mod provisioning;
 mod queue_hold;
 mod queue_repair;
@@ -52,6 +53,7 @@ pub use leased_cancellation_recovery::PostgresLeasedCancellationRecoveryReposito
 pub use leased_expiry::PostgresLeasedExpiryRepository;
 pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOutboxDispatcher};
 pub use partition_pause::PostgresPartitionPauseRepository;
+pub use provider_rate::PostgresProviderRateRepository;
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
 };

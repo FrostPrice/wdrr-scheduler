@@ -1179,3 +1179,51 @@ fn application_can_inspect_queue_dispatch_blockers_without_claiming() {
         Ok(None)
     );
 }
+
+struct NoopProviderRate;
+impl wdrr_scheduler_core::ProviderRateRepository for NoopProviderRate {
+    fn set_provider_rate<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::ProviderRateCommand,
+    ) -> wdrr_scheduler_core::ProviderRateFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::ProviderRateOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::ProviderRateInspectionRepository for NoopProviderRate {
+    fn provider_rate<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::ProviderRateSnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_change_and_inspect_provider_spacing_independently() {
+    use wdrr_scheduler_core::{
+        ProviderRateCommand, ProviderRateInspectionRepository, ProviderRateLimit,
+        ProviderRateOutcome, ProviderRateRepository,
+    };
+    let command = ProviderRateCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("rate-tuning").unwrap(),
+        rate: ProviderRateLimit::new(Duration::from_nanos(1001)).unwrap(),
+    };
+    assert_eq!(command.rate.start_interval(), Duration::from_micros(2));
+    assert!(ProviderRateLimit::new(Duration::ZERO).is_err());
+    assert!(ProviderRateLimit::new(Duration::MAX).is_err());
+    let writer: &dyn ProviderRateRepository = &NoopProviderRate;
+    let reader: &dyn ProviderRateInspectionRepository = &NoopProviderRate;
+    assert_eq!(
+        poll_ready(writer.set_provider_rate(&command)),
+        Ok(ProviderRateOutcome::NotFound)
+    );
+    assert_eq!(
+        poll_ready(reader.provider_rate(&command.partition)),
+        Ok(None)
+    );
+}

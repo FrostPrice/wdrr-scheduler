@@ -255,3 +255,11 @@ interval mismatch, due versus future retries, leased-head preservation, absent
 and empty queues, and read-only behavior. Rerun `retry_postgres`, `ring_postgres`,
 and `claim_postgres` for due retry resumption, future readiness revalidation,
 fresh-token fencing, preserved counters, and the next authorized attempt count.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test provider_rate_schema_postgres --run-ignored only`
+for legacy backfill, later null-anchor preservation, migration replay, audit
+constraints, and compatibility-trigger shape/behavior. Run `provider_rate_postgres`
+for repeated rate increases/decreases, retained anchors/slots, concurrent no-ops,
+version/timestamp refusals, audit rollback, read-only inspection, legacy starts,
+and downtime. Rerun `attempt_start_postgres` for atomic anchor persistence,
+unchanged blocked/duplicate starts, and changed policy on an existing handoff.
