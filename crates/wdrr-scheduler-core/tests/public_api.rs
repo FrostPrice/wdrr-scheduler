@@ -1289,3 +1289,41 @@ fn application_can_drain_and_change_concurrency_through_separate_ports() {
         Ok(None)
     );
 }
+
+struct NoopUnstartedCapacity;
+impl wdrr_scheduler_core::UnstartedCapacityRepository for NoopUnstartedCapacity {
+    fn set_unstarted_capacity<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::UnstartedCapacityCommand,
+    ) -> wdrr_scheduler_core::UnstartedCapacityFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::UnstartedCapacityOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::UnstartedCapacityInspectionRepository for NoopUnstartedCapacity {
+    fn unstarted_capacity<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::UnstartedCapacitySnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_change_and_inspect_unstarted_capacity() {
+    use wdrr_scheduler_core::*;
+    let command = UnstartedCapacityCommand {
+        partition: partition("provider"),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("handoff-tuning").unwrap(),
+        max_unstarted: std::num::NonZeroU32::new(1).unwrap(),
+    };
+    let writer: &dyn UnstartedCapacityRepository = &NoopUnstartedCapacity;
+    assert_eq!(
+        poll_ready(writer.set_unstarted_capacity(&command)),
+        Ok(UnstartedCapacityOutcome::NotFound)
+    );
+    let reader: &dyn UnstartedCapacityInspectionRepository = &NoopUnstartedCapacity;
+    assert_eq!(
+        poll_ready(reader.unstarted_capacity(&command.partition)),
+        Ok(None)
+    );
+}

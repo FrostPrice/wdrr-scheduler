@@ -32,6 +32,7 @@ mod retry;
 mod ring;
 mod started_cancellation;
 mod started_lease_recovery;
+mod unstarted_capacity;
 
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use attempt_start::{
@@ -152,4 +153,10 @@ pub use started_cancellation::{
 pub use started_lease_recovery::{
     StartedLeaseRecoveryBatch, StartedLeaseRecoveryError, StartedLeaseRecoveryFuture,
     StartedLeaseRecoveryRepository,
+};
+
+pub use unstarted_capacity::{
+    UnstartedCapacityCommand, UnstartedCapacityError, UnstartedCapacityFuture,
+    UnstartedCapacityInspectionRepository, UnstartedCapacityOutcome, UnstartedCapacityRepository,
+    UnstartedCapacitySnapshot,
 };
