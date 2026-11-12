@@ -1,8 +1,8 @@
-//! Audited partition pause/resume under the normal partition writer lock.
+//! Audited partition pause/resume and drain under the normal writer lock.
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
-    PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
-    PolicyControlFuture,
+    PartitionDrainCommand, PartitionDrainOutcome, PartitionDrainRepository, PartitionPauseCommand,
+    PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError, PolicyControlFuture,
 };
 
 #[derive(Clone)]
@@ -62,4 +62,51 @@ impl PartitionPauseRepository for PostgresPartitionPauseRepository {
 }
 fn unavailable(_: sqlx::Error) -> PolicyControlError {
     PolicyControlError::Unavailable
+}
+
+impl PostgresPartitionPauseRepository {
+    async fn drain_inner(
+        &self,
+        command: &PartitionDrainCommand,
+    ) -> Result<PartitionDrainOutcome, PolicyControlError> {
+        let key = &command.partition;
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let previous: Option<String> = sqlx::query_scalar("SELECT mode FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
+            .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
+            .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        let Some(previous) = previous else {
+            return Ok(PartitionDrainOutcome::NotFound);
+        };
+        if !matches!(previous.as_str(), "active" | "paused" | "draining") {
+            return Err(PolicyControlError::InconsistentState);
+        }
+        if previous == "paused" && !command.draining {
+            return Ok(PartitionDrainOutcome::Paused);
+        }
+        let current = if command.draining {
+            "draining"
+        } else {
+            "active"
+        };
+        if previous == current {
+            return Ok(PartitionDrainOutcome::AlreadyInRequestedState);
+        }
+        sqlx::query("UPDATE scheduler_partitions SET mode = $4 WHERE namespace = $1 AND tenant = $2 AND provider = $3")
+            .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str()).bind(current)
+            .execute(&mut *tx).await.map_err(unavailable)?;
+        sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_drain_mode, corrected_drain_mode) VALUES ($1, $2, $3, $4, 'partition-drain-changed', $5, $6, $7)")
+            .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
+            .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(previous).bind(current)
+            .execute(&mut *tx).await.map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(PartitionDrainOutcome::Changed)
+    }
+}
+impl PartitionDrainRepository for PostgresPartitionPauseRepository {
+    fn set_draining<'a>(
+        &'a self,
+        command: &'a PartitionDrainCommand,
+    ) -> PolicyControlFuture<'a, PartitionDrainOutcome> {
+        Box::pin(self.drain_inner(command))
+    }
 }

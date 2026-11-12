@@ -389,3 +389,223 @@ async fn weight_rechecks_policy_after_waiting_for_normal_writer_lock()
     assert_eq!(audits, 0);
     Ok(())
 }
+
+fn drain(draining: bool) -> PartitionDrainCommand {
+    let cmd = pause(false);
+    PartitionDrainCommand {
+        partition: cmd.partition,
+        actor: cmd.actor,
+        reason: cmd.reason,
+        draining,
+    }
+}
+async fn claim_next(
+    fixture: &PostgresFixture,
+    token: &str,
+    cap: u32,
+) -> Result<ClaimOutcome, Box<dyn std::error::Error>> {
+    let key = pause(false).partition;
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&key, &owner, Duration::from_secs(60))
+        .await?
+        .unwrap()
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let candidate = match ring
+        .prepare(&key, &owner, fence, NonZeroU16::new(10).unwrap())
+        .await?
+    {
+        RingPreparationOutcome::Candidate(candidate) => candidate,
+        other => panic!("unexpected preparation: {other:?}"),
+    };
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(10),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        cap,
+        Duration::from_secs(10),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), cap.max(2))?,
+        timing,
+    )?;
+    Ok(PostgresClaimRepository::new(fixture.pool.clone())
+        .claim(
+            &key,
+            &owner,
+            fence,
+            &candidate,
+            &WorkerId::new("worker")?,
+            &LeaseToken::new(token)?,
+            timing,
+            handoff,
+        )
+        .await?)
+}
+async fn finish(
+    fixture: &PostgresFixture,
+    attempt: &StartedAttempt,
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert!(matches!(
+        PostgresTerminalCompletionRepository::new(fixture.pool.clone())
+            .complete_success(
+                attempt,
+                &SuccessEvent {
+                    event_type: EventType::new("job.succeeded")?,
+                    payload_version: NonZeroU16::new(1).unwrap(),
+                    body: vec![]
+                },
+                OutboxLimits::new(16)?
+            )
+            .await?,
+        SuccessCompletionOutcome::Completed { .. }
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn drain_blocks_new_admission_but_runs_existing_fifo_to_completion()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
+    admission.admit(&job("second")).await?;
+    // Retain a pre-drain candidate lease as well as queued work.
+    let first = match claim_next(&fixture, "first", 2).await? {
+        ClaimOutcome::Claimed(c) => c,
+        other => panic!("{other:?}"),
+    };
+    let controls = PostgresPartitionDrainRepository::new(fixture.pool.clone());
+    let cmd = drain(true);
+    let (a, b) = tokio::join!(controls.set_draining(&cmd), controls.set_draining(&cmd));
+    let results = [a?, b?];
+    assert!(results.contains(&PartitionDrainOutcome::Changed));
+    assert!(results.contains(&PartitionDrainOutcome::AlreadyInRequestedState));
+    assert!(matches!(
+        admission.admit(&job("new")).await,
+        Err(AdmissionError::Rejected { .. })
+    ));
+    assert_eq!(
+        admission.admit(&job("second")).await?,
+        AdmissionOutcome::AlreadyPresent
+    );
+    assert_eq!(
+        PostgresPartitionPauseRepository::new(fixture.pool.clone())
+            .set_paused(&pause(false))
+            .await?,
+        PartitionPauseOutcome::Draining
+    );
+    let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    let attempt = match start.start(&first).await? {
+        AttemptStartOutcome::Started(a) => a,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        PostgresRetryRepository::new(fixture.pool.clone())
+            .schedule_retry(&attempt, RetryPolicy::new(2)?, Duration::from_micros(1))
+            .await?,
+        RetryOutcome::Scheduled
+    );
+    let retried = match claim_next(&fixture, "retry", 2).await? {
+        ClaimOutcome::Claimed(c) => c,
+        other => panic!("unexpected retry claim: {other:?}"),
+    };
+    assert_eq!(retried.job.id, JobId::new("job")?);
+    assert_eq!(retried.previous_attempts, 1);
+    let attempt = match start.start(&retried).await? {
+        AttemptStartOutcome::Started(a) => a,
+        other => panic!("unexpected retry start: {other:?}"),
+    };
+    finish(&fixture, &attempt).await?;
+    let diagnostic = PostgresInspectionRepository::new(fixture.pool.clone())
+        .queue_dispatch(&cmd.partition, &EffectiveUserId::new("user")?)
+        .await?
+        .unwrap();
+    assert_eq!(diagnostic.partition_mode, PartitionMode::Draining);
+    assert!(
+        !diagnostic
+            .blockers
+            .contains(&QueueDispatchBlock::PartitionInactive)
+    );
+    let second = match claim_next(&fixture, "second", 2).await? {
+        ClaimOutcome::Claimed(c) => c,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(second.job.id, JobId::new("second")?);
+    let attempt = match start.start(&second).await? {
+        AttemptStartOutcome::Started(a) => a,
+        other => panic!("{other:?}"),
+    };
+    finish(&fixture, &attempt).await?;
+    let stored: (String, i64, i32, i32, i64) = sqlx::query_as("SELECT mode, pending_count, in_flight, unstarted, (SELECT count(*) FROM scheduler_outbox) FROM scheduler_partitions").fetch_one(&fixture.pool).await?;
+    assert_eq!(stored, ("draining".into(), 0, 0, 0, 2));
+    assert_eq!(
+        controls.set_draining(&drain(false)).await?,
+        PartitionDrainOutcome::Changed
+    );
+    assert_eq!(
+        admission.admit(&job("new")).await?,
+        AdmissionOutcome::Accepted
+    );
+    let audits: Vec<(String, String, String, String)> = sqlx::query_as("SELECT actor, reason, previous_drain_mode, corrected_drain_mode FROM scheduler_audit WHERE action = 'partition-drain-changed' ORDER BY audit_id").fetch_all(&fixture.pool).await?;
+    assert_eq!(
+        audits,
+        [
+            (
+                "operator".into(),
+                "maintenance".into(),
+                "active".into(),
+                "draining".into()
+            ),
+            (
+                "operator".into(),
+                "maintenance".into(),
+                "draining".into(),
+                "active".into()
+            )
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn drain_handles_paused_missing_and_failed_audit() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let controls = PostgresPartitionDrainRepository::new(fixture.pool.clone());
+    let mut missing = drain(true);
+    missing.partition.provider = ProviderId::new("missing")?;
+    assert_eq!(
+        controls.set_draining(&missing).await?,
+        PartitionDrainOutcome::NotFound
+    );
+    assert_eq!(
+        controls.set_draining(&drain(false)).await?,
+        PartitionDrainOutcome::AlreadyInRequestedState
+    );
+    PostgresPartitionPauseRepository::new(fixture.pool.clone())
+        .set_paused(&pause(true))
+        .await?;
+    assert_eq!(
+        controls.set_draining(&drain(false)).await?,
+        PartitionDrainOutcome::Paused
+    );
+    assert_eq!(
+        controls.set_draining(&drain(true)).await?,
+        PartitionDrainOutcome::Changed
+    );
+    sqlx::query("DROP TABLE scheduler_audit")
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        controls.set_draining(&drain(false)).await,
+        Err(PolicyControlError::Unavailable)
+    );
+    let stored: (String, i64, i64, bool) = sqlx::query_as("SELECT p.mode, p.pending_count, q.deficit, q.visit_funded FROM scheduler_partitions p JOIN scheduler_user_queues q USING (namespace, tenant, provider)").fetch_one(&fixture.pool).await?;
+    assert_eq!(stored, ("draining".into(), 1, 0, false));
+    Ok(())
+}

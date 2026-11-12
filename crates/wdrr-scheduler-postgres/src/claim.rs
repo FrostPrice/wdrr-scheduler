@@ -87,7 +87,10 @@ impl PostgresClaimRepository {
         {
             return Ok(ClaimOutcome::StaleCoordinator);
         }
-        if partition.try_get::<&str, _>("mode").map_err(inconsistent)? != "active" {
+        if !matches!(
+            partition.try_get::<&str, _>("mode").map_err(inconsistent)?,
+            "active" | "draining"
+        ) {
             return Ok(ClaimOutcome::PartitionUnavailable);
         }
         if partition
@@ -354,7 +357,7 @@ impl PostgresClaimRepository {
             "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, \
              in_flight = in_flight + 1, unstarted = unstarted + 1 \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-             AND mode = 'active' AND coordinator_owner = $6 AND coordinator_fence = $7 \
+             AND mode IN ('active', 'draining') AND coordinator_owner = $6 AND coordinator_fence = $7 \
              AND coordinator_expires_at > clock_timestamp() \
              AND in_flight < max_in_flight AND unstarted < max_unstarted",
         )
