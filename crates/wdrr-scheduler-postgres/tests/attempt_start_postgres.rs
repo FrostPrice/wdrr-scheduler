@@ -467,6 +467,13 @@ async fn attempt_start_serializes_scoped_user_and_provider_slots()
         panic!("first attempt must start")
     };
     assert_eq!(started.attempt_number().get(), 1);
+    let first_rate_anchor: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT provider_last_start_at FROM scheduler_partitions WHERE provider = 'one'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert!(first_rate_anchor.is_some());
+
     assert_eq!(
         starts.start(&first).await?,
         AttemptStartOutcome::AlreadyStarted
@@ -479,6 +486,16 @@ async fn attempt_start_serializes_scoped_user_and_provider_slots()
         starts.start(&cross_provider).await?,
         AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate)
     );
+    let rate_metadata: (i64, bool, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT provider_rate_version, provider_next_slot_at - provider_last_start_at = provider_start_interval_us * interval '1 microsecond', provider_last_start_at FROM scheduler_partitions WHERE provider = 'one'"
+    ).fetch_one(&fixture.pool).await?;
+    assert_eq!(rate_metadata, (1, true, first_rate_anchor));
+    let blocked_anchor: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT provider_last_start_at FROM scheduler_partitions WHERE provider = 'two'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert!(blocked_anchor.is_none());
     let first_state: (i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
         "SELECT previous_attempts, attempt_started_at FROM scheduler_jobs \
          WHERE job_id = 'job-one-user-a'",
