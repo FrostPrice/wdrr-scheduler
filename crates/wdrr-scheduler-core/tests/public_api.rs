@@ -1227,3 +1227,33 @@ fn application_can_change_and_inspect_provider_spacing_independently() {
         Ok(None)
     );
 }
+
+struct NoopOperationalControls;
+impl wdrr_scheduler_core::PartitionDrainRepository for NoopOperationalControls {
+    fn set_draining<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::PartitionDrainCommand,
+    ) -> wdrr_scheduler_core::PolicyControlFuture<'a, wdrr_scheduler_core::PartitionDrainOutcome>
+    {
+        Box::pin(async { Ok(wdrr_scheduler_core::PartitionDrainOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_drain_through_an_authorized_port() {
+    use wdrr_scheduler_core::*;
+    let drain = PartitionDrainCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("maintenance").unwrap(),
+        draining: true,
+    };
+    let control: &dyn PartitionDrainRepository = &NoopOperationalControls;
+    assert_eq!(
+        poll_ready(control.set_draining(&drain)),
+        Ok(PartitionDrainOutcome::NotFound)
+    );
+}

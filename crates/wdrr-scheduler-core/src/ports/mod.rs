@@ -110,8 +110,9 @@ pub use outbox_backlog::{
     OutboxHealthInspectionRepository, OutboxHealthLimit, OutboxHealthLimitError,
 };
 pub use policy_control::{
-    PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
-    PolicyControlFuture, QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
+    PartitionDrainCommand, PartitionDrainOutcome, PartitionDrainRepository, PartitionPauseCommand,
+    PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError, PolicyControlFuture,
+    QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
 };
 pub use provider_rate::{
     ProviderRateCommand, ProviderRateError, ProviderRateFuture, ProviderRateInspectionRepository,
