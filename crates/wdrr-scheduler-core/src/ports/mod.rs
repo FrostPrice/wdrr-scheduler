@@ -1,3 +1,4 @@
+mod active_queue_inspection;
 mod admission;
 mod attempt_start;
 mod cancellation;
@@ -35,6 +36,9 @@ mod started_cancellation;
 mod started_lease_recovery;
 mod unstarted_capacity;
 
+pub use active_queue_inspection::{
+    ActiveQueueInspectionRepository, ActiveQueuePage, ActiveQueuePageError, ActiveQueueSnapshot,
+};
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use attempt_start::{
     AttemptStartBlock, AttemptStartError, AttemptStartFuture, AttemptStartOutcome,

@@ -1346,3 +1346,42 @@ fn application_can_inspect_partition_health_without_scheduling_authority() {
         Ok(None)
     );
 }
+
+struct NoopActiveQueues;
+impl wdrr_scheduler_core::ActiveQueueInspectionRepository for NoopActiveQueues {
+    fn active_queues<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a wdrr_scheduler_core::ActiveQueuePage,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::ActiveQueueSnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_page_active_queues_with_bounded_database_cursors() {
+    use wdrr_scheduler_core::*;
+    assert_eq!(
+        ActiveQueuePage::new(None, 0),
+        Err(ActiveQueuePageError::InvalidLimit)
+    );
+    assert_eq!(
+        ActiveQueuePage::new(None, 101),
+        Err(ActiveQueuePageError::InvalidLimit)
+    );
+    for cursor in [0, i64::MAX as u64 + 1, u64::MAX] {
+        assert_eq!(
+            ActiveQueuePage::new(Some(cursor), 1),
+            Err(ActiveQueuePageError::InvalidCursor)
+        );
+    }
+    let page = ActiveQueuePage::new(Some(i64::MAX as u64), 100).unwrap();
+    assert_eq!(
+        (page.after_ring_position(), page.limit()),
+        (Some(i64::MAX as u64), 100)
+    );
+    let repository: &dyn ActiveQueueInspectionRepository = &NoopActiveQueues;
+    assert_eq!(
+        poll_ready(repository.active_queues(&partition("provider"), &page)),
+        Ok(None)
+    );
+}
