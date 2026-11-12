@@ -1154,3 +1154,28 @@ fn application_can_read_a_bounded_outbox_health_sample() {
     assert!(health.complete);
     assert_eq!(health.sampled_count, 0);
 }
+
+struct NoopQueueDispatch;
+impl wdrr_scheduler_core::QueueDispatchInspectionRepository for NoopQueueDispatch {
+    fn queue_dispatch<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a EffectiveUserId,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::QueueDispatchSnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_inspect_queue_dispatch_blockers_without_claiming() {
+    let repository: &dyn wdrr_scheduler_core::QueueDispatchInspectionRepository =
+        &NoopQueueDispatch;
+    let key = PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new("provider").unwrap(),
+    );
+    assert_eq!(
+        poll_ready(repository.queue_dispatch(&key, &EffectiveUserId::new("user").unwrap())),
+        Ok(None)
+    );
+}
