@@ -1,3 +1,4 @@
+mod partition_health;
 mod queue_dispatch;
 
 use std::time::SystemTime;
