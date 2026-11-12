@@ -235,3 +235,31 @@ async fn legacy_start_after_a_policy_update_refreshes_the_next_update_anchor()
     assert_eq!(updated.last_authorized_start_at, Some(anchor));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn rate_change_after_downtime_uses_database_now_without_start_credit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    sqlx::query("UPDATE scheduler_partitions SET provider_last_start_at = '2020-01-01 00:00:00+00', provider_next_slot_at = '2020-01-01 00:00:01+00'").execute(&fixture.pool).await?;
+    let before: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&fixture.pool)
+        .await?;
+    let repository = PostgresProviderRateRepository::new(fixture.pool.clone());
+    let updated = match repository
+        .set_provider_rate(&command(Duration::from_secs(2)))
+        .await?
+    {
+        ProviderRateOutcome::Changed(snapshot) => snapshot,
+        other => panic!("expected update: {other:?}"),
+    };
+    let after: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert!(updated.next_slot_at.unwrap() >= before.into());
+    assert!(updated.next_slot_at.unwrap() <= after.into());
+    let unchanged_anchor: bool = sqlx::query_scalar("SELECT provider_last_start_at = '2020-01-01 00:00:00+00'::timestamptz FROM scheduler_partitions").fetch_one(&fixture.pool).await?;
+    assert!(unchanged_anchor);
+    Ok(())
+}

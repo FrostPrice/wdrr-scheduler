@@ -629,3 +629,71 @@ async fn attempt_start_serializes_scoped_user_and_provider_slots()
     assert_eq!(late_rates, 0);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn changed_provider_spacing_is_rechecked_by_an_existing_unstarted_claim()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        ActorId, ErrorCode, ProviderRateCommand, ProviderRateInspectionRepository,
+        ProviderRateLimit, ProviderRateOutcome, ProviderRateRepository,
+    };
+    use wdrr_scheduler_postgres::PostgresProviderRateRepository;
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture, "one", "user-a").await?;
+    seed(&fixture, "one", "user-b").await?;
+    let first = claim(&fixture, "one", "user-a").await?;
+    let second = claim(&fixture, "one", "user-b").await?;
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    assert!(matches!(
+        starts.start(&first).await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    let rates = PostgresProviderRateRepository::new(fixture.pool.clone());
+    let before = rates.provider_rate(&key("one")).await?.unwrap();
+    let command = ProviderRateCommand {
+        partition: key("one"),
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("rate-tuning")?,
+        rate: ProviderRateLimit::new(Duration::from_secs(3600))?,
+    };
+    let updated = match rates.set_provider_rate(&command).await? {
+        ProviderRateOutcome::Changed(snapshot) => snapshot,
+        other => panic!("expected update: {other:?}"),
+    };
+    assert_eq!(updated.version, 2);
+    assert_eq!(
+        updated.last_authorized_start_at,
+        before.last_authorized_start_at
+    );
+    assert_eq!(
+        updated
+            .next_slot_at
+            .unwrap()
+            .duration_since(updated.last_authorized_start_at.unwrap())?,
+        Duration::from_secs(3600)
+    );
+    assert_eq!(
+        starts.start(&second).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::ProviderRate)
+    );
+    let leased: (String, Option<String>, i32) = sqlx::query_as("SELECT state, lease_token, previous_attempts FROM scheduler_jobs WHERE job_id = 'job-one-user-b'").fetch_one(&fixture.pool).await?;
+    assert_eq!(
+        leased,
+        ("leased".into(), Some(second.lease_token.as_str().into()), 0)
+    );
+    assert!(matches!(
+        PostgresDeclineRepository::new(fixture.pool.clone())
+            .decline(&second)
+            .await?,
+        DeclineOutcome::Declined { .. }
+    ));
+    assert_eq!(rates.provider_rate(&key("one")).await?.unwrap(), updated);
+    let permits: (i32, i32) =
+        sqlx::query_as("SELECT in_flight, unstarted FROM scheduler_partitions")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(permits, (1, 0));
+    Ok(())
+}
