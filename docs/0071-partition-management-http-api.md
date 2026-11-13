@@ -83,3 +83,9 @@ HTTP adapter while retaining identity and hosting policy. New transport dependen
 are isolated from non-HTTP consumers. This is the initial management API slice;
 job/global routes, metrics export, an executable deployment, and production
 identity integration remain separate work.
+
+## Implementation progress
+
+The optional management crate now provides application authorization and the
+three partition inspection routes. Audited HTTP setters are the next part of
+this package; the OpenAPI file defines the complete initial target contract.
