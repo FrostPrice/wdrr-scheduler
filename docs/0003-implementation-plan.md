@@ -310,8 +310,8 @@ remain open.
 The [job and delivery inspection adapters](0061-job-and-delivery-inspection.md)
 now add read-only job lifecycle/lease snapshots and bounded per-job delivery
 history. Pages use transition-version continuation and database-time claim and
-publication observations. Payload bodies and mutation tokens are omitted; their
-HTTP routes and publication controls remain open.
+publication observations. Payload bodies and mutation tokens are omitted. Scoped
+job/delivery HTTP reads are now provided by 0072; publication controls remain open.
 
 The [bounded backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
 now add global unpublished pages and an oldest-prefix health sample. Health
@@ -397,8 +397,22 @@ schemas. Workspace verification passed all 252 tests, including PostgreSQL and
 runtime integration, plus format, check, Clippy, and doctest commands. The initial
 partition transport package is complete; M5 remains partial.
 
-- Extend the authenticated Axum/OpenAPI router with job, delivery/outbox,
-  global inspection, retry-wake, cancellation, expiry, and scoped repair routes.
+The [scoped job inspection extension](0072-scoped-job-management-inspection.md)
+now adds optional lifecycle/lease and delivery-history HTTP reads with exact
+partition/user/job/operation authorization before storage. PostgreSQL applies
+all identity predicates in each statement; delivery scope and page share one
+snapshot. Missing/wrong-scope jobs return 404, known empty history returns 200,
+and one lookahead closes exact final pages. Core public contracts, PostgreSQL
+read-only/nonlocking and corruption checks, HTTP scope/wire tests, and PostgreSQL
+query plans cover this extension. The live collection now passes 25 requests and
+106 assertions, including response schemas and chained delivery continuation.
+Workspace verification passed all 263 tests with no skips, plus compilation,
+Clippy, formatting, and doctest commands. The management production graph remains
+independent of PostgreSQL and worker runtime. Job mutation, global outbox HTTP,
+user-rate control, and observability remain open.
+
+- Extend the authenticated Axum/OpenAPI router with job mutations, global outbox
+  inspection, retry-wake, cancellation, expiry, and scoped repair routes.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
