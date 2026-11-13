@@ -125,6 +125,12 @@ Milestone 0 and record the decision before coding around it.
   held queues, limit candidates before head lookups, and never change the ring or
   grant credit. Decode only returned queues, not the lookahead; distinguish missing
   partitions from empty pages and state the limits of cross-page membership.
+- Scoped job/history inspection must authorize the exact partition, effective
+  user, job, and operation before repository access. Apply all identity predicates
+  in the database statement before decoding. Missing/wrong-scope jobs return no
+  metadata. A delivery scope witness and bounded page share one statement; known
+  empty history differs from a missing job. Decode only returned rows, keep
+  lookahead bounded, and never expose payloads or mutation tokens.
 - Outbox health aggregation must operate on a capped prefix plus a completeness
   lookahead. Never present incomplete sample counts as global totals or infer
   publisher idleness from a partial sample. Backlog page continuation uses both

@@ -135,8 +135,15 @@ Wake hints and bundled worker pools remain unimplemented.
 The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
 and required application authorization from core, PostgreSQL, and runtime. Its
 initial router implements the ten partition operations in decision 0071.
+The `_with_jobs` constructors add the two scoped read routes in decision 0072
+through a separate `ScopedJobInspectionRepository`; existing constructors retain
+partition-only routes. `ManagementTarget.job_id` identifies the authorized job
+and is `None` for partition operations. Literal constructors must supply it.
 Applications supply exact operation/target authorization and authenticated actors;
-HTTP bodies cannot override actor or scope. Job/global HTTP routes remain open.
+HTTP bodies cannot override actor or scope. Job mutations and global HTTP routes
+remain open. Job and delivery scope predicates belong in PostgreSQL, not a global
+lookup followed by application-side filtering. The delivery scope witness and
+bounded history page share one statement; decode only the returned prefix.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference

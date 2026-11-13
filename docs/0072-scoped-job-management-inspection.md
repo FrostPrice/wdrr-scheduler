@@ -1,6 +1,6 @@
 # 0072 — Scoped job management inspection
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented scoped inspection slice for Milestone 5.
 Extends [0061](0061-job-and-delivery-inspection.md) and
 [0071](0071-partition-management-http-api.md).
 
@@ -79,5 +79,6 @@ inspection tests pass, including read-only/nonlocking behavior and corrupt
 lookahead handling. PostgreSQL 17 plans confirm scoped probes and bounded
 job/version continuation without a new index. Both opt-in HTTP routes are now
 implemented and tested, including exact job authorization, wire precision, wrong
-scope, publication states, and sanitized storage failures. Live collection
-coverage remains to be extended.
+scope, publication states, and sanitized storage failures. The live Axum/PostgreSQL
+collection now passes 25 requests and 106 assertions, including schema validation,
+continuation chaining, exact final pages, empty history, and scope/auth rejections.

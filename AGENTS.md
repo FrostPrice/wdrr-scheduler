@@ -53,8 +53,11 @@ It refuses stale, leased/terminal, cancelled, non-head, and expired work.
 The optional management crate now exposes authenticated partition health, bounded
 active queues, queue dispatch diagnostics, and seven audited desired-state
 controls through Axum and OpenAPI. Applications supply credential verification,
-operation/target authorization, adapters, and hosting. Job/global HTTP routes,
-metrics export, and broader management tooling remain planned.
+operation/target authorization, adapters, and hosting. Opt-in job and delivery
+inspection applies partition/user/job predicates in PostgreSQL and exact job
+authorization before reads. Delivery pages use bounded version continuation with
+one lookahead; known empty history differs from absent/wrong-scope jobs. Job
+mutations, global outbox HTTP, metrics export, and broader tooling remain planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

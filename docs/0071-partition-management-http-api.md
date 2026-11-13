@@ -81,8 +81,10 @@ Observations do not authorize execution or certify a completed drain.
 Applications can expose the existing partition capabilities through one reusable
 HTTP adapter while retaining identity and hosting policy. New transport dependencies
 are isolated from non-HTTP consumers. This is the initial management API slice;
-job/global routes, metrics export, an executable deployment, and production
-identity integration remain separate work.
+job mutations, global routes, metrics export, an executable deployment, and
+production identity integration remain separate work. Scoped job/history reads
+are now provided through the opt-in extension in
+[0072](0072-scoped-job-management-inspection.md).
 
 ## Implementation progress
 

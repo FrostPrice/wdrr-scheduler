@@ -344,3 +344,14 @@ Rerun `job_inspection_postgres` when changing the shared job/delivery decoders.
 Capture `benchmarks/scoped_job_inspection_plans.sql` for scoped query changes;
 compare job probes, scope misses, and deep job/version continuation with its
 stored evidence. Scope witness and delivery metadata must share one statement.
+
+
+Run `cargo nextest run -p wdrr-scheduler-management --test jobs_http` for exact
+partition/user/job/operation authorization before storage, optional route wiring,
+encoded IDs, all lifecycle views, wide integers, pre-epoch timestamps, sanitized
+errors, identity mismatch, and canonical bounded delivery cursors. Run
+`cargo nextest run -p wdrr-scheduler-management --test jobs_postgres --run-ignored only`
+for real scoped reads, wrong-scope/missing 404, known empty 200, publication states,
+exact final pages, unchanged counters/audit, and unavailable database responses.
+The live collection also chains a delivery cursor, ends an exact final page, and
+checks empty history and scope isolation; its job routes require `_with_jobs`.

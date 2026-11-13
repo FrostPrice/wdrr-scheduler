@@ -883,7 +883,7 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority."
+        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor."
       }
     },
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries": {
@@ -978,7 +978,7 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority."
+        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor."
       }
     }
   },
@@ -2172,7 +2172,7 @@
         }
       },
       "Error404": {
-        "description": "Partition or queue not found.",
+        "description": "Resource not found in the authorized scope.",
         "content": {
           "application/json": {
             "schema": {

@@ -555,8 +555,8 @@ history. Reads return neither payload bodies nor mutation tokens, use one
 statement snapshot per call, and work with read-only database transactions.
 Delivery pages use transition-version continuation and a 1–100 limit. Publication
 and claim states are observations at database time; they never authorize a
-provider call or outbox acknowledgement. Job/delivery HTTP routes remain planned;
-applications must authorize direct port access.
+provider call or outbox acknowledgement. Scoped job/delivery HTTP routes are now
+provided by 0072; applications must still authorize direct job-ID-only port access.
 
 The [bounded outbox backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
 now add global unpublished pages ordered by creation timestamp and delivery ID,
@@ -645,13 +645,21 @@ unstarted capacity. Bodies are bounded and cannot override actor or scope.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
 HTTP tests and a runnable local schema-checking collection verify this boundary.
-Job/global routes, metrics export, production identity/hosting, and broader
-operational tooling remain separate work.
+Job mutations, global routes, metrics export, production identity/hosting, and
+broader operational tooling remain separate work.
 
-[0072](0072-scoped-job-management-inspection.md) defines the next inspection
-extension: scope-constrained job and delivery reads with explicit HTTP job
-authorization and bounded transition-version continuation. This extension is
-planned until its adapter and routes are implemented and verified.
+[0072](0072-scoped-job-management-inspection.md) now adds opt-in job and delivery
+HTTP inspection. The application authorizes the validated partition/user/job and
+specific read operation before repository access. A separate scoped core port
+applies all identity predicates inside PostgreSQL; it never performs a global
+job lookup followed by application-side filtering. The delivery scope witness
+and bounded page share one statement snapshot. Missing/wrong-scope jobs return
+404, known empty history returns 200, and one lookahead determines an exact
+transition-version continuation. Lease/lifecycle and delivery publication states
+remain observations without payloads, mutation tokens, or execution authority.
+Existing router constructors keep their partition-only requirements; `_with_jobs`
+constructors explicitly inject the scoped adapter. `ManagementTarget` gains an
+optional job ID, requiring pre-release literal constructors to supply it.
 
 ## Capacity and validation
 
