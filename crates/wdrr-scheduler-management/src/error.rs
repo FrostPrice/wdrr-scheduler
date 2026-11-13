@@ -20,6 +20,13 @@ impl ApiError {
             details: None,
         }
     }
+    pub(crate) fn conflict(code: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, code)
+    }
+    pub(crate) fn details(mut self, details: Value) -> Self {
+        self.details = Some(details);
+        self
+    }
     pub(crate) fn invalid() -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request")
     }

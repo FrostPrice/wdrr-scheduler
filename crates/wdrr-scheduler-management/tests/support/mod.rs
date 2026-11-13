@@ -1,0 +1,94 @@
+#[path = "../../../wdrr-scheduler-postgres/tests/support/postgres.rs"]
+mod postgres;
+pub use postgres::PostgresFixture;
+use std::{
+    num::NonZeroU16,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+use wdrr_scheduler_core::*;
+use wdrr_scheduler_management::*;
+use wdrr_scheduler_postgres::*;
+
+pub struct Policy;
+impl ManagementAuthorizer for Policy {
+    fn authorize<'a>(
+        &'a self,
+        bearer: &'a str,
+        target: &'a ManagementTarget,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            if bearer != "synthetic-operator" && bearer != "synthetic-reader" {
+                return Err(AuthorizationError::Unauthenticated);
+            }
+            if target.partition.namespace.as_str() != "sample"
+                || target.partition.tenant.as_str() != "tenant"
+                || target.partition.provider.as_str() == "forbidden"
+                || target
+                    .effective_user
+                    .as_ref()
+                    .is_some_and(|u| u.as_str() == "forbidden")
+            {
+                return Err(AuthorizationError::Forbidden);
+            }
+            if bearer == "synthetic-reader"
+                && !matches!(
+                    target.operation,
+                    ManagementOperation::InspectHealth
+                        | ManagementOperation::ListActiveQueues
+                        | ManagementOperation::InspectQueueDispatch
+                )
+            {
+                return Err(AuthorizationError::Forbidden);
+            }
+            Ok(ActorId::new("authenticated-operator").unwrap())
+        })
+    }
+}
+pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (100)")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("INSERT INTO scheduler_partitions (namespace,tenant,provider,default_weight,user_rate_scope,user_start_interval_us,base_quantum,max_weight,max_job_cost,max_deficit,max_inline_payload_bytes,max_pending,max_user_pending,provider_start_interval_us,max_in_flight,max_unstarted) VALUES ('sample','tenant','provider',1,'provider',1000,1,4,4,4,16,100,10,1000,2,1)").execute(&fixture.pool).await?;
+    let partition = PartitionKey::new(
+        NamespaceId::new("sample")?,
+        TenantId::new("tenant")?,
+        ProviderId::new("provider")?,
+    );
+    PostgresAdmissionRepository::new(fixture.pool.clone())
+        .admit(&NewJob {
+            id: JobId::new("sample-job")?,
+            partition,
+            effective_user: EffectiveUserId::new("user")?,
+            original_user: None,
+            application_reference: ApplicationReferenceId::new("request")?,
+            cost: JobCost::new(1)?,
+            payload: JobPayload::Inline {
+                version: NonZeroU16::new(1).unwrap(),
+                bytes: vec![1, 2, 3],
+            },
+            expires_at: SystemTime::now() + Duration::from_secs(3600),
+        })
+        .await?;
+    let pause = Arc::new(PostgresPartitionPauseRepository::new(fixture.pool.clone()));
+    let router = partition_management_router(
+        Arc::new(Policy),
+        Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
+        ManagementControls {
+            pause: pause.clone(),
+            drain: pause,
+            hold: Arc::new(PostgresQueueHoldRepository::new(fixture.pool.clone())),
+            weight: Arc::new(PostgresQueueWeightRepository::new(fixture.pool.clone())),
+            provider_rate: Arc::new(PostgresProviderRateRepository::new(fixture.pool.clone())),
+            provider_concurrency: Arc::new(PostgresProviderConcurrencyRepository::new(
+                fixture.pool.clone(),
+            )),
+            unstarted_capacity: Arc::new(PostgresUnstartedCapacityRepository::new(
+                fixture.pool.clone(),
+            )),
+        },
+    );
+    Ok((fixture, router))
+}

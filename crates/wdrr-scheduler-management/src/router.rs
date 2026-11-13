@@ -34,6 +34,7 @@ impl<
 pub(crate) struct ApiState {
     pub(crate) authorizer: Arc<dyn ManagementAuthorizer>,
     pub(crate) inspection: Arc<dyn ManagementInspection>,
+    pub(crate) controls: Option<Arc<crate::ManagementControls>>,
 }
 pub(crate) const ROOT: &str = "/v1/partitions/{namespace}/{tenant}/{provider}";
 
@@ -47,6 +48,7 @@ pub fn partition_inspection_router(
         ApiState {
             authorizer,
             inspection,
+            controls: None,
         },
     )
 }
@@ -90,7 +92,7 @@ struct RouteParams {
 }
 pub(crate) struct AuthorizedPartition {
     pub(crate) target: ManagementTarget,
-    pub(crate) _actor: ActorId,
+    pub(crate) actor: ActorId,
 }
 impl FromRequestParts<ApiState> for AuthorizedPartition {
     type Rejection = Response;
@@ -121,10 +123,12 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
             };
             let actor =
                 authorize_bearer(state.authorizer.as_ref(), &parts.headers, &target).await?;
-            Ok::<Self, ApiError>(Self {
-                target,
-                _actor: actor,
-            })
+            if operation != ManagementOperation::ListActiveQueues
+                && parts.uri.query().is_some_and(|q| !q.is_empty())
+            {
+                return Err(ApiError::invalid());
+            }
+            Ok::<Self, ApiError>(Self { target, actor })
         }
         .await
         .map_err(IntoResponse::into_response)

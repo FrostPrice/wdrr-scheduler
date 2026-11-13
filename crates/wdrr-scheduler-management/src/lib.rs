@@ -1,6 +1,8 @@
 //! Application-authorized HTTP management boundary for partition operations.
 //! Applications supply credential verification, access policy, and hosting.
 mod auth;
+mod controls;
+pub use controls::{ManagementControls, partition_management_router};
 mod error;
 mod router;
 mod views;

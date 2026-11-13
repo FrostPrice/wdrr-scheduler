@@ -87,5 +87,7 @@ identity integration remain separate work.
 ## Implementation progress
 
 The optional management crate now provides application authorization and the
-three partition inspection routes. Audited HTTP setters are the next part of
-this package; the OpenAPI file defines the complete initial target contract.
+three partition inspection routes and all seven audited HTTP setters in this
+initial package. PostgreSQL-backed HTTP tests verify authenticated actor identity,
+no-op audit behavior, policy conflicts, missing scopes, rejected bodies, and
+read-only inspection. The OpenAPI file defines this initial wire contract.
