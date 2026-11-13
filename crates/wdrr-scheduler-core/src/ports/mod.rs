@@ -172,3 +172,8 @@ pub use unstarted_capacity::{
     UnstartedCapacityInspectionRepository, UnstartedCapacityOutcome, UnstartedCapacityRepository,
     UnstartedCapacitySnapshot,
 };
+
+mod scoped_job_inspection;
+pub use scoped_job_inspection::{
+    JobDeliverySnapshot, JobInspectionScope, ScopedJobInspectionRepository,
+};

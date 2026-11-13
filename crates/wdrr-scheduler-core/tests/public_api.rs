@@ -1412,3 +1412,52 @@ fn application_can_condition_retry_wake_on_an_observed_cycle() {
     assert!(TransitionVersion::new(0).is_err());
     assert!(TransitionVersion::new(i64::MAX as u64 + 1).is_err());
 }
+
+struct ScopedInspection;
+impl wdrr_scheduler_core::ScopedJobInspectionRepository for ScopedInspection {
+    fn scoped_job<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::JobInspectionScope,
+    ) -> wdrr_scheduler_core::InspectionFuture<'a, Option<wdrr_scheduler_core::JobSummary>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn scoped_job_deliveries<'a>(
+        &'a self,
+        scope: &'a wdrr_scheduler_core::JobInspectionScope,
+        _: &'a wdrr_scheduler_core::DeliveryInspectionPage,
+    ) -> wdrr_scheduler_core::InspectionFuture<'a, Option<wdrr_scheduler_core::JobDeliverySnapshot>>
+    {
+        Box::pin(async move {
+            Ok((scope.job_id.as_str() == "known").then_some(
+                wdrr_scheduler_core::JobDeliverySnapshot {
+                    deliveries: vec![],
+                    next_after_transition_version: None,
+                },
+            ))
+        })
+    }
+}
+#[test]
+fn scoped_inspection_is_object_safe_and_distinguishes_missing_from_empty_history() {
+    use wdrr_scheduler_core::*;
+    let repo: &dyn ScopedJobInspectionRepository = &ScopedInspection;
+    let mut scope = JobInspectionScope {
+        partition: partition("provider"),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        job_id: JobId::new("missing").unwrap(),
+    };
+    let page = DeliveryInspectionPage::new(None, 1).unwrap();
+    assert_eq!(poll_ready(repo.scoped_job(&scope)), Ok(None));
+    assert_eq!(
+        poll_ready(repo.scoped_job_deliveries(&scope, &page)),
+        Ok(None)
+    );
+    scope.job_id = JobId::new("known").unwrap();
+    assert_eq!(
+        poll_ready(repo.scoped_job_deliveries(&scope, &page)),
+        Ok(Some(JobDeliverySnapshot {
+            deliveries: vec![],
+            next_after_transition_version: None
+        }))
+    );
+}
