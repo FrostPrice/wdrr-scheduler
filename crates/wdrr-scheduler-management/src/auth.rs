@@ -1,6 +1,6 @@
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use std::{error::Error, fmt, future::Future, pin::Pin};
-use wdrr_scheduler_core::{ActorId, EffectiveUserId, PartitionKey};
+use wdrr_scheduler_core::{ActorId, EffectiveUserId, JobId, PartitionKey};
 
 /// Permission for one concrete operation; read access never implies mutation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,6 +8,8 @@ pub enum ManagementOperation {
     InspectHealth,
     ListActiveQueues,
     InspectQueueDispatch,
+    InspectJob,
+    InspectJobDeliveries,
     SetPause,
     SetDrain,
     SetQueueHold,
@@ -21,6 +23,7 @@ pub enum ManagementOperation {
 pub struct ManagementTarget {
     pub partition: PartitionKey,
     pub effective_user: Option<EffectiveUserId>,
+    pub job_id: Option<JobId>,
     pub operation: ManagementOperation,
 }
 
@@ -116,6 +119,7 @@ mod tests {
                 ProviderId::new("provider").unwrap(),
             ),
             effective_user: None,
+            job_id: None,
             operation: ManagementOperation::InspectHealth,
         }
     }

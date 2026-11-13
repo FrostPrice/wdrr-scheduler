@@ -2,11 +2,17 @@
 //! Applications supply credential verification, access policy, and hosting.
 mod auth;
 mod controls;
-pub use controls::{ManagementControls, partition_management_router};
+pub use controls::{
+    ManagementControls, partition_management_router, partition_management_router_with_jobs,
+};
 mod error;
+mod job_views;
+mod jobs;
 mod router;
 mod views;
-pub use router::{ManagementInspection, partition_inspection_router};
+pub use router::{
+    ManagementInspection, partition_inspection_router, partition_inspection_router_with_jobs,
+};
 
 pub use auth::{
     AuthorizationError, AuthorizationFuture, ManagementAuthorizer, ManagementOperation,

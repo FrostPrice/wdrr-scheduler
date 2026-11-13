@@ -37,6 +37,8 @@ impl ManagementAuthorizer for Policy {
                     ManagementOperation::InspectHealth
                         | ManagementOperation::ListActiveQueues
                         | ManagementOperation::InspectQueueDispatch
+                        | ManagementOperation::InspectJob
+                        | ManagementOperation::InspectJobDeliveries
                 )
             {
                 return Err(AuthorizationError::Forbidden);
@@ -73,7 +75,7 @@ pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::err
         })
         .await?;
     let pause = Arc::new(PostgresPartitionPauseRepository::new(fixture.pool.clone()));
-    let router = partition_management_router(
+    let router = partition_management_router_with_jobs(
         Arc::new(Policy),
         Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
         ManagementControls {
@@ -89,6 +91,7 @@ pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::err
                 fixture.pool.clone(),
             )),
         },
+        Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
     );
     Ok((fixture, router))
 }

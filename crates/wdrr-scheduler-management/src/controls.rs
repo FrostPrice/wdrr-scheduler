@@ -31,7 +31,27 @@ pub fn partition_management_router(
     inspection: Arc<dyn ManagementInspection>,
     controls: ManagementControls,
 ) -> Router {
+    build_router(authorizer, inspection, controls, None)
+}
+/// Partition controls and reads, including explicitly enabled scoped job history.
+pub fn partition_management_router_with_jobs(
+    authorizer: Arc<dyn ManagementAuthorizer>,
+    inspection: Arc<dyn ManagementInspection>,
+    controls: ManagementControls,
+    jobs: Arc<dyn ScopedJobInspectionRepository>,
+) -> Router {
+    build_router(authorizer, inspection, controls, Some(jobs))
+}
+fn build_router(
+    authorizer: Arc<dyn ManagementAuthorizer>,
+    inspection: Arc<dyn ManagementInspection>,
+    controls: ManagementControls,
+    jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
+) -> Router {
     let mut router = read_routes();
+    if jobs.is_some() {
+        router = router.merge(crate::jobs::read_routes());
+    }
     for (suffix, operation) in [
         ("/pause", Op::SetPause),
         ("/drain", Op::SetDrain),
@@ -52,6 +72,7 @@ pub fn partition_management_router(
             authorizer,
             inspection,
             controls: Some(Arc::new(controls)),
+            jobs,
         },
     )
 }

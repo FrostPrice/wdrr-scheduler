@@ -34,6 +34,7 @@ impl<
 pub(crate) struct ApiState {
     pub(crate) authorizer: Arc<dyn ManagementAuthorizer>,
     pub(crate) inspection: Arc<dyn ManagementInspection>,
+    pub(crate) jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
     pub(crate) controls: Option<Arc<crate::ManagementControls>>,
 }
 pub(crate) const ROOT: &str = "/v1/partitions/{namespace}/{tenant}/{provider}";
@@ -48,6 +49,23 @@ pub fn partition_inspection_router(
         ApiState {
             authorizer,
             inspection,
+            controls: None,
+            jobs: None,
+        },
+    )
+}
+/// Partition reads plus explicitly enabled scoped job/history inspection.
+pub fn partition_inspection_router_with_jobs(
+    authorizer: Arc<dyn ManagementAuthorizer>,
+    inspection: Arc<dyn ManagementInspection>,
+    jobs: Arc<dyn ScopedJobInspectionRepository>,
+) -> Router {
+    finish(
+        read_routes().merge(crate::jobs::read_routes()),
+        ApiState {
+            authorizer,
+            inspection,
+            jobs: Some(jobs),
             controls: None,
         },
     )
@@ -89,6 +107,7 @@ struct RouteParams {
     tenant: String,
     provider: String,
     effective_user: Option<String>,
+    job_id: Option<String>,
 }
 pub(crate) struct AuthorizedPartition {
     pub(crate) target: ManagementTarget,
@@ -119,12 +138,19 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
                     .map(EffectiveUserId::new)
                     .transpose()
                     .map_err(|_| ApiError::invalid())?,
+                job_id: p
+                    .job_id
+                    .map(JobId::new)
+                    .transpose()
+                    .map_err(|_| ApiError::invalid())?,
                 operation,
             };
             let actor =
                 authorize_bearer(state.authorizer.as_ref(), &parts.headers, &target).await?;
-            if operation != ManagementOperation::ListActiveQueues
-                && parts.uri.query().is_some_and(|q| !q.is_empty())
+            if !matches!(
+                operation,
+                ManagementOperation::ListActiveQueues | ManagementOperation::InspectJobDeliveries
+            ) && parts.uri.query().is_some_and(|q| !q.is_empty())
             {
                 return Err(ApiError::invalid());
             }

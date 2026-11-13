@@ -15,7 +15,19 @@ bounded active queues, and queue dispatch snapshots. Use
 `partition_management_router` with `ManagementControls` to also expose pause,
 drain, queue hold/weight, provider spacing/concurrency, and unstarted capacity.
 The existing PostgreSQL inspection adapter implements all three read ports;
-control adapters are supplied separately. See the explicit composition in
+control adapters are supplied separately. Opt into scoped job and delivery
+history with `partition_inspection_router_with_jobs` or
+`partition_management_router_with_jobs` and a `ScopedJobInspectionRepository`.
+The routes are `/queues/{effective_user}/jobs/{job_id}` and its `/deliveries`
+child, under the same partition prefix. Delivery pages accept `limit` (1–100)
+and an exclusive positive decimal `after_transition_version`; missing/wrong-scope
+jobs return 404, while known empty history returns 200. Existing constructors
+retain their partition-only routes.
+
+`ManagementTarget` now includes `job_id: Option<JobId>` for exact job authorization;
+partition operations use `None`. This pre-release struct addition requires
+existing literal constructors to add `job_id: None`. Job reads and history have
+separate permissions; inspection grants no mutation authority. See the explicit composition in
 [`tests/support/mod.rs`](tests/support/mod.rs).
 
 Serve or merge the returned Axum `Router` in the application. Configure TLS,

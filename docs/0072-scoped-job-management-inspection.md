@@ -77,4 +77,7 @@ retry wake, cancellation, global backlog HTTP, and metrics remain separate work.
 The core port and PostgreSQL adapter are implemented. Scoped and existing job
 inspection tests pass, including read-only/nonlocking behavior and corrupt
 lookahead handling. PostgreSQL 17 plans confirm scoped probes and bounded
-job/version continuation without a new index. HTTP routes remain to be added.
+job/version continuation without a new index. Both opt-in HTTP routes are now
+implemented and tested, including exact job authorization, wire precision, wrong
+scope, publication states, and sanitized storage failures. Live collection
+coverage remains to be extended.
