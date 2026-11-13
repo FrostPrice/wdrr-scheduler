@@ -303,14 +303,15 @@ now provide application-authorized partition pause/resume and existing-queue
 weight changes. Pause preserves leases and lets started attempts finish; draining
 mode is refused by this command. Weight changes preserve bounded earned deficit
 and funded visits and apply the new quantum on the next unfunded eligible visit.
-Both changes commit before/after audit atomically. The authenticated router,
-remaining policy mutations, observability, and runbooks remain open.
+Both changes commit before/after audit atomically. Their HTTP routes are now
+implemented by 0071; remaining policy mutations, observability, and runbooks
+remain open.
 
 The [job and delivery inspection adapters](0061-job-and-delivery-inspection.md)
 now add read-only job lifecycle/lease snapshots and bounded per-job delivery
 history. Pages use transition-version continuation and database-time claim and
-publication observations. Payload bodies and mutation tokens are omitted; no
-management router or publication control is added.
+publication observations. Payload bodies and mutation tokens are omitted; their
+HTTP routes and publication controls remain open.
 
 The [bounded backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
 now add global unpublished pages and an oldest-prefix health sample. Health
@@ -321,8 +322,8 @@ Both reads use the existing backlog index without mutating publication state.
 The [queue dispatch snapshot](0064-queue-dispatch-diagnostics.md) now combines
 stored queue/head, partition limits, and resolved user-rate state in one
 read-only point query. It reports combined blockers and credit metadata without
-authorizing a claim or charging slots. Global eligibility counts and the
-management router remain open.
+authorizing a claim or charging slots. The partition router exposes this snapshot
+under 0071; global eligibility counts remain open.
 
 The [provider start-rate update adapter](0065-audited-provider-rate-updates.md)
 now applies audited, versioned interval changes without pulling committed slots
@@ -343,7 +344,7 @@ and bounds the minimum accepted maximum. Read-only concurrency inspection
 reports limits, counts, and policy version. Integration coverage includes
 concurrent no-ops, locked-policy revalidation, audit rollback, overflow,
 read-only inspection, FIFO retry progression, and migration upgrade/replay.
-User-rate mutations, management HTTP, observability,
+User-rate mutations, additional management HTTP routes, observability,
 dashboards, reporting projections, and runbooks remain open.
 
 The [unstarted capacity control](0068-unstarted-capacity-control.md) now exposes
@@ -354,8 +355,8 @@ use the smaller of caller and stored caps, so a durable decrease applies without
 refreshing the caller; smaller local caps stay conservative after increases.
 This enables a cap decrease followed by a concurrency decrease through supported
 adapters. Legacy claim writers still fail closed on mismatched caps until
-reconfigured/upgraded. User-rate policy mutation, timing changes, management
-HTTP, and broader observability remain open.
+reconfigured/upgraded. User-rate policy mutation, timing changes, additional
+management HTTP routes, and broader observability remain open.
 
 The [partition operational diagnostics](0069-partition-operational-diagnostics.md)
 now provide database-time point health with stored mode, counters, rate slots,
@@ -368,7 +369,8 @@ changing membership, invalid metadata, and corrupt lookahead/returned heads.
 Sparse/dense PostgreSQL 17 plans confirm capped candidates and exact head
 lookups. These observations do not authorize claims, reconcile counters,
 certify a completed drain, or provide aggregate eligibility/oldest eligible age.
-Management HTTP, metrics export, and broader operational tooling remain open.
+The partition router exposes these reads under 0071; metrics export and broader
+operational tooling remain open.
 
 The [audited retry-wake adapter](0070-audited-retry-wake.md) now makes one future,
 unleased retry head due using an inspected lifecycle transition version. It
@@ -379,9 +381,24 @@ retries are no-ops. Readiness and actor/reason before/after audit commit togethe
 with deadline-safe rollback. Real lifecycle tests prove FIFO resumption, fresh
 lease tokens, stale-request rejection after claim and a later retry cycle, and
 unchanged terminal outbox/counter behavior. Terminal replay, bulk retry, user-rate
-mutation, management HTTP, and metrics export remain open.
+mutation, retry-wake HTTP, and metrics export remain open.
 
-- Add an authenticated Axum/OpenAPI management router.
+The [initial partition management API](0071-partition-management-http-api.md)
+now exposes three inspection routes and seven audited desired-state controls in
+an optional Axum crate. Application policy authorizes the exact partition/user
+and operation and supplies the authenticated audit actor. It runs before body
+parsing or repository access; unknown body fields cannot override actor/scope.
+Bounded inputs/pages, sanitized JSON errors, wide decimal strings, UTC timestamps,
+and non-cacheable responses are covered by HTTP tests. PostgreSQL tests verify
+all setters, no-op audit behavior, policy conflicts, missing resources, forbidden
+operations, and unchanged rejected mutations. A real loopback HTTP/PostgreSQL
+collection passed 14 requests and 57 assertions, including OpenAPI response
+schemas. Workspace verification passed all 252 tests, including PostgreSQL and
+runtime integration, plus format, check, Clippy, and doctest commands. The initial
+partition transport package is complete; M5 remains partial.
+
+- Extend the authenticated Axum/OpenAPI router with job, delivery/outbox,
+  global inspection, retry-wake, cancellation, expiry, and scoped repair routes.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
