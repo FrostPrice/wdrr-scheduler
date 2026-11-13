@@ -1,0 +1,8 @@
+$kind: http-request
+order: 8000
+method: PUT
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/provider-rate"
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"start_interval_us\": \"1000\", \"reason\": \"maintenance\"}"

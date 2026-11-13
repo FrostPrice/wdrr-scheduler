@@ -1,0 +1,867 @@
+$kind: collection
+description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.
+variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}]
+auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}
+scripts:
+  - type: http:afterResponse
+    language: text/javascript
+    code: |
+      const definitions = {
+        "PartitionKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "tenant": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "namespace",
+            "tenant",
+            "provider"
+          ]
+        },
+        "PartitionSummary": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "tenant": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "active",
+                "paused",
+                "draining"
+              ]
+            },
+            "user_rate_scope": {
+              "type": "string",
+              "enum": [
+                "provider",
+                "tenant",
+                "namespace"
+              ]
+            },
+            "pending_count": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "maxLength": 19
+            },
+            "max_pending": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "max_user_pending": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "in_flight": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "max_in_flight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "unstarted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "max_unstarted": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "coordinator_fence": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*$",
+                  "maxLength": 19
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "coordinator_expires_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "namespace",
+            "tenant",
+            "provider",
+            "mode",
+            "user_rate_scope",
+            "pending_count",
+            "max_pending",
+            "max_user_pending",
+            "in_flight",
+            "max_in_flight",
+            "unstarted",
+            "max_unstarted",
+            "coordinator_fence",
+            "coordinator_expires_at"
+          ]
+        },
+        "Head": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "sequence": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*$",
+                  "maxLength": 19
+                },
+                "cost": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "leased",
+                    "retry_wait"
+                  ]
+                },
+                "ready_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "sequence",
+                "cost",
+                "state",
+                "ready_at",
+                "expires_at"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Queue": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "partition": {
+              "$ref": "#/definitions/PartitionKey"
+            },
+            "effective_user": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "ring_position": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "weight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "deficit": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "maxLength": 19
+            },
+            "visit_funded": {
+              "type": "boolean"
+            },
+            "pending_count": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "maxLength": 19
+            },
+            "held": {
+              "type": "boolean"
+            },
+            "head": {
+              "$ref": "#/definitions/Head"
+            }
+          },
+          "required": [
+            "partition",
+            "effective_user",
+            "ring_position",
+            "weight",
+            "deficit",
+            "visit_funded",
+            "pending_count",
+            "held",
+            "head"
+          ]
+        },
+        "PartitionHealth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "partition": {
+              "$ref": "#/definitions/PartitionSummary"
+            },
+            "observed_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "coordinator_owner": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "coordinator_status": {
+              "type": "string",
+              "enum": [
+                "unowned",
+                "live",
+                "expired"
+              ]
+            },
+            "provider_start_interval_us": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "provider_next_slot_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "provider_rate_version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "provider_concurrency_version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "unstarted_capacity_version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "dispatch_blockers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "paused",
+                  "no_pending_work",
+                  "provider_concurrency",
+                  "unstarted_capacity",
+                  "provider_rate"
+                ]
+              }
+            }
+          },
+          "required": [
+            "partition",
+            "observed_at",
+            "coordinator_owner",
+            "coordinator_status",
+            "provider_start_interval_us",
+            "provider_next_slot_at",
+            "provider_rate_version",
+            "provider_concurrency_version",
+            "unstarted_capacity_version",
+            "dispatch_blockers"
+          ]
+        },
+        "ActiveQueues": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "observed_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "queues": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Queue"
+              }
+            },
+            "next_after_ring_position": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*$",
+                  "maxLength": 19
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "observed_at",
+            "queues",
+            "next_after_ring_position"
+          ]
+        },
+        "QueueDispatch": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "queue": {
+              "$ref": "#/definitions/Queue"
+            },
+            "observed_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "partition_mode": {
+              "type": "string",
+              "enum": [
+                "active",
+                "paused",
+                "draining"
+              ]
+            },
+            "user_rate_scope": {
+              "type": "string",
+              "enum": [
+                "provider",
+                "tenant",
+                "namespace"
+              ]
+            },
+            "provider_start_interval_us": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "user_start_interval_us": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "stored_user_start_interval_us": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*$",
+                  "maxLength": 19
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "provider_next_slot_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "user_next_allowed_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "in_flight": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "max_in_flight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "unstarted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "max_unstarted": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "quantum": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "max_deficit": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "blockers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "partition_inactive",
+                  "queue_held",
+                  "empty",
+                  "head_leased",
+                  "not_yet_available",
+                  "business_deadline",
+                  "cancellation_requested",
+                  "provider_concurrency",
+                  "unstarted_capacity",
+                  "provider_rate",
+                  "user_rate",
+                  "user_rate_policy_mismatch"
+                ]
+              }
+            }
+          },
+          "required": [
+            "queue",
+            "observed_at",
+            "partition_mode",
+            "user_rate_scope",
+            "provider_start_interval_us",
+            "user_start_interval_us",
+            "stored_user_start_interval_us",
+            "provider_next_slot_at",
+            "user_next_allowed_at",
+            "in_flight",
+            "max_in_flight",
+            "unstarted",
+            "max_unstarted",
+            "quantum",
+            "max_deficit",
+            "blockers"
+          ]
+        },
+        "Error": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "invalid_request",
+                    "unauthenticated",
+                    "forbidden",
+                    "not_found",
+                    "method_not_allowed",
+                    "unsupported_media_type",
+                    "payload_too_large",
+                    "inconsistent_state",
+                    "unavailable",
+                    "partition_draining",
+                    "partition_paused",
+                    "exceeds_maximum_weight",
+                    "exceeds_provider_concurrency",
+                    "unstarted_capacity_busy",
+                    "below_unstarted_cap",
+                    "version_exhausted"
+                  ]
+                },
+                "details": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maximum": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "unstarted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  }
+                }
+              },
+              "required": [
+                "code"
+              ]
+            }
+          },
+          "required": [
+            "error"
+          ]
+        },
+        "Outcome": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "changed",
+                "already_in_requested_state"
+              ]
+            }
+          },
+          "required": [
+            "outcome"
+          ]
+        },
+        "RatePolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start_interval_us": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "last_authorized_start_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "next_slot_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "start_interval_us",
+            "version",
+            "last_authorized_start_at",
+            "next_slot_at"
+          ]
+        },
+        "CapacityPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_in_flight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "max_unstarted": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in_flight": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "unstarted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            }
+          },
+          "required": [
+            "max_in_flight",
+            "max_unstarted",
+            "in_flight",
+            "unstarted",
+            "version"
+          ]
+        },
+        "RateOutcome": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "changed",
+                "already_in_requested_state"
+              ]
+            },
+            "policy": {
+              "$ref": "#/definitions/RatePolicy"
+            }
+          },
+          "required": [
+            "outcome",
+            "policy"
+          ]
+        },
+        "CapacityOutcome": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "changed",
+                "already_in_requested_state"
+              ]
+            },
+            "policy": {
+              "$ref": "#/definitions/CapacityPolicy"
+            }
+          },
+          "required": [
+            "outcome",
+            "policy"
+          ]
+        },
+        "setPartitionPauseRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "paused": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "paused",
+            "reason"
+          ]
+        },
+        "setPartitionDrainRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "draining": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "draining",
+            "reason"
+          ]
+        },
+        "setQueueHoldRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "held": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "held",
+            "reason"
+          ]
+        },
+        "setQueueWeightRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "weight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "weight",
+            "reason"
+          ]
+        },
+        "setProviderRateRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start_interval_us": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "start_interval_us",
+            "reason"
+          ]
+        },
+        "setProviderConcurrencyRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_in_flight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "max_in_flight",
+            "reason"
+          ]
+        },
+        "setUnstartedCapacityRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_unstarted": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "max_unstarted",
+            "reason"
+          ]
+        }
+      };
+      const contracts = {"inspectPartitionHealth": "PartitionHealth", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setPartitionPause": "Outcome", "setPartitionDrain": "Outcome", "setQueueHold": "Outcome", "setQueueWeight": "Outcome", "setProviderRate": "RateOutcome", "setProviderConcurrency": "CapacityOutcome", "setUnstartedCapacity": "CapacityOutcome"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400};
+      const expected = statuses[pm.info.requestName] || 200;
+      pm.test("contract status", () => pm.response.to.have.status(expected));
+      pm.test("response is non-cacheable JSON", () => {
+        pm.expect(pm.response.headers.get("Cache-Control")).to.eql("no-store");
+        pm.expect(pm.response.headers.get("Content-Type")).to.include("application/json");
+      });
+      pm.test("response conforms to OpenAPI schema", () => {
+        const type = expected === 200 ? contracts[pm.info.requestName] : "Error";
+        pm.response.to.have.jsonSchema({$ref: "#/definitions/" + type, definitions});
+      });
+      if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
+      pm.test("no payloads or mutation tokens", () => {
+        const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "bearerToken"];
+        function inspect(value) {
+          if (!value || typeof value !== "object") return;
+          Object.keys(value).forEach(key => {
+            pm.expect(forbidden).not.to.include(key);
+            inspect(value[key]);
+          });
+        }
+        inspect(pm.response.json());
+      });
