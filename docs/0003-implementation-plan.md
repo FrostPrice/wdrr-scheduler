@@ -370,6 +370,17 @@ lookups. These observations do not authorize claims, reconcile counters,
 certify a completed drain, or provide aggregate eligibility/oldest eligible age.
 Management HTTP, metrics export, and broader operational tooling remain open.
 
+The [audited retry-wake adapter](0070-audited-retry-wake.md) now makes one future,
+unleased retry head due using an inspected lifecycle transition version. It
+preserves lifecycle state/version, FIFO, attempts, credit, counters, leases,
+and rate slots and retains paused/held gates. Stale versions, other states,
+non-head work, cancellation, and elapsed deadlines refuse mutation; already-due
+retries are no-ops. Readiness and actor/reason before/after audit commit together,
+with deadline-safe rollback. Real lifecycle tests prove FIFO resumption, fresh
+lease tokens, stale-request rejection after claim and a later retry cycle, and
+unchanged terminal outbox/counter behavior. Terminal replay, bulk retry, user-rate
+mutation, management HTTP, and metrics export remain open.
+
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
