@@ -2,6 +2,9 @@
 
 Status: Accepted Milestone 4 implementation slice. Superseded by: none.
 
+[0070](0070-audited-retry-wake.md) adds an application-authorized, audited delay
+override for an observed retry cycle without changing this worker transition.
+
 ## Context
 
 A worker can receive a retryable outcome while its started attempt still owns

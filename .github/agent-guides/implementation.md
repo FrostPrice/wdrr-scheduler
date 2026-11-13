@@ -123,6 +123,14 @@ The dedicated inspection index includes held queues; the scheduling active-ring
 index remains unchanged. Both reads use one statement and acquire no row locks.
 Health is not reconciliation or a completed-drain certificate; page membership
 can change between calls. Aggregate eligibility and oldest eligible age remain open.
+A version-conditional retry-wake adapter now shortens one future retry head's
+readiness to database time with atomic actor/reason and before/after audit.
+It locks partition, queue, and job, revalidates identity and observed lifecycle
+version, and refuses leased/terminal/non-head, cancelled, or expired work.
+Already due retries are no-ops. It preserves lifecycle version/state, attempt
+count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
+claim and later retry transitions advance versions normally. This changes only
+an existing retry delay; terminal replay and bulk retry remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL

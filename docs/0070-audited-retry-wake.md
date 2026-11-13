@@ -1,6 +1,6 @@
 # 0070 — Audited retry wake
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Accepted Milestone 5 implementation slice.
 
 ## Context
 
@@ -35,8 +35,9 @@ Keep job state `retry_wait`, FIFO sequence/head, WDRR credit and ring position,
 attempt count, lifecycle transition version, leases, counters, and rate slots
 unchanged. The transition version identifies the existing retry cycle; it does
 not increment for an in-cycle readiness adjustment. A repeat while that retry
-is already due is a no-op. Once the job is claimed it is no longer retry-wait;
-a subsequent retry transition advances its version and rejects an older command.
+is already due is a no-op. A normal claim advances the lifecycle version and
+leaves retry-wait, already rejecting the older wake command. A subsequent retry advances the version again;
+commands must use the value from inspection, not an assumed retry ordinal.
 This is a conditional setter, not an operation ID with a permanently replayable
 response.
 

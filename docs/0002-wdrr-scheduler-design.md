@@ -619,9 +619,17 @@ partitions differ from empty pages; membership can change between pages. No
 payloads or mutation tokens are returned. Management HTTP, aggregate eligible
 counts, oldest eligible age, and metrics export remain planned.
 
-[0070](0070-audited-retry-wake.md) defines a planned, version-conditional
-administrative retry wake. It shortens one existing retry delay without changing
-lifecycle state or authorizing execution; its adapter is not yet implemented.
+[Audited retry wake](0070-audited-retry-wake.md) now shortens a future delay for
+one unleased `retry_wait` head under partition, queue, and job locks. The command
+requires the observed lifecycle transition version and refuses stale versions,
+other states, non-head work, cancellation, and elapsed deadlines. A matching
+already-due retry is a no-op. The update and before/after audit commit together,
+with deadline checks on the write and after audit; failure rolls back readiness.
+It preserves the retry state, lifecycle version, attempts, FIFO, credit, counters,
+leases, and rate slots and emits no terminal outbox event. Held/paused gates
+remain intact. Claims and later retry transitions advance the normal lifecycle
+version, rejecting older commands. This is an application-authorized delay
+override, not terminal replay or provider execution authorization.
 
 ## Capacity and validation
 

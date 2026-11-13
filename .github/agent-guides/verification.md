@@ -300,3 +300,15 @@ existing inspection and queue-dispatch tests for shared decoding regressions.
 Capture `benchmarks/partition_operations_plans.sql` when changing these query
 shapes; compare candidate limits, sparse/dense index access, and exact head
 lookups against the stored evidence. Embedded SQL lives under `src/inspection/sql/`.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test retry_wake_schema_postgres --run-ignored only`
+for audit upgrade/replay, preserved retry metadata, scope/value constraints, and
+finite decreasing timestamps. Run `retry_wake_postgres` for concurrent no-ops,
+unchanged retry/counter/credit/rate state, missing/stale/non-retry/non-head refusals,
+cancellation/deadline guards, lock revalidation, version bounds, audit rollback,
+and deadline expiry during audit. Run `retry_wake_flow_postgres` for real scheduled
+retries resuming through fenced claim/start, fresh tokens, FIFO preservation,
+stale-command rejection after claim and later retry, terminal outbox/counters,
+and held/paused behavior. Use inspected lifecycle versions: normal claims advance
+them as well as retry transitions. Rerun existing retry, ring, claim, cancellation,
+expiry, and runtime worker/partition-runner tests for regressions.

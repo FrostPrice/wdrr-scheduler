@@ -112,6 +112,13 @@ Milestone 0 and record the decision before coding around it.
 - A sidelined quarantined job leaves the active FIFO; release admits a linked
   successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
+- Administrative retry wake must require the inspected retry's lifecycle version,
+  lock partition then queue then job, and revalidate identity and current head.
+  Only a future, unleased, uncancelled retry-wait head before its deadline may
+  change readiness. Audit old/new readiness atomically and recheck deadline after
+  audit. Preserve lifecycle version/state, attempts, rates, counters, credit, and
+  held/paused gates. Reject stale requests after claim or a later retry cycle;
+  do not treat lifecycle versions as retry ordinals or emit terminal outbox events.
 - Partition health must remain a point observation of stored policy and counters,
   not proof of an eligible queue, coordinator authority, or completed drain. Allow
   in-flight counts above a decreased ceiling. Active-queue inspection must include

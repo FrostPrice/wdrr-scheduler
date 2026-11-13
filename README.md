@@ -73,6 +73,10 @@ combine stored health and coordinator observations with bounded active-queue
 pages, including held queues. Observations do not authorize execution or prove
 that a drain has completed.
 
+An application-authorized [retry wake](docs/0070-audited-retry-wake.md) can
+shorten one scheduled retry delay with atomic audit and an observed-version
+check. It preserves FIFO and execution gates and cannot revive terminal jobs.
+
 ## Workspace
 
 | Package | Responsibility |

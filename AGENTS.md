@@ -47,6 +47,9 @@ Read-only partition health now combines stored capacity, mode, policy versions,
 rate slot, and coordinator observations. Bounded active-queue pages include held
 queues and leased/retry heads without changing scheduling state. Neither read
 establishes execution authority, reconciliation, or completed-drain proof.
+An audited retry-wake adapter now makes one future retry head due using its
+observed lifecycle version, preserving FIFO, attempts, credit, rates, and gates.
+It refuses stale, leased/terminal, cancelled, non-head, and expired work.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
