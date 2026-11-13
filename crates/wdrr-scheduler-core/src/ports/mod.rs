@@ -31,6 +31,7 @@ mod queue_hold;
 mod queue_repair;
 mod reconciliation;
 mod retry;
+mod retry_wake;
 mod ring;
 mod started_cancellation;
 mod started_lease_recovery;
@@ -150,6 +151,9 @@ pub use reconciliation::{
     ReconciliationFuture, ReconciliationLimit, ReconciliationLimitError, ReconciliationRepository,
 };
 pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
+pub use retry_wake::{
+    RetryWakeCommand, RetryWakeError, RetryWakeFuture, RetryWakeOutcome, RetryWakeRepository,
+};
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository,

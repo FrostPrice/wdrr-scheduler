@@ -1385,3 +1385,30 @@ fn application_can_page_active_queues_with_bounded_database_cursors() {
         Ok(None)
     );
 }
+
+struct NoopRetryWake;
+impl wdrr_scheduler_core::RetryWakeRepository for NoopRetryWake {
+    fn wake_retry<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::RetryWakeCommand,
+    ) -> wdrr_scheduler_core::RetryWakeFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::RetryWakeOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_condition_retry_wake_on_an_observed_cycle() {
+    use wdrr_scheduler_core::*;
+    let command = RetryWakeCommand {
+        job_id: JobId::new("job").unwrap(),
+        expected_transition_version: TransitionVersion::new(1).unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("provider-recovered").unwrap(),
+    };
+    let repository: &dyn RetryWakeRepository = &NoopRetryWake;
+    assert_eq!(
+        poll_ready(repository.wake_retry(&command)),
+        Ok(RetryWakeOutcome::NotFound)
+    );
+    assert!(TransitionVersion::new(0).is_err());
+    assert!(TransitionVersion::new(i64::MAX as u64 + 1).is_err());
+}
