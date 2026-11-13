@@ -112,6 +112,12 @@ Milestone 0 and record the decision before coding around it.
 - A sidelined quarantined job leaves the active FIFO; release admits a linked
   successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
+- Partition health must remain a point observation of stored policy and counters,
+  not proof of an eligible queue, coordinator authority, or completed drain. Allow
+  in-flight counts above a decreased ceiling. Active-queue inspection must include
+  held queues, limit candidates before head lookups, and never change the ring or
+  grant credit. Decode only returned queues, not the lookahead; distinguish missing
+  partitions from empty pages and state the limits of cross-page membership.
 - Outbox health aggregation must operate on a capped prefix plus a completeness
   lookahead. Never present incomplete sample counts as global totals or infer
   publisher idleness from a partial sample. Backlog page continuation uses both

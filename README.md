@@ -68,6 +68,11 @@ honor the smaller of caller and durable caps after reconfiguration.
 See [operational controls](docs/0067-partition-operational-controls.md) and
 [unstarted capacity](docs/0068-unstarted-capacity-control.md).
 
+Read-only [partition diagnostics](docs/0069-partition-operational-diagnostics.md)
+combine stored health and coordinator observations with bounded active-queue
+pages, including held queues. Observations do not authorize execution or prove
+that a drain has completed.
+
 ## Workspace
 
 | Package | Responsibility |

@@ -286,3 +286,17 @@ orderings, shared counts across workers, unchanged prestart rate/attempt state,
 existing handoff start/decline, and reducing the cap before concurrency without
 refreshing the caller. Rerun existing claim, attempt-start, decline/recovery,
 policy-control, and runtime dispatch/partition-runner tests for regressions.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test partition_health_postgres --run-ignored only`
+for combined blockers, coordinator states, draining, retained over-ceiling
+reservations, invalid metadata, read-only transactions, and nonblocking reads
+while a normal writer holds the partition row. Run `active_queue_inspection_postgres`
+for active-only keyset pages, held/leased/retry heads, lookahead and exact final
+pages, missing/empty scopes, changing membership, sanitized corrupt returned
+heads, valid pages before a corrupt lookahead, and read-only/nonlocking access.
+Run `active_queue_schema_postgres` for the held-inclusive inspection index's
+upgrade, row preservation, catalog predicate, and DDL/migrator replay. Rerun
+existing inspection and queue-dispatch tests for shared decoding regressions.
+Capture `benchmarks/partition_operations_plans.sql` when changing these query
+shapes; compare candidate limits, sparse/dense index access, and exact head
+lookups against the stored evidence. Embedded SQL lives under `src/inspection/sql/`.

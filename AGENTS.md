@@ -43,6 +43,10 @@ decreased ceiling and block new claims until capacity is available.
 Audited unstarted-cap updates now refuse busy decreases and values above current
 concurrency. Claims enforce the smaller of caller and durable caps, allowing
 compatible writers to retain conservative older configuration after updates.
+Read-only partition health now combines stored capacity, mode, policy versions,
+rate slot, and coordinator observations. Bounded active-queue pages include held
+queues and leased/retry heads without changing scheduling state. Neither read
+establishes execution authority, reconciliation, or completed-drain proof.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

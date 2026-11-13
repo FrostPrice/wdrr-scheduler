@@ -605,9 +605,19 @@ a lower caller cap remains conservative after a stored increase until refreshed.
 Older claim writers reject a mismatch and may stop until reconfigured/upgraded.
 Timing, rates, FIFO, and WDRR credit are unaffected by the cap setter.
 
-[0069](0069-partition-operational-diagnostics.md) defines the next read-only
-operational slice: partition health and bounded active-queue pages. Its ports
-and adapters are planned; it does not add an authenticated management router.
+[Partition operational diagnostics](0069-partition-operational-diagnostics.md)
+now expose point health observations and bounded active-queue pages through the
+PostgreSQL inspection adapter. Health combines stored mode, counts, rate slot,
+policy versions, and coordinator owner/live/expired state in one statement.
+Its simultaneous partition blockers do not authorize execution, establish caller
+fencing, reconcile counters, or certify that a drain has completed.
+Active-queue pages include held, leased-head, and retry-wait queues with positive
+stored pending counts. They use a 1–100 limit, exclusive ring-position cursor,
+one lookahead, and direct stored-head lookups. A separate partial index includes
+held queues without changing scheduling's active-ring predicate. Missing
+partitions differ from empty pages; membership can change between pages. No
+payloads or mutation tokens are returned. Management HTTP, aggregate eligible
+counts, oldest eligible age, and metrics export remain planned.
 
 ## Capacity and validation
 

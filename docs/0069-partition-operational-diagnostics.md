@@ -1,6 +1,6 @@
 # 0069 — Partition operational diagnostics
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Accepted Milestone 5 implementation slice.
 
 ## Context
 
@@ -39,6 +39,10 @@ one queue candidates before looking up their stored heads; return at most the
 limit. A continuation is the last returned ring position when a lookahead queue
 exists. No continuation means the end of that statement snapshot, not a global
 queue count or a stable view across calls.
+
+The additive `scheduler_inspect_active_queues` partial index covers positive
+pending counts, including held queues. Scheduling retains its separate active-ring
+index excluding held queues. No scheduling predicate or mutation path changes.
 
 Return existing sanitized queue/head summaries and database observation time.
 Omit payloads and mutation tokens. Missing partitions return not-found; an

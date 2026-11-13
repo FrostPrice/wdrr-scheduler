@@ -114,6 +114,15 @@ version, and commits before/after audit. Busy decreases are refused. Read-only
 inspection exposes this policy and counts. Claims now use the smaller of caller
 and stored unstarted caps, so compatible writers safely retain older local
 configuration after a durable cap update. User-rate mutation remains open.
+Partition health inspection now returns a database-time point observation of
+stored counters, mode, rate slots, coordinator owner/state, and policy versions.
+Active-queue inspection now pages positive pending-count queues by ring position,
+including held queues and leased/retry-wait heads. It returns at most 100 queues,
+uses one lookahead for continuation, and omits payloads and mutation tokens.
+The dedicated inspection index includes held queues; the scheduling active-ring
+index remains unchanged. Both reads use one statement and acquire no row locks.
+Health is not reconciliation or a completed-drain certificate; page membership
+can change between calls. Aggregate eligibility and oldest eligible age remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
