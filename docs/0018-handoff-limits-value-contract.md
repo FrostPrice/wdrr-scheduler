@@ -45,3 +45,7 @@ post-start attempt.
 See the [execution timing contract](0010-execution-timing-contract.md),
 [active design](0002-wdrr-scheduler-design.md), and
 [milestone plan](0003-implementation-plan.md).
+
+[0068](0068-unstarted-capacity-control.md) now treats the caller cap as an upper
+bound combined with the stored partition cap at claim. Timing validation remains
+structural and unchanged; cap changes never rewrite existing handoff deadlines.

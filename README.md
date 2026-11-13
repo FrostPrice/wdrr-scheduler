@@ -60,6 +60,23 @@ Capacity and partition policy rows must be explicitly provisioned before
 admission. See the [ordered documentation index](docs/README.md) for the
 implemented slices and remaining milestones.
 
+Audited partition drain/resume stops new admission while accepted work continues.
+Versioned provider concurrency updates preserve existing leases when lowering
+the ceiling; new claims wait for capacity. An audited unstarted-cap setter
+supports changes within current concurrency and reservation counts. Claims
+honor the smaller of caller and durable caps after reconfiguration.
+See [operational controls](docs/0067-partition-operational-controls.md) and
+[unstarted capacity](docs/0068-unstarted-capacity-control.md).
+
+Read-only [partition diagnostics](docs/0069-partition-operational-diagnostics.md)
+combine stored health and coordinator observations with bounded active-queue
+pages, including held queues. Observations do not authorize execution or prove
+that a drain has completed.
+
+An application-authorized [retry wake](docs/0070-audited-retry-wake.md) can
+shorten one scheduled retry delay with atomic audit and an observed-version
+check. It preserves FIFO and execution gates and cannot revive terminal jobs.
+
 ## Workspace
 
 | Package | Responsibility |

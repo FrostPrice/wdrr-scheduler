@@ -37,6 +37,19 @@ blockers in one read-only observation without authorizing execution.
 Provider start-rate updates now version and audit conservative next-slot
 changes using a durable last-start anchor, with read-only policy inspection
 and compatibility tracking for legacy start writers.
+Audited drain/resume now blocks new admission while accepted FIFO work continues.
+Versioned provider concurrency changes preserve existing reservations above a
+decreased ceiling and block new claims until capacity is available.
+Audited unstarted-cap updates now refuse busy decreases and values above current
+concurrency. Claims enforce the smaller of caller and durable caps, allowing
+compatible writers to retain conservative older configuration after updates.
+Read-only partition health now combines stored capacity, mode, policy versions,
+rate slot, and coordinator observations. Bounded active-queue pages include held
+queues and leased/retry heads without changing scheduling state. Neither read
+establishes execution authority, reconciliation, or completed-drain proof.
+An audited retry-wake adapter now makes one future retry head due using its
+observed lifecycle version, preserving FIFO, attempts, credit, rates, and gates.
+It refuses stale, leased/terminal, cancelled, non-head, and expired work.
 The management API described in `docs/` is still planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
@@ -74,7 +87,8 @@ the current task; do not silently treat either as already correct.
   exactly once external execution.
 - Implement only the milestone in scope. Optional sharding and transport
   adapters must not quietly change the strict WDRR contract.
-- Use a branch for a cohesive feature or implementation, with multiple small,
+- Use a branch for a capability package spanning related implementation outcomes,
+  with an explicit acceptance checklist and multiple small,
   coherent Conventional Commits as needed. Keep each commit buildable and
   review its staged diff. See the branching guide for the format and
   history-rewrite rules; do not push without authorization.

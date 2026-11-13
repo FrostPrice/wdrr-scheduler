@@ -1227,3 +1227,188 @@ fn application_can_change_and_inspect_provider_spacing_independently() {
         Ok(None)
     );
 }
+
+struct NoopOperationalControls;
+impl wdrr_scheduler_core::PartitionDrainRepository for NoopOperationalControls {
+    fn set_draining<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::PartitionDrainCommand,
+    ) -> wdrr_scheduler_core::PolicyControlFuture<'a, wdrr_scheduler_core::PartitionDrainOutcome>
+    {
+        Box::pin(async { Ok(wdrr_scheduler_core::PartitionDrainOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::ProviderConcurrencyRepository for NoopOperationalControls {
+    fn set_concurrency<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::ProviderConcurrencyCommand,
+    ) -> wdrr_scheduler_core::ProviderConcurrencyFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::ProviderConcurrencyOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::ProviderConcurrencyInspectionRepository for NoopOperationalControls {
+    fn provider_concurrency<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::ProviderConcurrencySnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_drain_and_change_concurrency_through_separate_ports() {
+    use wdrr_scheduler_core::*;
+    let drain = PartitionDrainCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("maintenance").unwrap(),
+        draining: true,
+    };
+    let control: &dyn PartitionDrainRepository = &NoopOperationalControls;
+    assert_eq!(
+        poll_ready(control.set_draining(&drain)),
+        Ok(PartitionDrainOutcome::NotFound)
+    );
+    let command = ProviderConcurrencyCommand {
+        partition: drain.partition,
+        actor: drain.actor,
+        reason: drain.reason,
+        max_in_flight: std::num::NonZeroU32::new(2).unwrap(),
+    };
+    let control: &dyn ProviderConcurrencyRepository = &NoopOperationalControls;
+    assert_eq!(
+        poll_ready(control.set_concurrency(&command)),
+        Ok(ProviderConcurrencyOutcome::NotFound)
+    );
+    let inspection: &dyn ProviderConcurrencyInspectionRepository = &NoopOperationalControls;
+    assert_eq!(
+        poll_ready(inspection.provider_concurrency(&command.partition)),
+        Ok(None)
+    );
+}
+
+struct NoopUnstartedCapacity;
+impl wdrr_scheduler_core::UnstartedCapacityRepository for NoopUnstartedCapacity {
+    fn set_unstarted_capacity<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::UnstartedCapacityCommand,
+    ) -> wdrr_scheduler_core::UnstartedCapacityFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::UnstartedCapacityOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::UnstartedCapacityInspectionRepository for NoopUnstartedCapacity {
+    fn unstarted_capacity<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::UnstartedCapacitySnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_change_and_inspect_unstarted_capacity() {
+    use wdrr_scheduler_core::*;
+    let command = UnstartedCapacityCommand {
+        partition: partition("provider"),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("handoff-tuning").unwrap(),
+        max_unstarted: std::num::NonZeroU32::new(1).unwrap(),
+    };
+    let writer: &dyn UnstartedCapacityRepository = &NoopUnstartedCapacity;
+    assert_eq!(
+        poll_ready(writer.set_unstarted_capacity(&command)),
+        Ok(UnstartedCapacityOutcome::NotFound)
+    );
+    let reader: &dyn UnstartedCapacityInspectionRepository = &NoopUnstartedCapacity;
+    assert_eq!(
+        poll_ready(reader.unstarted_capacity(&command.partition)),
+        Ok(None)
+    );
+}
+
+struct NoopPartitionHealth;
+impl wdrr_scheduler_core::PartitionHealthInspectionRepository for NoopPartitionHealth {
+    fn partition_health<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::PartitionHealth>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_inspect_partition_health_without_scheduling_authority() {
+    let repository: &dyn wdrr_scheduler_core::PartitionHealthInspectionRepository =
+        &NoopPartitionHealth;
+    assert_eq!(
+        poll_ready(repository.partition_health(&partition("provider"))),
+        Ok(None)
+    );
+}
+
+struct NoopActiveQueues;
+impl wdrr_scheduler_core::ActiveQueueInspectionRepository for NoopActiveQueues {
+    fn active_queues<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a wdrr_scheduler_core::ActiveQueuePage,
+    ) -> InspectionFuture<'a, Option<wdrr_scheduler_core::ActiveQueueSnapshot>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+#[test]
+fn application_can_page_active_queues_with_bounded_database_cursors() {
+    use wdrr_scheduler_core::*;
+    assert_eq!(
+        ActiveQueuePage::new(None, 0),
+        Err(ActiveQueuePageError::InvalidLimit)
+    );
+    assert_eq!(
+        ActiveQueuePage::new(None, 101),
+        Err(ActiveQueuePageError::InvalidLimit)
+    );
+    for cursor in [0, i64::MAX as u64 + 1, u64::MAX] {
+        assert_eq!(
+            ActiveQueuePage::new(Some(cursor), 1),
+            Err(ActiveQueuePageError::InvalidCursor)
+        );
+    }
+    let page = ActiveQueuePage::new(Some(i64::MAX as u64), 100).unwrap();
+    assert_eq!(
+        (page.after_ring_position(), page.limit()),
+        (Some(i64::MAX as u64), 100)
+    );
+    let repository: &dyn ActiveQueueInspectionRepository = &NoopActiveQueues;
+    assert_eq!(
+        poll_ready(repository.active_queues(&partition("provider"), &page)),
+        Ok(None)
+    );
+}
+
+struct NoopRetryWake;
+impl wdrr_scheduler_core::RetryWakeRepository for NoopRetryWake {
+    fn wake_retry<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::RetryWakeCommand,
+    ) -> wdrr_scheduler_core::RetryWakeFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::RetryWakeOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_condition_retry_wake_on_an_observed_cycle() {
+    use wdrr_scheduler_core::*;
+    let command = RetryWakeCommand {
+        job_id: JobId::new("job").unwrap(),
+        expected_transition_version: TransitionVersion::new(1).unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("provider-recovered").unwrap(),
+    };
+    let repository: &dyn RetryWakeRepository = &NoopRetryWake;
+    assert_eq!(
+        poll_ready(repository.wake_retry(&command)),
+        Ok(RetryWakeOutcome::NotFound)
+    );
+    assert!(TransitionVersion::new(0).is_err());
+    assert!(TransitionVersion::new(i64::MAX as u64 + 1).is_err());
+}

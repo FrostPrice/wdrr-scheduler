@@ -304,7 +304,7 @@ weight changes. Pause preserves leases and lets started attempts finish; drainin
 mode is refused by this command. Weight changes preserve bounded earned deficit
 and funded visits and apply the new quantum on the next unfunded eligible visit.
 Both changes commit before/after audit atomically. The authenticated router,
-drain control, other policy mutations, observability, and runbooks remain open.
+remaining policy mutations, observability, and runbooks remain open.
 
 The [job and delivery inspection adapters](0061-job-and-delivery-inspection.md)
 now add read-only job lifecycle/lease snapshots and bounded per-job delivery
@@ -328,7 +328,58 @@ The [provider start-rate update adapter](0065-audited-provider-rate-updates.md)
 now applies audited, versioned interval changes without pulling committed slots
 forward or forgetting the last-start bound. Attempt start persists that anchor,
 and a compatibility trigger handles older writers. Policy inspection is read-only;
-concurrency reconfiguration and scoped-user rate mutation remain open.
+scoped-user rate mutation remains open.
+
+The [partition operational controls](0067-partition-operational-controls.md)
+now provide audited drain/resume and versioned provider concurrency updates.
+Drain rejects new admission while existing FIFO jobs, retries, claims, and
+attempts continue under normal fences and rate checks. Stopping drain cannot
+resume a paused partition; the existing pause port still refuses draining.
+Empty partitions stay draining until explicitly resumed. Legacy dispatch
+writers remain safe but block drain progress until upgraded.
+Concurrency decreases retain existing reservations above the new ceiling and
+block new claims until usage falls below it. The unstarted cap is unchanged
+and bounds the minimum accepted maximum. Read-only concurrency inspection
+reports limits, counts, and policy version. Integration coverage includes
+concurrent no-ops, locked-policy revalidation, audit rollback, overflow,
+read-only inspection, FIFO retry progression, and migration upgrade/replay.
+User-rate mutations, management HTTP, observability,
+dashboards, reporting projections, and runbooks remain open.
+
+The [unstarted capacity control](0068-unstarted-capacity-control.md) now exposes
+an audited, versioned cap setter and read-only policy inspection. It refuses
+values above current concurrency or below current unstarted reservations.
+Existing handoffs retain their tokens and deadlines. Compatible claim writers
+use the smaller of caller and stored caps, so a durable decrease applies without
+refreshing the caller; smaller local caps stay conservative after increases.
+This enables a cap decrease followed by a concurrency decrease through supported
+adapters. Legacy claim writers still fail closed on mismatched caps until
+reconfigured/upgraded. User-rate policy mutation, timing changes, management
+HTTP, and broader observability remain open.
+
+The [partition operational diagnostics](0069-partition-operational-diagnostics.md)
+now provide database-time point health with stored mode, counters, rate slots,
+policy versions, coordinator observations, and combined partition blockers.
+Separate 1–100 active-queue pages include held, leased-head, and retry-wait
+queues, with exclusive ring-position continuation and one lookahead. The
+held-inclusive inspection index preserves scheduling's separate active-ring
+predicate. Read-only/nonlocking tests cover snapshots, missing/empty scopes,
+changing membership, invalid metadata, and corrupt lookahead/returned heads.
+Sparse/dense PostgreSQL 17 plans confirm capped candidates and exact head
+lookups. These observations do not authorize claims, reconcile counters,
+certify a completed drain, or provide aggregate eligibility/oldest eligible age.
+Management HTTP, metrics export, and broader operational tooling remain open.
+
+The [audited retry-wake adapter](0070-audited-retry-wake.md) now makes one future,
+unleased retry head due using an inspected lifecycle transition version. It
+preserves lifecycle state/version, FIFO, attempts, credit, counters, leases,
+and rate slots and retains paused/held gates. Stale versions, other states,
+non-head work, cancellation, and elapsed deadlines refuse mutation; already-due
+retries are no-ops. Readiness and actor/reason before/after audit commit together,
+with deadline-safe rollback. Real lifecycle tests prove FIFO resumption, fresh
+lease tokens, stale-request rejection after claim and a later retry cycle, and
+unchanged terminal outbox/counter behavior. Terminal replay, bulk retry, user-rate
+mutation, management HTTP, and metrics export remain open.
 
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,

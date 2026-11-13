@@ -1,6 +1,7 @@
 # 0004 — Branching and release strategy
 
-Status: Accepted for the current development stage. Superseded by: none.
+Status: Accepted; branch scope amended by [0066](0066-capability-branch-scope.md).
+Superseded by: none.
 
 ## Context
 

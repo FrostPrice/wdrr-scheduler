@@ -43,7 +43,7 @@ impl PostgresAttemptStartRepository {
             return Ok(AttemptStartOutcome::StaleLease);
         };
         let mode: &str = partition.try_get("mode").map_err(inconsistent)?;
-        if mode != "active" {
+        if !matches!(mode, "active" | "draining") {
             return Ok(AttemptStartOutcome::Blocked(
                 AttemptStartBlock::PartitionMode,
             ));

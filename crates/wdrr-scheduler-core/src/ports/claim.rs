@@ -31,7 +31,9 @@ pub enum ClaimError {
 impl Display for ClaimError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidLimits => f.write_str("claim limits do not match durable policy"),
+            Self::InvalidLimits => {
+                f.write_str("claim limits are invalid or exceed database bounds")
+            }
             Self::DuplicateLeaseToken => f.write_str("lease token is already in use"),
             Self::InconsistentState => f.write_str("inconsistent durable claim state"),
             Self::Unavailable => f.write_str("claim unavailable"),
@@ -46,6 +48,7 @@ pub type ClaimFuture<'a> =
 
 /// Atomically debits WDRR credit and reserves an unstarted worker handoff.
 /// The caller must provide a fresh, globally unique token and a ready worker.
+/// The unstarted ceiling is the smaller of the caller cap and durable policy.
 pub trait ClaimRepository: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     fn claim<'a>(

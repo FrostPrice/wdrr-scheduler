@@ -21,6 +21,7 @@ mod leased_expiry;
 mod outbox_delivery;
 mod outbox_dispatch;
 mod partition_pause;
+mod provider_concurrency;
 mod provider_rate;
 mod provisioning;
 mod queue_hold;
@@ -28,8 +29,10 @@ mod queue_repair;
 mod queue_weight;
 mod reconciliation;
 mod retry;
+mod retry_wake;
 mod ring;
 mod started_lease_recovery;
+mod unstarted_capacity;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
@@ -53,6 +56,8 @@ pub use leased_cancellation_recovery::PostgresLeasedCancellationRecoveryReposito
 pub use leased_expiry::PostgresLeasedExpiryRepository;
 pub use outbox_dispatch::{OutboxDispatchError, OutboxDispatchOutcome, PostgresOutboxDispatcher};
 pub use partition_pause::PostgresPartitionPauseRepository;
+pub use partition_pause::PostgresPartitionPauseRepository as PostgresPartitionDrainRepository;
+pub use provider_concurrency::PostgresProviderConcurrencyRepository;
 pub use provider_rate::PostgresProviderRateRepository;
 pub use provisioning::{
     PartitionProvision, PostgresPartitionProvisioner, ProvisionError, ProvisionOutcome,
@@ -62,5 +67,8 @@ pub use queue_repair::PostgresQueueRepairRepository;
 pub use queue_weight::PostgresQueueWeightRepository;
 pub use reconciliation::PostgresReconciliationRepository;
 pub use retry::PostgresRetryRepository;
+pub use retry_wake::PostgresRetryWakeRepository;
 pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
+
+pub use unstarted_capacity::PostgresUnstartedCapacityRepository;

@@ -115,7 +115,7 @@ async fn failed_delivery_retries_after_claim_expiry_with_the_same_id()
         Err(OutboxDispatchError::InvalidLease)
     );
     assert!(matches!(
-        dispatcher.dispatch_one(&publisher, Duration::from_millis(250)).await?,
+        dispatcher.dispatch_one(&publisher, Duration::from_secs(3600)).await?,
         OutboxDispatchOutcome::PublishFailed { delivery_id, code }
             if delivery_id.as_str() == "delivery" && code.as_str() == "synthetic-failure"
     ));
@@ -142,7 +142,10 @@ async fn failed_delivery_retries_after_claim_expiry_with_the_same_id()
             .await?,
         OutboxDispatchOutcome::Idle
     );
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Exercise the database-time expiry boundary without depending on how
+    // quickly the intervening database calls complete under concurrent load.
+    sqlx::query("UPDATE scheduler_outbox SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE delivery_id = 'delivery'")
+        .execute(&fixture.pool).await?;
     assert!(matches!(
         dispatcher.dispatch_one(&publisher, Duration::from_secs(5)).await?,
         OutboxDispatchOutcome::Published { delivery_id } if delivery_id.as_str() == "delivery"
@@ -199,7 +202,7 @@ async fn expired_claim_cannot_ack_after_another_replica_takes_over()
     let first_publisher = publisher.clone();
     let first = tokio::spawn(async move {
         first_dispatcher
-            .dispatch_one(first_publisher.as_ref(), Duration::from_millis(250))
+            .dispatch_one(first_publisher.as_ref(), Duration::from_secs(3600))
             .await
     });
     publisher.entered.notified().await;
@@ -209,7 +212,10 @@ async fn expired_claim_cannot_ack_after_another_replica_takes_over()
             .await?,
         OutboxDispatchOutcome::Idle
     );
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Exercise the database-time expiry boundary without depending on how
+    // quickly the intervening database calls complete under concurrent load.
+    sqlx::query("UPDATE scheduler_outbox SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE delivery_id = 'delivery'")
+        .execute(&fixture.pool).await?;
     assert!(matches!(
         dispatcher.dispatch_one(publisher.as_ref(), Duration::from_secs(5)).await?,
         OutboxDispatchOutcome::Published { delivery_id } if delivery_id.as_str() == "delivery"

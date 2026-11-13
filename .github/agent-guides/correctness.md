@@ -78,12 +78,27 @@ Milestone 0 and record the decision before coding around it.
 
 - Partition pause/resume must preserve existing leases and serialize with
   admission, claim, and attempt start under the partition lock. Started workers
-  can still finish. Refuse draining mode until drain semantics are implemented.
+  can still finish. This control refuses draining mode; use the explicit drain
+  port to enter or leave drain. Drain blocks new admission but permits existing
+  FIFO work, retries, claims, and starts. Stopping drain must not resume paused
+  mode; an empty draining partition stays draining until explicitly resumed.
 - Provider interval updates must take the partition lock and retain the maximum
   of database time, the old next slot, and the last authorized anchor plus the
   new interval. Audit and version the actual change atomically. Matching settings
   do not move slots or increment versions. Preserve legacy start-anchor tracking
   during mixed-version deployment; policy writes are not provider starts.
+- Concurrency changes must lock the partition, preserve existing reservations,
+  version and audit actual changes, and refuse a maximum below the unchanged
+  unstarted cap. Counts above a decreased maximum are valid; claim must check
+  capacity under the lock and again on its reservation update. Attempt start
+  retains its already-reserved permit. Do not restore the old database check
+  requiring current in-flight usage below the configured ceiling.
+- Unstarted-cap changes must lock the partition and refuse values above current
+  concurrency or below current unstarted reservations. Preserve existing leases,
+  handoff deadlines, rates, credit, and the schema's count bounds. Version and
+  audit actual changes atomically. Claims must enforce the smaller of caller and
+  stored caps on the shared count under the lock and on the final reservation
+  update; a stale caller cap cannot bypass a lower durable cap.
 - Weight changes must check the locked partition maximum without minting new
   credit or clearing a funded visit. Preserve deficit on increases and decreases;
   use the new quantum only at the next unfunded eligible visit. Audit the change
@@ -97,6 +112,19 @@ Milestone 0 and record the decision before coding around it.
 - A sidelined quarantined job leaves the active FIFO; release admits a linked
   successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
+- Administrative retry wake must require the inspected retry's lifecycle version,
+  lock partition then queue then job, and revalidate identity and current head.
+  Only a future, unleased, uncancelled retry-wait head before its deadline may
+  change readiness. Audit old/new readiness atomically and recheck deadline after
+  audit. Preserve lifecycle version/state, attempts, rates, counters, credit, and
+  held/paused gates. Reject stale requests after claim or a later retry cycle;
+  do not treat lifecycle versions as retry ordinals or emit terminal outbox events.
+- Partition health must remain a point observation of stored policy and counters,
+  not proof of an eligible queue, coordinator authority, or completed drain. Allow
+  in-flight counts above a decreased ceiling. Active-queue inspection must include
+  held queues, limit candidates before head lookups, and never change the ring or
+  grant credit. Decode only returned queues, not the lookahead; distinguish missing
+  partitions from empty pages and state the limits of cross-page membership.
 - Outbox health aggregation must operate on a capped prefix plus a completeness
   lookahead. Never present incomplete sample counts as global totals or infer
   publisher idleness from a partial sample. Backlog page continuation uses both

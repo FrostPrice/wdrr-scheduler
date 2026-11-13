@@ -100,7 +100,37 @@ Audited provider start-rate changes now preserve committed slots and the
 persisted last-start bound, increment a policy version, and record before/after
 values atomically. Attempt start records the anchor; a migration trigger supports
 legacy start writers. Matching settings are no-ops. A separate read-only port
-inspects provider rate policy; concurrency and user-rate updates remain open.
+inspects provider rate policy; user-rate updates remain open.
+Audited drain/resume now rejects new admission while accepted jobs continue
+through fenced preparation, claim, retry, and attempt start. Stopping drain
+cannot resume paused mode, and ordinary pause/resume still refuses draining.
+Provider concurrency updates now version and audit the maximum under the
+partition lock. Existing reservations can exceed a decreased ceiling; new
+claims wait until usage falls below it. The unchanged unstarted cap is the
+minimum accepted ceiling. Read-only concurrency inspection exposes limits,
+counts, and version. An audited unstarted-cap setter now validates current
+concurrency and existing unstarted reservations, increments a dedicated policy
+version, and commits before/after audit. Busy decreases are refused. Read-only
+inspection exposes this policy and counts. Claims now use the smaller of caller
+and stored unstarted caps, so compatible writers safely retain older local
+configuration after a durable cap update. User-rate mutation remains open.
+Partition health inspection now returns a database-time point observation of
+stored counters, mode, rate slots, coordinator owner/state, and policy versions.
+Active-queue inspection now pages positive pending-count queues by ring position,
+including held queues and leased/retry-wait heads. It returns at most 100 queues,
+uses one lookahead for continuation, and omits payloads and mutation tokens.
+The dedicated inspection index includes held queues; the scheduling active-ring
+index remains unchanged. Both reads use one statement and acquire no row locks.
+Health is not reconciliation or a completed-drain certificate; page membership
+can change between calls. Aggregate eligibility and oldest eligible age remain open.
+A version-conditional retry-wake adapter now shortens one future retry head's
+readiness to database time with atomic actor/reason and before/after audit.
+It locks partition, queue, and job, revalidates identity and observed lifecycle
+version, and refuses leased/terminal/non-head, cancelled, or expired work.
+Already due retries are no-ops. It preserves lifecycle version/state, attempt
+count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
+claim and later retry transitions advance versions normally. This changes only
+an existing retry delay; terminal replay and bulk retry remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
 The root manifest is a virtual workspace with no package. PostgreSQL
@@ -160,8 +190,10 @@ PostgreSQL transactions.
 
 ## Change discipline
 
-- Make a narrow, reviewable milestone change with its invariants and failure
-  cases. Avoid building optional partitioned mode during strict-mode work.
+- Deliver a reviewable capability package with an explicit acceptance checklist,
+  related implementation outcomes, invariants, and failure cases. Keep small
+  buildable commits within the branch; do not stop after each adapter. Avoid
+  building optional partitioned mode during strict-mode work.
 - Add configuration with validation and documented scope. Weight, cost, rate,
   quotas, lease lifetime, retry policy, and retention need bounded values.
   `ProviderLimits` validates independent positive start intervals and leased

@@ -2,6 +2,9 @@
 
 Status: Accepted Milestone 2 implementation slice; extended by [0061](0061-job-and-delivery-inspection.md).
 
+[0069](0069-partition-operational-diagnostics.md) extends inspection with partition
+health and bounded active-queue pages, including held queues.
+
 ## Context
 
 The [active design](0002-wdrr-scheduler-design.md) calls for durable partition

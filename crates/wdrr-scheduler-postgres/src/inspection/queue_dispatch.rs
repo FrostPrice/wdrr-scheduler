@@ -96,7 +96,7 @@ impl QueueDispatchInspectionRepository for PostgresInspectionRepository {
                 return Err(InspectionError::InconsistentState);
             }
             let mut blockers = Vec::new();
-            if partition_mode != PartitionMode::Active {
+            if partition_mode == PartitionMode::Paused {
                 blockers.push(Block::PartitionInactive);
             }
             if queue.held {

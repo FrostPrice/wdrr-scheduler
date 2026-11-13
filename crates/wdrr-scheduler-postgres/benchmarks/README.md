@@ -130,3 +130,29 @@ prefix. Each query recorded fourteen shared buffer hits. PostgreSQL chose a
 sequential scan of the two-row partition fixture, filtering one row. No index
 was added. These synthetic plans do not establish production latency or behavior
 under large partition populations, churn, or concurrent policy changes.
+
+## Partition health and active-queue inspection
+
+Run `partition_operations_plans.sql` against a disposable database with the
+`psql` command above, replacing the filename. It applies the current migrations
+inside a rolled-back transaction. Each synthetic partition has 10,000 queues:
+sparse has 100 active queues and dense has 10,000. Both include held queues.
+An additional 1,000 empty partitions exercise the health point-query access
+path. One dense FIFO has 1,000 terminal jobs before its stored head. Copied
+queries match `src/inspection/sql/partition_health.sql` and `active_queues.sql`;
+recheck them when those embedded query bodies change.
+
+The [captured plans](partition-operations-pg17.txt) were recorded on 2026-11-13
+with PostgreSQL 17.11, default container settings, warm buffers, and one session.
+Health used the partition primary key with three shared hits in both profiles.
+Active pages used `scheduler_inspect_active_queues`, including held queues,
+and limited candidates to eleven before exact FIFO-head lookups through the
+job unique index. Sparse and dense pages recorded 60 and 50 shared hits,
+respectively; a dense continuation through the deep history recorded 51.
+No inactive-row filter scan was observed. The scheduling index retains its
+`NOT held` predicate and remains separate from this inspection index.
+
+These observations establish the captured synthetic access paths, not production
+latency, throughput, or bounded lock waits. Returned pages are statement snapshots;
+active membership can change between calls, and their ring order grants no
+claim authority or fair scheduling position.

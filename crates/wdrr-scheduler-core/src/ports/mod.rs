@@ -1,3 +1,4 @@
+mod active_queue_inspection;
 mod admission;
 mod attempt_start;
 mod cancellation;
@@ -21,17 +22,24 @@ mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
 mod outbox_backlog;
+mod partition_health;
 mod policy_control;
+mod provider_concurrency;
 mod provider_rate;
 mod queue_dispatch_inspection;
 mod queue_hold;
 mod queue_repair;
 mod reconciliation;
 mod retry;
+mod retry_wake;
 mod ring;
 mod started_cancellation;
 mod started_lease_recovery;
+mod unstarted_capacity;
 
+pub use active_queue_inspection::{
+    ActiveQueueInspectionRepository, ActiveQueuePage, ActiveQueuePageError, ActiveQueueSnapshot,
+};
 pub use admission::{AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository};
 pub use attempt_start::{
     AttemptStartBlock, AttemptStartError, AttemptStartFuture, AttemptStartOutcome,
@@ -109,9 +117,18 @@ pub use outbox_backlog::{
     OutboxBacklogCursor, OutboxBacklogHealth, OutboxBacklogInspectionRepository, OutboxBacklogPage,
     OutboxHealthInspectionRepository, OutboxHealthLimit, OutboxHealthLimitError,
 };
+pub use partition_health::{
+    CoordinatorStatus, PartitionDispatchBlock, PartitionHealth, PartitionHealthInspectionRepository,
+};
 pub use policy_control::{
-    PartitionPauseCommand, PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError,
-    PolicyControlFuture, QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
+    PartitionDrainCommand, PartitionDrainOutcome, PartitionDrainRepository, PartitionPauseCommand,
+    PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError, PolicyControlFuture,
+    QueueWeightCommand, QueueWeightOutcome, QueueWeightRepository,
+};
+pub use provider_concurrency::{
+    ProviderConcurrencyCommand, ProviderConcurrencyError, ProviderConcurrencyFuture,
+    ProviderConcurrencyInspectionRepository, ProviderConcurrencyOutcome,
+    ProviderConcurrencyRepository, ProviderConcurrencySnapshot,
 };
 pub use provider_rate::{
     ProviderRateCommand, ProviderRateError, ProviderRateFuture, ProviderRateInspectionRepository,
@@ -134,6 +151,9 @@ pub use reconciliation::{
     ReconciliationFuture, ReconciliationLimit, ReconciliationLimitError, ReconciliationRepository,
 };
 pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
+pub use retry_wake::{
+    RetryWakeCommand, RetryWakeError, RetryWakeFuture, RetryWakeOutcome, RetryWakeRepository,
+};
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
     RingPreparationRepository,
@@ -145,4 +165,10 @@ pub use started_cancellation::{
 pub use started_lease_recovery::{
     StartedLeaseRecoveryBatch, StartedLeaseRecoveryError, StartedLeaseRecoveryFuture,
     StartedLeaseRecoveryRepository,
+};
+
+pub use unstarted_capacity::{
+    UnstartedCapacityCommand, UnstartedCapacityError, UnstartedCapacityFuture,
+    UnstartedCapacityInspectionRepository, UnstartedCapacityOutcome, UnstartedCapacityRepository,
+    UnstartedCapacitySnapshot,
 };

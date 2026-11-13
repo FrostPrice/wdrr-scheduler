@@ -63,7 +63,10 @@ impl PostgresRingPreparationRepository {
         {
             return Ok(RingPreparationOutcome::StaleCoordinator);
         }
-        if partition.try_get::<&str, _>("mode").map_err(inconsistent)? != "active" {
+        if !matches!(
+            partition.try_get::<&str, _>("mode").map_err(inconsistent)?,
+            "active" | "draining"
+        ) {
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
         let config = WdrConfig::new(

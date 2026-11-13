@@ -63,6 +63,10 @@ The scheduler is a reusable work queue. Applications provide stable job IDs,
 effective user identities, provider names, deadlines, payloads or payload
 references, and handlers. They retain ownership of their business state.
 
+Branch delivery follows [0066](0066-capability-branch-scope.md): complete related
+implementation outcomes as one capability package with an acceptance checklist,
+while preserving small buildable commits and milestone exit criteria.
+
 ## Guarantees and limits
 
 - Strict weighted deficit round robin (WDRR) operates independently per
@@ -570,9 +574,62 @@ updates one partition's interval with a durable version and atomic before/after
 audit. It preserves both the committed next slot and the last-start-plus-new-
 interval bound, including across repeated changes and downtime. Successful
 attempt start persists its rate anchor, with a compatibility trigger for older
-writers. A separate point inspection exposes the stored policy. Concurrency,
-user rates, permits, and FIFO state are unchanged; their mutation APIs and the
-management router remain separate work.
+writers. A separate point inspection exposes the stored policy. This rate command
+preserves concurrency,
+user rates, permits, and FIFO state. Concurrency updates are provided separately
+by 0067; user-rate mutation and the management router remain planned.
+
+The [partition operational controls](0067-partition-operational-controls.md)
+now add audited drain/resume and versioned provider concurrency updates. Drain
+rejects new admission while existing FIFO work, retries, and reserved attempts
+continue through normal fences and rate checks. Pause/resume still refuses
+draining; stopping drain cannot resume a paused partition. Empty partitions
+remain draining until an explicit resume. Legacy dispatch writers block drain
+progress until upgraded.
+
+Concurrency decreases preserve all existing reservations, even above the new
+ceiling; new claims wait until usage falls below it. The unchanged unstarted cap
+is the minimum permitted concurrency setting. A read-only inspection port reports
+limits, counts, and policy version. Counter repair still conservatively refuses
+counts above policy limits. Neither control changes rate slots or worker timing.
+The management router and user-rate mutations remain planned. Unstarted-cap
+mutation is implemented separately by 0068.
+
+[Audited unstarted capacity control](0068-unstarted-capacity-control.md) now
+versions and audits handoff-cap changes under the partition lock. It refuses a
+cap above current concurrency or below current unstarted reservations, preserving
+all existing leases. Read-only inspection exposes the policy version and counts.
+Claims use the smaller of caller and stored caps, including in their final
+reservation update. A lower stored cap applies immediately to compatible writers;
+a lower caller cap remains conservative after a stored increase until refreshed.
+Older claim writers reject a mismatch and may stop until reconfigured/upgraded.
+Timing, rates, FIFO, and WDRR credit are unaffected by the cap setter.
+
+[Partition operational diagnostics](0069-partition-operational-diagnostics.md)
+now expose point health observations and bounded active-queue pages through the
+PostgreSQL inspection adapter. Health combines stored mode, counts, rate slot,
+policy versions, and coordinator owner/live/expired state in one statement.
+Its simultaneous partition blockers do not authorize execution, establish caller
+fencing, reconcile counters, or certify that a drain has completed.
+Active-queue pages include held, leased-head, and retry-wait queues with positive
+stored pending counts. They use a 1–100 limit, exclusive ring-position cursor,
+one lookahead, and direct stored-head lookups. A separate partial index includes
+held queues without changing scheduling's active-ring predicate. Missing
+partitions differ from empty pages; membership can change between pages. No
+payloads or mutation tokens are returned. Management HTTP, aggregate eligible
+counts, oldest eligible age, and metrics export remain planned.
+
+[Audited retry wake](0070-audited-retry-wake.md) now shortens a future delay for
+one unleased `retry_wait` head under partition, queue, and job locks. The command
+requires the observed lifecycle transition version and refuses stale versions,
+other states, non-head work, cancellation, and elapsed deadlines. A matching
+already-due retry is a no-op. The update and before/after audit commit together,
+with deadline checks on the write and after audit; failure rolls back readiness.
+It preserves the retry state, lifecycle version, attempts, FIFO, credit, counters,
+leases, and rate slots and emits no terminal outbox event. Held/paused gates
+remain intact. Claims and later retry transitions advance the normal lifecycle
+version, rejecting older commands. This is an application-authorized delay
+override, not terminal replay or provider execution authorization.
 
 ## Capacity and validation
 

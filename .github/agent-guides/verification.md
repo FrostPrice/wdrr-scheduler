@@ -263,3 +263,52 @@ for repeated rate increases/decreases, retained anchors/slots, concurrent no-ops
 version/timestamp refusals, audit rollback, read-only inspection, legacy starts,
 and downtime. Rerun `attempt_start_postgres` for atomic anchor persistence,
 unchanged blocked/duplicate starts, and changed policy on an existing handoff.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test operational_control_schema_postgres --run-ignored only`
+for upgrade from the original concurrency constraint, preservation of existing
+reservations, DDL and migrator replay, catalog checks, and audit validation.
+The `policy_control_postgres` suite also verifies drain admission blocking,
+idempotent admission, pre-drain leases, retries and FIFO completion while
+draining, paused-mode isolation, diagnostic agreement, and audit rollback.
+It covers concurrency decreases below existing reservations, new-claim gating
+until permits are released, versioned concurrent no-ops, read-only inspection,
+locked-policy revalidation, invalid limits, version exhaustion, and rollback.
+Rerun admission, ring, claim, attempt start, retry, queue dispatch inspection,
+and runtime dispatch/partition-runner tests when changing these controls.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test unstarted_capacity_schema_postgres --run-ignored only`
+for policy upgrade, live-count preservation, DDL/migrator replay, catalog shape,
+and audit/version constraints. Run `unstarted_capacity_postgres` for serialized
+setters, no-op, missing scopes, over-concurrency and busy-decrease refusals,
+locked-policy revalidation, version overflow, audit rollback, read-only inspection,
+and sanitized errors. Run `claim_capacity_postgres` for both caller/stored cap
+orderings, shared counts across workers, unchanged prestart rate/attempt state,
+existing handoff start/decline, and reducing the cap before concurrency without
+refreshing the caller. Rerun existing claim, attempt-start, decline/recovery,
+policy-control, and runtime dispatch/partition-runner tests for regressions.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test partition_health_postgres --run-ignored only`
+for combined blockers, coordinator states, draining, retained over-ceiling
+reservations, invalid metadata, read-only transactions, and nonblocking reads
+while a normal writer holds the partition row. Run `active_queue_inspection_postgres`
+for active-only keyset pages, held/leased/retry heads, lookahead and exact final
+pages, missing/empty scopes, changing membership, sanitized corrupt returned
+heads, valid pages before a corrupt lookahead, and read-only/nonlocking access.
+Run `active_queue_schema_postgres` for the held-inclusive inspection index's
+upgrade, row preservation, catalog predicate, and DDL/migrator replay. Rerun
+existing inspection and queue-dispatch tests for shared decoding regressions.
+Capture `benchmarks/partition_operations_plans.sql` when changing these query
+shapes; compare candidate limits, sparse/dense index access, and exact head
+lookups against the stored evidence. Embedded SQL lives under `src/inspection/sql/`.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test retry_wake_schema_postgres --run-ignored only`
+for audit upgrade/replay, preserved retry metadata, scope/value constraints, and
+finite decreasing timestamps. Run `retry_wake_postgres` for concurrent no-ops,
+unchanged retry/counter/credit/rate state, missing/stale/non-retry/non-head refusals,
+cancellation/deadline guards, lock revalidation, version bounds, audit rollback,
+and deadline expiry during audit. Run `retry_wake_flow_postgres` for real scheduled
+retries resuming through fenced claim/start, fresh tokens, FIFO preservation,
+stale-command rejection after claim and later retry, terminal outbox/counters,
+and held/paused behavior. Use inspected lifecycle versions: normal claims advance
+them as well as retry transitions. Rerun existing retry, ring, claim, cancellation,
+expiry, and runtime worker/partition-runner tests for regressions.

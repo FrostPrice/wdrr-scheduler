@@ -1,0 +1,138 @@
+use sqlx::{PgPool, Row, postgres::PgRow};
+use std::num::NonZeroU32;
+use wdrr_scheduler_core::{
+    InspectionError, InspectionFuture, PartitionKey, ProviderConcurrencyCommand,
+    ProviderConcurrencyError as Error, ProviderConcurrencyFuture,
+    ProviderConcurrencyInspectionRepository, ProviderConcurrencyOutcome as Outcome,
+    ProviderConcurrencyRepository, ProviderConcurrencySnapshot as Snapshot,
+};
+
+const COLUMNS: &str =
+    "max_in_flight, max_unstarted, in_flight, unstarted, provider_concurrency_version";
+
+#[derive(Clone)]
+pub struct PostgresProviderConcurrencyRepository {
+    pool: PgPool,
+}
+impl PostgresProviderConcurrencyRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+    async fn set_inner(&self, command: &ProviderConcurrencyCommand) -> Result<Outcome, Error> {
+        let maximum =
+            i32::try_from(command.max_in_flight.get()).map_err(|_| Error::InvalidLimit)?;
+        let key = &command.partition;
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let sql = format!(
+            "SELECT {COLUMNS} FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE"
+        );
+        let row = sqlx::query(&sql)
+            .bind(key.namespace.as_str())
+            .bind(key.tenant.as_str())
+            .bind(key.provider.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let Some(row) = row else {
+            return Ok(Outcome::NotFound);
+        };
+        let previous = snapshot(&row)?;
+        if command.max_in_flight < previous.max_unstarted {
+            return Ok(Outcome::BelowUnstartedCap {
+                minimum: previous.max_unstarted,
+            });
+        }
+        if command.max_in_flight == previous.max_in_flight {
+            return Ok(Outcome::AlreadyInRequestedState(previous));
+        }
+        let version = i64::try_from(previous.version)
+            .map_err(inconsistent)?
+            .checked_add(1)
+            .ok_or(Error::VersionExhausted)?;
+        let sql = format!(
+            "UPDATE scheduler_partitions SET max_in_flight = $4, provider_concurrency_version = $5 WHERE namespace = $1 AND tenant = $2 AND provider = $3 RETURNING {COLUMNS}"
+        );
+        let row = sqlx::query(&sql)
+            .bind(key.namespace.as_str())
+            .bind(key.tenant.as_str())
+            .bind(key.provider.as_str())
+            .bind(maximum)
+            .bind(version)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let current = snapshot(&row)?;
+        sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_max_in_flight, corrected_max_in_flight, previous_concurrency_version, corrected_concurrency_version) VALUES ($1, $2, $3, $4, 'provider-concurrency-changed', $5, $6, $7, $8, $9)")
+            .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
+            .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(i64::from(previous.max_in_flight.get()))
+            .bind(i64::from(maximum)).bind(previous.version as i64).bind(version)
+            .execute(&mut *tx).await.map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Outcome::Changed(current))
+    }
+}
+impl ProviderConcurrencyRepository for PostgresProviderConcurrencyRepository {
+    fn set_concurrency<'a>(
+        &'a self,
+        command: &'a ProviderConcurrencyCommand,
+    ) -> ProviderConcurrencyFuture<'a> {
+        Box::pin(self.set_inner(command))
+    }
+}
+impl ProviderConcurrencyInspectionRepository for PostgresProviderConcurrencyRepository {
+    fn provider_concurrency<'a>(
+        &'a self,
+        key: &'a PartitionKey,
+    ) -> InspectionFuture<'a, Option<Snapshot>> {
+        Box::pin(async move {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3"
+            );
+            let row = sqlx::query(&sql)
+                .bind(key.namespace.as_str())
+                .bind(key.tenant.as_str())
+                .bind(key.provider.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| InspectionError::Unavailable)?;
+            row.as_ref()
+                .map(snapshot)
+                .transpose()
+                .map_err(|_| InspectionError::InconsistentState)
+        })
+    }
+}
+fn snapshot(row: &PgRow) -> Result<Snapshot, Error> {
+    let count = |name| -> Result<u32, Error> {
+        u32::try_from(row.try_get::<i32, _>(name).map_err(inconsistent)?).map_err(inconsistent)
+    };
+    let max_in_flight = NonZeroU32::new(count("max_in_flight")?).ok_or(Error::InconsistentState)?;
+    let max_unstarted = NonZeroU32::new(count("max_unstarted")?).ok_or(Error::InconsistentState)?;
+    let in_flight = count("in_flight")?;
+    let unstarted = count("unstarted")?;
+    let version = u64::try_from(
+        row.try_get::<i64, _>("provider_concurrency_version")
+            .map_err(inconsistent)?,
+    )
+    .map_err(inconsistent)?;
+    if version == 0
+        || max_unstarted > max_in_flight
+        || unstarted > max_unstarted.get()
+        || unstarted > in_flight
+    {
+        return Err(Error::InconsistentState);
+    }
+    Ok(Snapshot {
+        max_in_flight,
+        max_unstarted,
+        in_flight,
+        unstarted,
+        version,
+    })
+}
+fn unavailable(_: sqlx::Error) -> Error {
+    Error::Unavailable
+}
+fn inconsistent(_: impl std::fmt::Debug) -> Error {
+    Error::InconsistentState
+}
