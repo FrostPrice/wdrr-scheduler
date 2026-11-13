@@ -131,16 +131,20 @@ Already due retries are no-ops. It preserves lifecycle version/state, attempt
 count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
 claim and later retry transitions advance versions normally. This changes only
 an existing retry delay; terminal replay and bulk retry remain open.
-Wake hints, bundled worker pools, and the
-management API remain unimplemented.
+Wake hints and bundled worker pools remain unimplemented.
 The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
 and required application authorization from core, PostgreSQL, and runtime. Its
-initial authenticated router is being implemented under decision 0071.
+initial router implements the ten partition operations in decision 0071.
+Applications supply exact operation/target authorization and authenticated actors;
+HTTP bodies cannot override actor or scope. Job/global HTTP routes remain open.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
 tests live under `crates/wdrr-scheduler-core/tests/`. Runtime tests live under
-`crates/wdrr-scheduler-runtime/tests/`.
+`crates/wdrr-scheduler-runtime/tests/`. HTTP authorization and wire tests live in
+`crates/wdrr-scheduler-management/tests/`; PostgreSQL remains a development-only
+dependency there. Keep `openapi.json` authoritative and regenerate the local
+collection with `scripts/generate-management-collection.py` when it changes.
 The active design describes the target system beyond this foundation.
 Inspect the current tree before assuming a binary or other repository path
 exists.

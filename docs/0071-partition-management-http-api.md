@@ -1,6 +1,6 @@
 # 0071 — Partition management HTTP API
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented initial partition API slice for Milestone 5.
 Extends [0023](0023-cargo-workspace-boundaries.md) with an optional HTTP boundary.
 
 ## Context
@@ -91,3 +91,8 @@ three partition inspection routes and all seven audited HTTP setters in this
 initial package. PostgreSQL-backed HTTP tests verify authenticated actor identity,
 no-op audit behavior, policy conflicts, missing scopes, rejected bodies, and
 read-only inspection. The OpenAPI file defines this initial wire contract.
+
+The local collection covers all ten operations and four rejection cases. Its
+57 assertions passed against the loopback Axum/PostgreSQL fixture, including
+response-schema validation. See the [integration guide](../crates/wdrr-scheduler-management/README.md)
+and [reproducible API checks](../postman/README.md). Broader M5 work remains open.

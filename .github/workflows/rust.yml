@@ -31,6 +31,8 @@ jobs:
         run: cargo +stable check --workspace --all-targets
       - name: Check runtime library independently
         run: cargo +stable check -p wdrr-scheduler-runtime --lib
+      - name: Check management library independently
+        run: cargo +stable check -p wdrr-scheduler-management --lib
       - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
         with:

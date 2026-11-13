@@ -78,7 +78,7 @@ unused number when created. Numbers are never reused or changed.
 | 0068 | [Audited unstarted capacity control](0068-unstarted-capacity-control.md) | Accepted implementation slice | Versioned handoff-cap updates and conservative caller/stored claim bounds |
 | 0069 | [Partition operational diagnostics](0069-partition-operational-diagnostics.md) | Accepted implementation slice | Point health observations and bounded active-queue pages |
 | 0070 | [Audited retry wake](0070-audited-retry-wake.md) | Accepted implementation slice | Version-conditional, audited readiness override for one scheduled retry |
-| 0071 | [Partition management HTTP API](0071-partition-management-http-api.md) | Accepted contract | Optional authenticated Axum adapter and OpenAPI contract for partition operations |
+| 0071 | [Partition management HTTP API](0071-partition-management-http-api.md) | Implemented initial slice | Application-authorized Axum partition reads and audited controls with OpenAPI and live contract checks |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root

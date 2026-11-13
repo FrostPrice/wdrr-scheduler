@@ -312,3 +312,26 @@ stale-command rejection after claim and later retry, terminal outbox/counters,
 and held/paused behavior. Use inspected lifecycle versions: normal claims advance
 them as well as retry transitions. Rerun existing retry, ring, claim, cancellation,
 expiry, and runtime worker/partition-runner tests for regressions.
+
+
+## Partition management HTTP boundary
+
+Run `cargo nextest run -p wdrr-scheduler-management --all-targets` for required
+operation/target authorization, credential parsing, sanitized errors, wide integer
+precision, pre-epoch timestamps, and bounded pagination. Run
+`cargo nextest run -p wdrr-scheduler-management --test management_postgres --run-ignored only`
+for all seven setters, authenticated audit identity, no-op audits, policy conflicts,
+missing resources, rejected/oversized bodies, and unchanged denied mutations.
+These tests use the shared PostgreSQL fixture and require Docker or a dedicated
+`WDRR_TEST_DATABASE_URL`.
+
+After contract changes, regenerate with
+`python3 scripts/generate-management-collection.py`, run
+`postman spec lint crates/wdrr-scheduler-management/openapi.json --issueType=syntax`
+and `postman collection lint postman/collections/partition-management`, then
+`python3 scripts/check-management-contract.py`. The last command starts a real
+loopback HTTP/PostgreSQL fixture and runs response-schema/status assertions with
+cloud reporting disabled. See `postman/README.md` for prerequisites and scope.
+Do not treat generated examples, syntax lint, or mock results as live evidence.
+The management crate's production graph must remain independent of PostgreSQL
+and runtime; verify with `cargo tree -p wdrr-scheduler-management --edges normal`.

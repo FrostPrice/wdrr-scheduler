@@ -50,7 +50,11 @@ establishes execution authority, reconciliation, or completed-drain proof.
 An audited retry-wake adapter now makes one future retry head due using its
 observed lifecycle version, preserving FIFO, attempts, credit, rates, and gates.
 It refuses stale, leased/terminal, cancelled, non-head, and expired work.
-The management API described in `docs/` is still planned.
+The optional management crate now exposes authenticated partition health, bounded
+active queues, queue dispatch diagnostics, and seven audited desired-state
+controls through Axum and OpenAPI. Applications supply credential verification,
+operation/target authorization, adapters, and hosting. Job/global HTTP routes,
+metrics export, and broader management tooling remain planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

@@ -49,8 +49,9 @@ when it has a real deployment boundary.
    application import paths that would change. Get the architecture decision
    reviewed before a broad move.
 2. Keep public API changes explicit. Core contracts are exported by
-   `wdrr-scheduler-core`, database adapters by `wdrr-scheduler-postgres`, and
-   orchestration by `wdrr-scheduler-runtime`.
+   `wdrr-scheduler-core`, database adapters by `wdrr-scheduler-postgres`,
+   orchestration by `wdrr-scheduler-runtime`, and HTTP translation by
+   `wdrr-scheduler-management`.
 3. Move one coherent boundary at a time. Keep one root lockfile, shared
    toolchain conventions, and workspace-wide format, check, test, and Clippy
    coverage. Ensure every commit builds and tests continue to exercise the
