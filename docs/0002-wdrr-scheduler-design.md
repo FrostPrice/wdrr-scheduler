@@ -648,6 +648,11 @@ HTTP tests and a runnable local schema-checking collection verify this boundary.
 Job/global routes, metrics export, production identity/hosting, and broader
 operational tooling remain separate work.
 
+[0072](0072-scoped-job-management-inspection.md) defines the next inspection
+extension: scope-constrained job and delivery reads with explicit HTTP job
+authorization and bounded transition-version continuation. This extension is
+planned until its adapter and routes are implemented and verified.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

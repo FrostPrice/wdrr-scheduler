@@ -3,7 +3,7 @@
   "info": {
     "title": "WDRR partition management API",
     "version": "0.1.0",
-    "description": "Application-authorized partition inspection and audited desired-state controls. All responses are non-cacheable. Wide counters, cursors, versions, and microsecond intervals are decimal strings. Body limit is 4096 bytes. No observation authorizes provider execution. Hosting applications supply credential verification, access policy, TLS, and request timeouts."
+    "description": "Application-authorized partition inspection and audited desired-state controls. All responses are non-cacheable. Wide counters, cursors, versions, and microsecond intervals are decimal strings. Body limit is 4096 bytes. No observation authorizes provider execution. Hosting applications supply credential verification, access policy, TLS, and request timeouts. Optional scoped job routes require explicit job inspection adapter wiring."
   },
   "servers": [
     {
@@ -808,6 +808,177 @@
             }
           }
         }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}": {
+      "get": {
+        "operationId": "inspectJob",
+        "summary": "Inspect one job within the authorized partition and user",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "$ref": "#/components/parameters/effective_user"
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "description": "Opaque job identifier, percent-encoded as one path segment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped job metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority."
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries": {
+      "get": {
+        "operationId": "inspectJobDeliveries",
+        "summary": "Page one scoped job’s outbox metadata",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "$ref": "#/components/parameters/effective_user"
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "description": "Opaque job identifier, percent-encoded as one path segment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "after_transition_version",
+            "in": "query",
+            "description": "Exclusive positive canonical decimal transition version, at most 9223372036854775807.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded delivery snapshot; empty for known jobs without matching deliveries. Continuation uses the last returned version only when lookahead exists. Pages are separate statement snapshots.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDeliveries"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority."
       }
     }
   },
@@ -1648,6 +1819,237 @@
           "max_unstarted",
           "reason"
         ]
+      },
+      "JobLease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "worker",
+          "expires_at",
+          "handoff_expires_at",
+          "max_expires_at",
+          "attempt_started_at"
+        ],
+        "properties": {
+          "worker": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "handoff_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "max_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "attempt_started_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "partition",
+          "effective_user",
+          "sequence",
+          "cost",
+          "state",
+          "admitted_at",
+          "ready_at",
+          "expires_at",
+          "attempt_count",
+          "transition_version",
+          "cancellation_requested",
+          "is_queue_head",
+          "lease"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "partition": {
+            "$ref": "#/components/schemas/PartitionKey"
+          },
+          "effective_user": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "leased",
+              "retry_wait",
+              "succeeded",
+              "failed",
+              "expired",
+              "cancelled",
+              "sidelined"
+            ]
+          },
+          "admitted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ready_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempt_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "transition_version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "cancellation_requested": {
+            "type": "boolean"
+          },
+          "is_queue_head": {
+            "type": "boolean"
+          },
+          "lease": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobLease"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "Delivery": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "job_id",
+          "transition_version",
+          "event_type",
+          "payload_version",
+          "body_size",
+          "created_at",
+          "published_at",
+          "claim_expires_at",
+          "observed_at",
+          "publication_state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "transition_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "payload_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "body_size": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "claim_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publication_state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "claimed",
+              "claim_expired",
+              "published",
+              "generation_exhausted"
+            ]
+          }
+        }
+      },
+      "JobDeliveries": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deliveries",
+          "next_after_transition_version"
+        ],
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            }
+          },
+          "next_after_transition_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "nullable": true
+          }
+        }
       }
     },
     "parameters": {

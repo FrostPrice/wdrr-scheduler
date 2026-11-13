@@ -79,6 +79,7 @@ unused number when created. Numbers are never reused or changed.
 | 0069 | [Partition operational diagnostics](0069-partition-operational-diagnostics.md) | Accepted implementation slice | Point health observations and bounded active-queue pages |
 | 0070 | [Audited retry wake](0070-audited-retry-wake.md) | Accepted implementation slice | Version-conditional, audited readiness override for one scheduled retry |
 | 0071 | [Partition management HTTP API](0071-partition-management-http-api.md) | Implemented initial slice | Application-authorized Axum partition reads and audited controls with OpenAPI and live contract checks |
+| 0072 | [Scoped job management inspection](0072-scoped-job-management-inspection.md) | Accepted contract | Scope-constrained job and delivery HTTP diagnostics with bounded continuation |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -86,7 +87,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0072-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0073-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
