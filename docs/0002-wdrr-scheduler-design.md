@@ -619,6 +619,10 @@ partitions differ from empty pages; membership can change between pages. No
 payloads or mutation tokens are returned. Management HTTP, aggregate eligible
 counts, oldest eligible age, and metrics export remain planned.
 
+[0070](0070-audited-retry-wake.md) defines a planned, version-conditional
+administrative retry wake. It shortens one existing retry delay without changing
+lifecycle state or authorizing execution; its adapter is not yet implemented.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
