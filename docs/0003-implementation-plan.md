@@ -357,6 +357,19 @@ adapters. Legacy claim writers still fail closed on mismatched caps until
 reconfigured/upgraded. User-rate policy mutation, timing changes, management
 HTTP, and broader observability remain open.
 
+The [partition operational diagnostics](0069-partition-operational-diagnostics.md)
+now provide database-time point health with stored mode, counters, rate slots,
+policy versions, coordinator observations, and combined partition blockers.
+Separate 1–100 active-queue pages include held, leased-head, and retry-wait
+queues, with exclusive ring-position continuation and one lookahead. The
+held-inclusive inspection index preserves scheduling's separate active-ring
+predicate. Read-only/nonlocking tests cover snapshots, missing/empty scopes,
+changing membership, invalid metadata, and corrupt lookahead/returned heads.
+Sparse/dense PostgreSQL 17 plans confirm capped candidates and exact head
+lookups. These observations do not authorize claims, reconcile counters,
+certify a completed drain, or provide aggregate eligibility/oldest eligible age.
+Management HTTP, metrics export, and broader operational tooling remain open.
+
 - Add an authenticated Axum/OpenAPI management router.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
