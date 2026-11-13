@@ -1,0 +1,1900 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "WDRR partition management API",
+    "version": "0.1.0",
+    "description": "Application-authorized partition inspection and audited desired-state controls. All responses are non-cacheable. Wide counters, cursors, versions, and microsecond intervals are decimal strings. Body limit is 4096 bytes. No observation authorizes provider execution. Hosting applications supply credential verification, access policy, TLS, and request timeouts."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3000",
+      "description": "Synthetic local development target; configure the actual host."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/v1/partitions/{namespace}/{tenant}/{provider}/health": {
+      "get": {
+        "operationId": "inspectPartitionHealth",
+        "summary": "Inspect stored partition health",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartitionHealth"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues": {
+      "get": {
+        "operationId": "listActiveQueues",
+        "summary": "Page stored active user queues",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "example": 10
+          },
+          {
+            "name": "after_ring_position",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "maxLength": 19,
+              "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+              "nullable": false
+            },
+            "description": "Exclusive cursor; a fresh pass is needed for newly active queues behind it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveQueues"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch": {
+      "get": {
+        "operationId": "inspectQueueDispatch",
+        "summary": "Inspect one queue and observed dispatch blockers",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "$ref": "#/components/parameters/effective_user"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueDispatch"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/pause": {
+      "put": {
+        "operationId": "setPartitionPause",
+        "summary": "Pause or resume an active/paused partition",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setPartitionPauseRequest"
+              },
+              "example": {
+                "paused": true,
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/drain": {
+      "put": {
+        "operationId": "setPartitionDrain",
+        "summary": "Enter or stop drain mode",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setPartitionDrainRequest"
+              },
+              "example": {
+                "draining": true,
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold": {
+      "put": {
+        "operationId": "setQueueHold",
+        "summary": "Hold or release one FIFO",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "$ref": "#/components/parameters/effective_user"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setQueueHoldRequest"
+              },
+              "example": {
+                "held": true,
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight": {
+      "put": {
+        "operationId": "setQueueWeight",
+        "summary": "Change weight without minting credit",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "$ref": "#/components/parameters/effective_user"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setQueueWeightRequest"
+              },
+              "example": {
+                "weight": 2,
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate": {
+      "put": {
+        "operationId": "setProviderRate",
+        "summary": "Change provider start spacing conservatively",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateOutcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setProviderRateRequest"
+              },
+              "example": {
+                "start_interval_us": "1000",
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/provider-concurrency": {
+      "put": {
+        "operationId": "setProviderConcurrency",
+        "summary": "Change concurrency without revoking reservations",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityOutcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setProviderConcurrencyRequest"
+              },
+              "example": {
+                "max_in_flight": 2,
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/unstarted-capacity": {
+      "put": {
+        "operationId": "setUnstartedCapacity",
+        "summary": "Change unstarted cap within current reservations",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityOutcome"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/setUnstartedCapacityRequest"
+              },
+              "example": {
+                "max_unstarted": 1,
+                "reason": "maintenance"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Opaque credential verified by the embedding application. Access is checked for the exact operation, partition, and optional user. Mutation actors come from authorization."
+      }
+    },
+    "schemas": {
+      "PartitionKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "tenant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          }
+        },
+        "required": [
+          "namespace",
+          "tenant",
+          "provider"
+        ]
+      },
+      "PartitionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "tenant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "draining"
+            ]
+          },
+          "user_rate_scope": {
+            "type": "string",
+            "enum": [
+              "provider",
+              "tenant",
+              "namespace"
+            ]
+          },
+          "pending_count": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "max_pending": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "max_user_pending": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "in_flight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "max_in_flight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "unstarted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "max_unstarted": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "coordinator_fence": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": true
+          },
+          "coordinator_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "namespace",
+          "tenant",
+          "provider",
+          "mode",
+          "user_rate_scope",
+          "pending_count",
+          "max_pending",
+          "max_user_pending",
+          "in_flight",
+          "max_in_flight",
+          "unstarted",
+          "max_unstarted",
+          "coordinator_fence",
+          "coordinator_expires_at"
+        ]
+      },
+      "Head": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "leased",
+              "retry_wait"
+            ]
+          },
+          "ready_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": false
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": false
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "cost",
+          "state",
+          "ready_at",
+          "expires_at"
+        ],
+        "nullable": true
+      },
+      "Queue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "partition": {
+            "$ref": "#/components/schemas/PartitionKey"
+          },
+          "effective_user": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          },
+          "ring_position": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "deficit": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "visit_funded": {
+            "type": "boolean"
+          },
+          "pending_count": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "head": {
+            "$ref": "#/components/schemas/Head"
+          }
+        },
+        "required": [
+          "partition",
+          "effective_user",
+          "ring_position",
+          "weight",
+          "deficit",
+          "visit_funded",
+          "pending_count",
+          "held",
+          "head"
+        ]
+      },
+      "PartitionHealth": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "partition": {
+            "$ref": "#/components/schemas/PartitionSummary"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": false
+          },
+          "coordinator_owner": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "nullable": true
+          },
+          "coordinator_status": {
+            "type": "string",
+            "enum": [
+              "unowned",
+              "live",
+              "expired"
+            ]
+          },
+          "provider_start_interval_us": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "provider_next_slot_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "provider_rate_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "provider_concurrency_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "unstarted_capacity_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "dispatch_blockers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "paused",
+                "no_pending_work",
+                "provider_concurrency",
+                "unstarted_capacity",
+                "provider_rate"
+              ]
+            }
+          }
+        },
+        "required": [
+          "partition",
+          "observed_at",
+          "coordinator_owner",
+          "coordinator_status",
+          "provider_start_interval_us",
+          "provider_next_slot_at",
+          "provider_rate_version",
+          "provider_concurrency_version",
+          "unstarted_capacity_version",
+          "dispatch_blockers"
+        ]
+      },
+      "ActiveQueues": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": false
+          },
+          "queues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Queue"
+            }
+          },
+          "next_after_ring_position": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": true
+          }
+        },
+        "required": [
+          "observed_at",
+          "queues",
+          "next_after_ring_position"
+        ]
+      },
+      "QueueDispatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "queue": {
+            "$ref": "#/components/schemas/Queue"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": false
+          },
+          "partition_mode": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "draining"
+            ]
+          },
+          "user_rate_scope": {
+            "type": "string",
+            "enum": [
+              "provider",
+              "tenant",
+              "namespace"
+            ]
+          },
+          "provider_start_interval_us": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "user_start_interval_us": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "stored_user_start_interval_us": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": true
+          },
+          "provider_next_slot_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "user_next_allowed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "in_flight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "max_in_flight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "unstarted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "max_unstarted": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantum": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "max_deficit": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "partition_inactive",
+                "queue_held",
+                "empty",
+                "head_leased",
+                "not_yet_available",
+                "business_deadline",
+                "cancellation_requested",
+                "provider_concurrency",
+                "unstarted_capacity",
+                "provider_rate",
+                "user_rate",
+                "user_rate_policy_mismatch"
+              ]
+            }
+          }
+        },
+        "required": [
+          "queue",
+          "observed_at",
+          "partition_mode",
+          "user_rate_scope",
+          "provider_start_interval_us",
+          "user_start_interval_us",
+          "stored_user_start_interval_us",
+          "provider_next_slot_at",
+          "user_next_allowed_at",
+          "in_flight",
+          "max_in_flight",
+          "unstarted",
+          "max_unstarted",
+          "quantum",
+          "max_deficit",
+          "blockers"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_request",
+                  "unauthenticated",
+                  "forbidden",
+                  "not_found",
+                  "method_not_allowed",
+                  "unsupported_media_type",
+                  "payload_too_large",
+                  "inconsistent_state",
+                  "unavailable",
+                  "partition_draining",
+                  "partition_paused",
+                  "exceeds_maximum_weight",
+                  "exceeds_provider_concurrency",
+                  "unstarted_capacity_busy",
+                  "below_unstarted_cap",
+                  "version_exhausted"
+                ]
+              },
+              "details": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "maximum": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "unstarted": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                }
+              }
+            },
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Outcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "already_in_requested_state"
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "RatePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start_interval_us": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "last_authorized_start_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "next_slot_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "start_interval_us",
+          "version",
+          "last_authorized_start_at",
+          "next_slot_at"
+        ]
+      },
+      "CapacityPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_in_flight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "max_unstarted": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "in_flight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "unstarted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          }
+        },
+        "required": [
+          "max_in_flight",
+          "max_unstarted",
+          "in_flight",
+          "unstarted",
+          "version"
+        ]
+      },
+      "RateOutcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "already_in_requested_state"
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RatePolicy"
+          }
+        },
+        "required": [
+          "outcome",
+          "policy"
+        ]
+      },
+      "CapacityOutcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "already_in_requested_state"
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CapacityPolicy"
+          }
+        },
+        "required": [
+          "outcome",
+          "policy"
+        ]
+      },
+      "setPartitionPauseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "paused",
+          "reason"
+        ]
+      },
+      "setPartitionDrainRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "draining": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "draining",
+          "reason"
+        ]
+      },
+      "setQueueHoldRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "held": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "held",
+          "reason"
+        ]
+      },
+      "setQueueWeightRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "weight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "weight",
+          "reason"
+        ]
+      },
+      "setProviderRateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start_interval_us": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19,
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "nullable": false
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "start_interval_us",
+          "reason"
+        ]
+      },
+      "setProviderConcurrencyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_in_flight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "max_in_flight",
+          "reason"
+        ]
+      },
+      "setUnstartedCapacityRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_unstarted": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        },
+        "required": [
+          "max_unstarted",
+          "reason"
+        ]
+      }
+    },
+    "parameters": {
+      "namespace": {
+        "name": "namespace",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+        },
+        "example": "sample"
+      },
+      "tenant": {
+        "name": "tenant",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+        },
+        "example": "tenant"
+      },
+      "provider": {
+        "name": "provider",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+        },
+        "example": "provider"
+      },
+      "effective_user": {
+        "name": "effective_user",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+        },
+        "example": "user"
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "Invalid request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "Missing or invalid Bearer credential.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          },
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Bearer"
+              ]
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "Operation or target denied.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "Partition or queue not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "Inconsistent stored state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "Authorization or repository unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "Current policy or mode refuses the requested setting.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "Body exceeds 4096 bytes.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      },
+      "Error415": {
+        "description": "Content type must be JSON.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Partitions",
+      "description": "No global listing, job mutation, or provider execution routes."
+    }
+  ]
+}

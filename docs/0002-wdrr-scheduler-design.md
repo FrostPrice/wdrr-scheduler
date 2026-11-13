@@ -631,6 +631,11 @@ remain intact. Claims and later retry transitions advance the normal lifecycle
 version, rejecting older commands. This is an application-authorized delay
 override, not terminal replay or provider execution authorization.
 
+[0071](0071-partition-management-http-api.md) defines the next transport slice:
+an optional Axum management crate with required application authorization and
+an OpenAPI contract for partition inspection and controls. Its router remains
+planned until implemented and verified.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
