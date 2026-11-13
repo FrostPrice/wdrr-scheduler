@@ -32,7 +32,7 @@ to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
-The virtual workspace root contains three members. `wdrr-scheduler-core`
+The virtual workspace root contains four members. `wdrr-scheduler-core`
 exports contracts and pure policy from private `model/`, `policy/`, and
 `ports/` modules. `wdrr-scheduler-postgres` exports durable adapters and
 depends on core. Core integration tests exercise public contracts; they do
@@ -51,7 +51,9 @@ migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test
 exists yet.
 
-The repository is a three-package Cargo workspace. The
+The repository is a four-package Cargo workspace. The optional management crate
+isolates HTTP/JSON dependencies and application authorization; see
+[0071](0071-partition-management-http-api.md). The
 [workspace decisions](0023-cargo-workspace-boundaries.md) and
 [0043](0043-outbox-runner.md) record the acyclic core, PostgreSQL, and runtime
 graph. This packaging does not

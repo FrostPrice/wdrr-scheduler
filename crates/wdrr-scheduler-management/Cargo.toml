@@ -1,0 +1,18 @@
+[package]
+name = "wdrr-scheduler-management"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+wdrr-scheduler-postgres = { path = "../wdrr-scheduler-postgres" }
+tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "process", "io-util"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "tls-rustls-ring"] }
+testcontainers-modules = { version = "0.11.6", default-features = false, features = ["postgres"] }

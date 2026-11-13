@@ -4,7 +4,7 @@ Read the [implementation guide](implementation.md),
 [active design](../../docs/0002-wdrr-scheduler-design.md), and
 [decision 0023](../../docs/0023-cargo-workspace-boundaries.md) and
 [decision 0043](../../docs/0043-outbox-runner.md) first. The workspace now has
-core, PostgreSQL, and runtime crates under a virtual root. Keep new
+core, PostgreSQL, runtime, and management crates under a virtual root. Keep new
 responsibilities within these boundaries until a concrete dependency or
 deployment reason justifies another member.
 
@@ -25,14 +25,15 @@ new member with a simpler module boundary before restructuring.
 
 ## Boundary rules
 
-The first two boundaries are implemented. Runtime and optional adapters
-remain possible future members, not prescribed layout:
+The core, PostgreSQL, runtime, and management boundaries are implemented. Other
+optional adapters remain possible future members, not prescribed layout:
 
 | Boundary | Owns | Must not own |
 | --- | --- | --- |
 | `wdrr-scheduler-core` | Generic IDs, configuration, WDRR rules, domain contracts, and ports | PostgreSQL, Redis, HTTP, or application-specific dependencies |
 | `wdrr-scheduler-postgres` | Migrations and authoritative repository transactions | Provider calls, domain-specific payload logic, or Redis correctness |
 | `wdrr-scheduler-runtime` | Tokio polling and shutdown for the outbox; future coordinator and worker orchestration | A second source of truth for rate, leases, or fairness |
+| `wdrr-scheduler-management` | HTTP/JSON contracts and application-supplied authorization | Durable scheduling decisions, provider calls, or built-in identity policy |
 | Optional adapters | HTTP, cache, or application transport integration | Hidden changes to strict WDRR or durable lifecycle semantics |
 
 Keep dependencies acyclic and directed toward the core. Do not duplicate

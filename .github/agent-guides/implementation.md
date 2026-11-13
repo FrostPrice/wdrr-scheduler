@@ -133,6 +133,9 @@ claim and later retry transitions advance versions normally. This changes only
 an existing retry delay; terminal replay and bulk retry remain open.
 Wake hints, bundled worker pools, and the
 management API remain unimplemented.
+The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
+and required application authorization from core, PostgreSQL, and runtime. Its
+initial authenticated router is being implemented under decision 0071.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
