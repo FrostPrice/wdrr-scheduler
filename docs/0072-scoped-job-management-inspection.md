@@ -71,3 +71,10 @@ Operators can follow a job from queue diagnostics into lifecycle and delivery
 observations through supported authenticated routes. PostgreSQL enforces scope
 in the read, while the application owns credential and access policy. Job mutation,
 retry wake, cancellation, global backlog HTTP, and metrics remain separate work.
+
+## Implementation progress
+
+The core port and PostgreSQL adapter are implemented. Scoped and existing job
+inspection tests pass, including read-only/nonlocking behavior and corrupt
+lookahead handling. PostgreSQL 17 plans confirm scoped probes and bounded
+job/version continuation without a new index. HTTP routes remain to be added.

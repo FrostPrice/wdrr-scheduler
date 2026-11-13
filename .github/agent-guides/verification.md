@@ -335,3 +335,12 @@ cloud reporting disabled. See `postman/README.md` for prerequisites and scope.
 Do not treat generated examples, syntax lint, or mock results as live evidence.
 The management crate's production graph must remain independent of PostgreSQL
 and runtime; verify with `cargo tree -p wdrr-scheduler-management --edges normal`.
+
+Run `cargo nextest run -p wdrr-scheduler-postgres --test scoped_job_inspection_postgres --run-ignored only`
+for partition/user/job identity predicates before decoding, missing versus empty
+history, exact/lookahead pages, corruption isolation, later delivery visibility,
+read-only/nonlocking behavior, unchanged counters/audit, and sanitized failures.
+Rerun `job_inspection_postgres` when changing the shared job/delivery decoders.
+Capture `benchmarks/scoped_job_inspection_plans.sql` for scoped query changes;
+compare job probes, scope misses, and deep job/version continuation with its
+stored evidence. Scope witness and delivery metadata must share one statement.
