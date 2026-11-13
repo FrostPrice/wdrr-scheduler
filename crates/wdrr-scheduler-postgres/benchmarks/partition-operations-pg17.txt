@@ -1,0 +1,203 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+CREATE INDEX
+ALTER TABLE
+CREATE INDEX
+DO
+ALTER TABLE
+DO
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+DO
+CREATE INDEX
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+CREATE FUNCTION
+DO
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+ALTER TABLE
+DO
+CREATE INDEX
+INSERT 0 2
+INSERT 0 20000
+INSERT 0 10100
+UPDATE 1
+UPDATE 1
+INSERT 0 1000
+INSERT 0 1000
+ANALYZE
+ANALYZE
+ANALYZE
+                                         version
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+PREPARE
+PREPARE
+Partition health: sparse
+                                                                    QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_partitions_pkey on scheduler_partitions  (cost=0.28..8.30 rows=1 width=181) (actual time=0.012..0.012 rows=1 loops=1)
+   Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text))
+   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=65
+ Planning Time: 0.227 ms
+ Execution Time: 0.025 ms
+(7 rows)
+
+Active queues, eleven candidates: sparse
+                                                                                                                 QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=65.73..65.76 rows=11 width=105) (actual time=0.102..0.103 rows=11 loops=1)
+   Sort Key: scheduler_user_queues.ring_position
+   Sort Method: quicksort  Memory: 26kB
+   Buffers: shared hit=60
+   ->  Nested Loop Left Join  (cost=0.98..65.54 rows=11 width=105) (actual time=0.044..0.089 rows=11 loops=1)
+         Buffers: shared hit=60
+         ->  Nested Loop Left Join  (cost=0.56..10.79 rows=11 width=78) (actual time=0.030..0.039 rows=11 loops=1)
+               Buffers: shared hit=16
+               ->  Index Only Scan using scheduler_partitions_pkey on scheduler_partitions p  (cost=0.28..8.30 rows=1 width=29) (actual time=0.012..0.012 rows=1 loops=1)
+                     Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'sparse'::text))
+                     Heap Fetches: 1
+                     Buffers: shared hit=3
+               ->  Limit  (cost=0.29..2.38 rows=11 width=49) (actual time=0.017..0.025 rows=11 loops=1)
+                     Buffers: shared hit=13
+                     ->  Index Scan using scheduler_inspect_active_queues on scheduler_user_queues  (cost=0.29..960.88 rows=5049 width=49) (actual time=0.016..0.023 rows=11 loops=1)
+                           Index Cond: ((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider) AND (ring_position > '0'::bigint))
+                           Buffers: shared hit=13
+         ->  Memoize  (cost=0.42..8.45 rows=1 width=56) (actual time=0.004..0.004 rows=1 loops=11)
+               Cache Key: p.namespace, p.tenant, p.provider, scheduler_user_queues.effective_user, scheduler_user_queues.head_sequence
+               Cache Mode: binary
+               Hits: 0  Misses: 11  Evictions: 0  Overflows: 0  Memory Usage: 3kB
+               Buffers: shared hit=44
+               ->  Limit  (cost=0.41..8.44 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=11)
+                     Buffers: shared hit=44
+                     ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs  (cost=0.41..8.44 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=11)
+                           Index Cond: ((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider) AND (effective_user = scheduler_user_queues.effective_user) AND (user_sequence = scheduler_user_queues.head_sequence))
+                           Buffers: shared hit=44
+ Planning:
+   Buffers: shared hit=147
+ Planning Time: 0.461 ms
+ Execution Time: 0.151 ms
+(31 rows)
+
+Partition health: dense
+                                                                    QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_partitions_pkey on scheduler_partitions  (cost=0.28..8.30 rows=1 width=181) (actual time=0.006..0.006 rows=1 loops=1)
+   Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+   Buffers: shared hit=3
+ Planning Time: 0.034 ms
+ Execution Time: 0.013 ms
+(5 rows)
+
+Active queues, eleven candidates: dense
+                                                                                                                 QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=65.73..65.76 rows=11 width=105) (actual time=0.082..0.083 rows=11 loops=1)
+   Sort Key: scheduler_user_queues.ring_position
+   Sort Method: quicksort  Memory: 26kB
+   Buffers: shared hit=50
+   ->  Nested Loop Left Join  (cost=0.98..65.54 rows=11 width=105) (actual time=0.040..0.076 rows=11 loops=1)
+         Buffers: shared hit=50
+         ->  Nested Loop Left Join  (cost=0.56..10.79 rows=11 width=78) (actual time=0.029..0.032 rows=11 loops=1)
+               Buffers: shared hit=6
+               ->  Index Only Scan using scheduler_partitions_pkey on scheduler_partitions p  (cost=0.28..8.30 rows=1 width=29) (actual time=0.009..0.009 rows=1 loops=1)
+                     Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+                     Heap Fetches: 1
+                     Buffers: shared hit=3
+               ->  Limit  (cost=0.29..2.38 rows=11 width=49) (actual time=0.019..0.021 rows=11 loops=1)
+                     Buffers: shared hit=3
+                     ->  Index Scan using scheduler_inspect_active_queues on scheduler_user_queues  (cost=0.29..960.88 rows=5049 width=49) (actual time=0.019..0.020 rows=11 loops=1)
+                           Index Cond: ((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider) AND (ring_position > '0'::bigint))
+                           Buffers: shared hit=3
+         ->  Memoize  (cost=0.42..8.45 rows=1 width=56) (actual time=0.004..0.004 rows=1 loops=11)
+               Cache Key: p.namespace, p.tenant, p.provider, scheduler_user_queues.effective_user, scheduler_user_queues.head_sequence
+               Cache Mode: binary
+               Hits: 0  Misses: 11  Evictions: 0  Overflows: 0  Memory Usage: 3kB
+               Buffers: shared hit=44
+               ->  Limit  (cost=0.41..8.44 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=11)
+                     Buffers: shared hit=44
+                     ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs  (cost=0.41..8.44 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=11)
+                           Index Cond: ((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider) AND (effective_user = scheduler_user_queues.effective_user) AND (user_sequence = scheduler_user_queues.head_sequence))
+                           Buffers: shared hit=44
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.157 ms
+ Execution Time: 0.119 ms
+(31 rows)
+
+Dense continuation through deep terminal history
+                                                                                                                 QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=67.01..67.04 rows=11 width=105) (actual time=0.069..0.070 rows=11 loops=1)
+   Sort Key: scheduler_user_queues.ring_position
+   Sort Method: quicksort  Memory: 26kB
+   Buffers: shared hit=51
+   ->  Nested Loop Left Join  (cost=0.98..66.82 rows=11 width=105) (actual time=0.027..0.064 rows=11 loops=1)
+         Buffers: shared hit=51
+         ->  Nested Loop Left Join  (cost=0.56..12.06 rows=11 width=78) (actual time=0.018..0.022 rows=11 loops=1)
+               Buffers: shared hit=7
+               ->  Index Only Scan using scheduler_partitions_pkey on scheduler_partitions p  (cost=0.28..8.30 rows=1 width=29) (actual time=0.008..0.008 rows=1 loops=1)
+                     Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text))
+                     Heap Fetches: 1
+                     Buffers: shared hit=3
+               ->  Limit  (cost=0.29..3.66 rows=11 width=49) (actual time=0.009..0.012 rows=11 loops=1)
+                     Buffers: shared hit=4
+                     ->  Index Scan using scheduler_inspect_active_queues on scheduler_user_queues  (cost=0.29..770.42 rows=2513 width=49) (actual time=0.009..0.011 rows=11 loops=1)
+                           Index Cond: ((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider) AND (ring_position > '10049'::bigint))
+                           Buffers: shared hit=4
+         ->  Memoize  (cost=0.42..8.45 rows=1 width=56) (actual time=0.004..0.004 rows=1 loops=11)
+               Cache Key: p.namespace, p.tenant, p.provider, scheduler_user_queues.effective_user, scheduler_user_queues.head_sequence
+               Cache Mode: binary
+               Hits: 0  Misses: 11  Evictions: 0  Overflows: 0  Memory Usage: 3kB
+               Buffers: shared hit=44
+               ->  Limit  (cost=0.41..8.44 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=11)
+                     Buffers: shared hit=44
+                     ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs  (cost=0.41..8.44 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=11)
+                           Index Cond: ((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider) AND (effective_user = scheduler_user_queues.effective_user) AND (user_sequence = scheduler_user_queues.head_sequence))
+                           Buffers: shared hit=44
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.141 ms
+ Execution Time: 0.105 ms
+(31 rows)
+
+ROLLBACK
