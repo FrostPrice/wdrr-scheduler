@@ -29,6 +29,7 @@ mod queue_repair;
 mod queue_weight;
 mod reconciliation;
 mod retry;
+mod retry_wake;
 mod ring;
 mod started_lease_recovery;
 mod unstarted_capacity;
@@ -66,6 +67,7 @@ pub use queue_repair::PostgresQueueRepairRepository;
 pub use queue_weight::PostgresQueueWeightRepository;
 pub use reconciliation::PostgresReconciliationRepository;
 pub use retry::PostgresRetryRepository;
+pub use retry_wake::PostgresRetryWakeRepository;
 pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
 
