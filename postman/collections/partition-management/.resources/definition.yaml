@@ -1,6 +1,6 @@
 $kind: collection
 description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.
-variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}]
+variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}]
 auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}
 scripts:
   - type: http:afterResponse
@@ -839,10 +839,271 @@ scripts:
             "max_unstarted",
             "reason"
           ]
+        },
+        "JobLease": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "worker",
+            "expires_at",
+            "handoff_expires_at",
+            "max_expires_at",
+            "attempt_started_at"
+          ],
+          "properties": {
+            "worker": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "expires_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "handoff_expires_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "max_expires_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "attempt_started_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "Job": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "partition",
+            "effective_user",
+            "sequence",
+            "cost",
+            "state",
+            "admitted_at",
+            "ready_at",
+            "expires_at",
+            "attempt_count",
+            "transition_version",
+            "cancellation_requested",
+            "is_queue_head",
+            "lease"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "partition": {
+              "$ref": "#/definitions/PartitionKey"
+            },
+            "effective_user": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "sequence": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "cost": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "leased",
+                "retry_wait",
+                "succeeded",
+                "failed",
+                "expired",
+                "cancelled",
+                "sidelined"
+              ]
+            },
+            "admitted_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "ready_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "expires_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "attempt_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "transition_version": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "cancellation_requested": {
+              "type": "boolean"
+            },
+            "is_queue_head": {
+              "type": "boolean"
+            },
+            "lease": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/JobLease"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "Delivery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "job_id",
+            "transition_version",
+            "event_type",
+            "payload_version",
+            "body_size",
+            "created_at",
+            "published_at",
+            "claim_expires_at",
+            "observed_at",
+            "publication_state"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "job_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "transition_version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "event_type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "payload_version": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "body_size": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "created_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "published_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "claim_expires_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observed_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "publication_state": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "claimed",
+                "claim_expired",
+                "published",
+                "generation_exhausted"
+              ]
+            }
+          }
+        },
+        "JobDeliveries": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deliveries",
+            "next_after_transition_version"
+          ],
+          "properties": {
+            "deliveries": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/definitions/Delivery"
+              }
+            },
+            "next_after_transition_version": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
         }
       };
-      const contracts = {"inspectPartitionHealth": "PartitionHealth", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setPartitionPause": "Outcome", "setPartitionDrain": "Outcome", "setQueueHold": "Outcome", "setQueueWeight": "Outcome", "setProviderRate": "RateOutcome", "setProviderConcurrency": "CapacityOutcome", "setUnstartedCapacity": "CapacityOutcome"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400};
+      const contracts = {"inspectPartitionHealth": "PartitionHealth", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setPartitionPause": "Outcome", "setPartitionDrain": "Outcome", "setQueueHold": "Outcome", "setQueueWeight": "Outcome", "setProviderRate": "RateOutcome", "setProviderConcurrency": "CapacityOutcome", "setUnstartedCapacity": "CapacityOutcome", "inspectJob": "Job", "inspectJobDeliveries": "JobDeliveries", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -852,6 +1113,26 @@ scripts:
       pm.test("response conforms to OpenAPI schema", () => {
         const type = expected === 200 ? contracts[pm.info.requestName] : "Error";
         pm.response.to.have.jsonSchema({$ref: "#/definitions/" + type, definitions});
+      });
+      if (pm.info.requestName === "inspectJob") pm.test("scoped job identity and initial lifecycle", () => {
+        pm.expect(pm.response.json().id).to.eql(pm.variables.get("jobId"));
+        pm.expect(pm.response.json().transition_version).to.eql("0");
+      });
+      if (pm.info.requestName === "firstDeliveryPage") pm.test("bounded first page carries continuation", () => {
+        const page = pm.response.json();
+        pm.expect(page.deliveries).to.have.lengthOf(1);
+        pm.expect(page.next_after_transition_version).to.eql("1");
+        pm.collectionVariables.set("deliveryCursor", page.next_after_transition_version);
+      });
+      if (pm.info.requestName === "lastDeliveryPage") pm.test("exact final page closes continuation", () => {
+        const page = pm.response.json();
+        pm.expect(page.deliveries).to.have.lengthOf(1);
+        pm.expect(page.deliveries[0].transition_version).to.eql("3");
+        pm.expect(page.next_after_transition_version).to.eql(null);
+      });
+      if (pm.info.requestName === "emptyDeliveryPage") pm.test("known job empty history remains successful", () => {
+        pm.expect(pm.response.json().deliveries).to.have.lengthOf(0);
+        pm.expect(pm.response.json().next_after_transition_version).to.eql(null);
       });
       if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
       pm.test("no payloads or mutation tokens", () => {

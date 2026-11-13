@@ -1,0 +1,5 @@
+$kind: http-request
+order: 30000
+method: GET
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}"
+auth: {"type": "noauth"}

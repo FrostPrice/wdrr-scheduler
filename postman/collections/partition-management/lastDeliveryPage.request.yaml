@@ -1,0 +1,5 @@
+$kind: http-request
+order: 16000
+method: GET
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}/deliveries?limit=1&after_transition_version={{deliveryCursor}}"
+queryParams: [{"key": "limit", "value": "1"}, {"key": "after_transition_version", "value": "{{deliveryCursor}}"}]

@@ -1,5 +1,5 @@
 $kind: http-request
-order: 13000
+order: 23000
 method: PUT
 url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/pause"
 headers: [{key: Content-Type, value: application/json}]

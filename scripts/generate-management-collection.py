@@ -48,8 +48,8 @@ def main():
             name = operation["operationId"]
             names[name] = operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].split("/")[-1]
             url = "{{baseUrl}}" + path
-            for param in ["namespace", "tenant", "provider", "effective_user"]:
-                url = url.replace("{" + param + "}", "{{" + ("effectiveUser" if param == "effective_user" else param) + "}}")
+            for param in ["namespace", "tenant", "provider", "effective_user", "job_id"]:
+                url = url.replace("{" + param + "}", "{{" + ({"effective_user": "effectiveUser", "job_id": "jobId"}.get(param, param)) + "}}")
             body = operation.get("requestBody", {}).get("content", {}).get("application/json", {}).get("example")
             if body is not None:
                 body = dict(body)
@@ -58,11 +58,23 @@ def main():
                     if flag in body:
                         body[flag] = False
             write_request(name, index * 1000, method.upper(), url, body)
-    write_request("missingBearer", 11000, "GET", base + "/health", auth={"type": "noauth"})
-    write_request("readOnlyCannotPause", 12000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
-    write_request("actorSpoofRejected", 13000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check", "actor": "spoofed"})
-    write_request("invalidPageRejected", 14000, "GET", base + "/queues?limit=101", query=[{"key": "limit", "value": "101"}])
+    write_request("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
+    write_request("readOnlyCannotPause", 22000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
+    write_request("actorSpoofRejected", 23000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check", "actor": "spoofed"})
+    write_request("invalidPageRejected", 24000, "GET", base + "/queues?limit=101", query=[{"key": "limit", "value": "101"}])
+    job = base + "/queues/{{effectiveUser}}/jobs/{{jobId}}"
+    names.update({key: "JobDeliveries" for key in ["firstDeliveryPage", "lastDeliveryPage", "emptyDeliveryPage"]})
+    write_request("firstDeliveryPage", 15000, "GET", job + "/deliveries?limit=1", query=[{"key": "limit", "value": "1"}])
+    write_request("lastDeliveryPage", 16000, "GET", job + "/deliveries?limit=1&after_transition_version={{deliveryCursor}}", query=[{"key": "limit", "value": "1"}, {"key": "after_transition_version", "value": "{{deliveryCursor}}"}])
+    write_request("emptyDeliveryPage", 17000, "GET", job + "/deliveries?after_transition_version=9223372036854775807", query=[{"key": "after_transition_version", "value": "9223372036854775807"}])
+    write_request("wrongUserJob", 25000, "GET", job.replace("{{effectiveUser}}", "other"))
+    write_request("wrongUserDeliveries", 26000, "GET", job.replace("{{effectiveUser}}", "other") + "/deliveries")
+    write_request("wrongProviderJob", 27000, "GET", job.replace("{{provider}}", "other"))
+    write_request("missingScopedJob", 28000, "GET", job.replace("{{jobId}}", "missing-job"))
+    write_request("invalidDeliveryCursor", 29000, "GET", job + "/deliveries?after_transition_version=01", query=[{"key": "after_transition_version", "value": "01"}])
+    write_request("missingJobBearer", 30000, "GET", job, auth={"type": "noauth"})
     statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400}
+    statuses.update({"wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401})
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
     code += '''const expected = statuses[pm.info.requestName] || 200;
@@ -74,6 +86,26 @@ pm.test("response is non-cacheable JSON", () => {
 pm.test("response conforms to OpenAPI schema", () => {
   const type = expected === 200 ? contracts[pm.info.requestName] : "Error";
   pm.response.to.have.jsonSchema({$ref: "#/definitions/" + type, definitions});
+});
+if (pm.info.requestName === "inspectJob") pm.test("scoped job identity and initial lifecycle", () => {
+  pm.expect(pm.response.json().id).to.eql(pm.variables.get("jobId"));
+  pm.expect(pm.response.json().transition_version).to.eql("0");
+});
+if (pm.info.requestName === "firstDeliveryPage") pm.test("bounded first page carries continuation", () => {
+  const page = pm.response.json();
+  pm.expect(page.deliveries).to.have.lengthOf(1);
+  pm.expect(page.next_after_transition_version).to.eql("1");
+  pm.collectionVariables.set("deliveryCursor", page.next_after_transition_version);
+});
+if (pm.info.requestName === "lastDeliveryPage") pm.test("exact final page closes continuation", () => {
+  const page = pm.response.json();
+  pm.expect(page.deliveries).to.have.lengthOf(1);
+  pm.expect(page.deliveries[0].transition_version).to.eql("3");
+  pm.expect(page.next_after_transition_version).to.eql(null);
+});
+if (pm.info.requestName === "emptyDeliveryPage") pm.test("known job empty history remains successful", () => {
+  pm.expect(pm.response.json().deliveries).to.have.lengthOf(0);
+  pm.expect(pm.response.json().next_after_transition_version).to.eql(null);
 });
 if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
 pm.test("no payloads or mutation tokens", () => {
@@ -88,7 +120,7 @@ pm.test("no payloads or mutation tokens", () => {
   inspect(pm.response.json());
 });
 '''
-    variables = [{"key": k, "value": v} for k, v in {"baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user"}.items()]
+    variables = [{"key": k, "value": v} for k, v in {"baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": ""}.items()]
     lines = ["$kind: collection", "description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.", "variables: " + encode(variables), 'auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}', "scripts:", "  - type: http:afterResponse", "    language: text/javascript", "    code: |"]
     lines += ["      " + line for line in code.splitlines()]
     (DEST / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")

@@ -1,5 +1,5 @@
 $kind: http-request
-order: 12000
+order: 22000
 method: PUT
 url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/pause"
 auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
