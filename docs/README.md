@@ -85,13 +85,15 @@ unused number when created. Numbers are never reused or changed.
 
 | 0075 | [Scoped cancellation and expiry over HTTP](0075-scoped-cancellation-and-expiry-http.md) | Implemented slice | Opt-in exact-target lifecycle commands with scoped transactions and application-owned events |
 
+| 0076 | [Global outbox HTTP diagnostics](0076-global-outbox-http-diagnostics.md) | Accepted implementation contract | Separately authorized bounded global backlog pages and health observations |
+
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
 provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0076-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0077-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

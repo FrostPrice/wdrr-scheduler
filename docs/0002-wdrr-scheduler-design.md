@@ -698,6 +698,9 @@ unleased job and refuses all leases. Matching repeats retain delivery identity
 without new audit/events. These current-job commands have no version precondition;
 existing constructors and retry-wake behavior retain their capabilities.
 
+[0076](0076-global-outbox-http-diagnostics.md) defines the planned opt-in global
+outbox HTTP extension with separate authorization and explicit sample semantics.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
