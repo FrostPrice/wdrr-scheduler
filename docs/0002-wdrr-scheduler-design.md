@@ -645,8 +645,8 @@ unstarted capacity. Bodies are bounded and cannot override actor or scope.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
 HTTP tests and a runnable local schema-checking collection verify this boundary.
-Job mutations, global routes, metrics export, production identity/hosting, and
-broader operational tooling remain separate work.
+Other job mutations, global routes, metrics export, production identity/hosting,
+and broader operational tooling remain separate work.
 
 [0072](0072-scoped-job-management-inspection.md) now adds opt-in job and delivery
 HTTP inspection. The application authorizes the validated partition/user/job and
@@ -661,10 +661,18 @@ Existing router constructors keep their partition-only requirements; `_with_jobs
 constructors explicitly inject the scoped adapter. `ManagementTarget` gains an
 optional job ID, requiring pre-release literal constructors to supply it.
 
-[0073](0073-scoped-retry-wake-http.md) defines the next optional management
-mutation: exact-target, version-conditional retry wake with authenticated audit
-and scope checks under writer locks. Implementation remains planned until its
-scoped adapter and HTTP flow are verified.
+[0073](0073-scoped-retry-wake-http.md) now adds opt-in audited retry wake over
+HTTP. A distinct permission authorizes the exact partition/user/job before body
+parsing. The scoped core command requires the inspected positive lifecycle
+version, authenticated actor, and reason. PostgreSQL constrains routing discovery
+and the locked job lookup to that scope, then uses the existing readiness-only
+transaction. Ownership changes/disappearance return not found without version
+disclosure. Matching already-due cycles are no-ops; stale versions and policy
+refusals are explicit 409 responses. FIFO, credit, attempts, lifecycle version,
+rates, counters, leases, held/paused gates, and outbox are preserved. The
+`_with_job_controls` constructor requires scoped inspection and retry-wake
+repositories; existing constructors expose no new mutation. Live collection
+checks cover inspect/wake/repeat/stale behavior and denied/invalid requests.
 
 ## Capacity and validation
 

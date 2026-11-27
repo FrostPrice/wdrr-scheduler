@@ -119,6 +119,11 @@ Milestone 0 and record the decision before coding around it.
   audit. Preserve lifecycle version/state, attempts, rates, counters, credit, and
   held/paused gates. Reject stale requests after claim or a later retry cycle;
   do not treat lifecycle versions as retry ordinals or emit terminal outbox events.
+  HTTP retry wake requires exact partition/user/job authorization before parsing
+  the body. Enforce scope during routing discovery and repeat it in the locked
+  job lookup; a separate ownership read cannot authorize a job-ID-only mutation.
+  Scope changes or disappearance during lock waits return NotFound without
+  exposing lifecycle versions. Audit the authenticated actor, never a body actor.
 - Partition health must remain a point observation of stored policy and counters,
   not proof of an eligible queue, coordinator authority, or completed drain. Allow
   in-flight counts above a decreased ceiling. Active-queue inspection must include

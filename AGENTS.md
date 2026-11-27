@@ -56,8 +56,12 @@ controls through Axum and OpenAPI. Applications supply credential verification,
 operation/target authorization, adapters, and hosting. Opt-in job and delivery
 inspection applies partition/user/job predicates in PostgreSQL and exact job
 authorization before reads. Delivery pages use bounded version continuation with
-one lookahead; known empty history differs from absent/wrong-scope jobs. Job
-mutations, global outbox HTTP, metrics export, and broader tooling remain planned.
+one lookahead; known empty history differs from absent/wrong-scope jobs. An opt-in
+HTTP retry-wake command now requires exact job authorization and an observed
+lifecycle version, revalidates scope under writer locks, and audits the
+authenticated actor. It preserves FIFO, credit, counters, rates, leases, and
+held/paused gates. Other job mutations, global outbox HTTP, metrics export, and
+broader tooling remain planned.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

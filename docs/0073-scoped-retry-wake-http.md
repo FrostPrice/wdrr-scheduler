@@ -1,6 +1,6 @@
 # 0073 — Scoped retry wake over HTTP
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented scoped retry-wake slice for Milestone 5.
 Extends [0070](0070-audited-retry-wake.md) and
 [0072](0072-scoped-job-management-inspection.md).
 
@@ -81,5 +81,7 @@ tests cover mixed scoped/legacy concurrent wakes, ownership/version changes
 after lock waits, wrong-scope lock isolation, and audit rollback. The HTTP
 route is now implemented and verified with in-process and PostgreSQL-backed
 HTTP tests, including authenticated audit identity, no-op/stale/refusal behavior,
-strict body validation, optional route wiring, and rollback. Live collection
-coverage is the remaining part of this package.
+strict body validation, optional route wiring, and rollback. The live
+Axum/PostgreSQL collection passed 35 requests and 151 assertions, including
+OpenAPI response schemas and the inspect/wake/repeat/stale flow. No migration or
+new execution authority was introduced.

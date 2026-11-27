@@ -364,3 +364,15 @@ held/paused preservation, ownership/version changes while waiting, and audit
 rollback. Rerun `retry_wake_postgres` and `retry_wake_flow_postgres` for the shared
 transaction's deadline checks, stale cycles, audit rollback, and real FIFO
 resumption through fenced claim/start. No migration is added by this extension.
+
+
+Run `cargo test -p wdrr-scheduler-management --lib retry_wake::tests` for exact
+job-operation authorization before body/storage, closed and bounded JSON,
+canonical positive observed versions, authenticated actor forwarding, no-op
+views, and sanitized refusal/version/error responses. Run
+`cargo test -p wdrr-scheduler-management --test retry_wake_postgres -- --ignored --test-threads=4`
+for inspect/wake/repeat/stale flows, concurrent audit idempotency, preserved
+job/queue/capacity/rate/held/paused state, denied/wrong-scope isolation, optional
+route wiring, audit rollback, and unavailable storage. The live collection now
+passes the inspected retry version into wake/repeat requests, validates the
+unchanged lifecycle state, and refuses stale, read-only, and actor-spoof requests.

@@ -140,9 +140,14 @@ through a separate `ScopedJobInspectionRepository`; existing constructors retain
 partition-only routes. `ManagementTarget.job_id` identifies the authorized job
 and is `None` for partition operations. Literal constructors must supply it.
 Applications supply exact operation/target authorization and authenticated actors;
-HTTP bodies cannot override actor or scope. Job mutations and global HTTP routes
-remain open. Job and delivery scope predicates belong in PostgreSQL, not a global
-lookup followed by application-side filtering. The delivery scope witness and
+HTTP bodies cannot override actor or scope. The `_with_job_controls` constructor
+adds the explicit `WakeRetry` permission and `ScopedRetryWakeRepository` from
+0073. Inspect the lifecycle version, then submit it with a reason; audit actor
+comes only from authentication. Both routing discovery and the locked job lookup
+constrain scope, sharing the existing retry-wake transaction. Never implement
+HTTP mutation by calling a job-ID-only port after an ownership read. Other job
+mutations and global HTTP routes remain open. Job and delivery scope predicates
+belong in PostgreSQL, not a global lookup followed by application-side filtering. The delivery scope witness and
 bounded history page share one statement; decode only the returned prefix.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under

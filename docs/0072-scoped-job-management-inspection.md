@@ -69,8 +69,9 @@ remain excluded. Malformed/unknown/duplicate pagination parameters return 400.
 
 Operators can follow a job from queue diagnostics into lifecycle and delivery
 observations through supported authenticated routes. PostgreSQL enforces scope
-in the read, while the application owns credential and access policy. Job mutation,
-retry wake, cancellation, global backlog HTTP, and metrics remain separate work.
+in the read, while the application owns credential and access policy. Scoped
+retry-wake HTTP is now provided by [0073](0073-scoped-retry-wake-http.md). Other
+job mutations, cancellation, global backlog HTTP, and metrics remain separate work.
 
 ## Implementation progress
 

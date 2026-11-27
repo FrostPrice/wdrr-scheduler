@@ -80,7 +80,7 @@ unused number when created. Numbers are never reused or changed.
 | 0070 | [Audited retry wake](0070-audited-retry-wake.md) | Accepted implementation slice | Version-conditional, audited readiness override for one scheduled retry |
 | 0071 | [Partition management HTTP API](0071-partition-management-http-api.md) | Implemented initial slice | Application-authorized Axum partition reads and audited controls with OpenAPI and live contract checks |
 | 0072 | [Scoped job management inspection](0072-scoped-job-management-inspection.md) | Implemented slice | Scope-constrained job and delivery HTTP diagnostics with bounded continuation |
-| 0073 | [Scoped retry wake over HTTP](0073-scoped-retry-wake-http.md) | Accepted contract | Exact-target, version-conditional retry readiness override with authenticated audit |
+| 0073 | [Scoped retry wake over HTTP](0073-scoped-retry-wake-http.md) | Implemented slice | Exact-target, version-conditional retry readiness override with authenticated audit |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root

@@ -17,6 +17,8 @@ longer fits before the business deadline. An optional management crate exposes
 partition inspection and audited controls through application-authorized HTTP.
 Opt-in job and delivery-history routes enforce the authorized partition/user/job
 scope in PostgreSQL, with bounded version-based delivery pages.
+An opt-in audited retry-wake HTTP command uses the inspected lifecycle version
+and rechecks scope under writer locks while preserving execution gates.
 The partition runner declines a returned unstarted claim when it observes
 shutdown before worker execution.
 An audited queue-hold command can pause and resume one user FIFO without
