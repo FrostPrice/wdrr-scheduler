@@ -458,10 +458,27 @@ verification passed all 292 tests with zero failures or ignored tests, plus
 compilation, Clippy, formatting, doctests, and generated-artifact checks. M5
 remains partial.
 
-- Extend the authenticated Axum/OpenAPI router with global outbox inspection,
-  other job mutations, and scoped repair routes.
-- Expose partition health, coordinator/fence status, rate slots, concurrency,
-  active queues, oldest eligible age, and outbox health.
+The [global outbox HTTP diagnostics extension](0076-global-outbox-http-diagnostics.md)
+now exposes bounded unpublished-delivery pages and oldest-prefix health through
+a standalone opt-in router. A separate global authorizer grants page and health
+operations independently; partition/job access does not confer cross-partition
+visibility. Authorization precedes query parsing and storage. Paired timestamp/ID
+cursors retain microseconds and allow pre-epoch keys; full-page continuation is
+explicitly a hint that can lead to an empty page. Health reports bounded sample
+limits, completeness, and ready/claimed/exhausted classes without global-total or
+publisher-idleness claims. Existing PostgreSQL reads need no schema or behavior
+changes. The full generated document covers 17 operations and seven profiles.
+In-process and PostgreSQL HTTP checks cover authorization, precision, tied-time
+and cross-partition pages, read-only connections, unchanged durable state,
+composition, and sanitized failures. The live collection passes 68 requests and
+297 assertions. Full workspace verification passed all 302 tests with zero
+failures or ignored tests, plus compilation, Clippy, formatting, doctests, and
+generated-artifact checks. M5 remains partial.
+
+- Extend the authenticated Axum/OpenAPI routers with other job mutations and
+  scoped repair routes.
+- Add aggregate eligibility and oldest eligible age diagnostics beyond the
+  existing bounded partition, queue, and outbox observations.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
   reason, quota use, and diagnostic position.
 - Add audited pause, drain, rate/weight change, cancellation, retry, and scoped
