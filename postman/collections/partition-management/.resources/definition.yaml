@@ -1,6 +1,6 @@
 $kind: collection
 description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.
-variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}, {"key": "retryTransitionVersion", "value": ""}, {"key": "wokenReadyAt", "value": ""}]
+variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "globalReaderToken", "value": ""}, {"key": "outboxPagesToken", "value": ""}, {"key": "outboxHealthToken", "value": ""}, {"key": "outboxCreatedAt", "value": ""}, {"key": "outboxDeliveryId", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}, {"key": "retryTransitionVersion", "value": ""}, {"key": "wokenReadyAt", "value": ""}]
 auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}
 scripts:
   - type: http:afterResponse
@@ -575,6 +575,104 @@ scripts:
             "cancelled",
             "sidelined"
           ]
+        },
+        "OutboxBacklog": {
+          "type": "object",
+          "required": [
+            "deliveries",
+            "next_after"
+          ],
+          "properties": {
+            "deliveries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Delivery"
+              }
+            },
+            "next_after": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/OutboxCursor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "OutboxCursor": {
+          "type": "object",
+          "required": [
+            "created_at",
+            "delivery_id"
+          ],
+          "properties": {
+            "created_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "delivery_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "OutboxHealth": {
+          "type": "object",
+          "required": [
+            "sample_limit",
+            "observed_at",
+            "sampled_count",
+            "complete",
+            "oldest_created_at",
+            "ready_to_claim",
+            "claimed",
+            "generation_exhausted"
+          ],
+          "properties": {
+            "claimed": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 0
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "generation_exhausted": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 0
+            },
+            "observed_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "oldest_created_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "ready_to_claim": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 0
+            },
+            "sample_limit": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "sampled_count": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
         },
         "Outcome": {
           "type": "object",
@@ -1197,8 +1295,8 @@ scripts:
           "additionalProperties": false
         }
       };
-      const contracts = {"setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "setQueueWeight": "Outcome", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401};
+      const contracts = {"inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "setQueueWeight": "Outcome", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -1268,9 +1366,32 @@ scripts:
         else pm.collectionVariables.set(key, body.delivery_id);
         pm.expect(body.transition_version).to.eql(key === "cancelDelivery" ? "4" : "1");
       });
+      if (["listUnpublishedDeliveries", "secondOutboxPage"].includes(pm.info.requestName)) pm.test("global continuation preserves timestamp ties and microseconds", () => {
+        const body = pm.response.json();
+        const id = pm.info.requestName === "listUnpublishedDeliveries" ? "synthetic-delivery-1" : "synthetic-delivery-3";
+        pm.expect(body.deliveries).to.have.lengthOf(1);
+        pm.expect(body.deliveries[0].id).to.eql(id);
+        pm.expect(body.next_after).to.eql({created_at: "1969-12-31T23:59:59.999999Z", delivery_id: id});
+        pm.collectionVariables.set("outboxCreatedAt", encodeURIComponent(body.next_after.created_at));
+        pm.collectionVariables.set("outboxDeliveryId", encodeURIComponent(body.next_after.delivery_id));
+      });
+      if (["remainingOutboxPage", "emptyOutboxPage"].includes(pm.info.requestName)) pm.test("short and empty global pages close continuation", () => {
+        pm.expect(pm.response.json().deliveries).to.have.lengthOf(pm.info.requestName === "remainingOutboxPage" ? 2 : 0);
+        pm.expect(pm.response.json().next_after).to.eql(null);
+      });
+      if (["inspectOutboxHealth", "completeOutboxHealth"].includes(pm.info.requestName)) pm.test("outbox health states sample completeness explicitly", () => {
+        const h = pm.response.json();
+        const complete = pm.info.requestName === "completeOutboxHealth";
+        pm.expect(h.complete).to.eql(complete);
+        pm.expect(h.sampled_count).to.eql(complete ? 4 : 1);
+        pm.expect(h.ready_to_claim).to.eql(complete ? 2 : 0);
+        pm.expect(h.claimed).to.eql(1);
+        pm.expect(h.generation_exhausted).to.eql(complete ? 1 : 0);
+        pm.expect(h.oldest_created_at).to.eql("1969-12-31T23:59:59.999999Z");
+      });
       if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
       pm.test("no payloads or mutation tokens", () => {
-        const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "bearerToken"];
+        const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "claim_generation", "claim_owner", "bearerToken"];
         function inspect(value) {
           if (!value || typeof value !== "object") return;
           Object.keys(value).forEach(key => {

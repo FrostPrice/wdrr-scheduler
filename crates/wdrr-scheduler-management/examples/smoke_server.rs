@@ -6,6 +6,7 @@ use std::io::{self, BufRead};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (fixture, router) = support::setup_lifecycle().await?;
+    let router = router.merge(support::outbox_router(&fixture.pool).reset_fallback());
     // Synthetic delivery observations exercise nonempty pages without executing
     // application handlers or publishing real events.
     for version in [1_i64, 3] {
@@ -15,6 +16,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .bind(b"synthetic-event-body".to_vec())
             .execute(&fixture.pool).await?;
     }
+    // Equal-time global keys preserve microseconds and expose claimed/exhausted
+    // oldest-prefix observations independently from later terminal events.
+    sqlx::query("UPDATE scheduler_outbox SET created_at='1969-12-31T23:59:59.999999Z'")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_outbox SET claim_generation=1,claim_expires_at=clock_timestamp()+interval '1 hour' WHERE transition_version=1").execute(&fixture.pool).await?;
+    sqlx::query("UPDATE scheduler_outbox SET claim_generation=9223372036854775807 WHERE transition_version=3").execute(&fixture.pool).await?;
     // A synthetic future retry makes the inspect/wake/repeat flow deterministic.
     sqlx::query("UPDATE scheduler_jobs SET state='retry_wait', transition_version=3, previous_attempts=1, ready_at=clock_timestamp()+interval '1 hour' WHERE job_id='sample-job'")
         .execute(&fixture.pool).await?;

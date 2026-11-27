@@ -3,8 +3,8 @@
 Rust DTOs and shared Utoipa/Axum registrations generate the OpenAPI 3.1 snapshot
 [`openapi.json`](../crates/wdrr-scheduler-management/openapi.json). Treat Rust as
 the edit source and regenerate both the snapshot and collection.
-The local v3 collection covers fifteen operations, delivery continuation/empty
-pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, and twenty-seven
+The local v3 collection covers seventeen operations, delivery continuation/empty
+pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, and thirty-nine
 rejection cases.
 Its shared assertions validate status, response schemas, non-cacheable JSON,
 Bearer challenges, and absence of payloads or mutation tokens.
@@ -55,7 +55,7 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 50 HTTP requests and 218 assertions passed
+Verified locally with Postman CLI 1.75.0: 68 HTTP requests and 297 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -75,3 +75,11 @@ terminalizes the due item. Repeats validate stable delivery identities; separate
 reader, missing-credential, actor-spoof, wrong-user, and competing-terminal checks
 exercise both commands. Event encoding and limits remain fixture/application
 configuration; request bodies contain only the audit reason.
+
+The fixture composes the separate global outbox router with the lifecycle router
+and supplies independent synthetic global/page/health credentials at runtime.
+Two equal-time pre-epoch keys exercise lossless timestamp/ID continuation.
+Claimed and exhausted oldest deliveries plus the lifecycle-created events make
+incomplete and complete health samples observable. Assertions check chained
+pages, empty continuation, sample completeness, absence of claim generations,
+and denial of partition credentials and mismatched global permissions.

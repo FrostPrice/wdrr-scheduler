@@ -1,0 +1,5 @@
+$kind: http-request
+order: 55000
+method: GET
+url: "{{baseUrl}}/v1/outbox/unpublished?after_created_at=9999-12-31T23%3A59%3A59Z&after_delivery_id=z"
+auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}

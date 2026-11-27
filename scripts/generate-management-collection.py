@@ -59,7 +59,7 @@ def generate(destination):
         "setProviderRate", "setProviderConcurrency", "setUnstartedCapacity",
         "inspectJob", "inspectJobDeliveries", "wakeRetry",
     ], 1)}
-    operation_order.update({"cancelJob": 37000, "expireJob": 38000})
+    operation_order.update({"cancelJob": 37000, "expireJob": 38000, "listUnpublishedDeliveries": 51000, "inspectOutboxHealth": 52000})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -85,7 +85,11 @@ def generate(destination):
                         body[flag] = False
             if name == "expireJob":
                 url = url.replace("{{jobId}}", "due-job")
-            writer(name, operation_order[name], method.upper(), url, body)
+            auth = None
+            if name in ("listUnpublishedDeliveries", "inspectOutboxHealth"):
+                url += "?limit=1"
+                auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
+            writer(name, operation_order[name], method.upper(), url, body, auth)
     writer("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
     writer("readOnlyCannotPause", 22000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
     writer("actorSpoofRejected", 23000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check", "actor": "spoofed"})
@@ -141,6 +145,34 @@ def generate(destination):
     statuses.update({"wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401})
     statuses.update(lifecycle_statuses)
     statuses.update({"staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401})
+    global_auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
+    outbox = "{{baseUrl}}/v1/outbox"
+    continuation = "after_created_at={{outboxCreatedAt}}&after_delivery_id={{outboxDeliveryId}}"
+    for name, order, url, contract in [
+        ("secondOutboxPage", 53000, outbox + "/unpublished?limit=1&" + continuation, "OutboxBacklog"),
+        ("remainingOutboxPage", 54000, outbox + "/unpublished?limit=100&" + continuation, "OutboxBacklog"),
+        ("emptyOutboxPage", 55000, outbox + "/unpublished?after_created_at=9999-12-31T23%3A59%3A59Z&after_delivery_id=z", "OutboxBacklog"),
+        ("completeOutboxHealth", 56000, outbox + "/health?limit=1000", "OutboxHealth"),
+    ]:
+        names[name] = contract
+        writer(name, order, "GET", url, auth=global_auth)
+    for index, (name, url, token, status) in enumerate([
+        ("partitionCannotListOutbox", outbox + "/unpublished?limit=bad", "readerToken", 403),
+        ("operatorCannotInspectOutbox", outbox + "/health?limit=bad", "bearerToken", 403),
+        ("missingOutboxBearer", outbox + "/health", None, 401),
+        ("pagesCannotInspectOutboxHealth", outbox + "/health?limit=bad", "outboxPagesToken", 403),
+        ("healthCannotListOutbox", outbox + "/unpublished?limit=bad", "outboxHealthToken", 403),
+        ("invalidOutboxPageLimit", outbox + "/unpublished?limit=101", "globalReaderToken", 400),
+        ("invalidOutboxHealthLimit", outbox + "/health?limit=1001", "globalReaderToken", 400),
+        ("partialOutboxCursor", outbox + "/unpublished?after_delivery_id=id", "globalReaderToken", 400),
+        ("submicroOutboxCursor", outbox + "/unpublished?after_created_at=1970-01-01T00%3A00%3A00.000000001Z&after_delivery_id=id", "globalReaderToken", 400),
+        ("duplicateOutboxLimit", outbox + "/unpublished?limit=1&limit=2", "globalReaderToken", 400),
+        ("unknownOutboxQuery", outbox + "/health?actor=spoofed", "globalReaderToken", 400),
+        ("invalidOutboxTimestamp", outbox + "/unpublished?after_created_at=invalid&after_delivery_id=id", "globalReaderToken", 400),
+    ], 57):
+        auth = {"type": "noauth"} if token is None else {"type": "bearer", "credentials": [{"key": "token", "value": "{{" + token + "}}"}]}
+        writer(name, index * 1000, "GET", url, auth=auth)
+        statuses[name] = status
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
     code += '''const expected = statuses[pm.info.requestName] || 200;
@@ -212,9 +244,32 @@ if (lifecycleOutcomes[pm.info.requestName]) pm.test("terminal outcome and stable
   else pm.collectionVariables.set(key, body.delivery_id);
   pm.expect(body.transition_version).to.eql(key === "cancelDelivery" ? "4" : "1");
 });
+if (["listUnpublishedDeliveries", "secondOutboxPage"].includes(pm.info.requestName)) pm.test("global continuation preserves timestamp ties and microseconds", () => {
+  const body = pm.response.json();
+  const id = pm.info.requestName === "listUnpublishedDeliveries" ? "synthetic-delivery-1" : "synthetic-delivery-3";
+  pm.expect(body.deliveries).to.have.lengthOf(1);
+  pm.expect(body.deliveries[0].id).to.eql(id);
+  pm.expect(body.next_after).to.eql({created_at: "1969-12-31T23:59:59.999999Z", delivery_id: id});
+  pm.collectionVariables.set("outboxCreatedAt", encodeURIComponent(body.next_after.created_at));
+  pm.collectionVariables.set("outboxDeliveryId", encodeURIComponent(body.next_after.delivery_id));
+});
+if (["remainingOutboxPage", "emptyOutboxPage"].includes(pm.info.requestName)) pm.test("short and empty global pages close continuation", () => {
+  pm.expect(pm.response.json().deliveries).to.have.lengthOf(pm.info.requestName === "remainingOutboxPage" ? 2 : 0);
+  pm.expect(pm.response.json().next_after).to.eql(null);
+});
+if (["inspectOutboxHealth", "completeOutboxHealth"].includes(pm.info.requestName)) pm.test("outbox health states sample completeness explicitly", () => {
+  const h = pm.response.json();
+  const complete = pm.info.requestName === "completeOutboxHealth";
+  pm.expect(h.complete).to.eql(complete);
+  pm.expect(h.sampled_count).to.eql(complete ? 4 : 1);
+  pm.expect(h.ready_to_claim).to.eql(complete ? 2 : 0);
+  pm.expect(h.claimed).to.eql(1);
+  pm.expect(h.generation_exhausted).to.eql(complete ? 1 : 0);
+  pm.expect(h.oldest_created_at).to.eql("1969-12-31T23:59:59.999999Z");
+});
 if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
 pm.test("no payloads or mutation tokens", () => {
-  const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "bearerToken"];
+  const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "claim_generation", "claim_owner", "bearerToken"];
   function inspect(value) {
     if (!value || typeof value !== "object") return;
     Object.keys(value).forEach(key => {
@@ -225,7 +280,7 @@ pm.test("no payloads or mutation tokens", () => {
   inspect(pm.response.json());
 });
 '''
-    variables = [{"key": k, "value": v} for k, v in {"baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
+    variables = [{"key": k, "value": v} for k, v in {"baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
     lines = ["$kind: collection", "description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.", "variables: " + encode(variables), 'auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}', "scripts:", "  - type: http:afterResponse", "    language: text/javascript", "    code: |"]
     lines += ["      " + line for line in code.splitlines()]
     (destination / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")
