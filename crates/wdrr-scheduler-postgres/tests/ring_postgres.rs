@@ -23,11 +23,7 @@ fn key() -> PartitionKey {
     )
 }
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
-async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads()
--> Result<(), Box<dyn std::error::Error>> {
-    let fixture = PostgresFixture::start().await?;
+async fn seed_partition(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
     migrate_postgres(&fixture.pool).await?;
     sqlx::query(
         "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
@@ -39,6 +35,15 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     )
     .execute(&fixture.pool)
     .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed_partition(&fixture).await?;
     for (user, cost, state) in [
         ("a", 3, "pending"),
         ("b", 1, "retry_wait"),
@@ -268,5 +273,67 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(b, (1, true));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn rejected_preparation_releases_partition_lock_before_returning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed_partition(&fixture).await?;
+    let partition = key();
+    let owner = CoordinatorId::new("current-coordinator")?;
+    let stale = CoordinatorId::new("stale-coordinator")?;
+    for case in ["owner", "fence", "expiry", "paused"] {
+        sqlx::query("UPDATE scheduler_partitions SET mode=$1,coordinator_owner='current-coordinator',coordinator_fence=2,coordinator_expires_at=clock_timestamp()+interval '1 hour'")
+            .bind(if case == "paused" {"paused"} else {"active"}).execute(&fixture.pool).await?;
+        if case == "expiry" {
+            sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at=clock_timestamp()-interval '1 second'").execute(&fixture.pool).await?;
+        }
+        // SQLx runs after_release before flushing rollback queued by Drop.
+        // Hold that cleanup task so a queued rollback cannot race this probe.
+        let cleanup = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        let gate = cleanup.clone();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_release(move |_, _| {
+                let gate = gate.clone();
+                Box::pin(async move {
+                    gate.acquire().await.expect("test gate stays open").forget();
+                    Ok(true)
+                })
+            })
+            .connect_with((*fixture.pool.connect_options()).clone())
+            .await?;
+        let ring = PostgresRingPreparationRepository::new(pool.clone());
+        let outcome = ring
+            .prepare(
+                &partition,
+                if case == "owner" { &stale } else { &owner },
+                SchedulerFence::new(if case == "fence" { 1 } else { 2 })?,
+                NonZeroU16::new(1).unwrap(),
+            )
+            .await?;
+        let expected = if case == "paused" {
+            RingPreparationOutcome::PartitionUnavailable
+        } else {
+            RingPreparationOutcome::StaleCoordinator
+        };
+        // This independent connection must acquire immediately even while pool
+        // release is paused. No sleeps, retries, or relaxed outcome assertions.
+        let probe = sqlx::query(
+            "SELECT 1 FROM scheduler_partitions WHERE provider='provider' FOR UPDATE NOWAIT",
+        )
+        .fetch_one(&fixture.pool)
+        .await;
+        cleanup.add_permits(1);
+        pool.close().await;
+        assert_eq!(outcome, expected, "{case}");
+        assert!(
+            probe.is_ok(),
+            "{case} returned before releasing its partition lock: {probe:?}"
+        );
+    }
     Ok(())
 }
