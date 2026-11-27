@@ -47,7 +47,18 @@ impl ManagementAuthorizer for Policy {
         })
     }
 }
+#[allow(dead_code)]
 pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::error::Error>> {
+    setup_inner(false).await
+}
+#[allow(dead_code)]
+pub async fn setup_lifecycle() -> Result<(PostgresFixture, axum::Router), Box<dyn std::error::Error>>
+{
+    setup_inner(true).await
+}
+async fn setup_inner(
+    lifecycle: bool,
+) -> Result<(PostgresFixture, axum::Router), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (100)")
@@ -75,26 +86,53 @@ pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::err
         })
         .await?;
     let pause = Arc::new(PostgresPartitionPauseRepository::new(fixture.pool.clone()));
-    let router = partition_management_router_with_job_controls(
-        Arc::new(Policy),
-        Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
-        ManagementControls {
-            pause: pause.clone(),
-            drain: pause,
-            hold: Arc::new(PostgresQueueHoldRepository::new(fixture.pool.clone())),
-            weight: Arc::new(PostgresQueueWeightRepository::new(fixture.pool.clone())),
-            provider_rate: Arc::new(PostgresProviderRateRepository::new(fixture.pool.clone())),
-            provider_concurrency: Arc::new(PostgresProviderConcurrencyRepository::new(
-                fixture.pool.clone(),
-            )),
-            unstarted_capacity: Arc::new(PostgresUnstartedCapacityRepository::new(
-                fixture.pool.clone(),
-            )),
-        },
-        JobManagementRepositories {
-            inspection: Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
-            retry_wake: Arc::new(PostgresRetryWakeRepository::new(fixture.pool.clone())),
-        },
-    );
+    let authorizer = Arc::new(Policy);
+    let inspection = Arc::new(PostgresInspectionRepository::new(fixture.pool.clone()));
+    let controls = ManagementControls {
+        pause: pause.clone(),
+        drain: pause,
+        hold: Arc::new(PostgresQueueHoldRepository::new(fixture.pool.clone())),
+        weight: Arc::new(PostgresQueueWeightRepository::new(fixture.pool.clone())),
+        provider_rate: Arc::new(PostgresProviderRateRepository::new(fixture.pool.clone())),
+        provider_concurrency: Arc::new(PostgresProviderConcurrencyRepository::new(
+            fixture.pool.clone(),
+        )),
+        unstarted_capacity: Arc::new(PostgresUnstartedCapacityRepository::new(
+            fixture.pool.clone(),
+        )),
+    };
+    let jobs = JobManagementRepositories {
+        inspection: Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
+        retry_wake: Arc::new(PostgresRetryWakeRepository::new(fixture.pool.clone())),
+    };
+    let router = if lifecycle {
+        partition_management_router_with_job_lifecycle(
+            authorizer,
+            inspection,
+            controls,
+            jobs,
+            lifecycle_controls(&fixture.pool),
+        )
+    } else {
+        partition_management_router_with_job_controls(authorizer, inspection, controls, jobs)
+    };
     Ok((fixture, router))
+}
+
+#[allow(dead_code)]
+pub fn lifecycle_controls(pool: &sqlx::PgPool) -> JobLifecycleControls {
+    fn event(name: &str) -> CompletionEvent {
+        CompletionEvent {
+            event_type: EventType::new(name).unwrap(),
+            payload_version: NonZeroU16::new(1).unwrap(),
+            body: b"synthetic-event".to_vec(),
+        }
+    }
+    JobLifecycleControls {
+        cancellation: Arc::new(PostgresCancellationRepository::new(pool.clone())),
+        expiry: Arc::new(PostgresExpiryRepository::new(pool.clone())),
+        cancellation_event: event("job.cancelled"),
+        expiry_event: event("job.expired"),
+        outbox_limits: OutboxLimits::new(64).unwrap(),
+    }
 }

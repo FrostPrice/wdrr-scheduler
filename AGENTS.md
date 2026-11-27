@@ -60,11 +60,16 @@ one lookahead; known empty history differs from absent/wrong-scope jobs. An opt-
 HTTP retry-wake command now requires exact job authorization and an observed
 lifecycle version, revalidates scope under writer locks, and audits the
 authenticated actor. It preserves FIFO, credit, counters, rates, leases, and
-held/paused gates. Other job mutations, global outbox HTTP, metrics export, and
-broader tooling remain planned.
+held/paused gates. A separate opt-in lifecycle constructor now adds scoped
+cancellation and expiry with independent exact-target permissions and application
+terminal events/limits. Scope is revalidated in PostgreSQL under normal writer
+locks. Cancellation terminalizes unstarted work or requests started cancellation;
+expiry refuses leased or not-due work. Both audit authenticated actors and repeat
+without additional events. Other job mutations, global outbox HTTP, metrics
+export, and broader tooling remain planned.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the five router constructors.
+checks; optional documentation profiles match the six router constructors.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

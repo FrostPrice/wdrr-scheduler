@@ -12,7 +12,7 @@ pub(crate) const CACHE_CONTROL: &str = "no-store";
 pub(crate) const BEARER_CHALLENGE: &str = "Bearer";
 pub(crate) const MAX_BODY_BYTES: usize = 4096;
 
-/// Capabilities corresponding exactly to the five public router constructors.
+/// Capabilities corresponding exactly to the public router constructors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManagementApiProfile {
     PartitionInspection,
@@ -20,6 +20,7 @@ pub enum ManagementApiProfile {
     PartitionInspectionWithJobs,
     PartitionManagementWithJobs,
     PartitionManagementWithJobControls,
+    PartitionManagementWithJobLifecycle,
 }
 
 pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<ApiState> {
@@ -27,7 +28,10 @@ pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<
     let mut router = crate::router::read_routes();
     if matches!(
         profile,
-        PartitionManagement | PartitionManagementWithJobs | PartitionManagementWithJobControls
+        PartitionManagement
+            | PartitionManagementWithJobs
+            | PartitionManagementWithJobControls
+            | PartitionManagementWithJobLifecycle
     ) {
         router = router.merge(crate::controls::write_routes());
     }
@@ -36,17 +40,24 @@ pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<
         PartitionInspectionWithJobs
             | PartitionManagementWithJobs
             | PartitionManagementWithJobControls
+            | PartitionManagementWithJobLifecycle
     ) {
         router = router.merge(crate::jobs::read_routes());
     }
-    if profile == PartitionManagementWithJobControls {
+    if matches!(
+        profile,
+        PartitionManagementWithJobControls | PartitionManagementWithJobLifecycle
+    ) {
         router = router.merge(crate::retry_wake::routes());
+    }
+    if profile == PartitionManagementWithJobLifecycle {
+        router = router.merge(crate::lifecycle::routes());
     }
     router
 }
 /// Generate the complete contract, including explicitly optional job controls.
 pub fn openapi() -> OpenApi {
-    openapi_for(ManagementApiProfile::PartitionManagementWithJobControls)
+    openapi_for(ManagementApiProfile::PartitionManagementWithJobLifecycle)
 }
 
 /// Generate documentation for the capabilities enabled by a router constructor.

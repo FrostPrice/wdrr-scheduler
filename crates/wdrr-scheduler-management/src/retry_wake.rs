@@ -220,6 +220,7 @@ mod tests {
                 controls: None,
                 jobs: None,
                 retry_wake: Some(repo),
+                lifecycle: None,
             },
         )
     }

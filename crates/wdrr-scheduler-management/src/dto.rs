@@ -82,6 +82,9 @@ pub(crate) enum ApiErrorCode {
     VersionExhausted,
     StaleTransitionVersion,
     NotRetryWait,
+    NotDue,
+    Leased,
+    AlreadyTerminal,
     NotQueueHead,
     CancellationRequested,
     BusinessDeadlineElapsed,
@@ -584,4 +587,43 @@ impl ErrorDetails {
             ..Self::default()
         }
     }
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JobLifecycleRequest {
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CancellationState {
+    Cancelled,
+    AlreadyCancelled,
+    Requested,
+    AlreadyRequested,
+}
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CancellationResult {
+    pub outcome: CancellationState,
+    #[schema(required = true)]
+    pub delivery_id: Option<String>,
+    #[schema(pattern = "^[1-9][0-9]*$", required = true)]
+    pub transition_version: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ExpiryState {
+    Expired,
+    AlreadyExpired,
+}
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JobExpiryResult {
+    pub outcome: ExpiryState,
+    pub delivery_id: String,
+    #[schema(pattern = "^[1-9][0-9]*$")]
+    pub transition_version: String,
 }

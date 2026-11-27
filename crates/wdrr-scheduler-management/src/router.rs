@@ -46,6 +46,7 @@ pub(crate) struct ApiState {
     pub(crate) inspection: Arc<dyn ManagementInspection>,
     pub(crate) retry_wake: Option<Arc<dyn ScopedRetryWakeRepository>>,
     pub(crate) jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
+    pub(crate) lifecycle: Option<Arc<crate::JobLifecycleControls>>,
     pub(crate) controls: Option<Arc<crate::ManagementControls>>,
 }
 
@@ -62,6 +63,7 @@ pub fn partition_inspection_router(
             controls: None,
             jobs: None,
             retry_wake: None,
+            lifecycle: None,
         },
     )
 }
@@ -78,6 +80,7 @@ pub fn partition_inspection_router_with_jobs(
             inspection,
             jobs: Some(jobs),
             retry_wake: None,
+            lifecycle: None,
             controls: None,
         },
     )
@@ -130,7 +133,9 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
             let p: RouteParams = match operation {
                 ManagementOperation::InspectJob
                 | ManagementOperation::InspectJobDeliveries
-                | ManagementOperation::WakeRetry => {
+                | ManagementOperation::WakeRetry
+                | ManagementOperation::CancelJob
+                | ManagementOperation::ExpireJob => {
                     let Path(p) = Path::<JobPath>::from_request_parts(parts, state)
                         .await
                         .map_err(|_| ApiError::invalid())?;

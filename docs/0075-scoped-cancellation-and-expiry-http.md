@@ -1,6 +1,6 @@
 # 0075 — Scoped cancellation and expiry over HTTP
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented Milestone 5 lifecycle HTTP extension.
 Extends [0073](0073-scoped-retry-wake-http.md) and
 [0074](0074-code-generated-management-openapi.md).
 
@@ -59,3 +59,15 @@ commit with the outbox; repeats add no audit or event.
 Applications explicitly opt into terminal controls and own event encoding.
 The HTTP adapter preserves existing lifecycle rules and gains an authoritative
 scope boundary without introducing a PostgreSQL dependency in management.
+
+## Implementation evidence
+
+Scoped core ports share existing transactional PostgreSQL implementations while
+retaining the unscoped APIs. The lifecycle constructor enables the two new
+handlers; all six generated profiles match their public constructors. Expiry
+responses have non-null terminal fields; cancellation request responses explicitly
+contain null delivery/version fields. Tests cover exact permissions before body
+parsing, all scope predicates, scope changes/disappearance while waiting on
+capacity locks, concurrent repeats, legacy writer races, lease/deadline refusal,
+event/audit rollback, version exhaustion, and unavailable storage. The live
+collection passes 50 requests and 218 assertions against Axum/PostgreSQL.

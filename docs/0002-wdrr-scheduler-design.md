@@ -686,9 +686,17 @@ queue heads for existing empty-queue responses. Live schema/flow assertions and
 Rust behavioral tests remain required; generated schemas do not authorize or
 validate scheduling decisions.
 
-[0075](0075-scoped-cancellation-and-expiry-http.md) defines the next opt-in HTTP
-cancellation/expiry extension with authoritative scope checks under writer locks.
-This extension is planned until its acceptance criteria are verified.
+[0075](0075-scoped-cancellation-and-expiry-http.md) adds a separate opt-in HTTP
+lifecycle constructor and sixth documentation profile, bringing the full API to
+15 operations. Cancellation and expiry have distinct exact-target permissions
+before body parsing and authoritative scope predicates at PostgreSQL discovery
+and in the locked job lookup. Applications supply terminal events and outbox
+limits; authenticated actors and client reason codes are audited atomically.
+Cancellation terminalizes unleased/unstarted work or requests cancellation for
+started leases without releasing their reservations. Expiry requires a due,
+unleased job and refuses all leases. Matching repeats retain delivery identity
+without new audit/events. These current-job commands have no version precondition;
+existing constructors and retry-wake behavior retain their capabilities.
 
 ## Capacity and validation
 

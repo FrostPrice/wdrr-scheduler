@@ -241,3 +241,10 @@ PostgreSQL transactions.
   change their described contract. State explicitly what remains unimplemented.
 - Keep examples synthetic and public-safe. Do not copy identifiers, service
   topology, rates, payloads, or operational data from another repository.
+
+The opt-in `partition_management_router_with_job_lifecycle` extension in 0075
+requires scoped cancellation/expiry ports and application-owned terminal events
+and outbox limits. `CancelJob`/`ExpireJob` permissions are distinct. Existing
+constructors do not expose these commands; the new documentation profile contains
+15 operations. Preserve existing lifecycle behavior and current-job semantics
+without adding version preconditions or bypassing lease-safe recovery.

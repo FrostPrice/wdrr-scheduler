@@ -124,6 +124,14 @@ Milestone 0 and record the decision before coding around it.
   job lookup; a separate ownership read cannot authorize a job-ID-only mutation.
   Scope changes or disappearance during lock waits return NotFound without
   exposing lifecycle versions. Audit the authenticated actor, never a body actor.
+- HTTP cancellation and expiry require distinct exact-target permissions before
+  body parsing. Use scoped ports with all partition/user/job predicates at
+  discovery and in the locked job lookup; do not compose a prior scope read with
+  a job-ID-only mutation. Follow global-capacity/partition/queue/job lock order.
+  Scope changes/disappearance return NotFound before lifecycle decoding. Preserve
+  immediate unstarted cancellation, requested started cancellation, and due-only
+  unleased expiry. Event bodies/limits are application supplied, and repeats
+  create no extra audit or outbox rows. See decision 0075.
 - Partition health must remain a point observation of stored policy and counters,
   not proof of an eligible queue, coordinator authority, or completed drain. Allow
   in-flight counts above a decreased ceiling. Active-queue inspection must include

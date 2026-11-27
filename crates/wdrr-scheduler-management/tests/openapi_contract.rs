@@ -5,9 +5,21 @@ use tower::ServiceExt;
 use wdrr_scheduler_core::*;
 use wdrr_scheduler_management::*;
 
-struct Deny;
+struct Deny(Option<ManagementOperation>);
 impl ManagementAuthorizer for Deny {
-    fn authorize<'a>(&'a self, _: &'a str, _: &'a ManagementTarget) -> AuthorizationFuture<'a> {
+    fn authorize<'a>(
+        &'a self,
+        _: &'a str,
+        target: &'a ManagementTarget,
+    ) -> AuthorizationFuture<'a> {
+        if let Some(expected) = self.0 {
+            assert_eq!(target.operation, expected);
+            assert_eq!(target.partition.namespace.as_str(), "sample");
+            assert_eq!(target.partition.tenant.as_str(), "tenant");
+            assert_eq!(target.partition.provider.as_str(), "provider");
+            assert_eq!(target.effective_user.as_ref().unwrap().as_str(), "user");
+            assert_eq!(target.job_id.as_ref().unwrap().as_str(), "job");
+        }
         Box::pin(async { Err(AuthorizationError::Forbidden) })
     }
 }
@@ -28,6 +40,8 @@ unreachable_port!(ProviderRateRepository,fn set_provider_rate<'a>(&'a self,_:&'a
 unreachable_port!(ProviderConcurrencyRepository,fn set_concurrency<'a>(&'a self,_:&'a ProviderConcurrencyCommand)->ProviderConcurrencyFuture<'a>);
 unreachable_port!(UnstartedCapacityRepository,fn set_unstarted_capacity<'a>(&'a self,_:&'a UnstartedCapacityCommand)->UnstartedCapacityFuture<'a>);
 unreachable_port!(ScopedRetryWakeRepository,fn wake_scoped_retry<'a>(&'a self,_:&'a ScopedRetryWakeCommand)->RetryWakeFuture<'a>);
+unreachable_port!(ScopedCancellationRepository,fn cancel_scoped<'a>(&'a self,_:&'a ScopedCancellationCommand,_:&'a CancellationEvent,_:OutboxLimits)->CancellationFuture<'a>);
+unreachable_port!(ScopedJobExpiryRepository,fn expire_job_scoped<'a>(&'a self,_:&'a ScopedJobExpiryCommand,_:&'a ExpiryEvent,_:OutboxLimits)->JobExpiryFuture<'a>);
 impl ScopedJobInspectionRepository for NeverCalled {
     fn scoped_job<'a>(
         &'a self,
@@ -54,11 +68,39 @@ fn controls(r: &Arc<NeverCalled>) -> ManagementControls {
         unstarted_capacity: r.clone(),
     }
 }
+fn event() -> CompletionEvent {
+    CompletionEvent {
+        event_type: EventType::new("job.updated").unwrap(),
+        payload_version: std::num::NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    }
+}
 fn router(profile: ManagementApiProfile) -> Router {
+    router_with_policy(profile, Arc::new(Deny(None)))
+}
+fn router_with_policy(
+    profile: ManagementApiProfile,
+    auth: Arc<dyn ManagementAuthorizer>,
+) -> Router {
     use ManagementApiProfile::*;
     let r = Arc::new(NeverCalled);
-    let auth = Arc::new(Deny);
     match profile {
+        PartitionManagementWithJobLifecycle => partition_management_router_with_job_lifecycle(
+            auth,
+            r.clone(),
+            controls(&r),
+            JobManagementRepositories {
+                inspection: r.clone(),
+                retry_wake: r.clone(),
+            },
+            JobLifecycleControls {
+                cancellation: r.clone(),
+                expiry: r,
+                cancellation_event: event(),
+                expiry_event: event(),
+                outbox_limits: OutboxLimits::new(64).unwrap(),
+            },
+        ),
         PartitionInspection => partition_inspection_router(auth, r),
         PartitionManagement => partition_management_router(auth, r.clone(), controls(&r)),
         PartitionInspectionWithJobs => partition_inspection_router_with_jobs(auth, r.clone(), r),
@@ -105,6 +147,24 @@ fn concrete(path: &str) -> String {
 #[tokio::test]
 async fn each_public_constructor_matches_its_documented_capabilities_and_denies_before_storage() {
     use ManagementApiProfile::*;
+    for (path, permission) in [
+        ("cancel", ManagementOperation::CancelJob),
+        ("expire", ManagementOperation::ExpireJob),
+    ] {
+        let app = router_with_policy(
+            PartitionManagementWithJobLifecycle,
+            Arc::new(Deny(Some(permission))),
+        );
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/v1/partitions/sample/tenant/provider/queues/user/jobs/job/{path}"
+            ))
+            .header("authorization", "Bearer synthetic-token")
+            .body(Body::from("x".repeat(5000)))
+            .unwrap();
+        assert_eq!(app.oneshot(request).await.unwrap().status(), 403);
+    }
     let all = operations(&serde_json::to_value(openapi()).unwrap());
     let reads = [
         "inspectPartitionHealth",
@@ -127,6 +187,7 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
         (PartitionInspectionWithJobs, false, true, false),
         (PartitionManagementWithJobs, true, true, false),
         (PartitionManagementWithJobControls, true, true, true),
+        (PartitionManagementWithJobLifecycle, true, true, true),
     ] {
         let spec = serde_json::to_value(openapi_for(profile)).unwrap();
         let operations = operations(&spec);
@@ -139,6 +200,9 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
         }
         if with_wake {
             expected.insert("wakeRetry".into());
+        }
+        if profile == PartitionManagementWithJobLifecycle {
+            expected.extend(["cancelJob".into(), "expireJob".into()]);
         }
         assert_eq!(
             operations

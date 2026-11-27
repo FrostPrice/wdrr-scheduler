@@ -57,6 +57,7 @@ committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
 | `partition_inspection_router_with_jobs` | `PartitionInspectionWithJobs` | 5 |
 | `partition_management_router_with_jobs` | `PartitionManagementWithJobs` | 12 |
 | `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 13 |
+| `partition_management_router_with_job_lifecycle` | `PartitionManagementWithJobLifecycle` | 15 |
 
 Applications choose how to serve these documents and may configure their servers.
 Regenerate from Rust, then refresh the collection:
@@ -87,3 +88,29 @@ dependencies and test credentials. Run its local collection as described in the
 cargo nextest run -p wdrr-scheduler-management --all-targets
 cargo nextest run -p wdrr-scheduler-management --test management_postgres --run-ignored only
 ```
+
+## Scoped cancellation and expiry
+
+`partition_management_router_with_job_lifecycle` explicitly adds `POST` commands
+at `/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/cancel`
+and `/expire`. Supply the existing `JobManagementRepositories` plus
+`JobLifecycleControls`, containing scoped repositories, separate application-owned
+cancellation/expiry events, and validated outbox limits. The corresponding
+`ManagementApiProfile::PartitionManagementWithJobLifecycle` documents all 15
+operations. Earlier constructors retain their capabilities.
+
+Both commands accept only `{"reason":"operator-request"}`. Applications grant
+`CancelJob` and `ExpireJob` independently for the exact partition/user/job.
+Authenticated actor identity comes from the authorizer. These current-job
+commands have no lifecycle-version precondition; retry wake still requires one.
+Event encoding is configured by the application and cannot be supplied by clients.
+
+Cancellation returns `cancelled` or `already_cancelled` with a stable delivery ID
+and decimal-string version, or `requested`/`already_requested` with both fields
+null for a started lease. Requested cancellation preserves reservations and does
+not establish that an external call stopped. Confirmed success may still win.
+Expiry returns `expired`/`already_expired` only for due unleased work; it refuses
+all leased jobs, including expired leases, which require lease-safe recovery.
+Not-due/leased/competing-terminal states return 409. Missing and wrong-scope jobs
+return 404 without lifecycle metadata. Repeats add no audit or terminal event.
+See [decision 0075](../../docs/0075-scoped-cancellation-and-expiry-http.md).

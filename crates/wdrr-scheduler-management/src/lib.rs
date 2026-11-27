@@ -4,12 +4,15 @@ mod auth;
 mod controls;
 pub use controls::{
     JobManagementRepositories, ManagementControls, partition_management_router,
-    partition_management_router_with_job_controls, partition_management_router_with_jobs,
+    partition_management_router_with_job_controls, partition_management_router_with_job_lifecycle,
+    partition_management_router_with_jobs,
 };
 mod dto;
 mod error;
 mod job_views;
 mod jobs;
+mod lifecycle;
+pub use lifecycle::JobLifecycleControls;
 mod openapi;
 mod parameters;
 pub use openapi::{ManagementApiProfile, openapi, openapi_for};

@@ -375,7 +375,7 @@ route wiring, audit rollback, and unavailable storage. The live collection now
 passes the inspected retry version into wake/repeat requests, validates the
 unchanged lifecycle state, and refuses stale, read-only, and actor-spoof requests.
 
-Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all five
+Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all six
 public constructors' enabled/disabled operations, authorization before storage,
 OpenAPI authentication/cache/challenge metadata, canonical string counters,
 closed requests, required nulls, deterministic generation, and snapshot parity.
@@ -385,3 +385,12 @@ empty queue's null head. Its adapter preserves null unions, reference constraint
 and numeric bounds while removing OpenAPI integer-format annotations unsupported
 by the older collection validator. Regenerate after changing DTOs, metadata,
 routes, or fixture workflow ordering. Generated JSON/YAML are not edit sources.
+
+Run `cargo test -p wdrr-scheduler-management --test lifecycle_postgres -- --ignored --test-threads=4`
+for opt-in cancellation/expiry authorization, closed/bounded bodies, exact scope,
+repeats, deadline and lease rules, event/audit rollback, lock-wait scope changes,
+version exhaustion, and unavailable storage. The PostgreSQL
+`scoped_lifecycle_postgres` tests exercise all scope predicates without waiting
+on an owner's capacity lock and races with legacy cancellation/expiry writers.
+The live collection exercises both terminal controls after the retry workflow,
+then repeats and denied/wrong-scope requests against the generated schemas.

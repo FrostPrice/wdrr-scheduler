@@ -38,7 +38,7 @@ pub fn partition_management_router(
     inspection: Arc<dyn ManagementInspection>,
     controls: ManagementControls,
 ) -> Router {
-    build_router(authorizer, inspection, controls, None, None)
+    build_router(authorizer, inspection, controls, None, None, None)
 }
 /// Partition controls and reads, including explicitly enabled scoped job history.
 pub fn partition_management_router_with_jobs(
@@ -47,7 +47,7 @@ pub fn partition_management_router_with_jobs(
     controls: ManagementControls,
     jobs: Arc<dyn ScopedJobInspectionRepository>,
 ) -> Router {
-    build_router(authorizer, inspection, controls, Some(jobs), None)
+    build_router(authorizer, inspection, controls, Some(jobs), None, None)
 }
 /// Explicit application-owned adapters for job inspection and readiness overrides.
 pub struct JobManagementRepositories {
@@ -67,6 +67,7 @@ pub fn partition_management_router_with_job_controls(
         controls,
         Some(jobs.inspection),
         Some(jobs.retry_wake),
+        None,
     )
 }
 fn build_router(
@@ -75,8 +76,11 @@ fn build_router(
     controls: ManagementControls,
     jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
     retry_wake: Option<Arc<dyn ScopedRetryWakeRepository>>,
+    lifecycle: Option<Arc<crate::JobLifecycleControls>>,
 ) -> Router {
-    let profile = if retry_wake.is_some() {
+    let profile = if lifecycle.is_some() {
+        ManagementApiProfile::PartitionManagementWithJobLifecycle
+    } else if retry_wake.is_some() {
         ManagementApiProfile::PartitionManagementWithJobControls
     } else if jobs.is_some() {
         ManagementApiProfile::PartitionManagementWithJobs
@@ -92,6 +96,7 @@ fn build_router(
             controls: Some(Arc::new(controls)),
             jobs,
             retry_wake,
+            lifecycle,
         },
     )
 }
@@ -555,4 +560,23 @@ async fn set_unstarted_capacity(
         )
     };
     Ok(Json(result))
+}
+
+/// Explicitly enables cancellation/expiry in addition to existing job controls.
+/// Applications own terminal event encoding and outbox body limits.
+pub fn partition_management_router_with_job_lifecycle(
+    authorizer: Arc<dyn ManagementAuthorizer>,
+    inspection: Arc<dyn ManagementInspection>,
+    controls: ManagementControls,
+    jobs: JobManagementRepositories,
+    lifecycle: crate::JobLifecycleControls,
+) -> Router {
+    build_router(
+        authorizer,
+        inspection,
+        controls,
+        Some(jobs.inspection),
+        Some(jobs.retry_wake),
+        Some(Arc::new(lifecycle)),
+    )
 }
