@@ -1,26 +1,46 @@
 use crate::dto::ApiErrorCode as Code;
+use crate::parameters::JobPath;
 use crate::{
     ManagementOperation,
     controls::body,
     dto,
     error::ApiError,
-    router::{ApiState, AuthorizedPartition, ROOT, positive_integer},
+    router::{ApiState, AuthorizedPartition, positive_integer},
     views::timestamp,
 };
 use axum::{
-    Extension, Json, Router,
+    Extension, Json,
     extract::{Request, State},
-    routing::post,
+};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
 };
 
 use wdrr_scheduler_core::*;
 
-pub(crate) fn routes() -> Router<ApiState> {
-    Router::new().route(
-        &format!("{ROOT}/queues/{{effective_user}}/jobs/{{job_id}}/retry-wake"),
-        post(wake).layer(Extension(ManagementOperation::WakeRetry)),
-    )
+pub(crate) fn routes() -> OpenApiRouter<ApiState> {
+    OpenApiRouter::new().routes(routes!(wake).layer(Extension(ManagementOperation::WakeRetry)))
 }
+#[utoipa::path(
+    post, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/retry-wake", operation_id = "wakeRetry",
+    tag = "Partitions", summary = "Make one inspected retry head due with authenticated audit",
+    description = "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
+    params(JobPath),
+    request_body(content = dto::RetryWakeRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::RetryWakeRequest { expected_transition_version: "1".into(),reason: "provider-recovered".into() })),
+    responses(
+        (status = 200, description = "Retry readiness changed atomically with audit, or the same retry was already due with no new audit.", body = dto::RetryWakeResult),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn wake(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -91,6 +111,7 @@ mod tests {
         AuthorizationError, AuthorizationFuture, ManagementAuthorizer, ManagementTarget,
         router::finish,
     };
+    use axum::Router;
     use axum::{
         body::{Body, to_bytes},
         extract::DefaultBodyLimit,

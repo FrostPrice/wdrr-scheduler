@@ -1,4 +1,10 @@
 use crate::dto::ApiErrorCode as Code;
+use crate::openapi::{
+    CACHE_CONTROL as CACHE_CONTROL_VALUE, ManagementApiProfile, registered_routes,
+};
+use crate::parameters::JobPath;
+use crate::parameters::PartitionPath;
+use crate::parameters::QueuePath;
 use crate::{
     ManagementAuthorizer, ManagementOperation, ManagementTarget, authorize_bearer, dto,
     error::ApiError, views,
@@ -9,9 +15,12 @@ use axum::{
     http::{StatusCode, header::CACHE_CONTROL, request::Parts},
     middleware,
     response::{IntoResponse, Response},
-    routing::get,
 };
 use serde::Deserialize;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 
 use std::sync::Arc;
 use wdrr_scheduler_core::*;
@@ -39,7 +48,6 @@ pub(crate) struct ApiState {
     pub(crate) jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
     pub(crate) controls: Option<Arc<crate::ManagementControls>>,
 }
-pub(crate) const ROOT: &str = "/v1/partitions/{namespace}/{tenant}/{provider}";
 
 /// Composable, read-only router. Application policy is required for every read.
 pub fn partition_inspection_router(
@@ -47,7 +55,7 @@ pub fn partition_inspection_router(
     inspection: Arc<dyn ManagementInspection>,
 ) -> Router {
     finish(
-        read_routes(),
+        registered_routes(ManagementApiProfile::PartitionInspection),
         ApiState {
             authorizer,
             inspection,
@@ -64,7 +72,7 @@ pub fn partition_inspection_router_with_jobs(
     jobs: Arc<dyn ScopedJobInspectionRepository>,
 ) -> Router {
     finish(
-        read_routes().merge(crate::jobs::read_routes()),
+        registered_routes(ManagementApiProfile::PartitionInspectionWithJobs),
         ApiState {
             authorizer,
             inspection,
@@ -74,22 +82,14 @@ pub fn partition_inspection_router_with_jobs(
         },
     )
 }
-pub(crate) fn read_routes() -> Router<ApiState> {
-    Router::new()
-        .route(
-            &format!("{ROOT}/health"),
-            get(health).layer(Extension(ManagementOperation::InspectHealth)),
-        )
-        .route(
-            &format!("{ROOT}/queues"),
-            get(active_queues).layer(Extension(ManagementOperation::ListActiveQueues)),
-        )
-        .route(
-            &format!("{ROOT}/queues/{{effective_user}}/dispatch"),
-            get(dispatch).layer(Extension(ManagementOperation::InspectQueueDispatch)),
-        )
+pub(crate) fn read_routes() -> OpenApiRouter<ApiState> {
+    OpenApiRouter::new()
+        .routes(routes!(health).layer(Extension(ManagementOperation::InspectHealth)))
+        .routes(routes!(active_queues).layer(Extension(ManagementOperation::ListActiveQueues)))
+        .routes(routes!(dispatch).layer(Extension(ManagementOperation::InspectQueueDispatch)))
 }
-pub(crate) fn finish(router: Router<ApiState>, state: ApiState) -> Router {
+pub(crate) fn finish(router: OpenApiRouter<ApiState>, state: ApiState) -> Router {
+    let (router, _) = router.split_for_parts();
     router
         .fallback(|| async { ApiError::missing() })
         .method_not_allowed_fallback(|| async {
@@ -99,13 +99,12 @@ pub(crate) fn finish(router: Router<ApiState>, state: ApiState) -> Router {
             |mut response: Response| async move {
                 response
                     .headers_mut()
-                    .insert(CACHE_CONTROL, "no-store".parse().unwrap());
+                    .insert(CACHE_CONTROL, CACHE_CONTROL_VALUE.parse().unwrap());
                 response
             },
         ))
         .with_state(state)
 }
-#[derive(Deserialize)]
 struct RouteParams {
     namespace: String,
     tenant: String,
@@ -124,13 +123,52 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
         state: &ApiState,
     ) -> Result<Self, Self::Rejection> {
         async {
-            let Path(p) = Path::<RouteParams>::from_request_parts(parts, state)
-                .await
-                .map_err(|_| ApiError::invalid())?;
             let operation = *parts
                 .extensions
                 .get::<ManagementOperation>()
                 .ok_or_else(ApiError::inconsistent)?;
+            let p: RouteParams = match operation {
+                ManagementOperation::InspectJob
+                | ManagementOperation::InspectJobDeliveries
+                | ManagementOperation::WakeRetry => {
+                    let Path(p) = Path::<JobPath>::from_request_parts(parts, state)
+                        .await
+                        .map_err(|_| ApiError::invalid())?;
+                    RouteParams {
+                        namespace: p.namespace,
+                        tenant: p.tenant,
+                        provider: p.provider,
+                        effective_user: Some(p.effective_user),
+                        job_id: Some(p.job_id),
+                    }
+                }
+                ManagementOperation::InspectQueueDispatch
+                | ManagementOperation::SetQueueHold
+                | ManagementOperation::SetQueueWeight => {
+                    let Path(p) = Path::<QueuePath>::from_request_parts(parts, state)
+                        .await
+                        .map_err(|_| ApiError::invalid())?;
+                    RouteParams {
+                        namespace: p.namespace,
+                        tenant: p.tenant,
+                        provider: p.provider,
+                        effective_user: Some(p.effective_user),
+                        job_id: None,
+                    }
+                }
+                _ => {
+                    let Path(p) = Path::<PartitionPath>::from_request_parts(parts, state)
+                        .await
+                        .map_err(|_| ApiError::invalid())?;
+                    RouteParams {
+                        namespace: p.namespace,
+                        tenant: p.tenant,
+                        provider: p.provider,
+                        effective_user: None,
+                        job_id: None,
+                    }
+                }
+            };
             let target = ManagementTarget {
                 partition: PartitionKey::new(
                     NamespaceId::new(p.namespace).map_err(|_| ApiError::invalid())?,
@@ -164,10 +202,14 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
         .map_err(IntoResponse::into_response)
     }
 }
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, utoipa::IntoParams)]
 #[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
 struct QueueQuery {
+    #[param(minimum = 1, maximum = 100, default = 50, nullable = false)]
     limit: Option<u16>,
+    /// Exclusive positive canonical decimal ring position, at most 9223372036854775807.
+    #[param(pattern = "^[1-9][0-9]*$", max_length = 19, nullable = false)]
     after_ring_position: Option<String>,
 }
 pub(crate) fn positive_integer(value: &str) -> Result<u64, ApiError> {
@@ -180,6 +222,21 @@ pub(crate) fn positive_integer(value: &str) -> Result<u64, ApiError> {
         .filter(|v| *v <= i64::MAX as u64)
         .ok_or_else(ApiError::invalid)
 }
+#[utoipa::path(
+    get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/health", operation_id = "inspectPartitionHealth",
+    tag = "Partitions", summary = "Inspect stored partition health",
+    description = "Inspect stored partition health",
+    params(PartitionPath),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::PartitionHealth),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn health(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -191,6 +248,21 @@ async fn health(
         .ok_or_else(ApiError::missing)?;
     Ok(Json(views::health(&snapshot)?))
 }
+#[utoipa::path(
+    get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues", operation_id = "listActiveQueues",
+    tag = "Partitions", summary = "Page stored active user queues",
+    description = "Page stored active user queues",
+    params(PartitionPath, QueueQuery),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::ActiveQueues),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn active_queues(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -213,6 +285,21 @@ async fn active_queues(
         .ok_or_else(ApiError::missing)?;
     Ok(Json(views::active_queues(&snapshot)?))
 }
+#[utoipa::path(
+    get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch", operation_id = "inspectQueueDispatch",
+    tag = "Partitions", summary = "Inspect one queue and observed dispatch blockers",
+    description = "Inspect one queue and observed dispatch blockers",
+    params(QueuePath),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::QueueDispatch),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn dispatch(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,

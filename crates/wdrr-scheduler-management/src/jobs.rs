@@ -1,29 +1,26 @@
+use crate::parameters::JobPath;
 use crate::{
     ManagementOperation, dto,
     error::ApiError,
     job_views,
-    router::{ApiState, AuthorizedPartition, ROOT, positive_integer},
+    router::{ApiState, AuthorizedPartition, positive_integer},
 };
 use axum::{
-    Extension, Json, Router,
+    Extension, Json,
     extract::{Query, State},
-    routing::get,
 };
 use serde::Deserialize;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 
 use wdrr_scheduler_core::*;
 
-pub(crate) fn read_routes() -> Router<ApiState> {
-    let root = format!("{ROOT}/queues/{{effective_user}}/jobs/{{job_id}}");
-    Router::new()
-        .route(
-            &root,
-            get(job).layer(Extension(ManagementOperation::InspectJob)),
-        )
-        .route(
-            &format!("{root}/deliveries"),
-            get(deliveries).layer(Extension(ManagementOperation::InspectJobDeliveries)),
-        )
+pub(crate) fn read_routes() -> OpenApiRouter<ApiState> {
+    OpenApiRouter::new()
+        .routes(routes!(job).layer(Extension(ManagementOperation::InspectJob)))
+        .routes(routes!(deliveries).layer(Extension(ManagementOperation::InspectJobDeliveries)))
 }
 fn scope(auth: AuthorizedPartition) -> Result<JobInspectionScope, ApiError> {
     Ok(JobInspectionScope {
@@ -35,6 +32,21 @@ fn scope(auth: AuthorizedPartition) -> Result<JobInspectionScope, ApiError> {
         job_id: auth.target.job_id.ok_or_else(ApiError::inconsistent)?,
     })
 }
+#[utoipa::path(
+    get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}", operation_id = "inspectJob",
+    tag = "Partitions", summary = "Inspect one job within the authorized partition and user",
+    description = "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
+    params(JobPath),
+    responses(
+        (status = 200, description = "Scoped job metadata.", body = dto::Job),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn job(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -55,12 +67,31 @@ async fn job(
     }
     Ok(Json(job_views::job(&summary)?))
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 #[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
 struct DeliveryQuery {
+    #[param(minimum = 1, maximum = 100, default = 50, nullable = false)]
     limit: Option<u16>,
+    /// Exclusive positive canonical decimal lifecycle version, at most 9223372036854775807.
+    #[param(pattern = "^[1-9][0-9]*$", max_length = 19, nullable = false)]
     after_transition_version: Option<String>,
 }
+#[utoipa::path(
+    get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries", operation_id = "inspectJobDeliveries",
+    tag = "Partitions", summary = "Page one scoped job’s outbox metadata",
+    description = "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
+    params(JobPath, DeliveryQuery),
+    responses(
+        (status = 200, description = "Bounded delivery snapshot; empty for known jobs without matching deliveries. Continuation uses the last returned version only when lookahead exists. Pages are separate statement snapshots.", body = dto::JobDeliveries),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn deliveries(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,

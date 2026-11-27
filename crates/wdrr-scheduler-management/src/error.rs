@@ -48,9 +48,10 @@ impl IntoResponse for ApiError {
         };
         let mut response = (self.status, Json(ErrorResponse { error })).into_response();
         if self.status == StatusCode::UNAUTHORIZED {
-            response
-                .headers_mut()
-                .insert(WWW_AUTHENTICATE, "Bearer".parse().unwrap());
+            response.headers_mut().insert(
+                WWW_AUTHENTICATE,
+                crate::openapi::BEARER_CHALLENGE.parse().unwrap(),
+            );
         }
         response
     }

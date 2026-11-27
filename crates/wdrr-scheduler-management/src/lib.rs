@@ -10,6 +10,9 @@ mod dto;
 mod error;
 mod job_views;
 mod jobs;
+mod openapi;
+mod parameters;
+pub use openapi::{ManagementApiProfile, openapi, openapi_for};
 mod retry_wake;
 mod router;
 mod views;
@@ -22,5 +25,6 @@ pub use auth::{
     ManagementTarget, authorize_bearer,
 };
 
-/// Authoritative wire contract; embedding applications may choose how to serve it.
+/// Committed full contract snapshot. See export_openapi for generation.
+/// Use openapi_for to document a particular router profile.
 pub const OPENAPI: &str = include_str!("../openapi.json");

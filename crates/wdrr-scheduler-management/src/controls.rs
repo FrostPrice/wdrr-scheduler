@@ -1,17 +1,23 @@
 use crate::dto::ApiErrorCode as Code;
+use crate::openapi::{MAX_BODY_BYTES, ManagementApiProfile, registered_routes};
+use crate::parameters::PartitionPath;
+use crate::parameters::QueuePath;
 use crate::{
     ManagementAuthorizer, ManagementInspection, ManagementOperation as Op, dto,
     error::ApiError,
-    router::{ApiState, AuthorizedPartition, ROOT, finish, positive_integer, read_routes},
+    router::{ApiState, AuthorizedPartition, finish, positive_integer},
     views,
 };
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::StatusCode,
-    routing::put,
 };
 use serde::de::DeserializeOwned;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 use wdrr_scheduler_core::*;
@@ -70,43 +76,16 @@ fn build_router(
     jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
     retry_wake: Option<Arc<dyn ScopedRetryWakeRepository>>,
 ) -> Router {
-    let mut router = read_routes();
-    if jobs.is_some() {
-        router = router.merge(crate::jobs::read_routes());
-    }
-    if retry_wake.is_some() {
-        router = router.merge(crate::retry_wake::routes());
-    }
-    router = router.route(
-        &format!("{ROOT}/pause"),
-        put(set_pause).layer(Extension(Op::SetPause)),
-    );
-    router = router.route(
-        &format!("{ROOT}/drain"),
-        put(set_drain).layer(Extension(Op::SetDrain)),
-    );
-    router = router.route(
-        &format!("{ROOT}/queues/{{effective_user}}/hold"),
-        put(set_hold).layer(Extension(Op::SetQueueHold)),
-    );
-    router = router.route(
-        &format!("{ROOT}/queues/{{effective_user}}/weight"),
-        put(set_weight).layer(Extension(Op::SetQueueWeight)),
-    );
-    router = router.route(
-        &format!("{ROOT}/provider-rate"),
-        put(set_provider_rate).layer(Extension(Op::SetProviderRate)),
-    );
-    router = router.route(
-        &format!("{ROOT}/provider-concurrency"),
-        put(set_concurrency).layer(Extension(Op::SetProviderConcurrency)),
-    );
-    router = router.route(
-        &format!("{ROOT}/unstarted-capacity"),
-        put(set_unstarted_capacity).layer(Extension(Op::SetUnstartedCapacity)),
-    );
+    let profile = if retry_wake.is_some() {
+        ManagementApiProfile::PartitionManagementWithJobControls
+    } else if jobs.is_some() {
+        ManagementApiProfile::PartitionManagementWithJobs
+    } else {
+        ManagementApiProfile::PartitionManagement
+    };
+    let router = registered_routes(profile);
     finish(
-        router.layer(DefaultBodyLimit::max(4096)),
+        router.layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         ApiState {
             authorizer,
             inspection,
@@ -115,6 +94,16 @@ fn build_router(
             retry_wake,
         },
     )
+}
+pub(crate) fn write_routes() -> OpenApiRouter<ApiState> {
+    OpenApiRouter::new()
+        .routes(routes!(set_pause).layer(Extension(Op::SetPause)))
+        .routes(routes!(set_drain).layer(Extension(Op::SetDrain)))
+        .routes(routes!(set_hold).layer(Extension(Op::SetQueueHold)))
+        .routes(routes!(set_weight).layer(Extension(Op::SetQueueWeight)))
+        .routes(routes!(set_provider_rate).layer(Extension(Op::SetProviderRate)))
+        .routes(routes!(set_concurrency).layer(Extension(Op::SetProviderConcurrency)))
+        .routes(routes!(set_unstarted_capacity).layer(Extension(Op::SetUnstartedCapacity)))
 }
 pub(crate) async fn body<T: DeserializeOwned>(
     request: Request,
@@ -183,6 +172,25 @@ fn capacity_outcome(changed: bool, policy: dto::CapacityPolicy) -> dto::Capacity
         policy,
     }
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/pause", operation_id = "setPartitionPause",
+    tag = "Partitions", summary = "Pause or resume an active/paused partition",
+    description = "Pause or resume an active/paused partition",
+    params(PartitionPath),
+    request_body(content = dto::PauseRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::PauseRequest { paused: true,reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::Outcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_pause(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -210,6 +218,25 @@ async fn set_pause(
     };
     Ok(Json(result))
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/drain", operation_id = "setPartitionDrain",
+    tag = "Partitions", summary = "Enter or stop drain mode",
+    description = "Enter or stop drain mode",
+    params(PartitionPath),
+    request_body(content = dto::DrainRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::DrainRequest { draining: true,reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::Outcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_drain(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -237,6 +264,25 @@ async fn set_drain(
     };
     Ok(Json(result))
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold", operation_id = "setQueueHold",
+    tag = "Partitions", summary = "Hold or release one FIFO",
+    description = "Hold or release one FIFO",
+    params(QueuePath),
+    request_body(content = dto::HoldRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::HoldRequest { held: true,reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::Outcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_hold(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -266,6 +312,25 @@ async fn set_hold(
     };
     Ok(Json(result))
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight", operation_id = "setQueueWeight",
+    tag = "Partitions", summary = "Change weight without minting credit",
+    description = "Change weight without minting credit",
+    params(QueuePath),
+    request_body(content = dto::WeightRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::WeightRequest { weight: 2,reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::Outcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_weight(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -296,6 +361,25 @@ async fn set_weight(
     };
     Ok(Json(result))
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate", operation_id = "setProviderRate",
+    tag = "Partitions", summary = "Change provider start spacing conservatively",
+    description = "Change provider start spacing conservatively",
+    params(PartitionPath),
+    request_body(content = dto::ProviderRateRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::ProviderRateRequest { start_interval_us: "1000".into(),reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::RateOutcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_provider_rate(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -333,6 +417,25 @@ async fn set_provider_rate(
     };
     Ok(Json(result))
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/provider-concurrency", operation_id = "setProviderConcurrency",
+    tag = "Partitions", summary = "Change concurrency without revoking reservations",
+    description = "Change concurrency without revoking reservations",
+    params(PartitionPath),
+    request_body(content = dto::ProviderConcurrencyRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::ProviderConcurrencyRequest { max_in_flight: 2,reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::CapacityOutcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_concurrency(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -381,6 +484,25 @@ async fn set_concurrency(
     };
     Ok(Json(result))
 }
+#[utoipa::path(
+    put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/unstarted-capacity", operation_id = "setUnstartedCapacity",
+    tag = "Partitions", summary = "Change unstarted cap within current reservations",
+    description = "Change unstarted cap within current reservations",
+    params(PartitionPath),
+    request_body(content = dto::UnstartedCapacityRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::UnstartedCapacityRequest { max_unstarted: 1,reason: "maintenance".into() })),
+    responses(
+        (status = 200, description = "Committed observation or successful desired-state setter.", body = dto::CapacityOutcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Operation or target denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Resource not found in the authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Current policy or mode refuses the requested setting.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "Content type must be JSON.", body = dto::ErrorResponse),
+    )
+)]
 async fn set_unstarted_capacity(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,

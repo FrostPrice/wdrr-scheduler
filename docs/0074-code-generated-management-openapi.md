@@ -74,7 +74,9 @@ Generated artifacts remain reviewable without installing a Rust documentation UI
 Management requests, responses, and errors now use typed DTOs with Serde and
 Utoipa schemas. Individual policy handlers preserve their original permissions
 and authorization-before-body order. Existing in-process and PostgreSQL HTTP
-tests pass. Shared route/document generation and artifact/CI migration remain.
+tests pass. Shared Utoipa/Axum registration now generates all 13 operations and
+five optional profiles; route/profile, authentication/header, wire-constraint,
+and determinism tests pass. Artifact/collection migration and CI checks remain.
 The old schema incorrectly made queue heads non-nullable even though empty queues
 return null; generated DTO metadata will correct that documentation mismatch
 without changing the wire response.
