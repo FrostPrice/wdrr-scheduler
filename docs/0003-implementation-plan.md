@@ -425,6 +425,22 @@ passes 35 requests and 151 assertions. Full workspace verification passed all
 fallback, plus compilation, Clippy, formatting, and doctests. The management
 production graph remains independent of PostgreSQL and runtime. M5 remains partial.
 
+The [code-generated management OpenAPI migration](0074-code-generated-management-openapi.md)
+now derives OpenAPI 3.1 from typed transport DTOs, request parameters, and the same
+Utoipa/Axum registrations used by all five public router constructors. Thirteen
+operations retain their permissions, authorization-before-body order, and runtime
+semantics. Full and capability-specific documents are available to applications;
+`OPENAPI` remains the committed generated snapshot. CI checks that both this
+snapshot and its local collection are current. Contract tests cover router/profile
+parity, required nulls, wire constraints, authentication/header metadata, and
+snapshot determinism. The corrected nullable queue-head schema matches existing
+empty-queue responses. The live collection passes 36 requests and 156 assertions.
+Utoipa remains confined to management; PostgreSQL and worker runtime remain absent
+from its production dependencies. Full workspace verification passed all 280 tests
+with zero failures or ignored tests using the documented `cargo test` fallback,
+plus compilation, Clippy, formatting, and doctests. Other M5 capabilities remain
+open.
+
 - Extend the authenticated Axum/OpenAPI router with other job mutations, global
   outbox inspection, cancellation, expiry, and scoped repair routes.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
