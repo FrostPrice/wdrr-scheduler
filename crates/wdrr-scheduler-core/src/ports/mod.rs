@@ -153,6 +153,7 @@ pub use reconciliation::{
 pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
 pub use retry_wake::{
     RetryWakeCommand, RetryWakeError, RetryWakeFuture, RetryWakeOutcome, RetryWakeRepository,
+    ScopedRetryWakeCommand, ScopedRetryWakeRepository,
 };
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,

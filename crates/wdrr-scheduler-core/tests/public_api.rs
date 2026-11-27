@@ -1461,3 +1461,32 @@ fn scoped_inspection_is_object_safe_and_distinguishes_missing_from_empty_history
         }))
     );
 }
+
+struct ScopedWake;
+impl wdrr_scheduler_core::ScopedRetryWakeRepository for ScopedWake {
+    fn wake_scoped_retry<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::ScopedRetryWakeCommand,
+    ) -> wdrr_scheduler_core::RetryWakeFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::RetryWakeOutcome::NotFound) })
+    }
+}
+#[test]
+fn application_can_wake_an_observed_retry_with_an_explicit_scope() {
+    use wdrr_scheduler_core::*;
+    let command = ScopedRetryWakeCommand {
+        scope: JobInspectionScope {
+            partition: partition("provider"),
+            effective_user: EffectiveUserId::new("user").unwrap(),
+            job_id: JobId::new("job").unwrap(),
+        },
+        expected_transition_version: TransitionVersion::new(i64::MAX as u64).unwrap(),
+        actor: ActorId::new("operator").unwrap(),
+        reason: ErrorCode::new("provider-recovered").unwrap(),
+    };
+    let repo: &dyn ScopedRetryWakeRepository = &ScopedWake;
+    assert_eq!(
+        poll_ready(repo.wake_scoped_retry(&command)),
+        Ok(RetryWakeOutcome::NotFound)
+    );
+}
