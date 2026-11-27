@@ -7,7 +7,8 @@ use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
     DeliveryId, ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
     JobExpiryCommand, JobExpiryFuture, JobExpiryOutcome, JobExpiryRepository, JobId,
-    OutboxEnvelope, OutboxLimits, PartitionExpiryCommand, PartitionExpiryRepository,
+    JobInspectionScope, OutboxEnvelope, OutboxLimits, PartitionExpiryCommand,
+    PartitionExpiryRepository, ScopedJobExpiryCommand, ScopedJobExpiryRepository,
     TransitionVersion,
 };
 
@@ -116,10 +117,16 @@ impl PostgresExpiryRepository {
         command: &JobExpiryCommand,
         event: &ExpiryEvent,
         limits: OutboxLimits,
+        scope: Option<&JobInspectionScope>,
     ) -> Result<JobExpiryOutcome, ExpiryError> {
-        let row = sqlx::query(
-            "SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1"
-        ).bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?;
+        let row = if let Some(scope) = scope {
+            sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5")
+                .bind(command.job_id.as_str()).bind(scope.partition.namespace.as_str()).bind(scope.partition.tenant.as_str()).bind(scope.partition.provider.as_str()).bind(scope.effective_user.as_str())
+                .fetch_optional(&self.pool).await.map_err(unavailable)?
+        } else {
+            sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1")
+                .bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?
+        };
         let Some(row) = row else {
             return Ok(JobExpiryOutcome::NotFound);
         };
@@ -186,9 +193,10 @@ impl PostgresExpiryRepository {
         };
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
-             expires_at, transition_version FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
+             expires_at, transition_version FROM scheduler_jobs WHERE job_id = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5 FOR UPDATE",
         )
         .bind(&candidate.job_id)
+        .bind(&candidate.namespace).bind(&candidate.tenant).bind(&candidate.provider).bind(&candidate.user)
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -414,7 +422,7 @@ impl JobExpiryRepository for PostgresExpiryRepository {
         event: &'a ExpiryEvent,
         outbox_limits: OutboxLimits,
     ) -> JobExpiryFuture<'a> {
-        Box::pin(self.expire_job_inner(command, event, outbox_limits))
+        Box::pin(self.expire_job_inner(command, event, outbox_limits, None))
     }
 }
 
@@ -426,5 +434,24 @@ impl PartitionExpiryRepository for PostgresExpiryRepository {
         outbox_limits: OutboxLimits,
     ) -> ExpiryFuture<'a> {
         Box::pin(self.expire_partition_inner(command, event, outbox_limits))
+    }
+}
+
+impl ScopedJobExpiryRepository for PostgresExpiryRepository {
+    fn expire_job_scoped<'a>(
+        &'a self,
+        command: &'a ScopedJobExpiryCommand,
+        event: &'a ExpiryEvent,
+        outbox_limits: OutboxLimits,
+    ) -> JobExpiryFuture<'a> {
+        Box::pin(async move {
+            let expiry = JobExpiryCommand {
+                job_id: command.scope.job_id.clone(),
+                actor: command.actor.clone(),
+                reason: command.reason.clone(),
+            };
+            self.expire_job_inner(&expiry, event, outbox_limits, Some(&command.scope))
+                .await
+        })
     }
 }

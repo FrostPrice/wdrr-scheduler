@@ -3,8 +3,8 @@
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
     CancellationCommand, CancellationError, CancellationEvent, CancellationFuture,
-    CancellationOutcome, CancellationRepository, DeliveryId, OutboxEnvelope, OutboxLimits,
-    TransitionVersion,
+    CancellationOutcome, CancellationRepository, DeliveryId, JobInspectionScope, OutboxEnvelope,
+    OutboxLimits, ScopedCancellationCommand, ScopedCancellationRepository, TransitionVersion,
 };
 
 use crate::outbox_delivery::delivery_id;
@@ -24,11 +24,17 @@ impl PostgresCancellationRepository {
         command: &CancellationCommand,
         event: &CancellationEvent,
         limits: OutboxLimits,
+        scope: Option<&JobInspectionScope>,
     ) -> Result<CancellationOutcome, CancellationError> {
         // Identity discovery takes no job lock; the locked row is revalidated.
-        let identity = sqlx::query(
-            "SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1",
-        ).bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?;
+        let identity = if let Some(scope) = scope {
+            sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5")
+                .bind(command.job_id.as_str()).bind(scope.partition.namespace.as_str()).bind(scope.partition.tenant.as_str()).bind(scope.partition.provider.as_str()).bind(scope.effective_user.as_str())
+                .fetch_optional(&self.pool).await.map_err(unavailable)?
+        } else {
+            sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1")
+                .bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?
+        };
         let Some(identity) = identity else {
             return Ok(CancellationOutcome::NotFound);
         };
@@ -55,7 +61,11 @@ impl PostgresCancellationRepository {
         .await
         .map_err(unavailable)?;
         let Some(partition) = partition else {
-            return Err(CancellationError::InconsistentState);
+            return if scope.is_some() {
+                Ok(CancellationOutcome::NotFound)
+            } else {
+                Err(CancellationError::InconsistentState)
+            };
         };
         let queue = sqlx::query(
             "SELECT head_sequence, pending_count FROM scheduler_user_queues \
@@ -63,17 +73,31 @@ impl PostgresCancellationRepository {
         ).bind(&namespace).bind(&tenant).bind(&provider).bind(&user)
             .fetch_optional(&mut *tx).await.map_err(unavailable)?;
         let Some(queue) = queue else {
-            return Err(CancellationError::InconsistentState);
+            return if scope.is_some() {
+                Ok(CancellationOutcome::NotFound)
+            } else {
+                Err(CancellationError::InconsistentState)
+            };
         };
-        let job = sqlx::query(
-            "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
-             cancellation_requested, attempt_started_at, transition_version \
-             FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
-        )
-        .bind(command.job_id.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let predicate = if scope.is_some() {
+            " AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5"
+        } else {
+            ""
+        };
+        let sql = format!(
+            "SELECT state, namespace, tenant, provider, effective_user, user_sequence, cancellation_requested, attempt_started_at, transition_version FROM scheduler_jobs WHERE job_id = $1{predicate} FOR UPDATE"
+        );
+        let query = sqlx::query(&sql).bind(command.job_id.as_str());
+        let query = if scope.is_some() {
+            query
+                .bind(&namespace)
+                .bind(&tenant)
+                .bind(&provider)
+                .bind(&user)
+        } else {
+            query
+        };
+        let job = query.fetch_optional(&mut *tx).await.map_err(unavailable)?;
         let Some(job) = job else {
             return Ok(CancellationOutcome::NotFound);
         };
@@ -299,7 +323,7 @@ impl CancellationRepository for PostgresCancellationRepository {
         event: &'a CancellationEvent,
         outbox_limits: OutboxLimits,
     ) -> CancellationFuture<'a> {
-        Box::pin(self.cancel_inner(command, event, outbox_limits))
+        Box::pin(self.cancel_inner(command, event, outbox_limits, None))
     }
 }
 
@@ -339,4 +363,23 @@ fn unavailable(_: sqlx::Error) -> CancellationError {
 }
 fn inconsistent(_: sqlx::Error) -> CancellationError {
     CancellationError::InconsistentState
+}
+
+impl ScopedCancellationRepository for PostgresCancellationRepository {
+    fn cancel_scoped<'a>(
+        &'a self,
+        command: &'a ScopedCancellationCommand,
+        event: &'a CancellationEvent,
+        outbox_limits: OutboxLimits,
+    ) -> CancellationFuture<'a> {
+        Box::pin(async move {
+            let cancel = CancellationCommand {
+                job_id: command.scope.job_id.clone(),
+                actor: command.actor.clone(),
+                reason: command.reason.clone(),
+            };
+            self.cancel_inner(&cancel, event, outbox_limits, Some(&command.scope))
+                .await
+        })
+    }
 }
