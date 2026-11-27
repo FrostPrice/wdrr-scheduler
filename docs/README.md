@@ -81,6 +81,7 @@ unused number when created. Numbers are never reused or changed.
 | 0071 | [Partition management HTTP API](0071-partition-management-http-api.md) | Implemented initial slice | Application-authorized Axum partition reads and audited controls with OpenAPI and live contract checks |
 | 0072 | [Scoped job management inspection](0072-scoped-job-management-inspection.md) | Implemented slice | Scope-constrained job and delivery HTTP diagnostics with bounded continuation |
 | 0073 | [Scoped retry wake over HTTP](0073-scoped-retry-wake-http.md) | Implemented slice | Exact-target, version-conditional retry readiness override with authenticated audit |
+| 0074 | [Code-generated management OpenAPI](0074-code-generated-management-openapi.md) | Accepted contract | Typed HTTP DTOs and shared route/schema generation with deterministic OpenAPI 3.1 export |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -88,7 +89,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0074-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0075-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

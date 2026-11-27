@@ -674,6 +674,11 @@ rates, counters, leases, held/paused gates, and outbox are preserved. The
 repositories; existing constructors expose no new mutation. Live collection
 checks cover inspect/wake/repeat/stale behavior and denied/invalid requests.
 
+[0074](0074-code-generated-management-openapi.md) defines the migration to typed
+HTTP DTOs and code-generated OpenAPI 3.1 through shared Utoipa/Axum registration.
+Until migration is implemented and verified, the existing JSON artifact remains
+the authoritative wire contract.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
