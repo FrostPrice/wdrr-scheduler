@@ -375,7 +375,7 @@ route wiring, audit rollback, and unavailable storage. The live collection now
 passes the inspected retry version into wake/repeat requests, validates the
 unchanged lifecycle state, and refuses stale, read-only, and actor-spoof requests.
 
-Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all six
+Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all seven
 public constructors' enabled/disabled operations, authorization before storage,
 OpenAPI authentication/cache/challenge metadata, canonical string counters,
 closed requests, required nulls, deterministic generation, and snapshot parity.
@@ -394,3 +394,12 @@ version exhaustion, and unavailable storage. The PostgreSQL
 on an owner's capacity lock and races with legacy cancellation/expiry writers.
 The live collection exercises both terminal controls after the retry workflow,
 then repeats and denied/wrong-scope requests against the generated schemas.
+
+Run `cargo test -p wdrr-scheduler-management --test outbox_http` for global
+operation authorization before query parsing/storage, paired precision-preserving
+cursors, query bounds, page/health wire semantics, and sanitized adapter failures.
+Run `cargo test -p wdrr-scheduler-management --test outbox_postgres -- --ignored --test-threads=4`
+for cross-partition/tied-time continuation, complete/incomplete health classes,
+router composition, unavailable storage, unchanged durable state, and read-only
+connections. Live checks use separate synthetic global/page/health credentials
+and preserve all existing partition/job workflows. No credentials are committed.

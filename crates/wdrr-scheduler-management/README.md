@@ -58,6 +58,7 @@ committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
 | `partition_management_router_with_jobs` | `PartitionManagementWithJobs` | 12 |
 | `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 13 |
 | `partition_management_router_with_job_lifecycle` | `PartitionManagementWithJobLifecycle` | 15 |
+| `outbox_inspection_router` | `OutboxInspection` | 2 |
 
 Applications choose how to serve these documents and may configure their servers.
 Regenerate from Rust, then refresh the collection:
@@ -114,3 +115,43 @@ all leased jobs, including expired leases, which require lease-safe recovery.
 Not-due/leased/competing-terminal states return 409. Missing and wrong-scope jobs
 return 404 without lifecycle metadata. Repeats add no audit or terminal event.
 See [decision 0075](../../docs/0075-scoped-cancellation-and-expiry-http.md).
+
+## Global outbox diagnostics
+
+`outbox_inspection_router` is a separate opt-in router with only
+`GET /v1/outbox/unpublished` and `GET /v1/outbox/health`. Supply an
+`OutboxAuthorizer` and an `OutboxInspection` adapter (the existing PostgreSQL
+inspection repository implements both read ports). `OutboxOperation` grants
+`ListUnpublished` and `InspectHealth` independently across the entire scheduler
+database. Partition/job authorization never grants these global reads.
+
+The standalone router has JSON fallbacks. When merging it with a partition
+router, retain one fallback, for example:
+
+```rust,ignore
+let app = partition_router.merge(
+    outbox_inspection_router(global_authorizer, outbox_inspection).reset_fallback(),
+);
+```
+
+`openapi_for(ManagementApiProfile::OutboxInspection)` documents these two routes.
+The full `openapi()`/`OPENAPI` document includes all 17 operations; each of the six
+partition/job profiles retains its existing capabilities. Applications can merge
+selected profile documents to match their actual router composition.
+
+Backlog queries allow `limit` (default 50, maximum 100) and the paired
+`after_created_at`/`after_delivery_id` cursor. Use both fields from `next_after`,
+URL-encoding them without rounding. Timestamps accept RFC 3339 offsets and
+microseconds, including pre-epoch times; output is UTC. Partial cursor pairs,
+sub-microsecond timestamps, leap seconds, duplicates, unknown fields, and invalid
+limits return 400 after authorization. Full pages return a continuation hint;
+its next page may be empty. Short/empty pages return `next_after: null`.
+Publication and insertion can change membership between statement snapshots.
+
+Health accepts `limit` (default 100, maximum 1000). Responses expose
+`sample_limit`, `sampled_count`, `complete`, database observation time, nullable
+oldest creation time, and sampled ready/claimed/exhausted counts. Incomplete
+counts describe an oldest prefix; zero ready count does not establish publisher
+idleness. Reads return body-free metadata, never claim generations or mutation
+tokens, and never authorize publication. See
+[decision 0076](../../docs/0076-global-outbox-http-diagnostics.md).

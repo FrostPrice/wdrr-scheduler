@@ -91,7 +91,10 @@ pub(crate) fn read_routes() -> OpenApiRouter<ApiState> {
         .routes(routes!(active_queues).layer(Extension(ManagementOperation::ListActiveQueues)))
         .routes(routes!(dispatch).layer(Extension(ManagementOperation::InspectQueueDispatch)))
 }
-pub(crate) fn finish(router: OpenApiRouter<ApiState>, state: ApiState) -> Router {
+pub(crate) fn finish<S: Clone + Send + Sync + 'static>(
+    router: OpenApiRouter<S>,
+    state: S,
+) -> Router {
     let (router, _) = router.split_for_parts();
     router
         .fallback(|| async { ApiError::missing() })

@@ -1,6 +1,6 @@
 # 0076 — Global outbox HTTP diagnostics
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented Milestone 5 global diagnostics slice.
 Builds on [0062](0062-bounded-outbox-backlog-diagnostics.md) and
 [0074](0074-code-generated-management-openapi.md).
 
@@ -60,3 +60,18 @@ Applications explicitly choose whether cross-partition diagnostics are available
 and how global credentials are issued. The HTTP boundary reuses existing bounded
 read contracts while keeping scheduler correctness and publisher ownership in
 PostgreSQL. Metrics, repair HTTP, replay controls, and dashboards remain open.
+
+## Implementation evidence
+
+The standalone router and matching profile share typed DTOs/Utoipa registrations.
+The full document contains 17 operations; all seven profiles match public router
+capabilities. In-process tests cover separate global permissions, strict Bearer
+parsing, query bounds/precision, continuation hints, sample semantics, safe
+fallbacks, and sanitized failures. PostgreSQL HTTP tests verify cross-partition
+visibility, timestamp ties, read-only connections, complete/incomplete samples,
+and unchanged durable state. No schema or durable adapter changes were needed.
+Applications can merge with a partition router after resetting one Axum fallback.
+
+The expanded live collection passes 68 HTTP requests and 297 assertions against
+Axum/PostgreSQL, including cursor chaining, global permission isolation, bounded
+queries, explicit health completeness, and absence of payloads/mutation tokens.

@@ -14,6 +14,8 @@ mod jobs;
 mod lifecycle;
 pub use lifecycle::JobLifecycleControls;
 mod openapi;
+mod outbox;
+pub use outbox::{OutboxAuthorizer, OutboxInspection, OutboxOperation, outbox_inspection_router};
 mod parameters;
 pub use openapi::{ManagementApiProfile, openapi, openapi_for};
 mod retry_wake;

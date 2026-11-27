@@ -47,7 +47,7 @@ pub(crate) fn job(j: &JobSummary) -> Result<dto::Job, ApiError> {
         lease,
     })
 }
-fn delivery(d: &DeliverySummary) -> Result<dto::Delivery, ApiError> {
+pub(crate) fn delivery(d: &DeliverySummary) -> Result<dto::Delivery, ApiError> {
     Ok(dto::Delivery {
         id: d.id.to_string(),
         job_id: d.job_id.to_string(),

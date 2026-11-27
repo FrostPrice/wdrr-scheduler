@@ -23,6 +23,11 @@ impl ManagementAuthorizer for Deny {
         Box::pin(async { Err(AuthorizationError::Forbidden) })
     }
 }
+impl OutboxAuthorizer for Deny {
+    fn authorize_outbox<'a>(&'a self, _: &'a str, _: OutboxOperation) -> AuthorizationFuture<'a> {
+        Box::pin(async { Err(AuthorizationError::Forbidden) })
+    }
+}
 struct NeverCalled;
 macro_rules! unreachable_port {
     ($port:ident,fn $method:ident<$lt:lifetime>($($params:tt)*)->$ret:ty)=>{
@@ -42,6 +47,8 @@ unreachable_port!(UnstartedCapacityRepository,fn set_unstarted_capacity<'a>(&'a 
 unreachable_port!(ScopedRetryWakeRepository,fn wake_scoped_retry<'a>(&'a self,_:&'a ScopedRetryWakeCommand)->RetryWakeFuture<'a>);
 unreachable_port!(ScopedCancellationRepository,fn cancel_scoped<'a>(&'a self,_:&'a ScopedCancellationCommand,_:&'a CancellationEvent,_:OutboxLimits)->CancellationFuture<'a>);
 unreachable_port!(ScopedJobExpiryRepository,fn expire_job_scoped<'a>(&'a self,_:&'a ScopedJobExpiryCommand,_:&'a ExpiryEvent,_:OutboxLimits)->JobExpiryFuture<'a>);
+unreachable_port!(OutboxBacklogInspectionRepository,fn unpublished_deliveries<'a>(&'a self,_:&'a OutboxBacklogPage)->InspectionFuture<'a,Vec<DeliverySummary>>);
+unreachable_port!(OutboxHealthInspectionRepository,fn backlog_health<'a>(&'a self,_:OutboxHealthLimit)->InspectionFuture<'a,OutboxBacklogHealth>);
 impl ScopedJobInspectionRepository for NeverCalled {
     fn scoped_job<'a>(
         &'a self,
@@ -85,6 +92,7 @@ fn router_with_policy(
     use ManagementApiProfile::*;
     let r = Arc::new(NeverCalled);
     match profile {
+        OutboxInspection => outbox_inspection_router(Arc::new(Deny(None)), r),
         PartitionManagementWithJobLifecycle => partition_management_router_with_job_lifecycle(
             auth,
             r.clone(),
@@ -182,6 +190,7 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
     ];
     let jobs = ["inspectJob", "inspectJobDeliveries"];
     for (profile, with_controls, with_jobs, with_wake) in [
+        (OutboxInspection, false, false, false),
         (PartitionInspection, false, false, false),
         (PartitionManagement, true, false, false),
         (PartitionInspectionWithJobs, false, true, false),
@@ -192,6 +201,12 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
         let spec = serde_json::to_value(openapi_for(profile)).unwrap();
         let operations = operations(&spec);
         let mut expected: BTreeSet<_> = reads.into_iter().map(str::to_owned).collect();
+        if profile == OutboxInspection {
+            expected = ["listUnpublishedDeliveries", "inspectOutboxHealth"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+        }
         if with_controls {
             expected.extend(controls.into_iter().map(str::to_owned));
         }

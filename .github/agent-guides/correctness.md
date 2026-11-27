@@ -148,6 +148,12 @@ Milestone 0 and record the decision before coding around it.
   lookahead. Never present incomplete sample counts as global totals or infer
   publisher idleness from a partial sample. Backlog page continuation uses both
   creation time and delivery ID without timestamp rounding.
+- Global outbox HTTP requires a separate global authorizer and independent page
+  and health permissions before query parsing or storage. Preserve paired
+  microsecond timestamp/ID cursors; PostgreSQL owns the ID tie-breaker collation.
+  A full-page continuation hint can lead to an empty page. Incomplete health
+  counts describe only an oldest prefix and cannot prove publisher idleness.
+  Keep these reads outside partition/job grants and publication authority.
 - Record outcome and delivery intent together in the transactional outbox.
   The publisher may repeat a delivery ID; consumers must be idempotent.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or

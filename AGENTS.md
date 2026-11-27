@@ -65,11 +65,15 @@ cancellation and expiry with independent exact-target permissions and applicatio
 terminal events/limits. Scope is revalidated in PostgreSQL under normal writer
 locks. Cancellation terminalizes unstarted work or requests started cancellation;
 expiry refuses leased or not-due work. Both audit authenticated actors and repeat
-without additional events. Other job mutations, global outbox HTTP, metrics
-export, and broader tooling remain planned.
+without additional events. A separate outbox router now exposes global bounded
+unpublished pages and health with its own global authorizer and separate read
+permissions. Paired timestamp/ID cursors preserve microseconds; full-page hints
+may lead to empty pages. Health states sample completeness and never grants
+publication authority. Other job mutations, metrics export, and broader tooling
+remain planned.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the six router constructors.
+checks; optional documentation profiles match the seven router constructors.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

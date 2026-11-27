@@ -248,3 +248,10 @@ and outbox limits. `CancelJob`/`ExpireJob` permissions are distinct. Existing
 constructors do not expose these commands; the new documentation profile contains
 15 operations. Preserve existing lifecycle behavior and current-job semantics
 without adding version preconditions or bypassing lease-safe recovery.
+
+Global outbox HTTP reads use a separate `outbox_inspection_router`,
+`OutboxAuthorizer`, and `OutboxOperation` under decision 0076; never fabricate a
+partition key or reuse a partition grant for global access. Existing partition
+constructors retain their capabilities. Keep authorization before query parsing,
+paired lossless timestamp/ID cursors, full-page continuation hints, and explicit
+health sample completeness. Compose routers with one retained Axum fallback.

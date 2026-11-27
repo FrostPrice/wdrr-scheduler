@@ -698,8 +698,15 @@ unleased job and refuses all leases. Matching repeats retain delivery identity
 without new audit/events. These current-job commands have no version precondition;
 existing constructors and retry-wake behavior retain their capabilities.
 
-[0076](0076-global-outbox-http-diagnostics.md) defines the planned opt-in global
-outbox HTTP extension with separate authorization and explicit sample semantics.
+[0076](0076-global-outbox-http-diagnostics.md) adds a standalone opt-in global
+outbox HTTP router with its own authorizer and independent page/health operations.
+Partition/job grants never confer global access. Bounded unpublished pages retain
+paired microsecond timestamp/ID continuation without rounding; a full-page cursor
+can lead to an empty page. Bounded health observations expose sample limits and
+completeness explicitly, never estimated global totals or publisher-idleness
+proof. Neither read changes durable state or authorizes publication. The full
+OpenAPI document includes 17 operations, while seven constructor profiles preserve
+explicit capabilities. Applications choose router composition and hosting.
 
 ## Capacity and validation
 

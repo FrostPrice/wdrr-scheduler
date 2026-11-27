@@ -21,6 +21,8 @@ An opt-in audited retry-wake HTTP command uses the inspected lifecycle version
 and rechecks scope under writer locks while preserving execution gates.
 Separate opt-in cancellation and expiry commands enforce the same authoritative
 scope boundary and use application-owned terminal events.
+A separately authorized outbox router exposes bounded global backlog pages and
+health samples with explicit completeness.
 The partition runner declines a returned unstarted claim when it observes
 shutdown before worker execution.
 An audited queue-hold command can pause and resume one user FIFO without

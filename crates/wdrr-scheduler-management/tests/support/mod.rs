@@ -136,3 +136,35 @@ pub fn lifecycle_controls(pool: &sqlx::PgPool) -> JobLifecycleControls {
         outbox_limits: OutboxLimits::new(64).unwrap(),
     }
 }
+
+/// Synthetic global access is intentionally separate from partition credentials.
+#[allow(dead_code)]
+pub struct OutboxPolicy;
+impl OutboxAuthorizer for OutboxPolicy {
+    fn authorize_outbox<'a>(
+        &'a self,
+        bearer: &'a str,
+        operation: OutboxOperation,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            match bearer {
+                "synthetic-global-reader" => (),
+                "synthetic-outbox-pages" if operation == OutboxOperation::ListUnpublished => (),
+                "synthetic-outbox-health" if operation == OutboxOperation::InspectHealth => (),
+                "synthetic-reader"
+                | "synthetic-operator"
+                | "synthetic-outbox-pages"
+                | "synthetic-outbox-health" => return Err(AuthorizationError::Forbidden),
+                _ => return Err(AuthorizationError::Unauthenticated),
+            }
+            Ok(ActorId::new("authenticated-global-reader").unwrap())
+        })
+    }
+}
+#[allow(dead_code)]
+pub fn outbox_router(pool: &sqlx::PgPool) -> axum::Router {
+    outbox_inspection_router(
+        Arc::new(OutboxPolicy),
+        Arc::new(PostgresInspectionRepository::new(pool.clone())),
+    )
+}

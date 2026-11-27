@@ -21,6 +21,7 @@ pub enum ManagementApiProfile {
     PartitionManagementWithJobs,
     PartitionManagementWithJobControls,
     PartitionManagementWithJobLifecycle,
+    OutboxInspection,
 }
 
 pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<ApiState> {
@@ -55,19 +56,29 @@ pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<
     }
     router
 }
-/// Generate the complete contract, including explicitly optional job controls.
+/// Generate the complete contract, including optional job controls and global reads.
 pub fn openapi() -> OpenApi {
-    openapi_for(ManagementApiProfile::PartitionManagementWithJobLifecycle)
+    let mut api = openapi_for(ManagementApiProfile::PartitionManagementWithJobLifecycle);
+    api.merge(openapi_for(ManagementApiProfile::OutboxInspection));
+    api.info.description = Some("All optional partition/job and global outbox operations. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
+    api
 }
 
 /// Generate documentation for the capabilities enabled by a router constructor.
 /// Applications may set their own servers or expose this through a docs route.
 pub fn openapi_for(profile: ManagementApiProfile) -> OpenApi {
-    let mut api = registered_routes(profile).into_openapi();
-    api.info = Info::new("WDRR partition management API", env!("CARGO_PKG_VERSION"));
+    let mut api = if profile == ManagementApiProfile::OutboxInspection {
+        crate::outbox::routes().into_openapi()
+    } else {
+        registered_routes(profile).into_openapi()
+    };
+    api.info = Info::new("WDRR management API", env!("CARGO_PKG_VERSION"));
     api.info.description = Some(format!(
         "Application-authorized partition inspection and audited controls. Body limit is {MAX_BODY_BYTES} bytes. Wide counters, versions, and microsecond intervals are decimal strings. Snapshot observations do not authorize execution. Applications provide credential verification, exact operation/target access policy, TLS, and hosting. This document contains only the selected router profile's operations."
     ));
+    if profile == ManagementApiProfile::OutboxInspection {
+        api.info.description = Some("Global cross-partition outbox diagnostics. Applications supply a separate OutboxAuthorizer and explicitly grant each operation for the entire scheduler database. Partition/job credentials do not imply access. Bounded samples and pages never authorize publication or establish publisher idleness.".into());
+    }
     api.components
         .get_or_insert_with(Default::default)
         .add_security_scheme(

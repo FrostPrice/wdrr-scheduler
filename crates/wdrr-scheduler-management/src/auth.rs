@@ -68,6 +68,12 @@ pub async fn authorize_bearer(
     headers: &HeaderMap,
     target: &ManagementTarget,
 ) -> Result<ActorId, AuthorizationError> {
+    authorizer
+        .authorize(bearer_credential(headers)?, target)
+        .await
+}
+
+pub(crate) fn bearer_credential(headers: &HeaderMap) -> Result<&str, AuthorizationError> {
     let mut values = headers.get_all(AUTHORIZATION).iter();
     let value = values.next().ok_or(AuthorizationError::Unauthenticated)?;
     if values.next().is_some() {
@@ -84,7 +90,7 @@ pub async fn authorize_bearer(
     {
         return Err(AuthorizationError::Unauthenticated);
     }
-    authorizer.authorize(bearer, target).await
+    Ok(bearer)
 }
 
 #[cfg(test)]
