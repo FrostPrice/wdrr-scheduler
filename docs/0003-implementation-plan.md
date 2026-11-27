@@ -441,8 +441,25 @@ with zero failures or ignored tests using the documented `cargo test` fallback,
 plus compilation, Clippy, formatting, and doctests. Other M5 capabilities remain
 open.
 
-- Extend the authenticated Axum/OpenAPI router with other job mutations, global
-  outbox inspection, cancellation, expiry, and scoped repair routes.
+The [scoped cancellation and expiry HTTP extension](0075-scoped-cancellation-and-expiry-http.md)
+now adds an explicit lifecycle constructor with independent `CancelJob` and
+`ExpireJob` permissions. Application-owned events and limits stay outside request
+bodies. PostgreSQL enforces all partition/user/job predicates at discovery and
+again under global-capacity/partition/queue/job writer locks. Cancellation
+terminalizes unleased or unstarted jobs, or durably requests started cancellation
+without releasing reservations. Expiry refuses leased and not-due work. Repeats
+retain terminal delivery identity without extra events or audit. Both commands
+act on the current job without a lifecycle-version precondition; prior
+constructors retain their capabilities. Generated OpenAPI now covers 15 operations
+and six profiles. Public core, direct PostgreSQL scope/legacy-race, HTTP
+scope/lock-wait/rollback/lease/refusal, and profile parity tests cover the package.
+The live collection passes 50 requests and 218 assertions. Full workspace
+verification passed all 292 tests with zero failures or ignored tests, plus
+compilation, Clippy, formatting, doctests, and generated-artifact checks. M5
+remains partial.
+
+- Extend the authenticated Axum/OpenAPI router with global outbox inspection,
+  other job mutations, and scoped repair routes.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
