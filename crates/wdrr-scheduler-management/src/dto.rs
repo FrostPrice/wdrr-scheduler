@@ -1,0 +1,587 @@
+//! Transport-only wire DTOs. Serde and Utoipa describe the same serialized shapes.
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PartitionMode {
+    Active,
+    Paused,
+    Draining,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum UserRateScope {
+    Provider,
+    Tenant,
+    Namespace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HeadState {
+    Pending,
+    Leased,
+    RetryWait,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CoordinatorStatus {
+    Unowned,
+    Live,
+    Expired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PartitionDispatchBlock {
+    Paused,
+    NoPendingWork,
+    ProviderConcurrency,
+    UnstartedCapacity,
+    ProviderRate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum QueueDispatchBlock {
+    PartitionInactive,
+    QueueHeld,
+    Empty,
+    HeadLeased,
+    NotYetAvailable,
+    BusinessDeadline,
+    CancellationRequested,
+    ProviderConcurrency,
+    UnstartedCapacity,
+    ProviderRate,
+    UserRate,
+    UserRatePolicyMismatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApiErrorCode {
+    InvalidRequest,
+    Unauthenticated,
+    Forbidden,
+    NotFound,
+    MethodNotAllowed,
+    UnsupportedMediaType,
+    PayloadTooLarge,
+    InconsistentState,
+    Unavailable,
+    PartitionDraining,
+    PartitionPaused,
+    ExceedsMaximumWeight,
+    ExceedsProviderConcurrency,
+    UnstartedCapacityBusy,
+    BelowUnstartedCap,
+    VersionExhausted,
+    StaleTransitionVersion,
+    NotRetryWait,
+    NotQueueHead,
+    CancellationRequested,
+    BusinessDeadlineElapsed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ChangeState {
+    Changed,
+    AlreadyInRequestedState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum JobState {
+    Pending,
+    Leased,
+    RetryWait,
+    Succeeded,
+    Failed,
+    Expired,
+    Cancelled,
+    Sidelined,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PublicationState {
+    Pending,
+    Claimed,
+    ClaimExpired,
+    Published,
+    GenerationExhausted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RetryWakeState {
+    Woken,
+    AlreadyReady,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PartitionKey {
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub namespace: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub tenant: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub provider: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PartitionSummary {
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub namespace: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub tenant: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub provider: String,
+    pub mode: PartitionMode,
+    pub user_rate_scope: UserRateScope,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^(0|[1-9][0-9]*)$")]
+    pub pending_count: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub max_pending: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub max_user_pending: String,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub in_flight: u32,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_in_flight: u32,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub unstarted: u32,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_unstarted: u32,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$", required = true)]
+    pub coordinator_fence: Option<String>,
+    #[schema(format = "date-time", required = true)]
+    pub coordinator_expires_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Head {
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub id: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub sequence: String,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub cost: u32,
+    pub state: HeadState,
+    #[schema(format = "date-time")]
+    pub ready_at: String,
+    #[schema(format = "date-time")]
+    pub expires_at: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Queue {
+    pub partition: PartitionKey,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub effective_user: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub ring_position: String,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub weight: u32,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^(0|[1-9][0-9]*)$")]
+    pub deficit: String,
+    pub visit_funded: bool,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^(0|[1-9][0-9]*)$")]
+    pub pending_count: String,
+    pub held: bool,
+    #[schema(required = true)]
+    pub head: Option<Head>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PartitionHealth {
+    pub partition: PartitionSummary,
+    #[schema(format = "date-time")]
+    pub observed_at: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255, required = true)]
+    pub coordinator_owner: Option<String>,
+    pub coordinator_status: CoordinatorStatus,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub provider_start_interval_us: String,
+    #[schema(format = "date-time", required = true)]
+    pub provider_next_slot_at: Option<String>,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub provider_rate_version: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub provider_concurrency_version: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub unstarted_capacity_version: String,
+    pub dispatch_blockers: Vec<PartitionDispatchBlock>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActiveQueues {
+    #[schema(format = "date-time")]
+    pub observed_at: String,
+    pub queues: Vec<Queue>,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$", required = true)]
+    pub next_after_ring_position: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QueueDispatch {
+    pub queue: Queue,
+    #[schema(format = "date-time")]
+    pub observed_at: String,
+    pub partition_mode: PartitionMode,
+    pub user_rate_scope: UserRateScope,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub provider_start_interval_us: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub user_start_interval_us: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$", required = true)]
+    pub stored_user_start_interval_us: Option<String>,
+    #[schema(format = "date-time", required = true)]
+    pub provider_next_slot_at: Option<String>,
+    #[schema(format = "date-time", required = true)]
+    pub user_next_allowed_at: Option<String>,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub in_flight: u32,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_in_flight: u32,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub unstarted: u32,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_unstarted: u32,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub quantum: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub max_deficit: String,
+    pub blockers: Vec<QueueDispatchBlock>,
+}
+
+#[derive(Debug, Serialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ErrorDetails {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32", nullable = false)]
+    pub maximum: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32", nullable = false)]
+    pub unstarted: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(pattern = "^(0|[1-9][0-9]*)$", nullable = false)]
+    pub current_transition_version: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ErrorObject {
+    pub code: ApiErrorCode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub details: Option<ErrorDetails>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = Error)]
+pub(crate) struct ErrorResponse {
+    pub error: ErrorObject,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Outcome {
+    pub outcome: ChangeState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RatePolicy {
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub start_interval_us: String,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub version: String,
+    #[schema(format = "date-time", required = true)]
+    pub last_authorized_start_at: Option<String>,
+    #[schema(format = "date-time", required = true)]
+    pub next_slot_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CapacityPolicy {
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_in_flight: u32,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_unstarted: u32,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub in_flight: u32,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub unstarted: u32,
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub version: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RateOutcome {
+    pub outcome: ChangeState,
+    pub policy: RatePolicy,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CapacityOutcome {
+    pub outcome: ChangeState,
+    pub policy: CapacityPolicy,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PauseRequest {
+    pub paused: bool,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DrainRequest {
+    pub draining: bool,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HoldRequest {
+    pub held: bool,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WeightRequest {
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub weight: u32,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProviderRateRequest {
+    /// Decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub start_interval_us: String,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProviderConcurrencyRequest {
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_in_flight: u32,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UnstartedCapacityRequest {
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub max_unstarted: u32,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JobLease {
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub worker: String,
+    #[schema(format = "date-time")]
+    pub expires_at: String,
+    #[schema(format = "date-time")]
+    pub handoff_expires_at: String,
+    #[schema(format = "date-time", required = true)]
+    pub max_expires_at: Option<String>,
+    #[schema(format = "date-time", required = true)]
+    pub attempt_started_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Job {
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub id: String,
+    pub partition: PartitionKey,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub effective_user: String,
+    #[schema(pattern = "^[1-9][0-9]*$")]
+    pub sequence: String,
+    #[schema(minimum = 1, maximum = 2147483647, format = "int32")]
+    pub cost: u32,
+    pub state: JobState,
+    #[schema(format = "date-time")]
+    pub admitted_at: String,
+    #[schema(format = "date-time")]
+    pub ready_at: String,
+    #[schema(format = "date-time")]
+    pub expires_at: String,
+    #[schema(minimum = 0, maximum = 2147483647, format = "int32")]
+    pub attempt_count: u32,
+    #[schema(pattern = "^(0|[1-9][0-9]*)$")]
+    pub transition_version: String,
+    pub cancellation_requested: bool,
+    pub is_queue_head: bool,
+    #[schema(required = true)]
+    pub lease: Option<JobLease>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Delivery {
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub id: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub job_id: String,
+    #[schema(pattern = "^[1-9][0-9]*$")]
+    pub transition_version: String,
+    /// Validated identifier; UTF-8 encoding must fit 255 bytes.
+    #[schema(min_length = 1, max_length = 255)]
+    pub event_type: String,
+    #[schema(minimum = 1, maximum = 65535, format = "int32")]
+    pub payload_version: u16,
+    #[schema(pattern = "^(0|[1-9][0-9]*)$")]
+    pub body_size: String,
+    #[schema(format = "date-time")]
+    pub created_at: String,
+    #[schema(format = "date-time", required = true)]
+    pub published_at: Option<String>,
+    #[schema(format = "date-time", required = true)]
+    pub claim_expires_at: Option<String>,
+    #[schema(format = "date-time")]
+    pub observed_at: String,
+    pub publication_state: PublicationState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JobDeliveries {
+    #[schema(max_items = 100)]
+    pub deliveries: Vec<Delivery>,
+    #[schema(pattern = "^[1-9][0-9]*$", required = true)]
+    pub next_after_transition_version: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RetryWakeRequest {
+    /// Observed retry lifecycle version, at most 9223372036854775807.
+    #[schema(pattern = "^[1-9][0-9]*$")]
+    pub expected_transition_version: String,
+    /// Required sanitized audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RetryWakeResult {
+    pub outcome: RetryWakeState,
+    #[schema(format = "date-time")]
+    pub ready_at: String,
+    #[schema(format = "date-time", required = true)]
+    pub previous_ready_at: Option<String>,
+}
+
+impl Outcome {
+    pub(crate) fn new(changed: bool) -> Self {
+        Self {
+            outcome: ChangeState::from_changed(changed),
+        }
+    }
+}
+impl ChangeState {
+    pub(crate) fn from_changed(changed: bool) -> Self {
+        if changed {
+            Self::Changed
+        } else {
+            Self::AlreadyInRequestedState
+        }
+    }
+}
+impl ErrorDetails {
+    pub(crate) fn maximum(value: u32) -> Self {
+        Self {
+            maximum: Some(value),
+            ..Self::default()
+        }
+    }
+    pub(crate) fn unstarted(value: u32) -> Self {
+        Self {
+            unstarted: Some(value),
+            ..Self::default()
+        }
+    }
+    pub(crate) fn current_version(value: u64) -> Self {
+        Self {
+            current_transition_version: Some(value.to_string()),
+            ..Self::default()
+        }
+    }
+}

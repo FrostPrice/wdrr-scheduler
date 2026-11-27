@@ -1,6 +1,8 @@
+use crate::dto::ApiErrorCode as Code;
 use crate::{
     ManagementOperation,
     controls::body,
+    dto,
     error::ApiError,
     router::{ApiState, AuthorizedPartition, ROOT, positive_integer},
     views::timestamp,
@@ -10,8 +12,7 @@ use axum::{
     extract::{Request, State},
     routing::post,
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+
 use wdrr_scheduler_core::*;
 
 pub(crate) fn routes() -> Router<ApiState> {
@@ -20,18 +21,12 @@ pub(crate) fn routes() -> Router<ApiState> {
         post(wake).layer(Extension(ManagementOperation::WakeRetry)),
     )
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WakeBody {
-    expected_transition_version: String,
-    reason: String,
-}
 async fn wake(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
     request: Request,
-) -> Result<Json<Value>, ApiError> {
-    let b: WakeBody = body(request, &state).await?;
+) -> Result<Json<dto::RetryWakeResult>, ApiError> {
+    let b: dto::RetryWakeRequest = body(request, &state).await?;
     let command = ScopedRetryWakeCommand {
         scope: JobInspectionScope {
             partition: auth.target.partition,
@@ -62,24 +57,28 @@ async fn wake(
         RetryWakeOutcome::Woken {
             previous_ready_at,
             ready_at,
-        } => {
-            json!({"outcome":"woken","previous_ready_at":timestamp(previous_ready_at)?,"ready_at":timestamp(ready_at)?})
-        }
-        RetryWakeOutcome::AlreadyReady { ready_at } => {
-            json!({"outcome":"already_ready","previous_ready_at":null,"ready_at":timestamp(ready_at)?})
-        }
+        } => dto::RetryWakeResult {
+            outcome: dto::RetryWakeState::Woken,
+            previous_ready_at: Some(timestamp(previous_ready_at)?),
+            ready_at: timestamp(ready_at)?,
+        },
+        RetryWakeOutcome::AlreadyReady { ready_at } => dto::RetryWakeResult {
+            outcome: dto::RetryWakeState::AlreadyReady,
+            previous_ready_at: None,
+            ready_at: timestamp(ready_at)?,
+        },
         RetryWakeOutcome::NotFound => return Err(ApiError::missing()),
         RetryWakeOutcome::StaleVersion { current } => {
-            return Err(ApiError::conflict("stale_transition_version")
-                .details(json!({"current_transition_version":current.to_string()})));
+            return Err(ApiError::conflict(Code::StaleTransitionVersion)
+                .details(dto::ErrorDetails::current_version(current)));
         }
-        RetryWakeOutcome::NotRetryWait => return Err(ApiError::conflict("not_retry_wait")),
-        RetryWakeOutcome::NotQueueHead => return Err(ApiError::conflict("not_queue_head")),
+        RetryWakeOutcome::NotRetryWait => return Err(ApiError::conflict(Code::NotRetryWait)),
+        RetryWakeOutcome::NotQueueHead => return Err(ApiError::conflict(Code::NotQueueHead)),
         RetryWakeOutcome::CancellationRequested => {
-            return Err(ApiError::conflict("cancellation_requested"));
+            return Err(ApiError::conflict(Code::CancellationRequested));
         }
         RetryWakeOutcome::BusinessDeadlineElapsed => {
-            return Err(ApiError::conflict("business_deadline_elapsed"));
+            return Err(ApiError::conflict(Code::BusinessDeadlineElapsed));
         }
     };
     Ok(Json(response))
@@ -97,6 +96,7 @@ mod tests {
         extract::DefaultBodyLimit,
         http::Request as HttpRequest,
     };
+    use serde_json::{Value, json};
     use std::{
         sync::{Arc, Mutex},
         time::{Duration, UNIX_EPOCH},

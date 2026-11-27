@@ -67,3 +67,14 @@ Rust now checks serialized field names and DTO structure, and schema generation
 tracks those same types. Semantic constraints, outcome/status mappings, security
 policy, and conditional capabilities still need explicit metadata and tests.
 Generated artifacts remain reviewable without installing a Rust documentation UI.
+
+
+## Implementation progress
+
+Management requests, responses, and errors now use typed DTOs with Serde and
+Utoipa schemas. Individual policy handlers preserve their original permissions
+and authorization-before-body order. Existing in-process and PostgreSQL HTTP
+tests pass. Shared route/document generation and artifact/CI migration remain.
+The old schema incorrectly made queue heads non-nullable even though empty queues
+return null; generated DTO metadata will correct that documentation mismatch
+without changing the wire response.

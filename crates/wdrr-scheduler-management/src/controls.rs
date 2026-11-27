@@ -1,5 +1,6 @@
+use crate::dto::ApiErrorCode as Code;
 use crate::{
-    ManagementAuthorizer, ManagementInspection, ManagementOperation as Op,
+    ManagementAuthorizer, ManagementInspection, ManagementOperation as Op, dto,
     error::ApiError,
     router::{ApiState, AuthorizedPartition, ROOT, finish, positive_integer, read_routes},
     views,
@@ -10,8 +11,8 @@ use axum::{
     http::StatusCode,
     routing::put,
 };
-use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 use wdrr_scheduler_core::*;
 
@@ -76,20 +77,34 @@ fn build_router(
     if retry_wake.is_some() {
         router = router.merge(crate::retry_wake::routes());
     }
-    for (suffix, operation) in [
-        ("/pause", Op::SetPause),
-        ("/drain", Op::SetDrain),
-        ("/queues/{effective_user}/hold", Op::SetQueueHold),
-        ("/queues/{effective_user}/weight", Op::SetQueueWeight),
-        ("/provider-rate", Op::SetProviderRate),
-        ("/provider-concurrency", Op::SetProviderConcurrency),
-        ("/unstarted-capacity", Op::SetUnstartedCapacity),
-    ] {
-        router = router.route(
-            &format!("{ROOT}{suffix}"),
-            put(mutate).layer(Extension(operation)),
-        );
-    }
+    router = router.route(
+        &format!("{ROOT}/pause"),
+        put(set_pause).layer(Extension(Op::SetPause)),
+    );
+    router = router.route(
+        &format!("{ROOT}/drain"),
+        put(set_drain).layer(Extension(Op::SetDrain)),
+    );
+    router = router.route(
+        &format!("{ROOT}/queues/{{effective_user}}/hold"),
+        put(set_hold).layer(Extension(Op::SetQueueHold)),
+    );
+    router = router.route(
+        &format!("{ROOT}/queues/{{effective_user}}/weight"),
+        put(set_weight).layer(Extension(Op::SetQueueWeight)),
+    );
+    router = router.route(
+        &format!("{ROOT}/provider-rate"),
+        put(set_provider_rate).layer(Extension(Op::SetProviderRate)),
+    );
+    router = router.route(
+        &format!("{ROOT}/provider-concurrency"),
+        put(set_concurrency).layer(Extension(Op::SetProviderConcurrency)),
+    );
+    router = router.route(
+        &format!("{ROOT}/unstarted-capacity"),
+        put(set_unstarted_capacity).layer(Extension(Op::SetUnstartedCapacity)),
+    );
     finish(
         router.layer(DefaultBodyLimit::max(4096)),
         ApiState {
@@ -101,23 +116,6 @@ fn build_router(
         },
     )
 }
-macro_rules! body {
-    ($name:ident,$field:ident,$ty:ty) => {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct $name {
-            $field: $ty,
-            reason: String,
-        }
-    };
-}
-body!(Pause, paused, bool);
-body!(Drain, draining, bool);
-body!(Hold, held, bool);
-body!(WeightBody, weight, u32);
-body!(Rate, start_interval_us, String);
-body!(Concurrency, max_in_flight, u32);
-body!(Unstarted, max_unstarted, u32);
 pub(crate) async fn body<T: DeserializeOwned>(
     request: Request,
     state: &ApiState,
@@ -127,11 +125,12 @@ pub(crate) async fn body<T: DeserializeOwned>(
         .map(|Json(v)| v)
         .map_err(|e| match e.status() {
             StatusCode::PAYLOAD_TOO_LARGE => {
-                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large")
+                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, Code::PayloadTooLarge)
             }
-            StatusCode::UNSUPPORTED_MEDIA_TYPE => {
-                ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
-            }
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                Code::UnsupportedMediaType,
+            ),
             _ => ApiError::invalid(),
         })
 }
@@ -143,24 +142,19 @@ fn limit(value: u32) -> Result<NonZeroU32, ApiError> {
         .filter(|n| n.get() <= i32::MAX as u32)
         .ok_or_else(ApiError::invalid)
 }
-fn outcome(changed: bool) -> Value {
-    json!({"outcome":if changed {"changed"}else{"already_in_requested_state"}})
-}
-fn with_policy(changed: bool, policy: Value) -> Value {
-    let mut value = outcome(changed);
-    value["policy"] = policy;
-    value
-}
 fn policy_error(e: PolicyControlError) -> ApiError {
     match e {
         PolicyControlError::InconsistentState => ApiError::inconsistent(),
         PolicyControlError::Unavailable => ApiError::unavailable(),
     }
 }
-fn rate_policy(p: ProviderRateSnapshot) -> Result<Value, ApiError> {
-    Ok(
-        json!({"start_interval_us":views::interval(p.rate.start_interval())?,"version":p.version.to_string(),"last_authorized_start_at":views::optional_time(p.last_authorized_start_at)?,"next_slot_at":views::optional_time(p.next_slot_at)?}),
-    )
+fn rate_policy(p: ProviderRateSnapshot) -> Result<dto::RatePolicy, ApiError> {
+    Ok(dto::RatePolicy {
+        start_interval_us: views::interval(p.rate.start_interval())?,
+        version: p.version.to_string(),
+        last_authorized_start_at: views::optional_time(p.last_authorized_start_at)?,
+        next_slot_at: views::optional_time(p.next_slot_at)?,
+    })
 }
 fn capacity_policy(
     max_in_flight: NonZeroU32,
@@ -168,202 +162,275 @@ fn capacity_policy(
     in_flight: u32,
     unstarted: u32,
     version: u64,
-) -> Value {
-    json!({"max_in_flight":max_in_flight.get(),"max_unstarted":max_unstarted.get(),"in_flight":in_flight,"unstarted":unstarted,"version":version.to_string()})
+) -> dto::CapacityPolicy {
+    dto::CapacityPolicy {
+        max_in_flight: max_in_flight.get(),
+        max_unstarted: max_unstarted.get(),
+        in_flight,
+        unstarted,
+        version: version.to_string(),
+    }
 }
-async fn mutate(
+fn rate_outcome(changed: bool, policy: dto::RatePolicy) -> dto::RateOutcome {
+    dto::RateOutcome {
+        outcome: dto::ChangeState::from_changed(changed),
+        policy,
+    }
+}
+fn capacity_outcome(changed: bool, policy: dto::CapacityPolicy) -> dto::CapacityOutcome {
+    dto::CapacityOutcome {
+        outcome: dto::ChangeState::from_changed(changed),
+        policy,
+    }
+}
+async fn set_pause(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
     request: Request,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<dto::Outcome>, ApiError> {
     let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
     let partition = auth.target.partition;
     let actor = auth.actor;
-    let result = match auth.target.operation {
-        Op::SetPause => {
-            let b: Pause = body(request, &state).await?;
-            let cmd = PartitionPauseCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                paused: b.paused,
-            };
-            match ports.pause.set_paused(&cmd).await.map_err(policy_error)? {
-                PartitionPauseOutcome::Changed => outcome(true),
-                PartitionPauseOutcome::AlreadyInRequestedState => outcome(false),
-                PartitionPauseOutcome::NotFound => return Err(ApiError::missing()),
-                PartitionPauseOutcome::Draining => {
-                    return Err(ApiError::conflict("partition_draining"));
-                }
+    let result = {
+        let b: dto::PauseRequest = body(request, &state).await?;
+        let cmd = PartitionPauseCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            paused: b.paused,
+        };
+        match ports.pause.set_paused(&cmd).await.map_err(policy_error)? {
+            PartitionPauseOutcome::Changed => dto::Outcome::new(true),
+            PartitionPauseOutcome::AlreadyInRequestedState => dto::Outcome::new(false),
+            PartitionPauseOutcome::NotFound => return Err(ApiError::missing()),
+            PartitionPauseOutcome::Draining => {
+                return Err(ApiError::conflict(Code::PartitionDraining));
             }
         }
-        Op::SetDrain => {
-            let b: Drain = body(request, &state).await?;
-            let cmd = PartitionDrainCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                draining: b.draining,
-            };
-            match ports.drain.set_draining(&cmd).await.map_err(policy_error)? {
-                PartitionDrainOutcome::Changed => outcome(true),
-                PartitionDrainOutcome::AlreadyInRequestedState => outcome(false),
-                PartitionDrainOutcome::NotFound => return Err(ApiError::missing()),
-                PartitionDrainOutcome::Paused => {
-                    return Err(ApiError::conflict("partition_paused"));
-                }
+    };
+    Ok(Json(result))
+}
+async fn set_drain(
+    auth: AuthorizedPartition,
+    State(state): State<ApiState>,
+    request: Request,
+) -> Result<Json<dto::Outcome>, ApiError> {
+    let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
+    let partition = auth.target.partition;
+    let actor = auth.actor;
+    let result = {
+        let b: dto::DrainRequest = body(request, &state).await?;
+        let cmd = PartitionDrainCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            draining: b.draining,
+        };
+        match ports.drain.set_draining(&cmd).await.map_err(policy_error)? {
+            PartitionDrainOutcome::Changed => dto::Outcome::new(true),
+            PartitionDrainOutcome::AlreadyInRequestedState => dto::Outcome::new(false),
+            PartitionDrainOutcome::NotFound => return Err(ApiError::missing()),
+            PartitionDrainOutcome::Paused => {
+                return Err(ApiError::conflict(Code::PartitionPaused));
             }
         }
-        Op::SetQueueHold => {
-            let b: Hold = body(request, &state).await?;
-            let cmd = QueueHoldCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                effective_user: auth.target.effective_user.ok_or_else(ApiError::invalid)?,
-            };
-            match ports
-                .hold
-                .set_held(&cmd, b.held)
-                .await
-                .map_err(|_| ApiError::unavailable())?
-            {
-                QueueHoldOutcome::Changed => outcome(true),
-                QueueHoldOutcome::AlreadyInRequestedState => outcome(false),
-                QueueHoldOutcome::NotFound => return Err(ApiError::missing()),
+    };
+    Ok(Json(result))
+}
+async fn set_hold(
+    auth: AuthorizedPartition,
+    State(state): State<ApiState>,
+    request: Request,
+) -> Result<Json<dto::Outcome>, ApiError> {
+    let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
+    let partition = auth.target.partition;
+    let actor = auth.actor;
+    let result = {
+        let b: dto::HoldRequest = body(request, &state).await?;
+        let cmd = QueueHoldCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            effective_user: auth.target.effective_user.ok_or_else(ApiError::invalid)?,
+        };
+        match ports
+            .hold
+            .set_held(&cmd, b.held)
+            .await
+            .map_err(|_| ApiError::unavailable())?
+        {
+            QueueHoldOutcome::Changed => dto::Outcome::new(true),
+            QueueHoldOutcome::AlreadyInRequestedState => dto::Outcome::new(false),
+            QueueHoldOutcome::NotFound => return Err(ApiError::missing()),
+        }
+    };
+    Ok(Json(result))
+}
+async fn set_weight(
+    auth: AuthorizedPartition,
+    State(state): State<ApiState>,
+    request: Request,
+) -> Result<Json<dto::Outcome>, ApiError> {
+    let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
+    let partition = auth.target.partition;
+    let actor = auth.actor;
+    let result = {
+        let b: dto::WeightRequest = body(request, &state).await?;
+        let weight = Weight::new(limit(b.weight)?.get()).map_err(|_| ApiError::invalid())?;
+        let cmd = QueueWeightCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            effective_user: auth.target.effective_user.ok_or_else(ApiError::invalid)?,
+            weight,
+        };
+        match ports.weight.set_weight(&cmd).await.map_err(policy_error)? {
+            QueueWeightOutcome::Changed { .. } => dto::Outcome::new(true),
+            QueueWeightOutcome::AlreadyInRequestedState => dto::Outcome::new(false),
+            QueueWeightOutcome::NotFound => return Err(ApiError::missing()),
+            QueueWeightOutcome::ExceedsMaximum { maximum } => {
+                return Err(ApiError::conflict(Code::ExceedsMaximumWeight)
+                    .details(dto::ErrorDetails::maximum(maximum.get())));
             }
         }
-        Op::SetQueueWeight => {
-            let b: WeightBody = body(request, &state).await?;
-            let weight = Weight::new(limit(b.weight)?.get()).map_err(|_| ApiError::invalid())?;
-            let cmd = QueueWeightCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                effective_user: auth.target.effective_user.ok_or_else(ApiError::invalid)?,
-                weight,
-            };
-            match ports.weight.set_weight(&cmd).await.map_err(policy_error)? {
-                QueueWeightOutcome::Changed { .. } => outcome(true),
-                QueueWeightOutcome::AlreadyInRequestedState => outcome(false),
-                QueueWeightOutcome::NotFound => return Err(ApiError::missing()),
-                QueueWeightOutcome::ExceedsMaximum { maximum } => {
-                    return Err(ApiError::conflict("exceeds_maximum_weight")
-                        .details(json!({"maximum":maximum.get()})));
+    };
+    Ok(Json(result))
+}
+async fn set_provider_rate(
+    auth: AuthorizedPartition,
+    State(state): State<ApiState>,
+    request: Request,
+) -> Result<Json<dto::RateOutcome>, ApiError> {
+    let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
+    let partition = auth.target.partition;
+    let actor = auth.actor;
+    let result = {
+        let b: dto::ProviderRateRequest = body(request, &state).await?;
+        let rate = ProviderRateLimit::new(Duration::from_micros(positive_integer(
+            &b.start_interval_us,
+        )?))
+        .map_err(|_| ApiError::invalid())?;
+        let cmd = ProviderRateCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            rate,
+        };
+        match ports
+            .provider_rate
+            .set_provider_rate(&cmd)
+            .await
+            .map_err(|e| match e {
+                ProviderRateError::InvalidInterval => ApiError::invalid(),
+                ProviderRateError::VersionExhausted => ApiError::conflict(Code::VersionExhausted),
+                ProviderRateError::InconsistentState => ApiError::inconsistent(),
+                ProviderRateError::Unavailable => ApiError::unavailable(),
+            })? {
+            ProviderRateOutcome::Changed(p) => rate_outcome(true, rate_policy(p)?),
+            ProviderRateOutcome::AlreadyInRequestedState(p) => rate_outcome(false, rate_policy(p)?),
+            ProviderRateOutcome::NotFound => return Err(ApiError::missing()),
+        }
+    };
+    Ok(Json(result))
+}
+async fn set_concurrency(
+    auth: AuthorizedPartition,
+    State(state): State<ApiState>,
+    request: Request,
+) -> Result<Json<dto::CapacityOutcome>, ApiError> {
+    let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
+    let partition = auth.target.partition;
+    let actor = auth.actor;
+    let result = {
+        let b: dto::ProviderConcurrencyRequest = body(request, &state).await?;
+        let cmd = ProviderConcurrencyCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            max_in_flight: limit(b.max_in_flight)?,
+        };
+        let (changed, p) = match ports
+            .provider_concurrency
+            .set_concurrency(&cmd)
+            .await
+            .map_err(|e| match e {
+                ProviderConcurrencyError::InvalidLimit => ApiError::invalid(),
+                ProviderConcurrencyError::VersionExhausted => {
+                    ApiError::conflict(Code::VersionExhausted)
                 }
+                ProviderConcurrencyError::InconsistentState => ApiError::inconsistent(),
+                ProviderConcurrencyError::Unavailable => ApiError::unavailable(),
+            })? {
+            ProviderConcurrencyOutcome::Changed(p) => (true, p),
+            ProviderConcurrencyOutcome::AlreadyInRequestedState(p) => (false, p),
+            ProviderConcurrencyOutcome::NotFound => return Err(ApiError::missing()),
+            ProviderConcurrencyOutcome::BelowUnstartedCap { .. } => {
+                return Err(ApiError::conflict(Code::BelowUnstartedCap));
             }
-        }
-        Op::SetProviderRate => {
-            let b: Rate = body(request, &state).await?;
-            let rate = ProviderRateLimit::new(Duration::from_micros(positive_integer(
-                &b.start_interval_us,
-            )?))
-            .map_err(|_| ApiError::invalid())?;
-            let cmd = ProviderRateCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                rate,
-            };
-            match ports
-                .provider_rate
-                .set_provider_rate(&cmd)
-                .await
-                .map_err(|e| match e {
-                    ProviderRateError::InvalidInterval => ApiError::invalid(),
-                    ProviderRateError::VersionExhausted => ApiError::conflict("version_exhausted"),
-                    ProviderRateError::InconsistentState => ApiError::inconsistent(),
-                    ProviderRateError::Unavailable => ApiError::unavailable(),
-                })? {
-                ProviderRateOutcome::Changed(p) => with_policy(true, rate_policy(p)?),
-                ProviderRateOutcome::AlreadyInRequestedState(p) => {
-                    with_policy(false, rate_policy(p)?)
+        };
+        capacity_outcome(
+            changed,
+            capacity_policy(
+                p.max_in_flight,
+                p.max_unstarted,
+                p.in_flight,
+                p.unstarted,
+                p.version,
+            ),
+        )
+    };
+    Ok(Json(result))
+}
+async fn set_unstarted_capacity(
+    auth: AuthorizedPartition,
+    State(state): State<ApiState>,
+    request: Request,
+) -> Result<Json<dto::CapacityOutcome>, ApiError> {
+    let ports = state.controls.as_ref().ok_or_else(ApiError::inconsistent)?;
+    let partition = auth.target.partition;
+    let actor = auth.actor;
+    let result = {
+        let b: dto::UnstartedCapacityRequest = body(request, &state).await?;
+        let cmd = UnstartedCapacityCommand {
+            partition,
+            actor,
+            reason: reason(b.reason)?,
+            max_unstarted: limit(b.max_unstarted)?,
+        };
+        let (changed, p) = match ports
+            .unstarted_capacity
+            .set_unstarted_capacity(&cmd)
+            .await
+            .map_err(|e| match e {
+                UnstartedCapacityError::InvalidLimit => ApiError::invalid(),
+                UnstartedCapacityError::VersionExhausted => {
+                    ApiError::conflict(Code::VersionExhausted)
                 }
-                ProviderRateOutcome::NotFound => return Err(ApiError::missing()),
+                UnstartedCapacityError::InconsistentState => ApiError::inconsistent(),
+                UnstartedCapacityError::Unavailable => ApiError::unavailable(),
+            })? {
+            UnstartedCapacityOutcome::Changed(p) => (true, p),
+            UnstartedCapacityOutcome::AlreadyInRequestedState(p) => (false, p),
+            UnstartedCapacityOutcome::NotFound => return Err(ApiError::missing()),
+            UnstartedCapacityOutcome::AboveProviderConcurrency { maximum } => {
+                return Err(ApiError::conflict(Code::ExceedsProviderConcurrency)
+                    .details(dto::ErrorDetails::maximum(maximum.get())));
             }
-        }
-        Op::SetProviderConcurrency => {
-            let b: Concurrency = body(request, &state).await?;
-            let cmd = ProviderConcurrencyCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                max_in_flight: limit(b.max_in_flight)?,
-            };
-            let (changed, p) = match ports
-                .provider_concurrency
-                .set_concurrency(&cmd)
-                .await
-                .map_err(|e| match e {
-                    ProviderConcurrencyError::InvalidLimit => ApiError::invalid(),
-                    ProviderConcurrencyError::VersionExhausted => {
-                        ApiError::conflict("version_exhausted")
-                    }
-                    ProviderConcurrencyError::InconsistentState => ApiError::inconsistent(),
-                    ProviderConcurrencyError::Unavailable => ApiError::unavailable(),
-                })? {
-                ProviderConcurrencyOutcome::Changed(p) => (true, p),
-                ProviderConcurrencyOutcome::AlreadyInRequestedState(p) => (false, p),
-                ProviderConcurrencyOutcome::NotFound => return Err(ApiError::missing()),
-                ProviderConcurrencyOutcome::BelowUnstartedCap { .. } => {
-                    return Err(ApiError::conflict("below_unstarted_cap"));
-                }
-            };
-            with_policy(
-                changed,
-                capacity_policy(
-                    p.max_in_flight,
-                    p.max_unstarted,
-                    p.in_flight,
-                    p.unstarted,
-                    p.version,
-                ),
-            )
-        }
-        Op::SetUnstartedCapacity => {
-            let b: Unstarted = body(request, &state).await?;
-            let cmd = UnstartedCapacityCommand {
-                partition,
-                actor,
-                reason: reason(b.reason)?,
-                max_unstarted: limit(b.max_unstarted)?,
-            };
-            let (changed, p) = match ports
-                .unstarted_capacity
-                .set_unstarted_capacity(&cmd)
-                .await
-                .map_err(|e| match e {
-                    UnstartedCapacityError::InvalidLimit => ApiError::invalid(),
-                    UnstartedCapacityError::VersionExhausted => {
-                        ApiError::conflict("version_exhausted")
-                    }
-                    UnstartedCapacityError::InconsistentState => ApiError::inconsistent(),
-                    UnstartedCapacityError::Unavailable => ApiError::unavailable(),
-                })? {
-                UnstartedCapacityOutcome::Changed(p) => (true, p),
-                UnstartedCapacityOutcome::AlreadyInRequestedState(p) => (false, p),
-                UnstartedCapacityOutcome::NotFound => return Err(ApiError::missing()),
-                UnstartedCapacityOutcome::AboveProviderConcurrency { maximum } => {
-                    return Err(ApiError::conflict("exceeds_provider_concurrency")
-                        .details(json!({"maximum":maximum.get()})));
-                }
-                UnstartedCapacityOutcome::BelowCurrentReservations { unstarted } => {
-                    return Err(ApiError::conflict("unstarted_capacity_busy")
-                        .details(json!({"unstarted":unstarted})));
-                }
-            };
-            with_policy(
-                changed,
-                capacity_policy(
-                    p.max_in_flight,
-                    p.max_unstarted,
-                    p.in_flight,
-                    p.unstarted,
-                    p.version,
-                ),
-            )
-        }
-        _ => return Err(ApiError::inconsistent()),
+            UnstartedCapacityOutcome::BelowCurrentReservations { unstarted } => {
+                return Err(ApiError::conflict(Code::UnstartedCapacityBusy)
+                    .details(dto::ErrorDetails::unstarted(unstarted)));
+            }
+        };
+        capacity_outcome(
+            changed,
+            capacity_policy(
+                p.max_in_flight,
+                p.max_unstarted,
+                p.in_flight,
+                p.unstarted,
+                p.version,
+            ),
+        )
     };
     Ok(Json(result))
 }

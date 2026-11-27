@@ -1,5 +1,5 @@
 use crate::{
-    ManagementOperation,
+    ManagementOperation, dto,
     error::ApiError,
     job_views,
     router::{ApiState, AuthorizedPartition, ROOT, positive_integer},
@@ -10,7 +10,7 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
-use serde_json::Value;
+
 use wdrr_scheduler_core::*;
 
 pub(crate) fn read_routes() -> Router<ApiState> {
@@ -38,7 +38,7 @@ fn scope(auth: AuthorizedPartition) -> Result<JobInspectionScope, ApiError> {
 async fn job(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<dto::Job>, ApiError> {
     let scope = scope(auth)?;
     let summary = state
         .jobs
@@ -65,7 +65,7 @@ async fn deliveries(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
     query: Result<Query<DeliveryQuery>, axum::extract::rejection::QueryRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<dto::JobDeliveries>, ApiError> {
     let scope = scope(auth)?;
     let Query(query) = query.map_err(|_| ApiError::invalid())?;
     let after = query

@@ -1,6 +1,7 @@
+use crate::dto::ApiErrorCode as Code;
 use crate::{
-    ManagementAuthorizer, ManagementOperation, ManagementTarget, authorize_bearer, error::ApiError,
-    views,
+    ManagementAuthorizer, ManagementOperation, ManagementTarget, authorize_bearer, dto,
+    error::ApiError, views,
 };
 use axum::{
     Extension, Json, Router,
@@ -11,7 +12,7 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
-use serde_json::Value;
+
 use std::sync::Arc;
 use wdrr_scheduler_core::*;
 
@@ -92,7 +93,7 @@ pub(crate) fn finish(router: Router<ApiState>, state: ApiState) -> Router {
     router
         .fallback(|| async { ApiError::missing() })
         .method_not_allowed_fallback(|| async {
-            ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+            ApiError::new(StatusCode::METHOD_NOT_ALLOWED, Code::MethodNotAllowed)
         })
         .layer(middleware::map_response(
             |mut response: Response| async move {
@@ -182,7 +183,7 @@ pub(crate) fn positive_integer(value: &str) -> Result<u64, ApiError> {
 async fn health(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<dto::PartitionHealth>, ApiError> {
     let snapshot = state
         .inspection
         .partition_health(&auth.target.partition)
@@ -194,7 +195,7 @@ async fn active_queues(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
     query: Result<Query<QueueQuery>, axum::extract::rejection::QueryRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<dto::ActiveQueues>, ApiError> {
     let Query(query) = query.map_err(|_| ApiError::invalid())?;
     let page = ActiveQueuePage::new(
         query
@@ -215,7 +216,7 @@ async fn active_queues(
 async fn dispatch(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<dto::QueueDispatch>, ApiError> {
     let user = auth
         .target
         .effective_user
