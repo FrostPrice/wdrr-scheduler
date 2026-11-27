@@ -403,3 +403,10 @@ for cross-partition/tied-time continuation, complete/incomplete health classes,
 router composition, unavailable storage, unchanged durable state, and read-only
 connections. Live checks use separate synthetic global/page/health credentials
 and preserve all existing partition/job workflows. No credentials are committed.
+
+The ring preparation regression `rejected_preparation_releases_partition_lock_before_returning`
+pauses SQLx pool-release cleanup with an `after_release` gate. An independent
+`FOR UPDATE NOWAIT` probe must acquire the partition immediately after normal
+stale-owner/fence/expiry or paused-mode refusal. This detects rollback queued by
+transaction drop without relying on sleeps or retries. Ring normal rejection
+paths explicitly await rollback before returning their outcome.
