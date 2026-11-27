@@ -381,7 +381,7 @@ retries are no-ops. Readiness and actor/reason before/after audit commit togethe
 with deadline-safe rollback. Real lifecycle tests prove FIFO resumption, fresh
 lease tokens, stale-request rejection after claim and a later retry cycle, and
 unchanged terminal outbox/counter behavior. Terminal replay, bulk retry, user-rate
-mutation, retry-wake HTTP, and metrics export remain open.
+mutation, other job HTTP commands, and metrics export remain open.
 
 The [initial partition management API](0071-partition-management-http-api.md)
 now exposes three inspection routes and seven audited desired-state controls in
@@ -408,11 +408,25 @@ query plans cover this extension. The live collection now passes 25 requests and
 106 assertions, including response schemas and chained delivery continuation.
 Workspace verification passed all 263 tests with no skips, plus compilation,
 Clippy, formatting, and doctest commands. The management production graph remains
-independent of PostgreSQL and worker runtime. Job mutation, global outbox HTTP,
-user-rate control, and observability remain open.
+independent of PostgreSQL and worker runtime. Other job mutations, global outbox
+HTTP, user-rate control, and observability remain open.
 
-- Extend the authenticated Axum/OpenAPI router with job mutations, global outbox
-  inspection, retry-wake, cancellation, expiry, and scoped repair routes.
+The [scoped retry-wake HTTP extension](0073-scoped-retry-wake-http.md) now adds
+an opt-in, explicitly authorized readiness override carrying the inspected
+lifecycle version. Scope predicates apply during routing discovery and again
+under normal writer locks, so ownership changes/disappearance cannot mutate or
+expose a foreign version. The existing audited transaction preserves FIFO,
+credit, attempts, lifecycle version, leases, counters, rate slots, held/paused
+gates, and outbox. Matching already-due retries are no-ops; stale and policy
+refusals are explicit. Core public API, PostgreSQL races/rollback, and HTTP
+inspect/wake/repeat/refusal tests cover the package. The live collection now
+passes 35 requests and 151 assertions. Full workspace verification passed all
+276 tests with no failures or ignored tests using the documented `cargo test`
+fallback, plus compilation, Clippy, formatting, and doctests. The management
+production graph remains independent of PostgreSQL and runtime. M5 remains partial.
+
+- Extend the authenticated Axum/OpenAPI router with other job mutations, global
+  outbox inspection, cancellation, expiry, and scoped repair routes.
 - Expose partition health, coordinator/fence status, rate slots, concurrency,
   active queues, oldest eligible age, and outbox health.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
