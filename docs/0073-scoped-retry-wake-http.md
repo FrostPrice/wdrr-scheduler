@@ -72,3 +72,11 @@ still provide authorization, hosting, and repository adapters.
 The supported operator workflow can inspect and shorten a retry delay within the
 same authorized scope. Other job mutations, global outbox HTTP, user-rate policy
 updates, metrics export, and deployment integration remain separate work.
+
+## Implementation progress
+
+The core port and scoped PostgreSQL adapter are implemented. Scope discovery
+and locked job lookup both constrain partition/user/job identity. Regression
+tests cover mixed scoped/legacy concurrent wakes, ownership/version changes
+after lock waits, wrong-scope lock isolation, and audit rollback. The HTTP
+route and live collection are the next parts of this package.

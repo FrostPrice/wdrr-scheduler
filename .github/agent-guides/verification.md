@@ -355,3 +355,12 @@ for real scoped reads, wrong-scope/missing 404, known empty 200, publication sta
 exact final pages, unchanged counters/audit, and unavailable database responses.
 The live collection also chains a delivery cursor, ends an exact final page, and
 checks empty history and scope isolation; its job routes require `_with_jobs`.
+
+
+Run `cargo test -p wdrr-scheduler-postgres --test scoped_retry_wake_postgres -- --ignored --test-threads=4`
+for scope predicates before routing discovery and under writer locks, no foreign
+version disclosure, wrong-scope lock isolation, mixed legacy/scoped idempotency,
+held/paused preservation, ownership/version changes while waiting, and audit
+rollback. Rerun `retry_wake_postgres` and `retry_wake_flow_postgres` for the shared
+transaction's deadline checks, stale cycles, audit rollback, and real FIFO
+resumption through fenced claim/start. No migration is added by this extension.
