@@ -75,7 +75,7 @@ pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::err
         })
         .await?;
     let pause = Arc::new(PostgresPartitionPauseRepository::new(fixture.pool.clone()));
-    let router = partition_management_router_with_jobs(
+    let router = partition_management_router_with_job_controls(
         Arc::new(Policy),
         Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
         ManagementControls {
@@ -91,7 +91,10 @@ pub async fn setup() -> Result<(PostgresFixture, axum::Router), Box<dyn std::err
                 fixture.pool.clone(),
             )),
         },
-        Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
+        JobManagementRepositories {
+            inspection: Arc::new(PostgresInspectionRepository::new(fixture.pool.clone())),
+            retry_wake: Arc::new(PostgresRetryWakeRepository::new(fixture.pool.clone())),
+        },
     );
     Ok((fixture, router))
 }

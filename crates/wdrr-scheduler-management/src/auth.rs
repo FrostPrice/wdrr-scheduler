@@ -10,6 +10,7 @@ pub enum ManagementOperation {
     InspectQueueDispatch,
     InspectJob,
     InspectJobDeliveries,
+    WakeRetry,
     SetPause,
     SetDrain,
     SetQueueHold,

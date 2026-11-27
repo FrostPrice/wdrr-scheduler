@@ -3,11 +3,13 @@
 mod auth;
 mod controls;
 pub use controls::{
-    ManagementControls, partition_management_router, partition_management_router_with_jobs,
+    JobManagementRepositories, ManagementControls, partition_management_router,
+    partition_management_router_with_job_controls, partition_management_router_with_jobs,
 };
 mod error;
 mod job_views;
 mod jobs;
+mod retry_wake;
 mod router;
 mod views;
 pub use router::{

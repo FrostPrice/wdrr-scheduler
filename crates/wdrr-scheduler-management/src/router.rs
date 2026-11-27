@@ -34,6 +34,7 @@ impl<
 pub(crate) struct ApiState {
     pub(crate) authorizer: Arc<dyn ManagementAuthorizer>,
     pub(crate) inspection: Arc<dyn ManagementInspection>,
+    pub(crate) retry_wake: Option<Arc<dyn ScopedRetryWakeRepository>>,
     pub(crate) jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
     pub(crate) controls: Option<Arc<crate::ManagementControls>>,
 }
@@ -51,6 +52,7 @@ pub fn partition_inspection_router(
             inspection,
             controls: None,
             jobs: None,
+            retry_wake: None,
         },
     )
 }
@@ -66,6 +68,7 @@ pub fn partition_inspection_router_with_jobs(
             authorizer,
             inspection,
             jobs: Some(jobs),
+            retry_wake: None,
             controls: None,
         },
     )

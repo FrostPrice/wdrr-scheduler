@@ -31,7 +31,7 @@ pub fn partition_management_router(
     inspection: Arc<dyn ManagementInspection>,
     controls: ManagementControls,
 ) -> Router {
-    build_router(authorizer, inspection, controls, None)
+    build_router(authorizer, inspection, controls, None, None)
 }
 /// Partition controls and reads, including explicitly enabled scoped job history.
 pub fn partition_management_router_with_jobs(
@@ -40,17 +40,41 @@ pub fn partition_management_router_with_jobs(
     controls: ManagementControls,
     jobs: Arc<dyn ScopedJobInspectionRepository>,
 ) -> Router {
-    build_router(authorizer, inspection, controls, Some(jobs))
+    build_router(authorizer, inspection, controls, Some(jobs), None)
+}
+/// Explicit application-owned adapters for job inspection and readiness overrides.
+pub struct JobManagementRepositories {
+    pub inspection: Arc<dyn ScopedJobInspectionRepository>,
+    pub retry_wake: Arc<dyn ScopedRetryWakeRepository>,
+}
+/// Partition and job reads/controls, with a separately authorized retry-wake route.
+pub fn partition_management_router_with_job_controls(
+    authorizer: Arc<dyn ManagementAuthorizer>,
+    inspection: Arc<dyn ManagementInspection>,
+    controls: ManagementControls,
+    jobs: JobManagementRepositories,
+) -> Router {
+    build_router(
+        authorizer,
+        inspection,
+        controls,
+        Some(jobs.inspection),
+        Some(jobs.retry_wake),
+    )
 }
 fn build_router(
     authorizer: Arc<dyn ManagementAuthorizer>,
     inspection: Arc<dyn ManagementInspection>,
     controls: ManagementControls,
     jobs: Option<Arc<dyn ScopedJobInspectionRepository>>,
+    retry_wake: Option<Arc<dyn ScopedRetryWakeRepository>>,
 ) -> Router {
     let mut router = read_routes();
     if jobs.is_some() {
         router = router.merge(crate::jobs::read_routes());
+    }
+    if retry_wake.is_some() {
+        router = router.merge(crate::retry_wake::routes());
     }
     for (suffix, operation) in [
         ("/pause", Op::SetPause),
@@ -73,6 +97,7 @@ fn build_router(
             inspection,
             controls: Some(Arc::new(controls)),
             jobs,
+            retry_wake,
         },
     )
 }
@@ -93,7 +118,10 @@ body!(WeightBody, weight, u32);
 body!(Rate, start_interval_us, String);
 body!(Concurrency, max_in_flight, u32);
 body!(Unstarted, max_unstarted, u32);
-async fn body<T: DeserializeOwned>(request: Request, state: &ApiState) -> Result<T, ApiError> {
+pub(crate) async fn body<T: DeserializeOwned>(
+    request: Request,
+    state: &ApiState,
+) -> Result<T, ApiError> {
     Json::<T>::from_request(request, state)
         .await
         .map(|Json(v)| v)

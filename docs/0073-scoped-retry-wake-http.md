@@ -79,4 +79,7 @@ The core port and scoped PostgreSQL adapter are implemented. Scope discovery
 and locked job lookup both constrain partition/user/job identity. Regression
 tests cover mixed scoped/legacy concurrent wakes, ownership/version changes
 after lock waits, wrong-scope lock isolation, and audit rollback. The HTTP
-route and live collection are the next parts of this package.
+route is now implemented and verified with in-process and PostgreSQL-backed
+HTTP tests, including authenticated audit identity, no-op/stale/refusal behavior,
+strict body validation, optional route wiring, and rollback. Live collection
+coverage is the remaining part of this package.

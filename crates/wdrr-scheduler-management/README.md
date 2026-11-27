@@ -30,6 +30,20 @@ existing literal constructors to add `job_id: None`. Job reads and history have
 separate permissions; inspection grants no mutation authority. See the explicit composition in
 [`tests/support/mod.rs`](tests/support/mod.rs).
 
+Opt into retry readiness overrides with
+`partition_management_router_with_job_controls` and `JobManagementRepositories`
+containing scoped inspection and scoped retry-wake adapters. It adds POST
+`/queues/{effective_user}/jobs/{job_id}/retry-wake` with a distinct `WakeRetry`
+permission on the exact job target. Inspect the job, then submit its positive
+lifecycle version as `expected_transition_version` (a canonical decimal string)
+and a `reason`. The authenticated actor is audited; body actor/target overrides
+are rejected. Scope is checked again under PostgreSQL writer locks. Successful
+responses distinguish `woken` and `already_ready`; stale cycles and policy
+refusals return sanitized 409 codes. Existing constructors do not enable this
+mutation. Wake preserves FIFO, held/paused gates, leases, rates, counters, and
+outbox, and never authorizes provider execution or terminal replay. See
+[decision 0073](../../docs/0073-scoped-retry-wake-http.md).
+
 Serve or merge the returned Axum `Router` in the application. Configure TLS,
 request timeouts, connection/pool limits, and real authorization policy there.
 `OPENAPI` exports the authoritative JSON contract for an application to serve
