@@ -5,4 +5,4 @@ url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{e
 headers: [{key: Content-Type, value: application/json}]
 body:
   type: json
-  content: "{\"weight\": 2, \"reason\": \"maintenance\"}"
+  content: "{\"reason\": \"maintenance\", \"weight\": 2}"

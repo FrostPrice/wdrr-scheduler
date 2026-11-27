@@ -1,6 +1,6 @@
 # 0074 — Code-generated management OpenAPI
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented documentation-generation migration for Milestone 5.
 Amends the documentation source-of-truth convention in
 [0071](0071-partition-management-http-api.md)–[0073](0073-scoped-retry-wake-http.md).
 
@@ -58,8 +58,8 @@ source. This migration does not change durable scheduler behavior.
 - Generated OpenAPI artifact and collection are deterministic; CI detects stale
   artifacts and generation does not depend on editing/reading the old spec.
 - OpenAPI 3.1 collection conversion and all live contract assertions pass.
-- Relevant Rust checks pass and production dependencies remain isolated from
-  core/PostgreSQL/runtime. Milestone progress is recorded separately.
+- Relevant Rust checks pass; Utoipa stays in management and its production graph
+  excludes PostgreSQL/runtime. Milestone progress is recorded separately.
 
 ## Consequences
 
@@ -76,7 +76,11 @@ Utoipa schemas. Individual policy handlers preserve their original permissions
 and authorization-before-body order. Existing in-process and PostgreSQL HTTP
 tests pass. Shared Utoipa/Axum registration now generates all 13 operations and
 five optional profiles; route/profile, authentication/header, wire-constraint,
-and determinism tests pass. Artifact/collection migration and CI checks remain.
+and determinism tests pass. The OpenAPI artifact and collection now regenerate
+deterministically, with read-only CI freshness checks and snapshot parity tests.
 The old schema incorrectly made queue heads non-nullable even though empty queues
-return null; generated DTO metadata will correct that documentation mismatch
-without changing the wire response.
+return null; generated DTO metadata corrects that documentation mismatch
+without changing the wire response. The live collection passes 36 requests and
+156 assertions, including a new empty-queue observation. Its 3.1-to-validator
+adapter preserves null/reference semantics and numeric bounds while normalizing
+OpenAPI integer-format labels for the installed older Postman validator.

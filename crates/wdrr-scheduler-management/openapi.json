@@ -1,425 +1,92 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.1.0",
   "info": {
     "title": "WDRR partition management API",
-    "version": "0.1.0",
-    "description": "Application-authorized partition inspection and audited desired-state controls. All responses are non-cacheable. Wide counters, cursors, versions, and microsecond intervals are decimal strings. Body limit is 4096 bytes. No observation authorizes provider execution. Hosting applications supply credential verification, access policy, TLS, and request timeouts. Optional scoped job routes require explicit job inspection adapter wiring."
+    "description": "Application-authorized partition inspection and audited controls. Body limit is 4096 bytes. Wide counters, versions, and microsecond intervals are decimal strings. Snapshot observations do not authorize execution. Applications provide credential verification, exact operation/target access policy, TLS, and hosting. This document contains only the selected router profile's operations.",
+    "version": "0.1.0"
   },
-  "servers": [
-    {
-      "url": "http://127.0.0.1:3000",
-      "description": "Synthetic local development target; configure the actual host."
-    }
-  ],
-  "security": [
-    {
-      "bearerAuth": []
-    }
-  ],
   "paths": {
-    "/v1/partitions/{namespace}/{tenant}/{provider}/health": {
-      "get": {
-        "operationId": "inspectPartitionHealth",
-        "summary": "Inspect stored partition health",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PartitionHealth"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/queues": {
-      "get": {
-        "operationId": "listActiveQueues",
-        "summary": "Page stored active user queues",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            },
-            "example": 10
-          },
-          {
-            "name": "after_ring_position",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]*$",
-              "maxLength": 19,
-              "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-              "nullable": false
-            },
-            "description": "Exclusive cursor; a fresh pass is needed for newly active queues behind it."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActiveQueues"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch": {
-      "get": {
-        "operationId": "inspectQueueDispatch",
-        "summary": "Inspect one queue and observed dispatch blockers",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          },
-          {
-            "$ref": "#/components/parameters/effective_user"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueDispatch"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/pause": {
-      "put": {
-        "operationId": "setPartitionPause",
-        "summary": "Pause or resume an active/paused partition",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Outcome"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "415": {
-            "$ref": "#/components/responses/Error415"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/setPartitionPauseRequest"
-              },
-              "example": {
-                "paused": true,
-                "reason": "maintenance"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/partitions/{namespace}/{tenant}/{provider}/drain": {
       "put": {
-        "operationId": "setPartitionDrain",
-        "summary": "Enter or stop drain mode",
         "tags": [
           "Partitions"
         ],
+        "summary": "Enter or stop drain mode",
+        "description": "Enter or stop drain mode",
+        "operationId": "setPartitionDrain",
         "parameters": [
           {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Outcome"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "415": {
-            "$ref": "#/components/responses/Error415"
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           }
-        },
+        ],
         "requestBody": {
-          "required": true,
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/setPartitionDrainRequest"
+                "$ref": "#/components/schemas/DrainRequest"
               },
               "example": {
                 "draining": true,
                 "reason": "maintenance"
               }
             }
-          }
-        }
-      }
-    },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold": {
-      "put": {
-        "operationId": "setQueueHold",
-        "summary": "Hold or release one FIFO",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
           },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          },
-          {
-            "$ref": "#/components/parameters/effective_user"
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Outcome"
                 }
               }
-            },
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -429,83 +96,472 @@
                   ]
                 }
               }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
           "401": {
-            "$ref": "#/components/responses/Error401"
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "409": {
-            "$ref": "#/components/responses/Error409"
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "413": {
-            "$ref": "#/components/responses/Error413"
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "415": {
-            "$ref": "#/components/responses/Error415"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/setQueueHoldRequest"
-              },
-              "example": {
-                "held": true,
-                "reason": "maintenance"
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight": {
-      "put": {
-        "operationId": "setQueueWeight",
-        "summary": "Change weight without minting credit",
+    "/v1/partitions/{namespace}/{tenant}/{provider}/health": {
+      "get": {
         "tags": [
           "Partitions"
         ],
+        "summary": "Inspect stored partition health",
+        "description": "Inspect stored partition health",
+        "operationId": "inspectPartitionHealth",
         "parameters": [
           {
-            "$ref": "#/components/parameters/namespace"
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/tenant"
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/provider"
-          },
-          {
-            "$ref": "#/components/parameters/effective_user"
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartitionHealth"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/pause": {
+      "put": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Pause or resume an active/paused partition",
+        "description": "Pause or resume an active/paused partition",
+        "operationId": "setPartitionPause",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseRequest"
+              },
+              "example": {
+                "paused": true,
+                "reason": "maintenance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Outcome"
                 }
               }
-            },
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -515,80 +571,45 @@
                   ]
                 }
               }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "415": {
-            "$ref": "#/components/responses/Error415"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/setQueueWeightRequest"
-              },
-              "example": {
-                "weight": 2,
-                "reason": "maintenance"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate": {
-      "put": {
-        "operationId": "setProviderRate",
-        "summary": "Change provider start spacing conservatively",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RateOutcome"
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
                 }
               }
             },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -598,163 +619,224 @@
                   ]
                 }
               }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
           "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "409": {
-            "$ref": "#/components/responses/Error409"
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "413": {
-            "$ref": "#/components/responses/Error413"
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "415": {
-            "$ref": "#/components/responses/Error415"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/setProviderRateRequest"
-              },
-              "example": {
-                "start_interval_us": "1000",
-                "reason": "maintenance"
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/partitions/{namespace}/{tenant}/{provider}/provider-concurrency": {
       "put": {
-        "operationId": "setProviderConcurrency",
-        "summary": "Change concurrency without revoking reservations",
         "tags": [
           "Partitions"
         ],
+        "summary": "Change concurrency without revoking reservations",
+        "description": "Change concurrency without revoking reservations",
+        "operationId": "setProviderConcurrency",
         "parameters": [
           {
-            "$ref": "#/components/parameters/namespace"
-          },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed observation or successful desired-state setter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapacityOutcome"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "415": {
-            "$ref": "#/components/responses/Error415"
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           }
-        },
+        ],
         "requestBody": {
-          "required": true,
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/setProviderConcurrencyRequest"
+                "$ref": "#/components/schemas/ProviderConcurrencyRequest"
               },
               "example": {
                 "max_in_flight": 2,
                 "reason": "maintenance"
               }
             }
-          }
-        }
-      }
-    },
-    "/v1/partitions/{namespace}/{tenant}/{provider}/unstarted-capacity": {
-      "put": {
-        "operationId": "setUnstartedCapacity",
-        "summary": "Change unstarted cap within current reservations",
-        "tags": [
-          "Partitions"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/namespace"
           },
-          {
-            "$ref": "#/components/parameters/tenant"
-          },
-          {
-            "$ref": "#/components/parameters/provider"
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CapacityOutcome"
                 }
               }
-            },
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -764,95 +846,1254 @@
                   ]
                 }
               }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
           "401": {
-            "$ref": "#/components/responses/Error401"
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "409": {
-            "$ref": "#/components/responses/Error409"
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "413": {
-            "$ref": "#/components/responses/Error413"
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "415": {
-            "$ref": "#/components/responses/Error415"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/setUnstartedCapacityRequest"
-              },
-              "example": {
-                "max_unstarted": 1,
-                "reason": "maintenance"
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate": {
+      "put": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Change provider start spacing conservatively",
+        "description": "Change provider start spacing conservatively",
+        "operationId": "setProviderRate",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderRateRequest"
+              },
+              "example": {
+                "reason": "maintenance",
+                "start_interval_us": "1000"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues": {
+      "get": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Page stored active user queues",
+        "description": "Page stored active user queues",
+        "operationId": "listActiveQueues",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after_ring_position",
+            "in": "query",
+            "description": "Exclusive positive canonical decimal ring position, at most 9223372036854775807.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 19,
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveQueues"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch": {
+      "get": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Inspect one queue and observed dispatch blockers",
+        "description": "Inspect one queue and observed dispatch blockers",
+        "operationId": "inspectQueueDispatch",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueDispatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold": {
+      "put": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Hold or release one FIFO",
+        "description": "Hold or release one FIFO",
+        "operationId": "setQueueHold",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldRequest"
+              },
+              "example": {
+                "held": true,
+                "reason": "maintenance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}": {
       "get": {
-        "operationId": "inspectJob",
-        "summary": "Inspect one job within the authorized partition and user",
         "tags": [
           "Partitions"
         ],
+        "summary": "Inspect one job within the authorized partition and user",
+        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
+        "operationId": "inspectJob",
         "parameters": [
           {
-            "$ref": "#/components/parameters/namespace"
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/tenant"
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/provider"
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/effective_user"
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
             "name": "job_id",
             "in": "path",
+            "description": "Stable job ID, percent-encoded as one segment; UTF-8 at most 255 bytes.",
             "required": true,
-            "description": "Opaque job identifier, percent-encoded as one path segment.",
             "schema": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 255,
-              "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+              "minLength": 1
             }
           }
         ],
         "responses": {
           "200": {
             "description": "Scoped job metadata.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Job"
-                }
-              }
-            },
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -862,78 +2103,235 @@
                   ]
                 }
               }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
             }
           },
           "400": {
-            "$ref": "#/components/responses/Error400"
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "401": {
-            "$ref": "#/components/responses/Error401"
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
-            "$ref": "#/components/responses/Error404"
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "500": {
-            "$ref": "#/components/responses/Error500"
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
-        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor."
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries": {
       "get": {
-        "operationId": "inspectJobDeliveries",
-        "summary": "Page one scoped job’s outbox metadata",
         "tags": [
           "Partitions"
         ],
+        "summary": "Page one scoped job’s outbox metadata",
+        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
+        "operationId": "inspectJobDeliveries",
         "parameters": [
           {
-            "$ref": "#/components/parameters/namespace"
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/tenant"
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/provider"
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/effective_user"
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
             "name": "job_id",
             "in": "path",
+            "description": "Stable job ID, percent-encoded as one segment; UTF-8 at most 255 bytes.",
             "required": true,
-            "description": "Opaque job identifier, percent-encoded as one path segment.",
             "schema": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 255,
-              "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+              "minLength": 1
             }
           },
           {
             "name": "limit",
             "in": "query",
+            "required": false,
             "schema": {
               "type": "integer",
-              "minimum": 1,
+              "format": "int32",
+              "default": 50,
               "maximum": 100,
-              "default": 50
+              "minimum": 1
             }
           },
           {
             "name": "after_transition_version",
             "in": "query",
-            "description": "Exclusive positive canonical decimal transition version, at most 9223372036854775807.",
+            "description": "Exclusive positive canonical decimal lifecycle version, at most 9223372036854775807.",
+            "required": false,
             "schema": {
               "type": "string",
+              "maxLength": 19,
               "pattern": "^[1-9][0-9]*$"
             }
           }
@@ -941,13 +2339,26 @@
         "responses": {
           "200": {
             "description": "Bounded delivery snapshot; empty for known jobs without matching deliveries. Continuation uses the last returned version only when lookahead exists. Pages are separate statement snapshots.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JobDeliveries"
                 }
               }
-            },
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -957,115 +2368,198 @@
                   ]
                 }
               }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
           "401": {
-            "$ref": "#/components/responses/Error401"
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
-            "$ref": "#/components/responses/Error404"
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "500": {
-            "$ref": "#/components/responses/Error500"
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
-        "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor."
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/retry-wake": {
       "post": {
-        "operationId": "wakeRetry",
-        "summary": "Make one inspected retry head due with authenticated audit",
         "tags": [
           "Partitions"
         ],
+        "summary": "Make one inspected retry head due with authenticated audit",
+        "description": "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
+        "operationId": "wakeRetry",
         "parameters": [
           {
-            "$ref": "#/components/parameters/namespace"
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/tenant"
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/provider"
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
-            "$ref": "#/components/parameters/effective_user"
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           },
           {
             "name": "job_id",
             "in": "path",
+            "description": "Stable job ID, percent-encoded as one segment; UTF-8 at most 255 bytes.",
             "required": true,
-            "description": "Opaque job identifier, percent-encoded as one path segment.",
             "schema": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 255,
-              "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+              "minLength": 1
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Retry readiness changed atomically with audit, or the same retry was already due with no new audit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RetryWakeResult"
-                }
-              }
-            },
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "415": {
-            "$ref": "#/components/responses/Error415"
-          }
-        },
-        "description": "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
         "requestBody": {
-          "required": true,
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
           "content": {
             "application/json": {
               "schema": {
@@ -1076,199 +2570,1066 @@
                 "reason": "provider-recovered"
               }
             }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Retry readiness changed atomically with audit, or the same retry was already due with no new audit.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryWakeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight": {
+      "put": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Change weight without minting credit",
+        "description": "Change weight without minting credit",
+        "operationId": "setQueueWeight",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeightRequest"
+              },
+              "example": {
+                "reason": "maintenance",
+                "weight": 2
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/unstarted-capacity": {
+      "put": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Change unstarted cap within current reservations",
+        "description": "Change unstarted cap within current reservations",
+        "operationId": "setUnstartedCapacity",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnstartedCapacityRequest"
+              },
+              "example": {
+                "max_unstarted": 1,
+                "reason": "maintenance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Committed observation or successful desired-state setter.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation or target denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found in the authorized scope.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current policy or mode refuses the requested setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 4096 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content type must be JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent stored state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or repository unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     }
   },
   "components": {
-    "securitySchemes": {
-      "bearerAuth": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Opaque credential verified by the embedding application. Access is checked for the exact operation, partition, and optional user. Mutation actors come from authorization."
-      }
-    },
     "schemas": {
-      "PartitionKey": {
+      "ActiveQueues": {
         "type": "object",
-        "additionalProperties": false,
+        "required": [
+          "observed_at",
+          "queues",
+          "next_after_ring_position"
+        ],
         "properties": {
-          "namespace": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          "next_after_ring_position": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
           },
-          "tenant": {
+          "observed_at": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+            "format": "date-time"
           },
-          "provider": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          "queues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Queue"
+            }
           }
         },
-        "required": [
-          "namespace",
-          "tenant",
-          "provider"
+        "additionalProperties": false
+      },
+      "ApiErrorCode": {
+        "type": "string",
+        "enum": [
+          "invalid_request",
+          "unauthenticated",
+          "forbidden",
+          "not_found",
+          "method_not_allowed",
+          "unsupported_media_type",
+          "payload_too_large",
+          "inconsistent_state",
+          "unavailable",
+          "partition_draining",
+          "partition_paused",
+          "exceeds_maximum_weight",
+          "exceeds_provider_concurrency",
+          "unstarted_capacity_busy",
+          "below_unstarted_cap",
+          "version_exhausted",
+          "stale_transition_version",
+          "not_retry_wait",
+          "not_queue_head",
+          "cancellation_requested",
+          "business_deadline_elapsed"
         ]
       },
-      "PartitionSummary": {
+      "CapacityOutcome": {
         "type": "object",
-        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "policy"
+        ],
         "properties": {
-          "namespace": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          "outcome": {
+            "$ref": "#/components/schemas/ChangeState"
           },
-          "tenant": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-          },
-          "provider": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "active",
-              "paused",
-              "draining"
-            ]
-          },
-          "user_rate_scope": {
-            "type": "string",
-            "enum": [
-              "provider",
-              "tenant",
-              "namespace"
-            ]
-          },
-          "pending_count": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "max_pending": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "max_user_pending": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
+          "policy": {
+            "$ref": "#/components/schemas/CapacityPolicy"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CapacityPolicy": {
+        "type": "object",
+        "required": [
+          "max_in_flight",
+          "max_unstarted",
+          "in_flight",
+          "unstarted",
+          "version"
+        ],
+        "properties": {
           "in_flight": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
           },
           "max_in_flight": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "unstarted": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
           },
           "max_unstarted": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
           },
-          "coordinator_fence": {
+          "unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
+          },
+          "version": {
             "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
             "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": true
-          },
-          "coordinator_expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
           }
         },
-        "required": [
-          "namespace",
-          "tenant",
-          "provider",
-          "mode",
-          "user_rate_scope",
-          "pending_count",
-          "max_pending",
-          "max_user_pending",
-          "in_flight",
-          "max_in_flight",
-          "unstarted",
-          "max_unstarted",
-          "coordinator_fence",
-          "coordinator_expires_at"
+        "additionalProperties": false
+      },
+      "ChangeState": {
+        "type": "string",
+        "enum": [
+          "changed",
+          "already_in_requested_state"
         ]
+      },
+      "CoordinatorStatus": {
+        "type": "string",
+        "enum": [
+          "unowned",
+          "live",
+          "expired"
+        ]
+      },
+      "Delivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "transition_version",
+          "event_type",
+          "payload_version",
+          "body_size",
+          "created_at",
+          "published_at",
+          "claim_expires_at",
+          "observed_at",
+          "publication_state"
+        ],
+        "properties": {
+          "body_size": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "claim_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "job_id": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload_version": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 1
+          },
+          "publication_state": {
+            "$ref": "#/components/schemas/PublicationState"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "transition_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DrainRequest": {
+        "type": "object",
+        "required": [
+          "draining",
+          "reason"
+        ],
+        "properties": {
+          "draining": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorObject"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ErrorDetails": {
+        "type": "object",
+        "properties": {
+          "current_transition_version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "maximum": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ErrorObject": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ApiErrorCode"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ErrorDetails"
+          }
+        },
+        "additionalProperties": false
       },
       "Head": {
         "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-          },
-          "sequence": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "cost": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "leased",
-              "retry_wait"
-            ]
-          },
-          "ready_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": false
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": false
-          }
-        },
         "required": [
           "id",
           "sequence",
@@ -1277,697 +3638,68 @@
           "ready_at",
           "expires_at"
         ],
-        "nullable": true
-      },
-      "Queue": {
-        "type": "object",
-        "additionalProperties": false,
         "properties": {
-          "partition": {
-            "$ref": "#/components/schemas/PartitionKey"
-          },
-          "effective_user": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-          },
-          "ring_position": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "weight": {
+          "cost": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "deficit": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "visit_funded": {
-            "type": "boolean"
-          },
-          "pending_count": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "held": {
-            "type": "boolean"
-          },
-          "head": {
-            "$ref": "#/components/schemas/Head"
-          }
-        },
-        "required": [
-          "partition",
-          "effective_user",
-          "ring_position",
-          "weight",
-          "deficit",
-          "visit_funded",
-          "pending_count",
-          "held",
-          "head"
-        ]
-      },
-      "PartitionHealth": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "partition": {
-            "$ref": "#/components/schemas/PartitionSummary"
-          },
-          "observed_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": false
-          },
-          "coordinator_owner": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
-            "nullable": true
-          },
-          "coordinator_status": {
-            "type": "string",
-            "enum": [
-              "unowned",
-              "live",
-              "expired"
-            ]
-          },
-          "provider_start_interval_us": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "provider_next_slot_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "provider_rate_version": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "provider_concurrency_version": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "unstarted_capacity_version": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "dispatch_blockers": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "paused",
-                "no_pending_work",
-                "provider_concurrency",
-                "unstarted_capacity",
-                "provider_rate"
-              ]
-            }
-          }
-        },
-        "required": [
-          "partition",
-          "observed_at",
-          "coordinator_owner",
-          "coordinator_status",
-          "provider_start_interval_us",
-          "provider_next_slot_at",
-          "provider_rate_version",
-          "provider_concurrency_version",
-          "unstarted_capacity_version",
-          "dispatch_blockers"
-        ]
-      },
-      "ActiveQueues": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "observed_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": false
-          },
-          "queues": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Queue"
-            }
-          },
-          "next_after_ring_position": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": true
-          }
-        },
-        "required": [
-          "observed_at",
-          "queues",
-          "next_after_ring_position"
-        ]
-      },
-      "QueueDispatch": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "queue": {
-            "$ref": "#/components/schemas/Queue"
-          },
-          "observed_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": false
-          },
-          "partition_mode": {
-            "type": "string",
-            "enum": [
-              "active",
-              "paused",
-              "draining"
-            ]
-          },
-          "user_rate_scope": {
-            "type": "string",
-            "enum": [
-              "provider",
-              "tenant",
-              "namespace"
-            ]
-          },
-          "provider_start_interval_us": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "user_start_interval_us": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "stored_user_start_interval_us": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": true
-          },
-          "provider_next_slot_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "user_next_allowed_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "in_flight": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "max_in_flight": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "unstarted": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "max_unstarted": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "quantum": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "max_deficit": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "blockers": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "partition_inactive",
-                "queue_held",
-                "empty",
-                "head_leased",
-                "not_yet_available",
-                "business_deadline",
-                "cancellation_requested",
-                "provider_concurrency",
-                "unstarted_capacity",
-                "provider_rate",
-                "user_rate",
-                "user_rate_policy_mismatch"
-              ]
-            }
-          }
-        },
-        "required": [
-          "queue",
-          "observed_at",
-          "partition_mode",
-          "user_rate_scope",
-          "provider_start_interval_us",
-          "user_start_interval_us",
-          "stored_user_start_interval_us",
-          "provider_next_slot_at",
-          "user_next_allowed_at",
-          "in_flight",
-          "max_in_flight",
-          "unstarted",
-          "max_unstarted",
-          "quantum",
-          "max_deficit",
-          "blockers"
-        ]
-      },
-      "Error": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "error": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "code": {
-                "type": "string",
-                "enum": [
-                  "invalid_request",
-                  "unauthenticated",
-                  "forbidden",
-                  "not_found",
-                  "method_not_allowed",
-                  "unsupported_media_type",
-                  "payload_too_large",
-                  "inconsistent_state",
-                  "unavailable",
-                  "partition_draining",
-                  "partition_paused",
-                  "exceeds_maximum_weight",
-                  "exceeds_provider_concurrency",
-                  "unstarted_capacity_busy",
-                  "below_unstarted_cap",
-                  "version_exhausted",
-                  "stale_transition_version",
-                  "not_retry_wait",
-                  "not_queue_head",
-                  "cancellation_requested",
-                  "business_deadline_elapsed"
-                ]
-              },
-              "details": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "maximum": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 2147483647
-                  },
-                  "unstarted": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 2147483647
-                  },
-                  "current_transition_version": {
-                    "type": "string",
-                    "pattern": "^(0|[1-9][0-9]*)$"
-                  }
-                }
-              }
-            },
-            "required": [
-              "code"
-            ]
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "Outcome": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "changed",
-              "already_in_requested_state"
-            ]
-          }
-        },
-        "required": [
-          "outcome"
-        ]
-      },
-      "RatePolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "start_interval_us": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "version": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "last_authorized_start_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "next_slot_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        "required": [
-          "start_interval_us",
-          "version",
-          "last_authorized_start_at",
-          "next_slot_at"
-        ]
-      },
-      "CapacityPolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "max_in_flight": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "max_unstarted": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "in_flight": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "unstarted": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "version": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          }
-        },
-        "required": [
-          "max_in_flight",
-          "max_unstarted",
-          "in_flight",
-          "unstarted",
-          "version"
-        ]
-      },
-      "RateOutcome": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "changed",
-              "already_in_requested_state"
-            ]
-          },
-          "policy": {
-            "$ref": "#/components/schemas/RatePolicy"
-          }
-        },
-        "required": [
-          "outcome",
-          "policy"
-        ]
-      },
-      "CapacityOutcome": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "changed",
-              "already_in_requested_state"
-            ]
-          },
-          "policy": {
-            "$ref": "#/components/schemas/CapacityPolicy"
-          }
-        },
-        "required": [
-          "outcome",
-          "policy"
-        ]
-      },
-      "setPartitionPauseRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "paused": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "paused",
-          "reason"
-        ]
-      },
-      "setPartitionDrainRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "draining": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "draining",
-          "reason"
-        ]
-      },
-      "setQueueHoldRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "held": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "held",
-          "reason"
-        ]
-      },
-      "setQueueWeightRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "weight": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "weight",
-          "reason"
-        ]
-      },
-      "setProviderRateRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "start_interval_us": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "maxLength": 19,
-            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
-            "nullable": false
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "start_interval_us",
-          "reason"
-        ]
-      },
-      "setProviderConcurrencyRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "max_in_flight": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "max_in_flight",
-          "reason"
-        ]
-      },
-      "setUnstartedCapacityRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "max_unstarted": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Required sanitized audit reason code."
-          }
-        },
-        "required": [
-          "max_unstarted",
-          "reason"
-        ]
-      },
-      "JobLease": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "worker",
-          "expires_at",
-          "handoff_expires_at",
-          "max_expires_at",
-          "attempt_started_at"
-        ],
-        "properties": {
-          "worker": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
           },
           "expires_at": {
             "type": "string",
             "format": "date-time"
           },
-          "handoff_expires_at": {
+          "id": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "ready_at": {
             "type": "string",
             "format": "date-time"
           },
-          "max_expires_at": {
+          "sequence": {
             "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
           },
-          "attempt_started_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+          "state": {
+            "$ref": "#/components/schemas/HeadState"
           }
-        }
+        },
+        "additionalProperties": false
+      },
+      "HeadState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "leased",
+          "retry_wait"
+        ]
+      },
+      "HoldRequest": {
+        "type": "object",
+        "required": [
+          "held",
+          "reason"
+        ],
+        "properties": {
+          "held": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
       },
       "Job": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "partition",
@@ -1985,161 +3717,77 @@
           "lease"
         ],
         "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-          },
-          "partition": {
-            "$ref": "#/components/schemas/PartitionKey"
-          },
-          "effective_user": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-          },
-          "sequence": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$"
-          },
-          "cost": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "leased",
-              "retry_wait",
-              "succeeded",
-              "failed",
-              "expired",
-              "cancelled",
-              "sidelined"
-            ]
-          },
           "admitted_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ready_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
             "type": "string",
             "format": "date-time"
           },
           "attempt_count": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "transition_version": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$"
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
           },
           "cancellation_requested": {
             "type": "boolean"
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "effective_user": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
           },
           "is_queue_head": {
             "type": "boolean"
           },
           "lease": {
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/JobLease"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
-          }
-        }
-      },
-      "Delivery": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "job_id",
-          "transition_version",
-          "event_type",
-          "payload_version",
-          "body_size",
-          "created_at",
-          "published_at",
-          "claim_expires_at",
-          "observed_at",
-          "publication_state"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+            ]
           },
-          "job_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          "partition": {
+            "$ref": "#/components/schemas/PartitionKey"
           },
-          "transition_version": {
+          "ready_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sequence": {
             "type": "string",
             "pattern": "^[1-9][0-9]*$"
           },
-          "event_type": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255,
-            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+          "state": {
+            "$ref": "#/components/schemas/JobState"
           },
-          "payload_version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
-          },
-          "body_size": {
+          "transition_version": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]*)$"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "published_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "claim_expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "observed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "publication_state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "claimed",
-              "claim_expired",
-              "published",
-              "generation_exhausted"
-            ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "JobDeliveries": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "deliveries",
           "next_after_transition_version"
@@ -2147,21 +3795,638 @@
         "properties": {
           "deliveries": {
             "type": "array",
-            "maxItems": 100,
             "items": {
               "$ref": "#/components/schemas/Delivery"
-            }
+            },
+            "maxItems": 100
           },
           "next_after_transition_version": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]*$"
           }
-        }
+        },
+        "additionalProperties": false
+      },
+      "JobLease": {
+        "type": "object",
+        "required": [
+          "worker",
+          "expires_at",
+          "handoff_expires_at",
+          "max_expires_at",
+          "attempt_started_at"
+        ],
+        "properties": {
+          "attempt_started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "handoff_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "max_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "worker": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "JobState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "leased",
+          "retry_wait",
+          "succeeded",
+          "failed",
+          "expired",
+          "cancelled",
+          "sidelined"
+        ]
+      },
+      "Outcome": {
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/ChangeState"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartitionDispatchBlock": {
+        "type": "string",
+        "enum": [
+          "paused",
+          "no_pending_work",
+          "provider_concurrency",
+          "unstarted_capacity",
+          "provider_rate"
+        ]
+      },
+      "PartitionHealth": {
+        "type": "object",
+        "required": [
+          "partition",
+          "observed_at",
+          "coordinator_owner",
+          "coordinator_status",
+          "provider_start_interval_us",
+          "provider_next_slot_at",
+          "provider_rate_version",
+          "provider_concurrency_version",
+          "unstarted_capacity_version",
+          "dispatch_blockers"
+        ],
+        "properties": {
+          "coordinator_owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "coordinator_status": {
+            "$ref": "#/components/schemas/CoordinatorStatus"
+          },
+          "dispatch_blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartitionDispatchBlock"
+            }
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partition": {
+            "$ref": "#/components/schemas/PartitionSummary"
+          },
+          "provider_concurrency_version": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "provider_next_slot_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider_rate_version": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "provider_start_interval_us": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "unstarted_capacity_version": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartitionKey": {
+        "type": "object",
+        "required": [
+          "namespace",
+          "tenant",
+          "provider"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "provider": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "tenant": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartitionMode": {
+        "type": "string",
+        "enum": [
+          "active",
+          "paused",
+          "draining"
+        ]
+      },
+      "PartitionSummary": {
+        "type": "object",
+        "required": [
+          "namespace",
+          "tenant",
+          "provider",
+          "mode",
+          "user_rate_scope",
+          "pending_count",
+          "max_pending",
+          "max_user_pending",
+          "in_flight",
+          "max_in_flight",
+          "unstarted",
+          "max_unstarted",
+          "coordinator_fence",
+          "coordinator_expires_at"
+        ],
+        "properties": {
+          "coordinator_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "coordinator_fence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "in_flight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
+          },
+          "max_in_flight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "max_pending": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "max_unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "max_user_pending": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PartitionMode"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "pending_count": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "tenant": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
+          },
+          "user_rate_scope": {
+            "$ref": "#/components/schemas/UserRateScope"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PauseRequest": {
+        "type": "object",
+        "required": [
+          "paused",
+          "reason"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderConcurrencyRequest": {
+        "type": "object",
+        "required": [
+          "max_in_flight",
+          "reason"
+        ],
+        "properties": {
+          "max_in_flight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderRateRequest": {
+        "type": "object",
+        "required": [
+          "start_interval_us",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "start_interval_us": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublicationState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "claimed",
+          "claim_expired",
+          "published",
+          "generation_exhausted"
+        ]
+      },
+      "Queue": {
+        "type": "object",
+        "required": [
+          "partition",
+          "effective_user",
+          "ring_position",
+          "weight",
+          "deficit",
+          "visit_funded",
+          "pending_count",
+          "held",
+          "head"
+        ],
+        "properties": {
+          "deficit": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "effective_user": {
+            "type": "string",
+            "description": "Validated identifier; UTF-8 encoding must fit 255 bytes.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "head": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Head"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "partition": {
+            "$ref": "#/components/schemas/PartitionKey"
+          },
+          "pending_count": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "ring_position": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "visit_funded": {
+            "type": "boolean"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "QueueDispatch": {
+        "type": "object",
+        "required": [
+          "queue",
+          "observed_at",
+          "partition_mode",
+          "user_rate_scope",
+          "provider_start_interval_us",
+          "user_start_interval_us",
+          "stored_user_start_interval_us",
+          "provider_next_slot_at",
+          "user_next_allowed_at",
+          "in_flight",
+          "max_in_flight",
+          "unstarted",
+          "max_unstarted",
+          "quantum",
+          "max_deficit",
+          "blockers"
+        ],
+        "properties": {
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueDispatchBlock"
+            }
+          },
+          "in_flight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
+          },
+          "max_deficit": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "max_in_flight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "max_unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partition_mode": {
+            "$ref": "#/components/schemas/PartitionMode"
+          },
+          "provider_next_slot_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider_start_interval_us": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "quantum": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/Queue"
+          },
+          "stored_user_start_interval_us": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 0
+          },
+          "user_next_allowed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "user_rate_scope": {
+            "$ref": "#/components/schemas/UserRateScope"
+          },
+          "user_start_interval_us": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "QueueDispatchBlock": {
+        "type": "string",
+        "enum": [
+          "partition_inactive",
+          "queue_held",
+          "empty",
+          "head_leased",
+          "not_yet_available",
+          "business_deadline",
+          "cancellation_requested",
+          "provider_concurrency",
+          "unstarted_capacity",
+          "provider_rate",
+          "user_rate",
+          "user_rate_policy_mismatch"
+        ]
+      },
+      "RateOutcome": {
+        "type": "object",
+        "required": [
+          "outcome",
+          "policy"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/ChangeState"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RatePolicy"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RatePolicy": {
+        "type": "object",
+        "required": [
+          "start_interval_us",
+          "version",
+          "last_authorized_start_at",
+          "next_slot_at"
+        ],
+        "properties": {
+          "last_authorized_start_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_slot_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "start_interval_us": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "version": {
+            "type": "string",
+            "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "additionalProperties": false
       },
       "RetryWakeRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "expected_transition_version",
           "reason"
@@ -2169,20 +4434,20 @@
         "properties": {
           "expected_transition_version": {
             "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "description": "Observed retry lifecycle version, at most 9223372036854775807."
+            "description": "Observed retry lifecycle version, at most 9223372036854775807.",
+            "pattern": "^[1-9][0-9]*$"
           },
           "reason": {
             "type": "string",
-            "minLength": 1,
+            "description": "Required sanitized audit reason code.",
             "maxLength": 255,
-            "description": "Required sanitized audit reason code."
+            "minLength": 1
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RetryWakeResult": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "outcome",
           "ready_at",
@@ -2190,269 +4455,92 @@
         ],
         "properties": {
           "outcome": {
-            "type": "string",
-            "enum": [
-              "woken",
-              "already_ready"
-            ]
+            "$ref": "#/components/schemas/RetryWakeState"
+          },
+          "previous_ready_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "ready_at": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RetryWakeState": {
+        "type": "string",
+        "enum": [
+          "woken",
+          "already_ready"
+        ]
+      },
+      "UnstartedCapacityRequest": {
+        "type": "object",
+        "required": [
+          "max_unstarted",
+          "reason"
+        ],
+        "properties": {
+          "max_unstarted": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
           },
-          "previous_ready_at": {
+          "reason": {
             "type": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      }
-    },
-    "parameters": {
-      "namespace": {
-        "name": "namespace",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255,
-          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-        },
-        "example": "sample"
-      },
-      "tenant": {
-        "name": "tenant",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255,
-          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-        },
-        "example": "tenant"
-      },
-      "provider": {
-        "name": "provider",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255,
-          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-        },
-        "example": "provider"
-      },
-      "effective_user": {
-        "name": "effective_user",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255,
-          "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
-        },
-        "example": "user"
-      }
-    },
-    "responses": {
-      "Error400": {
-        "description": "Invalid request.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
           }
         },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
+        "additionalProperties": false
       },
-      "Error401": {
-        "description": "Missing or invalid Bearer credential.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
+      "UserRateScope": {
+        "type": "string",
+        "enum": [
+          "provider",
+          "tenant",
+          "namespace"
+        ]
+      },
+      "WeightRequest": {
+        "type": "object",
+        "required": [
+          "weight",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Required sanitized audit reason code.",
+            "maxLength": 255,
+            "minLength": 1
           },
-          "WWW-Authenticate": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "Bearer"
-              ]
-            }
-          }
-        }
-      },
-      "Error403": {
-        "description": "Operation or target denied.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
+          "weight": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": 1
           }
         },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
-      },
-      "Error404": {
-        "description": "Resource not found in the authorized scope.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
-      },
-      "Error500": {
-        "description": "Inconsistent stored state.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
-      },
-      "Error503": {
-        "description": "Authorization or repository unavailable.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
-      },
-      "Error409": {
-        "description": "Current policy or mode refuses the requested setting.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
-      },
-      "Error413": {
-        "description": "Body exceeds 4096 bytes.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
-      },
-      "Error415": {
-        "description": "Content type must be JSON.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        },
-        "headers": {
-          "Cache-Control": {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "no-store"
-              ]
-            }
-          }
-        }
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
       }
     }
   },
-  "tags": [
+  "security": [
     {
-      "name": "Partitions",
-      "description": "No global listing, job mutation, or provider execution routes."
+      "bearerAuth": []
     }
   ]
 }

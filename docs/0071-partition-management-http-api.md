@@ -18,7 +18,9 @@ applications inject the existing repository ports. Core, PostgreSQL, and runtime
 do not depend on management. This crate exports a composable router, not a
 production listener, identity provider, deployment image, or default credentials.
 
-The authoritative wire contract is `crates/wdrr-scheduler-management/openapi.json`.
+As amended by [0074](0074-code-generated-management-openapi.md), typed Rust DTOs
+and shared Utoipa/Axum registrations are authoritative.
+`crates/wdrr-scheduler-management/openapi.json` is their generated contract snapshot.
 Maintain a runnable local Postman collection derived from it, with assertions for
 consequential success/error behavior. Do not publish a workspace or credentials.
 The initial scope is partition health, active queues, queue dispatch diagnostics,
@@ -92,7 +94,8 @@ The optional management crate now provides application authorization and the
 three partition inspection routes and all seven audited HTTP setters in this
 initial package. PostgreSQL-backed HTTP tests verify authenticated actor identity,
 no-op audit behavior, policy conflicts, missing scopes, rejected bodies, and
-read-only inspection. The OpenAPI file defines this initial wire contract.
+read-only inspection. Generated OpenAPI documents this wire contract; the Rust
+DTOs and registered handlers now supply its definitions under 0074.
 
 The local collection covers all ten operations and four rejection cases. Its
 57 assertions passed against the loopback Axum/PostgreSQL fixture, including

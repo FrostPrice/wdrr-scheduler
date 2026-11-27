@@ -232,6 +232,25 @@ fn generated_contract_preserves_headers_authentication_and_wire_constraints() {
         .unwrap();
     assert_eq!(limit["schema"]["maximum"], ActiveQueuePage::MAX_LIMIT);
     assert_eq!(limit["schema"]["default"], 50);
+    for (name, field) in [
+        ("Job", "lease"),
+        ("RetryWakeResult", "previous_ready_at"),
+        ("PartitionSummary", "coordinator_fence"),
+    ] {
+        assert!(
+            schemas[name]["required"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from(field)),
+            "{name}.{field} must be present even when null"
+        );
+    }
+    assert!(
+        !schemas["ErrorObject"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::from("details"))
+    );
     let dispatch = &schemas["QueueDispatch"]["properties"];
     assert!(dispatch.get("queue").is_some());
 }
@@ -240,5 +259,14 @@ fn full_generation_is_deterministic() {
     assert_eq!(
         serde_json::to_string_pretty(&openapi()).unwrap(),
         serde_json::to_string_pretty(&openapi()).unwrap()
+    );
+}
+
+#[test]
+fn generated_contract_matches_the_committed_snapshot() {
+    let generated = serde_json::to_string_pretty(&openapi()).unwrap() + "\n";
+    assert_eq!(
+        generated, OPENAPI,
+        "Regenerate with cargo run -p wdrr-scheduler-management --example export_openapi -- --write"
     );
 }

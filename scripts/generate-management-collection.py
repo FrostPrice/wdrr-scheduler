@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Derive local Postman v3 requests and assertions from the authoritative OpenAPI.
+"""Derive local Postman requests and assertions from generated OpenAPI 3.1.
 
 Uses only Python's standard library. Files are YAML; JSON scalars preserve exact
 quoting and block scalars keep the shared assertions readable. No network I/O.
 """
+import argparse
+from functools import partial
 import json
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,12 +22,22 @@ def schema(value):
         return [schema(v) for v in value]
     if not isinstance(value, dict):
         return value
-    converted = {k: schema(v) for k, v in value.items() if k not in ("nullable", "example", "description")}
+    # The generated subset uses ordinary objects, enums, arrays and explicit
+    # null unions, all supported by the collection validator. OpenAPI 3.1 also
+    # permits $ref siblings: preserve their validation meaning for older engines
+    # by composing them with allOf rather than letting a draft-04 engine ignore them.
+    converted = {k: schema(v) for k, v in value.items()
+                 if k not in ("example", "examples", "description", "$schema")}
+    # OpenAPI integer formats are annotations not understood by the older
+    # collection JSON Schema validator. Bounds and integer types remain intact.
+    if converted.get("format") in ("int32", "int64"):
+        converted.pop("format")
     if "$ref" in converted:
-        converted["$ref"] = converted["$ref"].replace("#/components/schemas/", "#/definitions/")
-    return {"anyOf": [converted, {"type": "null"}]} if value.get("nullable") else converted
+        reference = converted.pop("$ref").replace("#/components/schemas/", "#/definitions/")
+        return {"allOf": [{"$ref": reference}, converted]} if converted else {"$ref": reference}
+    return converted
 
-def write_request(name, order, method, url, body=None, auth=None, query=None):
+def write_request(destination, name, order, method, url, body=None, auth=None, query=None):
     lines = ["$kind: http-request", f"order: {order}", f"method: {method}", f"url: {encode(url)}"]
     if auth:
         lines.append("auth: " + encode(auth))
@@ -32,14 +45,24 @@ def write_request(name, order, method, url, body=None, auth=None, query=None):
         lines.append("queryParams: " + encode(query))
     if body is not None:
         lines += ['headers: [{key: Content-Type, value: application/json}]', "body:", "  type: json", "  content: " + encode(encode(body))]
-    (DEST / f"{name}.request.yaml").write_text("\n".join(lines) + "\n")
+    (destination / f"{name}.request.yaml").write_text("\n".join(lines) + "\n")
 
-def main():
+def generate(destination):
     spec = json.loads(SPEC.read_text())
-    DEST.mkdir(parents=True, exist_ok=True)
-    (DEST / ".resources").mkdir(exist_ok=True)
+    if not spec.get("openapi", "").startswith("3.1."):
+        raise ValueError("expected code-generated OpenAPI 3.1")
+    writer = partial(write_request, destination)
+    # OpenAPI objects have no execution order. Fixture workflows do.
+    operation_order = {name: index * 1000 for index, name in enumerate([
+        "inspectPartitionHealth", "listActiveQueues", "inspectQueueDispatch",
+        "setPartitionPause", "setPartitionDrain", "setQueueHold", "setQueueWeight",
+        "setProviderRate", "setProviderConcurrency", "setUnstartedCapacity",
+        "inspectJob", "inspectJobDeliveries", "wakeRetry",
+    ], 1)}
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
-    for existing in DEST.glob("*.request.yaml"):
+    for existing in destination.glob("*.request.yaml"):
         existing.unlink()
     names = {}
     base = "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}"
@@ -59,34 +82,36 @@ def main():
                 for flag in ("paused", "draining", "held"):
                     if flag in body:
                         body[flag] = False
-            write_request(name, index * 1000, method.upper(), url, body)
-    write_request("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
-    write_request("readOnlyCannotPause", 22000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
-    write_request("actorSpoofRejected", 23000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check", "actor": "spoofed"})
-    write_request("invalidPageRejected", 24000, "GET", base + "/queues?limit=101", query=[{"key": "limit", "value": "101"}])
+            writer(name, operation_order[name], method.upper(), url, body)
+    writer("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
+    writer("readOnlyCannotPause", 22000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
+    writer("actorSpoofRejected", 23000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check", "actor": "spoofed"})
+    writer("invalidPageRejected", 24000, "GET", base + "/queues?limit=101", query=[{"key": "limit", "value": "101"}])
     job = base + "/queues/{{effectiveUser}}/jobs/{{jobId}}"
     names.update({key: "JobDeliveries" for key in ["firstDeliveryPage", "lastDeliveryPage", "emptyDeliveryPage"]})
-    write_request("firstDeliveryPage", 15000, "GET", job + "/deliveries?limit=1", query=[{"key": "limit", "value": "1"}])
-    write_request("lastDeliveryPage", 16000, "GET", job + "/deliveries?limit=1&after_transition_version={{deliveryCursor}}", query=[{"key": "limit", "value": "1"}, {"key": "after_transition_version", "value": "{{deliveryCursor}}"}])
-    write_request("emptyDeliveryPage", 17000, "GET", job + "/deliveries?after_transition_version=9223372036854775807", query=[{"key": "after_transition_version", "value": "9223372036854775807"}])
-    write_request("wrongUserJob", 25000, "GET", job.replace("{{effectiveUser}}", "other"))
-    write_request("wrongUserDeliveries", 26000, "GET", job.replace("{{effectiveUser}}", "other") + "/deliveries")
-    write_request("wrongProviderJob", 27000, "GET", job.replace("{{provider}}", "other"))
-    write_request("missingScopedJob", 28000, "GET", job.replace("{{jobId}}", "missing-job"))
-    write_request("invalidDeliveryCursor", 29000, "GET", job + "/deliveries?after_transition_version=01", query=[{"key": "after_transition_version", "value": "01"}])
-    write_request("missingJobBearer", 30000, "GET", job, auth={"type": "noauth"})
+    writer("firstDeliveryPage", 15000, "GET", job + "/deliveries?limit=1", query=[{"key": "limit", "value": "1"}])
+    writer("lastDeliveryPage", 16000, "GET", job + "/deliveries?limit=1&after_transition_version={{deliveryCursor}}", query=[{"key": "limit", "value": "1"}, {"key": "after_transition_version", "value": "{{deliveryCursor}}"}])
+    writer("emptyDeliveryPage", 17000, "GET", job + "/deliveries?after_transition_version=9223372036854775807", query=[{"key": "after_transition_version", "value": "9223372036854775807"}])
+    writer("wrongUserJob", 25000, "GET", job.replace("{{effectiveUser}}", "other"))
+    writer("wrongUserDeliveries", 26000, "GET", job.replace("{{effectiveUser}}", "other") + "/deliveries")
+    writer("wrongProviderJob", 27000, "GET", job.replace("{{provider}}", "other"))
+    writer("missingScopedJob", 28000, "GET", job.replace("{{jobId}}", "missing-job"))
+    writer("invalidDeliveryCursor", 29000, "GET", job + "/deliveries?after_transition_version=01", query=[{"key": "after_transition_version", "value": "01"}])
+    writer("missingJobBearer", 30000, "GET", job, auth={"type": "noauth"})
     wake = job + "/retry-wake"
     wake_body = {"expected_transition_version": "{{retryTransitionVersion}}", "reason": "provider-recovered"}
     names.update({"repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job"})
-    write_request("repeatRetryWake", 14000, "POST", wake, wake_body)
-    write_request("staleRetryWake", 14500, "POST", wake, {"expected_transition_version": "1", "reason": "contract-check"})
-    write_request("inspectWokenJob", 14600, "GET", job)
-    write_request("wrongUserWake", 31000, "POST", wake.replace("{{effectiveUser}}", "other"), wake_body)
-    write_request("wrongProviderWake", 32000, "POST", wake.replace("{{provider}}", "other"), wake_body)
-    write_request("readOnlyCannotWake", 33000, "POST", wake, wake_body, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
-    write_request("actorSpoofWakeRejected", 34000, "POST", wake, dict(wake_body, actor="spoofed"))
-    write_request("invalidRetryVersion", 35000, "POST", wake, {"expected_transition_version": "01", "reason": "contract-check"})
-    write_request("missingRetryBearer", 36000, "POST", wake, wake_body, auth={"type": "noauth"})
+    writer("repeatRetryWake", 14000, "POST", wake, wake_body)
+    writer("staleRetryWake", 14500, "POST", wake, {"expected_transition_version": "1", "reason": "contract-check"})
+    writer("inspectWokenJob", 14600, "GET", job)
+    writer("wrongUserWake", 31000, "POST", wake.replace("{{effectiveUser}}", "other"), wake_body)
+    writer("wrongProviderWake", 32000, "POST", wake.replace("{{provider}}", "other"), wake_body)
+    writer("readOnlyCannotWake", 33000, "POST", wake, wake_body, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
+    writer("actorSpoofWakeRejected", 34000, "POST", wake, dict(wake_body, actor="spoofed"))
+    writer("invalidRetryVersion", 35000, "POST", wake, {"expected_transition_version": "01", "reason": "contract-check"})
+    writer("missingRetryBearer", 36000, "POST", wake, wake_body, auth={"type": "noauth"})
+    names["inspectEmptyQueueDispatch"] = "QueueDispatch"
+    writer("inspectEmptyQueueDispatch", 18000, "GET", base + "/queues/empty/dispatch")
     statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400}
     statuses.update({"wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401})
     statuses.update({"staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401})
@@ -147,6 +172,11 @@ if (pm.info.requestName === "emptyDeliveryPage") pm.test("known job empty histor
   pm.expect(pm.response.json().deliveries).to.have.lengthOf(0);
   pm.expect(pm.response.json().next_after_transition_version).to.eql(null);
 });
+if (pm.info.requestName === "inspectEmptyQueueDispatch") pm.test("empty queue has a documented null head", () => {
+  pm.expect(pm.response.json().queue.head).to.eql(null);
+  pm.expect(pm.response.json().queue.pending_count).to.eql("0");
+  pm.expect(pm.response.json().blockers).to.include("empty");
+});
 if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
 pm.test("no payloads or mutation tokens", () => {
   const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "bearerToken"];
@@ -163,7 +193,30 @@ pm.test("no payloads or mutation tokens", () => {
     variables = [{"key": k, "value": v} for k, v in {"baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
     lines = ["$kind: collection", "description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.", "variables: " + encode(variables), 'auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}', "scripts:", "  - type: http:afterResponse", "    language: text/javascript", "    code: |"]
     lines += ["      " + line for line in code.splitlines()]
-    (DEST / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")
+    (destination / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")
+
+def owned_files(root):
+    paths = list(root.glob("*.request.yaml"))
+    definition = root / ".resources/definition.yaml"
+    if definition.exists():
+        paths.append(definition)
+    return {str(path.relative_to(root)): path.read_bytes() for path in paths}
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="fail if generated requests or metadata are stale; do not modify them")
+    args = parser.parse_args()
+    if not args.check:
+        generate(DEST)
+        return
+    with tempfile.TemporaryDirectory(prefix="wdrr-postman-") as temporary:
+        destination = Path(temporary)
+        generate(destination)
+        expected, actual = owned_files(destination), owned_files(DEST)
+        changed = sorted(name for name in expected.keys() | actual.keys() if expected.get(name) != actual.get(name))
+        if changed:
+            raise SystemExit("Generated collection is stale: " + ", ".join(changed) +
+                             "\nRun python3 scripts/generate-management-collection.py")
 
 if __name__ == "__main__":
     main()

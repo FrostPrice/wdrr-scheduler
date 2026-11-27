@@ -5,4 +5,4 @@ url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/provider-r
 headers: [{key: Content-Type, value: application/json}]
 body:
   type: json
-  content: "{\"start_interval_us\": \"1000\", \"reason\": \"maintenance\"}"
+  content: "{\"reason\": \"maintenance\", \"start_interval_us\": \"1000\"}"

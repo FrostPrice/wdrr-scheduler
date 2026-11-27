@@ -674,10 +674,17 @@ rates, counters, leases, held/paused gates, and outbox are preserved. The
 repositories; existing constructors expose no new mutation. Live collection
 checks cover inspect/wake/repeat/stale behavior and denied/invalid requests.
 
-[0074](0074-code-generated-management-openapi.md) defines the migration to typed
-HTTP DTOs and code-generated OpenAPI 3.1 through shared Utoipa/Axum registration.
-Until migration is implemented and verified, the existing JSON artifact remains
-the authoritative wire contract.
+[0074](0074-code-generated-management-openapi.md) now makes typed HTTP DTOs,
+request parameters, endpoint metadata, and shared Utoipa/Axum registration the
+documentation source of truth. The OpenAPI 3.1 JSON file and local collection are
+deterministic generated artifacts checked for drift in CI. Public router
+constructors retain their signatures, capabilities, authorization-before-body
+order, and runtime semantics. `openapi_for` supplies five matching documentation
+profiles; the full generated snapshot remains available through `OPENAPI`.
+Utoipa dependencies stay in management. The schema now correctly permits null
+queue heads for existing empty-queue responses. Live schema/flow assertions and
+Rust behavioral tests remain required; generated schemas do not authorize or
+validate scheduling decisions.
 
 ## Capacity and validation
 

@@ -2,8 +2,8 @@
 
 This optional crate exposes the initial partition API in
 [decision 0071](../../docs/0071-partition-management-http-api.md). It depends on
-core ports and Axum/Serde. Production dependencies do not include PostgreSQL or
-the worker runtime.
+core ports, Axum/Serde, and Utoipa documentation generation. Production
+dependencies do not include PostgreSQL or the worker runtime.
 
 Applications implement `ManagementAuthorizer` to validate a Bearer credential,
 grant the exact partition/user/operation, and return an authenticated `ActorId`.
@@ -46,8 +46,35 @@ outbox, and never authorizes provider execution or terminal replay. See
 
 Serve or merge the returned Axum `Router` in the application. Configure TLS,
 request timeouts, connection/pool limits, and real authorization policy there.
-`OPENAPI` exports the authoritative JSON contract for an application to serve
-through its own documentation route. There is no bundled production listener or
+Typed transport DTOs and shared Utoipa/Axum registrations supply the OpenAPI 3.1
+contract. `openapi()` generates the full contract and `OPENAPI` exports its
+committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
+
+| Router constructor | `ManagementApiProfile` | Operations |
+| --- | --- | --- |
+| `partition_inspection_router` | `PartitionInspection` | 3 |
+| `partition_management_router` | `PartitionManagement` | 10 |
+| `partition_inspection_router_with_jobs` | `PartitionInspectionWithJobs` | 5 |
+| `partition_management_router_with_jobs` | `PartitionManagementWithJobs` | 12 |
+| `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 13 |
+
+Applications choose how to serve these documents and may configure their servers.
+Regenerate from Rust, then refresh the collection:
+
+```sh
+cargo run -p wdrr-scheduler-management --example export_openapi -- --write
+python3 scripts/generate-management-collection.py
+cargo run -p wdrr-scheduler-management --example export_openapi -- --check
+python3 scripts/generate-management-collection.py --check
+```
+
+CI runs both freshness checks. Edit DTOs/metadata for the API contract, and the
+Python scenario builder for workflow assertions; generated JSON/YAML are not edit
+sources. The migration preserves wire behavior and corrects the old schema's
+non-null head declaration for empty queues. See
+[decision 0074](../../docs/0074-code-generated-management-openapi.md).
+
+There is no bundled production listener or
 credential implementation. Snapshot responses remain observations; they never
 authorize provider execution or certify a completed drain.
 

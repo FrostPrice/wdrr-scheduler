@@ -62,6 +62,10 @@ lifecycle version, revalidates scope under writer locks, and audits the
 authenticated actor. It preserves FIFO, credit, counters, rates, leases, and
 held/paused gates. Other job mutations, global outbox HTTP, metrics export, and
 broader tooling remain planned.
+Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
+3.1. The JSON spec and local collection are generated artifacts with CI drift
+checks; optional documentation profiles match the five router constructors.
+Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

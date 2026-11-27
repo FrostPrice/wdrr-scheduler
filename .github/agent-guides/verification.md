@@ -313,7 +313,6 @@ and held/paused behavior. Use inspected lifecycle versions: normal claims advanc
 them as well as retry transitions. Rerun existing retry, ring, claim, cancellation,
 expiry, and runtime worker/partition-runner tests for regressions.
 
-
 ## Partition management HTTP boundary
 
 Run `cargo nextest run -p wdrr-scheduler-management --all-targets` for required
@@ -325,8 +324,10 @@ missing resources, rejected/oversized bodies, and unchanged denied mutations.
 These tests use the shared PostgreSQL fixture and require Docker or a dedicated
 `WDRR_TEST_DATABASE_URL`.
 
-After contract changes, regenerate with
-`python3 scripts/generate-management-collection.py`, run
+After contract changes, run
+`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`, then
+`python3 scripts/generate-management-collection.py`. Check freshness with the
+export example's `--check` mode and the Python generator's `--check` mode. Run
 `postman spec lint crates/wdrr-scheduler-management/openapi.json --issueType=syntax`
 and `postman collection lint postman/collections/partition-management`, then
 `python3 scripts/check-management-contract.py`. The last command starts a real
@@ -345,7 +346,6 @@ Capture `benchmarks/scoped_job_inspection_plans.sql` for scoped query changes;
 compare job probes, scope misses, and deep job/version continuation with its
 stored evidence. Scope witness and delivery metadata must share one statement.
 
-
 Run `cargo nextest run -p wdrr-scheduler-management --test jobs_http` for exact
 partition/user/job/operation authorization before storage, optional route wiring,
 encoded IDs, all lifecycle views, wide integers, pre-epoch timestamps, sanitized
@@ -356,7 +356,6 @@ exact final pages, unchanged counters/audit, and unavailable database responses.
 The live collection also chains a delivery cursor, ends an exact final page, and
 checks empty history and scope isolation; its job routes require `_with_jobs`.
 
-
 Run `cargo test -p wdrr-scheduler-postgres --test scoped_retry_wake_postgres -- --ignored --test-threads=4`
 for scope predicates before routing discovery and under writer locks, no foreign
 version disclosure, wrong-scope lock isolation, mixed legacy/scoped idempotency,
@@ -364,7 +363,6 @@ held/paused preservation, ownership/version changes while waiting, and audit
 rollback. Rerun `retry_wake_postgres` and `retry_wake_flow_postgres` for the shared
 transaction's deadline checks, stale cycles, audit rollback, and real FIFO
 resumption through fenced claim/start. No migration is added by this extension.
-
 
 Run `cargo test -p wdrr-scheduler-management --lib retry_wake::tests` for exact
 job-operation authorization before body/storage, closed and bounded JSON,
@@ -376,3 +374,14 @@ job/queue/capacity/rate/held/paused state, denied/wrong-scope isolation, optiona
 route wiring, audit rollback, and unavailable storage. The live collection now
 passes the inspected retry version into wake/repeat requests, validates the
 unchanged lifecycle state, and refuses stale, read-only, and actor-spoof requests.
+
+Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all five
+public constructors' enabled/disabled operations, authorization before storage,
+OpenAPI authentication/cache/challenge metadata, canonical string counters,
+closed requests, required nulls, deterministic generation, and snapshot parity.
+Both artifact `--check` commands also run in CI without a Postman account.
+The live collection now validates generated OpenAPI 3.1 responses, including an
+empty queue's null head. Its adapter preserves null unions, reference constraints,
+and numeric bounds while removing OpenAPI integer-format annotations unsupported
+by the older collection validator. Regenerate after changing DTOs, metadata,
+routes, or fixture workflow ordering. Generated JSON/YAML are not edit sources.

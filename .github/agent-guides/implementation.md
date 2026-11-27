@@ -155,8 +155,18 @@ fixtures and integration tests live under
 tests live under `crates/wdrr-scheduler-core/tests/`. Runtime tests live under
 `crates/wdrr-scheduler-runtime/tests/`. HTTP authorization and wire tests live in
 `crates/wdrr-scheduler-management/tests/`; PostgreSQL remains a development-only
-dependency there. Keep `openapi.json` authoritative and regenerate the local
-collection with `scripts/generate-management-collection.py` when it changes.
+dependency there. Typed DTOs in management's `dto.rs`, parameters used by request
+extraction, and handlers registered through Utoipa/Axum `routes!` are the OpenAPI
+source of truth under decision 0074. Preserve authorization-before-body parsing
+and runtime domain validation; schema attributes cannot enforce those rules.
+Keep Utoipa dependencies and derives out of core, PostgreSQL, and runtime.
+Regenerate `openapi.json` with
+`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`, then
+run `python3 scripts/generate-management-collection.py`. Both files are generated;
+edit Rust for contracts and the Python scenario builder for test workflows.
+The export and collection `--check` modes are read-only CI drift guards.
+`openapi_for(ManagementApiProfile)` documents the corresponding constructor;
+`OPENAPI` retains the generated full snapshot for existing consumers.
 The active design describes the target system beyond this foundation.
 Inspect the current tree before assuming a binary or other repository path
 exists.

@@ -1,17 +1,22 @@
 # Partition management contract checks
 
-The authoritative contract is
-[`openapi.json`](../crates/wdrr-scheduler-management/openapi.json).
+Rust DTOs and shared Utoipa/Axum registrations generate the OpenAPI 3.1 snapshot
+[`openapi.json`](../crates/wdrr-scheduler-management/openapi.json). Treat Rust as
+the edit source and regenerate both the snapshot and collection.
 The local v3 collection covers thirteen operations, delivery continuation/empty
-pages, the inspect/wake/repeat retry flow, and seventeen rejection cases.
+pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, and seventeen
+rejection cases.
 Its shared assertions validate status, response schemas, non-cacheable JSON,
 Bearer challenges, and absence of payloads or mutation tokens.
 
-Regenerate requests, fixture inputs, and assertions using Python 3's standard
-library, then lint with Postman CLI:
+Regenerate OpenAPI from Rust, derive requests/fixture assertions using Python
+3's standard library, then lint with Postman CLI:
 
 ```sh
+cargo run -p wdrr-scheduler-management --example export_openapi -- --write
 python3 scripts/generate-management-collection.py
+cargo run -p wdrr-scheduler-management --example export_openapi -- --check
+python3 scripts/generate-management-collection.py --check
 postman spec lint crates/wdrr-scheduler-management/openapi.json --issueType=syntax
 postman collection lint postman/collections/partition-management
 ```
@@ -25,7 +30,8 @@ python3 scripts/check-management-contract.py
 This requires Cargo, Postman CLI, and Docker, or a dedicated disposable database
 provided through `WDRR_TEST_DATABASE_URL`. The fixture applies migrations and
 inserts synthetic partition/job rows, a future retry at lifecycle version three,
-and two delivery observations. It prints an ephemeral loopback address;
+an empty user queue, and two delivery observations. It prints an ephemeral
+loopback address;
 closing stdin shuts down HTTP and drops its owned container. The script starts
 and stops it automatically, supplies synthetic operator/reader credentials at
 runtime, and disables Postman cloud reporting. Collection credentials are empty
@@ -49,8 +55,16 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 35 HTTP requests and 151 assertions passed
+Verified locally with Postman CLI 1.75.0: 36 HTTP requests and 156 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
 assertions without publishing resources.
+
+The collection generator uses explicit workflow order rather than JSON object
+order. Its schema adapter keeps 3.1 null unions and reference constraints and
+removes OpenAPI-specific integer format annotations while retaining integer types
+and numeric bounds for the older validator. The empty-queue request validates
+that a required head field may be null. The generator's `--check` mode verifies
+owned request files and shared metadata in a temporary directory without editing
+the repository; both artifact checks run in CI without publishing resources.
