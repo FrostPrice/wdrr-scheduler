@@ -1,0 +1,8 @@
+$kind: http-request
+order: 14000
+method: POST
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}/retry-wake"
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"expected_transition_version\": \"{{retryTransitionVersion}}\", \"reason\": \"provider-recovered\"}"

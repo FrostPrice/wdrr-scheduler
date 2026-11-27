@@ -1,6 +1,6 @@
 $kind: collection
 description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.
-variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}]
+variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}, {"key": "retryTransitionVersion", "value": ""}, {"key": "wokenReadyAt", "value": ""}]
 auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}
 scripts:
   - type: http:afterResponse
@@ -539,7 +539,12 @@ scripts:
                     "exceeds_provider_concurrency",
                     "unstarted_capacity_busy",
                     "below_unstarted_cap",
-                    "version_exhausted"
+                    "version_exhausted",
+                    "stale_transition_version",
+                    "not_retry_wait",
+                    "not_queue_head",
+                    "cancellation_requested",
+                    "business_deadline_elapsed"
                   ]
                 },
                 "details": {
@@ -555,6 +560,10 @@ scripts:
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 2147483647
+                    },
+                    "current_transition_version": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
                     }
                   }
                 }
@@ -1100,10 +1109,62 @@ scripts:
               ]
             }
           }
+        },
+        "RetryWakeRequest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expected_transition_version",
+            "reason"
+          ],
+          "properties": {
+            "expected_transition_version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        },
+        "RetryWakeResult": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "ready_at",
+            "previous_ready_at"
+          ],
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "woken",
+                "already_ready"
+              ]
+            },
+            "ready_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "previous_ready_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
         }
       };
-      const contracts = {"inspectPartitionHealth": "PartitionHealth", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setPartitionPause": "Outcome", "setPartitionDrain": "Outcome", "setQueueHold": "Outcome", "setQueueWeight": "Outcome", "setProviderRate": "RateOutcome", "setProviderConcurrency": "CapacityOutcome", "setUnstartedCapacity": "CapacityOutcome", "inspectJob": "Job", "inspectJobDeliveries": "JobDeliveries", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401};
+      const contracts = {"inspectPartitionHealth": "PartitionHealth", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setPartitionPause": "Outcome", "setPartitionDrain": "Outcome", "setQueueHold": "Outcome", "setQueueWeight": "Outcome", "setProviderRate": "RateOutcome", "setProviderConcurrency": "CapacityOutcome", "setUnstartedCapacity": "CapacityOutcome", "inspectJob": "Job", "inspectJobDeliveries": "JobDeliveries", "wakeRetry": "RetryWakeResult", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -1114,9 +1175,34 @@ scripts:
         const type = expected === 200 ? contracts[pm.info.requestName] : "Error";
         pm.response.to.have.jsonSchema({$ref: "#/definitions/" + type, definitions});
       });
-      if (pm.info.requestName === "inspectJob") pm.test("scoped job identity and initial lifecycle", () => {
+      if (pm.info.requestName === "inspectJob") pm.test("scoped job identity and observed retry cycle", () => {
         pm.expect(pm.response.json().id).to.eql(pm.variables.get("jobId"));
-        pm.expect(pm.response.json().transition_version).to.eql("0");
+        pm.expect(pm.response.json().state).to.eql("retry_wait");
+        pm.expect(pm.response.json().transition_version).to.eql("3");
+        pm.collectionVariables.set("retryTransitionVersion", pm.response.json().transition_version);
+      });
+      if (pm.info.requestName === "wakeRetry") pm.test("wake changes readiness without consuming the cycle", () => {
+        const result = pm.response.json();
+        pm.expect(result.outcome).to.eql("woken");
+        pm.expect(Date.parse(result.previous_ready_at)).to.be.above(Date.parse(result.ready_at));
+        pm.collectionVariables.set("wokenReadyAt", result.ready_at);
+      });
+      if (pm.info.requestName === "repeatRetryWake") pm.test("repeat is an already-ready no-op", () => {
+        const result = pm.response.json();
+        pm.expect(result.outcome).to.eql("already_ready");
+        pm.expect(result.previous_ready_at).to.eql(null);
+        pm.expect(result.ready_at).to.eql(pm.collectionVariables.get("wokenReadyAt"));
+      });
+      if (pm.info.requestName === "staleRetryWake") pm.test("stale retry reports its current wide version", () => {
+        pm.expect(pm.response.json().error.code).to.eql("stale_transition_version");
+        pm.expect(pm.response.json().error.details.current_transition_version).to.eql(pm.collectionVariables.get("retryTransitionVersion"));
+      });
+      if (pm.info.requestName === "inspectWokenJob") pm.test("wake preserves lifecycle version and lease state", () => {
+        const job = pm.response.json();
+        pm.expect(job.state).to.eql("retry_wait");
+        pm.expect(job.transition_version).to.eql(pm.collectionVariables.get("retryTransitionVersion"));
+        pm.expect(job.ready_at).to.eql(pm.collectionVariables.get("wokenReadyAt"));
+        pm.expect(job.lease).to.eql(null);
       });
       if (pm.info.requestName === "firstDeliveryPage") pm.test("bounded first page carries continuation", () => {
         const page = pm.response.json();

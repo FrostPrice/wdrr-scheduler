@@ -15,6 +15,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .bind(b"synthetic-event-body".to_vec())
             .execute(&fixture.pool).await?;
     }
+    // A synthetic future retry makes the inspect/wake/repeat flow deterministic.
+    sqlx::query("UPDATE scheduler_jobs SET state='retry_wait', transition_version=3, previous_attempts=1, ready_at=clock_timestamp()+interval '1 hour' WHERE job_id='sample-job'")
+        .execute(&fixture.pool).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     println!("http://{}", listener.local_addr()?);
     let (stop, shutdown) = tokio::sync::oneshot::channel();
