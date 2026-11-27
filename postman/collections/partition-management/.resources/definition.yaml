@@ -57,9 +57,48 @@ scripts:
             "version_exhausted",
             "stale_transition_version",
             "not_retry_wait",
+            "not_due",
+            "leased",
+            "already_terminal",
             "not_queue_head",
             "cancellation_requested",
             "business_deadline_elapsed"
+          ]
+        },
+        "CancellationResult": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "delivery_id",
+            "transition_version"
+          ],
+          "properties": {
+            "delivery_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "outcome": {
+              "$ref": "#/definitions/CancellationState"
+            },
+            "transition_version": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "CancellationState": {
+          "type": "string",
+          "enum": [
+            "cancelled",
+            "already_cancelled",
+            "requested",
+            "already_requested"
           ]
         },
         "CapacityOutcome": {
@@ -268,6 +307,13 @@ scripts:
           },
           "additionalProperties": false
         },
+        "ExpiryState": {
+          "type": "string",
+          "enum": [
+            "expired",
+            "already_expired"
+          ]
+        },
         "Head": {
           "type": "object",
           "required": [
@@ -442,6 +488,27 @@ scripts:
           },
           "additionalProperties": false
         },
+        "JobExpiryResult": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "delivery_id",
+            "transition_version"
+          ],
+          "properties": {
+            "delivery_id": {
+              "type": "string"
+            },
+            "outcome": {
+              "$ref": "#/definitions/ExpiryState"
+            },
+            "transition_version": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "additionalProperties": false
+        },
         "JobLease": {
           "type": "object",
           "required": [
@@ -475,6 +542,20 @@ scripts:
               "format": "date-time"
             },
             "worker": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "JobLifecycleRequest": {
+          "type": "object",
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
               "type": "string",
               "maxLength": 255,
               "minLength": 1
@@ -1116,8 +1197,8 @@ scripts:
           "additionalProperties": false
         }
       };
-      const contracts = {"setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "inspectJobDeliveries": "JobDeliveries", "wakeRetry": "RetryWakeResult", "setQueueWeight": "Outcome", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401};
+      const contracts = {"setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "setQueueWeight": "Outcome", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -1177,6 +1258,15 @@ scripts:
         pm.expect(pm.response.json().queue.head).to.eql(null);
         pm.expect(pm.response.json().queue.pending_count).to.eql("0");
         pm.expect(pm.response.json().blockers).to.include("empty");
+      });
+      const lifecycleOutcomes = {cancelJob: "cancelled", expireJob: "expired", repeatCancellation: "already_cancelled", repeatExpiry: "already_expired"};
+      if (lifecycleOutcomes[pm.info.requestName]) pm.test("terminal outcome and stable delivery identity", () => {
+        const body = pm.response.json();
+        pm.expect(body.outcome).to.eql(lifecycleOutcomes[pm.info.requestName]);
+        const key = ["cancelJob", "repeatCancellation"].includes(pm.info.requestName) ? "cancelDelivery" : "expiryDelivery";
+        if (pm.info.requestName.startsWith("repeat")) pm.expect(body.delivery_id).to.eql(pm.collectionVariables.get(key));
+        else pm.collectionVariables.set(key, body.delivery_id);
+        pm.expect(body.transition_version).to.eql(key === "cancelDelivery" ? "4" : "1");
       });
       if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
       pm.test("no payloads or mutation tokens", () => {

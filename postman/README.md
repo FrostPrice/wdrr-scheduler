@@ -3,8 +3,8 @@
 Rust DTOs and shared Utoipa/Axum registrations generate the OpenAPI 3.1 snapshot
 [`openapi.json`](../crates/wdrr-scheduler-management/openapi.json). Treat Rust as
 the edit source and regenerate both the snapshot and collection.
-The local v3 collection covers thirteen operations, delivery continuation/empty
-pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, and seventeen
+The local v3 collection covers fifteen operations, delivery continuation/empty
+pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, and twenty-seven
 rejection cases.
 Its shared assertions validate status, response schemas, non-cacheable JSON,
 Bearer challenges, and absence of payloads or mutation tokens.
@@ -55,7 +55,7 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 36 HTTP requests and 156 assertions passed
+Verified locally with Postman CLI 1.75.0: 50 HTTP requests and 218 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -68,3 +68,10 @@ and numeric bounds for the older validator. The empty-queue request validates
 that a required head field may be null. The generator's `--check` mode verifies
 owned request files and shared metadata in a temporary directory without editing
 the repository; both artifact checks run in CI without publishing resources.
+
+The lifecycle-enabled fixture also inserts a due second FIFO item. After retry
+inspection/wake checks, cancellation terminalizes the original head and expiry
+terminalizes the due item. Repeats validate stable delivery identities; separate
+reader, missing-credential, actor-spoof, wrong-user, and competing-terminal checks
+exercise both commands. Event encoding and limits remain fixture/application
+configuration; request bodies contain only the audit reason.

@@ -5,7 +5,7 @@ use std::io::{self, BufRead};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (fixture, router) = support::setup().await?;
+    let (fixture, router) = support::setup_lifecycle().await?;
     // Synthetic delivery observations exercise nonempty pages without executing
     // application handlers or publishing real events.
     for version in [1_i64, 3] {
@@ -21,6 +21,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Empty queues expose a null head in dispatch diagnostics.
     sqlx::query("INSERT INTO scheduler_user_queues (namespace,tenant,provider,effective_user,weight) VALUES ('sample','tenant','provider','empty',1)")
         .execute(&fixture.pool).await?;
+    // A second FIFO item exercises expiry after cancellation advances the head.
+    sqlx::query("INSERT INTO scheduler_jobs (job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,state,expires_at) VALUES ('due-job','sample','tenant','provider','user',2,'due-request',1,'inline',1,''::bytea,'pending',clock_timestamp()-interval '1 minute')").execute(&fixture.pool).await?;
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=2,next_sequence=3 WHERE effective_user='user'").execute(&fixture.pool).await?;
+    sqlx::query("UPDATE scheduler_partitions SET pending_count=2")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_capacity SET pending_count=2")
+        .execute(&fixture.pool)
+        .await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     println!("http://{}", listener.local_addr()?);
     let (stop, shutdown) = tokio::sync::oneshot::channel();

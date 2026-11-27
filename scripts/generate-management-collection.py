@@ -59,6 +59,7 @@ def generate(destination):
         "setProviderRate", "setProviderConcurrency", "setUnstartedCapacity",
         "inspectJob", "inspectJobDeliveries", "wakeRetry",
     ], 1)}
+    operation_order.update({"cancelJob": 37000, "expireJob": 38000})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -82,6 +83,8 @@ def generate(destination):
                 for flag in ("paused", "draining", "held"):
                     if flag in body:
                         body[flag] = False
+            if name == "expireJob":
+                url = url.replace("{{jobId}}", "due-job")
             writer(name, operation_order[name], method.upper(), url, body)
     writer("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
     writer("readOnlyCannotPause", 22000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
@@ -112,8 +115,31 @@ def generate(destination):
     writer("missingRetryBearer", 36000, "POST", wake, wake_body, auth={"type": "noauth"})
     names["inspectEmptyQueueDispatch"] = "QueueDispatch"
     writer("inspectEmptyQueueDispatch", 18000, "GET", base + "/queues/empty/dispatch")
+    lifecycle_body = {"reason": "operator-request"}
+    cancel_url = job + "/cancel"
+    expire_url = job.replace("{{jobId}}", "due-job") + "/expire"
+    for name, order, url in [("repeatCancellation", 39000, cancel_url), ("repeatExpiry", 40000, expire_url)]:
+        names[name] = "CancellationResult" if name == "repeatCancellation" else "JobExpiryResult"
+        writer(name, order, "POST", url, lifecycle_body)
+    lifecycle_statuses = {}
+    for index, (name, url, kind, status) in enumerate([
+        ("wrongUserCancel", cancel_url.replace("{{effectiveUser}}", "other"), "normal", 404),
+        ("wrongUserExpire", expire_url.replace("{{effectiveUser}}", "other"), "normal", 404),
+        ("readerCannotCancel", cancel_url, "reader", 403),
+        ("readerCannotExpire", expire_url, "reader", 403),
+        ("actorSpoofCancel", cancel_url, "spoof", 400),
+        ("actorSpoofExpire", expire_url, "spoof", 400),
+        ("missingCancelBearer", cancel_url, "missing", 401),
+        ("missingExpireBearer", expire_url, "missing", 401),
+        ("expireCancelledJob", job + "/expire", "normal", 409),
+        ("cancelExpiredJob", job.replace("{{jobId}}", "due-job") + "/cancel", "normal", 409),
+    ], 41):
+        auth = {"type": "noauth"} if kind == "missing" else ({"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]} if kind == "reader" else None)
+        writer(name, index * 1000, "POST", url, dict(lifecycle_body, actor="spoofed") if kind == "spoof" else lifecycle_body, auth)
+        lifecycle_statuses[name] = status
     statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400}
     statuses.update({"wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401})
+    statuses.update(lifecycle_statuses)
     statuses.update({"staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401})
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
@@ -176,6 +202,15 @@ if (pm.info.requestName === "inspectEmptyQueueDispatch") pm.test("empty queue ha
   pm.expect(pm.response.json().queue.head).to.eql(null);
   pm.expect(pm.response.json().queue.pending_count).to.eql("0");
   pm.expect(pm.response.json().blockers).to.include("empty");
+});
+const lifecycleOutcomes = {cancelJob: "cancelled", expireJob: "expired", repeatCancellation: "already_cancelled", repeatExpiry: "already_expired"};
+if (lifecycleOutcomes[pm.info.requestName]) pm.test("terminal outcome and stable delivery identity", () => {
+  const body = pm.response.json();
+  pm.expect(body.outcome).to.eql(lifecycleOutcomes[pm.info.requestName]);
+  const key = ["cancelJob", "repeatCancellation"].includes(pm.info.requestName) ? "cancelDelivery" : "expiryDelivery";
+  if (pm.info.requestName.startsWith("repeat")) pm.expect(body.delivery_id).to.eql(pm.collectionVariables.get(key));
+  else pm.collectionVariables.set(key, body.delivery_id);
+  pm.expect(body.transition_version).to.eql(key === "cancelDelivery" ? "4" : "1");
 });
 if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
 pm.test("no payloads or mutation tokens", () => {
