@@ -980,6 +980,105 @@
         },
         "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor."
       }
+    },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/retry-wake": {
+      "post": {
+        "operationId": "wakeRetry",
+        "summary": "Make one inspected retry head due with authenticated audit",
+        "tags": [
+          "Partitions"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/namespace"
+          },
+          {
+            "$ref": "#/components/parameters/tenant"
+          },
+          {
+            "$ref": "#/components/parameters/provider"
+          },
+          {
+            "$ref": "#/components/parameters/effective_user"
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "description": "Opaque job identifier, percent-encoded as one path segment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "Validated identifier; UTF-8 encoding must fit 255 bytes."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retry readiness changed atomically with audit, or the same retry was already due with no new audit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryWakeResult"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          }
+        },
+        "description": "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryWakeRequest"
+              },
+              "example": {
+                "expected_transition_version": "1",
+                "reason": "provider-recovered"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1516,7 +1615,12 @@
                   "exceeds_provider_concurrency",
                   "unstarted_capacity_busy",
                   "below_unstarted_cap",
-                  "version_exhausted"
+                  "version_exhausted",
+                  "stale_transition_version",
+                  "not_retry_wait",
+                  "not_queue_head",
+                  "cancellation_requested",
+                  "business_deadline_elapsed"
                 ]
               },
               "details": {
@@ -1532,6 +1636,10 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 2147483647
+                  },
+                  "current_transition_version": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
                   }
                 }
               }
@@ -2047,6 +2155,54 @@
           "next_after_transition_version": {
             "type": "string",
             "pattern": "^[1-9][0-9]*$",
+            "nullable": true
+          }
+        }
+      },
+      "RetryWakeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_transition_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_transition_version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "description": "Observed retry lifecycle version, at most 9223372036854775807."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Required sanitized audit reason code."
+          }
+        }
+      },
+      "RetryWakeResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "ready_at",
+          "previous_ready_at"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "woken",
+              "already_ready"
+            ]
+          },
+          "ready_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previous_ready_at": {
+            "type": "string",
+            "format": "date-time",
             "nullable": true
           }
         }
