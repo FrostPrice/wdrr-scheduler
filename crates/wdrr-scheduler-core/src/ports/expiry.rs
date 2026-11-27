@@ -110,3 +110,21 @@ pub trait PartitionExpiryRepository: Send + Sync {
         outbox_limits: OutboxLimits,
     ) -> ExpiryFuture<'a>;
 }
+
+/// Exact application-authorized identity for a current-job lifecycle command.
+pub struct ScopedJobExpiryCommand {
+    pub scope: crate::JobInspectionScope,
+    pub actor: crate::ActorId,
+    pub reason: crate::ErrorCode,
+}
+
+/// Same lifecycle rules as JobExpiryRepository, with all identity predicates
+/// at discovery and under normal writer locks. Scope mismatch returns NotFound.
+pub trait ScopedJobExpiryRepository: Send + Sync {
+    fn expire_job_scoped<'a>(
+        &'a self,
+        command: &'a ScopedJobExpiryCommand,
+        event: &'a ExpiryEvent,
+        outbox_limits: OutboxLimits,
+    ) -> JobExpiryFuture<'a>;
+}

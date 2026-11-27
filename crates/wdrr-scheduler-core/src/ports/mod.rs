@@ -178,3 +178,6 @@ mod scoped_job_inspection;
 pub use scoped_job_inspection::{
     JobDeliverySnapshot, JobInspectionScope, ScopedJobInspectionRepository,
 };
+
+pub use cancellation::{ScopedCancellationCommand, ScopedCancellationRepository};
+pub use expiry::{ScopedJobExpiryCommand, ScopedJobExpiryRepository};

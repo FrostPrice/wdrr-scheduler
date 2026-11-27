@@ -686,6 +686,10 @@ queue heads for existing empty-queue responses. Live schema/flow assertions and
 Rust behavioral tests remain required; generated schemas do not authorize or
 validate scheduling decisions.
 
+[0075](0075-scoped-cancellation-and-expiry-http.md) defines the next opt-in HTTP
+cancellation/expiry extension with authoritative scope checks under writer locks.
+This extension is planned until its acceptance criteria are verified.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

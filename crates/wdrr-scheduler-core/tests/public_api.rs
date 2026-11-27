@@ -1490,3 +1490,62 @@ fn application_can_wake_an_observed_retry_with_an_explicit_scope() {
         Ok(RetryWakeOutcome::NotFound)
     );
 }
+
+struct ScopedLifecycle;
+impl wdrr_scheduler_core::ScopedCancellationRepository for ScopedLifecycle {
+    fn cancel_scoped<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::ScopedCancellationCommand,
+        _: &'a wdrr_scheduler_core::CancellationEvent,
+        _: wdrr_scheduler_core::OutboxLimits,
+    ) -> wdrr_scheduler_core::CancellationFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::CancellationOutcome::NotFound) })
+    }
+}
+impl wdrr_scheduler_core::ScopedJobExpiryRepository for ScopedLifecycle {
+    fn expire_job_scoped<'a>(
+        &'a self,
+        _: &'a wdrr_scheduler_core::ScopedJobExpiryCommand,
+        _: &'a wdrr_scheduler_core::ExpiryEvent,
+        _: wdrr_scheduler_core::OutboxLimits,
+    ) -> wdrr_scheduler_core::JobExpiryFuture<'a> {
+        Box::pin(async { Ok(wdrr_scheduler_core::JobExpiryOutcome::NotFound) })
+    }
+}
+#[test]
+fn applications_supply_scoped_lifecycle_adapters_and_terminal_events() {
+    use wdrr_scheduler_core::*;
+    let scope = JobInspectionScope {
+        partition: partition("provider"),
+        effective_user: EffectiveUserId::new("user").unwrap(),
+        job_id: JobId::new("job").unwrap(),
+    };
+    let actor = ActorId::new("operator").unwrap();
+    let reason = ErrorCode::new("requested").unwrap();
+    let cancel = ScopedCancellationCommand {
+        scope: scope.clone(),
+        actor: actor.clone(),
+        reason: reason.clone(),
+    };
+    let expire = ScopedJobExpiryCommand {
+        scope,
+        actor,
+        reason,
+    };
+    let event = CompletionEvent {
+        event_type: EventType::new("job.updated").unwrap(),
+        payload_version: std::num::NonZeroU16::new(1).unwrap(),
+        body: vec![],
+    };
+    let limits = OutboxLimits::new(64).unwrap();
+    let cancel_repo: &dyn ScopedCancellationRepository = &ScopedLifecycle;
+    let expiry_repo: &dyn ScopedJobExpiryRepository = &ScopedLifecycle;
+    assert_eq!(
+        poll_ready(cancel_repo.cancel_scoped(&cancel, &event, limits)),
+        Ok(CancellationOutcome::NotFound)
+    );
+    assert_eq!(
+        poll_ready(expiry_repo.expire_job_scoped(&expire, &event, limits)),
+        Ok(JobExpiryOutcome::NotFound)
+    );
+}

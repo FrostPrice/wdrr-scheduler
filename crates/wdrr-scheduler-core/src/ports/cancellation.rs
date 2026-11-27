@@ -64,3 +64,21 @@ pub trait CancellationRepository: Send + Sync {
         outbox_limits: OutboxLimits,
     ) -> CancellationFuture<'a>;
 }
+
+/// Exact application-authorized identity for a current-job lifecycle command.
+pub struct ScopedCancellationCommand {
+    pub scope: crate::JobInspectionScope,
+    pub actor: crate::ActorId,
+    pub reason: crate::ErrorCode,
+}
+
+/// Same lifecycle rules as CancellationRepository, with all identity predicates
+/// at discovery and under normal writer locks. Scope mismatch returns NotFound.
+pub trait ScopedCancellationRepository: Send + Sync {
+    fn cancel_scoped<'a>(
+        &'a self,
+        command: &'a ScopedCancellationCommand,
+        event: &'a CancellationEvent,
+        outbox_limits: OutboxLimits,
+    ) -> CancellationFuture<'a>;
+}

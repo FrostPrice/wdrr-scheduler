@@ -83,13 +83,15 @@ unused number when created. Numbers are never reused or changed.
 | 0073 | [Scoped retry wake over HTTP](0073-scoped-retry-wake-http.md) | Implemented slice | Exact-target, version-conditional retry readiness override with authenticated audit |
 | 0074 | [Code-generated management OpenAPI](0074-code-generated-management-openapi.md) | Implemented migration | Typed HTTP DTOs and shared route/schema generation with deterministic OpenAPI 3.1 export |
 
+| 0075 | [Scoped cancellation and expiry over HTTP](0075-scoped-cancellation-and-expiry-http.md) | Accepted implementation contract | Opt-in exact-target lifecycle commands with scoped transactions and application-owned events |
+
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
 provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0075-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0076-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
