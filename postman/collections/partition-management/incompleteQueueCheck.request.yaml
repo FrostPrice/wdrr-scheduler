@@ -1,0 +1,5 @@
+$kind: http-request
+order: 72000
+method: GET
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/repair-user/reconciliation?limit=1"
+auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}

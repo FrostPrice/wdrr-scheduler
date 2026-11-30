@@ -1,0 +1,9 @@
+$kind: http-request
+order: 81000
+method: POST
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/repair-user/repair"
+auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"limit\": 100, \"reason\": \"operator-request\"}"

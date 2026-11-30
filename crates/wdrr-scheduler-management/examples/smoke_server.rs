@@ -6,7 +6,9 @@ use std::io::{self, BufRead};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (fixture, router) = support::setup_lifecycle().await?;
-    let router = router.merge(support::outbox_router(&fixture.pool).reset_fallback());
+    let router = router
+        .merge(support::outbox_router(&fixture.pool).reset_fallback())
+        .merge(support::reconciliation_router(&fixture.pool, true).reset_fallback());
     // Synthetic delivery observations exercise nonempty pages without executing
     // application handlers or publishing real events.
     for version in [1_i64, 3] {
@@ -36,6 +38,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .execute(&fixture.pool)
         .await?;
     sqlx::query("UPDATE scheduler_capacity SET pending_count=2")
+        .execute(&fixture.pool)
+        .await?;
+    // A separate held FIFO deliberately carries head/count drift. Legacy job
+    // workflows run first; scoped repair later detects and fixes only this FIFO.
+    sqlx::query("INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,weight,next_sequence,head_sequence,pending_count,deficit,visit_funded,held) VALUES ('sample','tenant','provider','repair-user',1,3,2,3,2,true,true)").execute(&fixture.pool).await?;
+    for sequence in [1_i64, 2] {
+        sqlx::query("INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,state,expires_at) VALUES ($1,'sample','tenant','provider','repair-user',$2,$1,1,'inline',1,''::bytea,'pending',clock_timestamp()+interval '1 hour')").bind(format!("repair-job-{sequence}")).bind(sequence).execute(&fixture.pool).await?;
+    }
+    sqlx::query("UPDATE scheduler_partitions SET pending_count=5")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_capacity SET pending_count=4")
         .execute(&fixture.pool)
         .await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
