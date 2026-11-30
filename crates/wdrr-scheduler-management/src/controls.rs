@@ -110,9 +110,9 @@ pub(crate) fn write_routes() -> OpenApiRouter<ApiState> {
         .routes(routes!(set_concurrency).layer(Extension(Op::SetProviderConcurrency)))
         .routes(routes!(set_unstarted_capacity).layer(Extension(Op::SetUnstartedCapacity)))
 }
-pub(crate) async fn body<T: DeserializeOwned>(
+pub(crate) async fn body<T: DeserializeOwned, S: Send + Sync>(
     request: Request,
-    state: &ApiState,
+    state: &S,
 ) -> Result<T, ApiError> {
     Json::<T>::from_request(request, state)
         .await

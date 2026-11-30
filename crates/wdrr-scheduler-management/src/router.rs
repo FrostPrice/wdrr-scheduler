@@ -122,12 +122,17 @@ pub(crate) struct AuthorizedPartition {
     pub(crate) target: ManagementTarget,
     pub(crate) actor: ActorId,
 }
-impl FromRequestParts<ApiState> for AuthorizedPartition {
+pub(crate) trait AuthorizationState: Send + Sync {
+    fn authorizer(&self) -> &dyn ManagementAuthorizer;
+}
+impl AuthorizationState for ApiState {
+    fn authorizer(&self) -> &dyn ManagementAuthorizer {
+        self.authorizer.as_ref()
+    }
+}
+impl<S: AuthorizationState> FromRequestParts<S> for AuthorizedPartition {
     type Rejection = Response;
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &ApiState,
-    ) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         async {
             let operation = *parts
                 .extensions
@@ -152,7 +157,9 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
                 }
                 ManagementOperation::InspectQueueDispatch
                 | ManagementOperation::SetQueueHold
-                | ManagementOperation::SetQueueWeight => {
+                | ManagementOperation::SetQueueWeight
+                | ManagementOperation::CheckQueueConsistency
+                | ManagementOperation::RepairQueue => {
                     let Path(p) = Path::<QueuePath>::from_request_parts(parts, state)
                         .await
                         .map_err(|_| ApiError::invalid())?;
@@ -195,11 +202,13 @@ impl FromRequestParts<ApiState> for AuthorizedPartition {
                     .map_err(|_| ApiError::invalid())?,
                 operation,
             };
-            let actor =
-                authorize_bearer(state.authorizer.as_ref(), &parts.headers, &target).await?;
+            let actor = authorize_bearer(state.authorizer(), &parts.headers, &target).await?;
             if !matches!(
                 operation,
-                ManagementOperation::ListActiveQueues | ManagementOperation::InspectJobDeliveries
+                ManagementOperation::ListActiveQueues
+                    | ManagementOperation::InspectJobDeliveries
+                    | ManagementOperation::CheckPartitionConsistency
+                    | ManagementOperation::CheckQueueConsistency
             ) && parts.uri.query().is_some_and(|q| !q.is_empty())
             {
                 return Err(ApiError::invalid());

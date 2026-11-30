@@ -708,9 +708,17 @@ proof. Neither read changes durable state or authorizes publication. The full
 OpenAPI document includes 17 operations, while seven constructor profiles preserve
 explicit capabilities. Applications choose router composition and hosting.
 
-[0077](0077-scoped-reconciliation-and-repair-http.md) defines the planned opt-in
-queue/partition reconciliation and repair HTTP extension with independent
-permissions, bounded verification, and authoritative recounts under writer locks.
+[0077](0077-scoped-reconciliation-and-repair-http.md) adds separate read-only and
+repair-enabled queue/partition reconciliation constructors with independent
+exact-scope permissions before parsing. Checks preserve bounded limit-plus-one
+observations, null exact counter matches when incomplete, and decimal-string
+stored counters/sequences. Repairs accept reason/budget only and recount current
+jobs under normal writer locks. Actual corrections audit authenticated actor and
+before/after values atomically; already-correct repeats add no audit. Incomplete
+or over-policy counts are refused. Queue head/count repair follows existing credit
+rules; partition repair does not change global capacity, queue state, policies,
+leases, rates, jobs, or outbox. The full document now covers 21 operations and
+nine constructor profiles; earlier constructors retain their capabilities.
 
 ## Capacity and validation
 

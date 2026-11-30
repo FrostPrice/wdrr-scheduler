@@ -18,7 +18,12 @@ mod outbox;
 pub use outbox::{OutboxAuthorizer, OutboxInspection, OutboxOperation, outbox_inspection_router};
 mod parameters;
 pub use openapi::{ManagementApiProfile, openapi, openapi_for};
+mod reconciliation;
 mod retry_wake;
+pub use reconciliation::{
+    ManagementReconciliation, ReconciliationRepairs, partition_reconciliation_router,
+    partition_reconciliation_router_with_repairs,
+};
 mod router;
 mod views;
 pub use router::{

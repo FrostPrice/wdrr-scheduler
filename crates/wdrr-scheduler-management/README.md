@@ -59,6 +59,8 @@ committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
 | `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 13 |
 | `partition_management_router_with_job_lifecycle` | `PartitionManagementWithJobLifecycle` | 15 |
 | `outbox_inspection_router` | `OutboxInspection` | 2 |
+| `partition_reconciliation_router` | `PartitionReconciliation` | 2 |
+| `partition_reconciliation_router_with_repairs` | `PartitionReconciliationWithRepairs` | 4 |
 
 Applications choose how to serve these documents and may configure their servers.
 Regenerate from Rust, then refresh the collection:
@@ -135,7 +137,7 @@ let app = partition_router.merge(
 ```
 
 `openapi_for(ManagementApiProfile::OutboxInspection)` documents these two routes.
-The full `openapi()`/`OPENAPI` document includes all 17 operations; each of the six
+The full `openapi()`/`OPENAPI` document includes all 21 operations; each of the six
 partition/job profiles retains its existing capabilities. Applications can merge
 selected profile documents to match their actual router composition.
 
@@ -155,3 +157,47 @@ counts describe an oldest prefix; zero ready count does not establish publisher
 idleness. Reads return body-free metadata, never claim generations or mutation
 tokens, and never authorize publication. See
 [decision 0076](../../docs/0076-global-outbox-http-diagnostics.md).
+
+## Scoped reconciliation and repair
+
+`partition_reconciliation_router` exposes only bounded queue and partition
+consistency checks. Supply a `ManagementAuthorizer` and `ManagementReconciliation`
+(the PostgreSQL reconciliation adapter implements both read ports). The explicit
+`partition_reconciliation_router_with_repairs` constructor also takes
+`ReconciliationRepairs` containing queue and partition counter repair adapters.
+Earlier constructors retain their capabilities. Compose with an existing router
+by calling `.merge(reconciliation.reset_fallback())` to retain one JSON fallback.
+
+Each operation requires its own exact-scope permission:
+
+| Method and suffix under `/v1/partitions/{namespace}/{tenant}/{provider}` | Permission |
+| --- | --- |
+| `GET /reconciliation` | `CheckPartitionConsistency` |
+| `GET /queues/{effective_user}/reconciliation` | `CheckQueueConsistency` |
+| `POST /repair-counters` | `RepairPartitionCounters` |
+| `POST /queues/{effective_user}/repair` | `RepairQueue` |
+
+Checks accept only `limit`, defaulting to 100 with bounds 1–1000. Responses expose
+stored counters/head, observed values, completeness, exact-match flags, and
+`is_consistent`. Stored wide counters and sequences are decimal strings; observed
+counts are bounded integers. Incomplete observations include the extra row used to
+detect exhaustion (at most limit plus one), so they are not exact totals. Exact
+counter matches are null when incomplete and consistency is not certified.
+Checks are observations and do not authorize a later repair or execution.
+
+Repairs accept only `{"limit":100,"reason":"operator-request"}`. Both fields are
+required; authenticated actor and scope come from authorization. Never submit
+correction values or a prior report. Repositories recount authoritative jobs under
+normal writer locks and audit actual previous/corrected values in the same
+transaction. A successful change returns `repaired`; matching state returns
+`already_correct` with null previous/corrected values and no extra audit.
+Incomplete verification or observed counts exceeding policy return 409
+`incomplete`/`exceeds_limits`. Missing/wrong scope returns 404.
+
+Queue repair corrects head/count together and preserves earned credit when the
+head is unchanged. Partition repair changes only its own counters. Neither repairs
+global capacity, changes policy, alters jobs/leases/rates, or writes outbox events.
+The two new profiles are `PartitionReconciliation` (2 operations) and
+`PartitionReconciliationWithRepairs` (4); full documentation now has 21 operations
+across nine constructor profiles. See
+[decision 0077](../../docs/0077-scoped-reconciliation-and-repair-http.md).

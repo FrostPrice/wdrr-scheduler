@@ -375,7 +375,7 @@ route wiring, audit rollback, and unavailable storage. The live collection now
 passes the inspected retry version into wake/repeat requests, validates the
 unchanged lifecycle state, and refuses stale, read-only, and actor-spoof requests.
 
-Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all seven
+Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all nine
 public constructors' enabled/disabled operations, authorization before storage,
 OpenAPI authentication/cache/challenge metadata, canonical string counters,
 closed requests, required nulls, deterministic generation, and snapshot parity.
@@ -410,3 +410,14 @@ pauses SQLx pool-release cleanup with an `after_release` gate. An independent
 stale-owner/fence/expiry or paused-mode refusal. This detects rollback queued by
 transaction drop without relying on sleeps or retries. Ring normal rejection
 paths explicitly await rollback before returning their outcome.
+
+Run `cargo test -p wdrr-scheduler-management --test reconciliation_http` for
+independent exact-scope permissions, authorization before query/body parsing,
+closed/bounded inputs, incomplete/null match flags, decimal strings, typed
+repair outcomes, and read-only constructor isolation. Run
+`cargo test -p wdrr-scheduler-management --test reconciliation_postgres -- --ignored --test-threads=4`
+for detect/repair/recheck/repeat, audit rollback, limit/quota refusal, credit/head
+rules, read-only checks including expired leases, missing scope, and authoritative
+recounts after a writer-lock wait. The live fixture uses a held FIFO with deliberate
+head/count drift and tests both scoped repair workflows after existing job/outbox
+flows. Neither repair changes global capacity or emits outbox events.

@@ -1,6 +1,6 @@
 # 0077 — Scoped reconciliation and repair over HTTP
 
-Status: Accepted implementation contract for Milestone 5.
+Status: Implemented Milestone 5 scoped diagnostics and repair slice.
 Extends [0071](0071-partition-management-http-api.md) and
 [0074](0074-code-generated-management-openapi.md), exposing the existing bounded
 queue/partition reconciliation and audited repair adapters.
@@ -67,3 +67,18 @@ fallback. Generated artifacts and local live workflows remain checked for drift.
 - Generated artifacts and live collection assertions cover the workflow and
   refusals. Relevant Rust checks pass; guides and separate milestone progress
   record verified behavior. Hosted CI/act results are not inferred from local tests.
+
+## Implementation evidence
+
+Separate read-only and repair-enabled constructors share typed Utoipa routes and
+the existing exact-target authorization extractor. Core/PostgreSQL contracts and
+algorithms remain unchanged. In-process tests cover all four permissions,
+closed/bounded inputs, exact/null matches, wire counters, repair outcomes,
+refusals, and sanitized failures. PostgreSQL HTTP tests cover scoped
+check/repair/recheck/repeat, concurrent idempotence, audit rollback, credit/head
+rules, budget/quota refusal, read-only observations, and recounts after lock waits.
+Both new profiles match their public constructors; prior profiles remain isolated.
+
+The real Axum/PostgreSQL collection passes 97 requests and 427 assertions,
+including both scoped detect/refuse/repair/recheck/repeat sequences, separate
+permissions, closed inputs, and wrong-scope isolation.
