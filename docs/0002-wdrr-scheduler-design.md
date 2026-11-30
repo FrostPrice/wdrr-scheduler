@@ -708,6 +708,10 @@ proof. Neither read changes durable state or authorizes publication. The full
 OpenAPI document includes 17 operations, while seven constructor profiles preserve
 explicit capabilities. Applications choose router composition and hosting.
 
+[0077](0077-scoped-reconciliation-and-repair-http.md) defines the planned opt-in
+queue/partition reconciliation and repair HTTP extension with independent
+permissions, bounded verification, and authoritative recounts under writer locks.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
