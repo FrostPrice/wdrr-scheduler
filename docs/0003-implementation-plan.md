@@ -544,6 +544,34 @@ application-specific operational drills remain separate from this local evidence
 M5 remains partial: other job/policy controls, metrics, projections, dashboards,
 and deployment-specific operational validation remain open.
 
+The [operational metrics and recovery-drill package](0080-operational-metrics-and-recovery-drills.md)
+continues on the same branch with an opt-in global Prometheus text endpoint,
+fixed bounded deployment aliases, independent MetricsAuthorizer access, stored
+capacity/lease gauges, and bounded eligibility/outbox samples with completeness
+and independent observation timestamps. Missing age series are omitted; failed
+scrapes emit no partial success. Core recovery observations and additive runtime
+observed entry points feed local saturating counters of returned batch results.
+They preserve prior construction/default behavior, grant no scheduling authority,
+and cannot establish exact durable totals or liveness after unreturned commits.
+Management retains its production dependency boundary; the runtime edge is
+limited to dev-dependencies for application-composition drills. The full generated
+API has 25 operations and thirteen constructor profiles, including text success
+and sanitized JSON errors. The real Axum/PostgreSQL collection passes 121 requests
+and 533 assertions; local collection lint has no issues. Six PostgreSQL drills
+verify takeover fencing, once-only stalled handoff recovery, uncertain provider
+timeout and safe retry, partial-cycle observations, timeout/shutdown, publisher
+retry with stable delivery ID, and read-only unchanged durable state. The
+[metrics/drill runbook](operations/metrics-and-drills.md) documents wiring,
+cardinality, sample/counter interpretation, and reproducible fixture commands.
+Full workspace verification passed all 345 tests with no failures or ignored
+tests using the documented cargo test fallback, plus compilation, Clippy,
+formatting, doctests, generated-artifact checks, changed Markdown link checks,
+and production dependency inspection. Implementation/live-workflow commit hooks
+passed. Hosted CI/act and deployment-specific chaos/restore drills remain
+separate from local fixture evidence. M5 remains partial: OpenTelemetry,
+histograms, dashboards, projections, remaining controls, and deployment
+operational validation remain open.
+
 - Extend authenticated HTTP tooling with remaining job and policy controls.
 - Validate bounded eligibility/readiness observations against deployment workloads;
   global unbounded totals and continuous eligibility duration are not implemented.
@@ -551,8 +579,8 @@ and deployment-specific operational validation remain open.
   reason, quota use, and diagnostic position.
 - Add audited pause, drain, rate/weight change, cancellation, retry, and scoped
   reconciliation commands.
-- Export low-cardinality Prometheus/OpenTelemetry metrics; keep user IDs out of
-  labels.
+- Extend bounded telemetry with OpenTelemetry integration and useful histograms;
+  keep user/job identities out of labels.
 - Send detailed audit/history to a reporting store or read replica.
 - Add recoverable Redis cache projections for configuration, candidate hints,
   and management reads, followed by PostgreSQL claim revalidation.
