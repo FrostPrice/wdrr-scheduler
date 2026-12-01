@@ -119,16 +119,41 @@ Milestone 0 and record the decision before coding around it.
   audit. Preserve lifecycle version/state, attempts, rates, counters, credit, and
   held/paused gates. Reject stale requests after claim or a later retry cycle;
   do not treat lifecycle versions as retry ordinals or emit terminal outbox events.
+  HTTP retry wake requires exact partition/user/job authorization before parsing
+  the body. Enforce scope during routing discovery and repeat it in the locked
+  job lookup; a separate ownership read cannot authorize a job-ID-only mutation.
+  Scope changes or disappearance during lock waits return NotFound without
+  exposing lifecycle versions. Audit the authenticated actor, never a body actor.
+- HTTP cancellation and expiry require distinct exact-target permissions before
+  body parsing. Use scoped ports with all partition/user/job predicates at
+  discovery and in the locked job lookup; do not compose a prior scope read with
+  a job-ID-only mutation. Follow global-capacity/partition/queue/job lock order.
+  Scope changes/disappearance return NotFound before lifecycle decoding. Preserve
+  immediate unstarted cancellation, requested started cancellation, and due-only
+  unleased expiry. Event bodies/limits are application supplied, and repeats
+  create no extra audit or outbox rows. See decision 0075.
 - Partition health must remain a point observation of stored policy and counters,
   not proof of an eligible queue, coordinator authority, or completed drain. Allow
   in-flight counts above a decreased ceiling. Active-queue inspection must include
   held queues, limit candidates before head lookups, and never change the ring or
   grant credit. Decode only returned queues, not the lookahead; distinguish missing
   partitions from empty pages and state the limits of cross-page membership.
+- Scoped job/history inspection must authorize the exact partition, effective
+  user, job, and operation before repository access. Apply all identity predicates
+  in the database statement before decoding. Missing/wrong-scope jobs return no
+  metadata. A delivery scope witness and bounded page share one statement; known
+  empty history differs from a missing job. Decode only returned rows, keep
+  lookahead bounded, and never expose payloads or mutation tokens.
 - Outbox health aggregation must operate on a capped prefix plus a completeness
   lookahead. Never present incomplete sample counts as global totals or infer
   publisher idleness from a partial sample. Backlog page continuation uses both
   creation time and delivery ID without timestamp rounding.
+- Global outbox HTTP requires a separate global authorizer and independent page
+  and health permissions before query parsing or storage. Preserve paired
+  microsecond timestamp/ID cursors; PostgreSQL owns the ID tie-breaker collation.
+  A full-page continuation hint can lead to an empty page. Incomplete health
+  counts describe only an oldest prefix and cannot prove publisher idleness.
+  Keep these reads outside partition/job grants and publication authority.
 - Record outcome and delivery intent together in the transactional outbox.
   The publisher may repeat a delivery ID; consumers must be idempotent.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or

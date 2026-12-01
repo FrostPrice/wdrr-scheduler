@@ -1,0 +1,8 @@
+$kind: http-request
+order: 23000
+method: PUT
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/pause"
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"paused\": true, \"reason\": \"contract-check\", \"actor\": \"spoofed\"}"

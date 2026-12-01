@@ -78,6 +78,14 @@ unused number when created. Numbers are never reused or changed.
 | 0068 | [Audited unstarted capacity control](0068-unstarted-capacity-control.md) | Accepted implementation slice | Versioned handoff-cap updates and conservative caller/stored claim bounds |
 | 0069 | [Partition operational diagnostics](0069-partition-operational-diagnostics.md) | Accepted implementation slice | Point health observations and bounded active-queue pages |
 | 0070 | [Audited retry wake](0070-audited-retry-wake.md) | Accepted implementation slice | Version-conditional, audited readiness override for one scheduled retry |
+| 0071 | [Partition management HTTP API](0071-partition-management-http-api.md) | Implemented initial slice | Application-authorized Axum partition reads and audited controls with OpenAPI and live contract checks |
+| 0072 | [Scoped job management inspection](0072-scoped-job-management-inspection.md) | Implemented slice | Scope-constrained job and delivery HTTP diagnostics with bounded continuation |
+| 0073 | [Scoped retry wake over HTTP](0073-scoped-retry-wake-http.md) | Implemented slice | Exact-target, version-conditional retry readiness override with authenticated audit |
+| 0074 | [Code-generated management OpenAPI](0074-code-generated-management-openapi.md) | Implemented migration | Typed HTTP DTOs and shared route/schema generation with deterministic OpenAPI 3.1 export |
+
+| 0075 | [Scoped cancellation and expiry over HTTP](0075-scoped-cancellation-and-expiry-http.md) | Implemented slice | Opt-in exact-target lifecycle commands with scoped transactions and application-owned events |
+
+| 0076 | [Global outbox HTTP diagnostics](0076-global-outbox-http-diagnostics.md) | Implemented slice | Separately authorized bounded global backlog pages and health observations |
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root
@@ -85,7 +93,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0071-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0077-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

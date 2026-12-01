@@ -1,0 +1,55 @@
+//! Local contract fixture only; synthetic credentials are not a production policy.
+#[path = "../tests/support/mod.rs"]
+mod support;
+use std::io::{self, BufRead};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (fixture, router) = support::setup_lifecycle().await?;
+    let router = router.merge(support::outbox_router(&fixture.pool).reset_fallback());
+    // Synthetic delivery observations exercise nonempty pages without executing
+    // application handlers or publishing real events.
+    for version in [1_i64, 3] {
+        sqlx::query("INSERT INTO scheduler_outbox (delivery_id,job_id,transition_version,event_type,payload_version,body) VALUES ($1,'sample-job',$2,'job.updated',1,$3)")
+            .bind(format!("synthetic-delivery-{version}"))
+            .bind(version)
+            .bind(b"synthetic-event-body".to_vec())
+            .execute(&fixture.pool).await?;
+    }
+    // Equal-time global keys preserve microseconds and expose claimed/exhausted
+    // oldest-prefix observations independently from later terminal events.
+    sqlx::query("UPDATE scheduler_outbox SET created_at='1969-12-31T23:59:59.999999Z'")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_outbox SET claim_generation=1,claim_expires_at=clock_timestamp()+interval '1 hour' WHERE transition_version=1").execute(&fixture.pool).await?;
+    sqlx::query("UPDATE scheduler_outbox SET claim_generation=9223372036854775807 WHERE transition_version=3").execute(&fixture.pool).await?;
+    // A synthetic future retry makes the inspect/wake/repeat flow deterministic.
+    sqlx::query("UPDATE scheduler_jobs SET state='retry_wait', transition_version=3, previous_attempts=1, ready_at=clock_timestamp()+interval '1 hour' WHERE job_id='sample-job'")
+        .execute(&fixture.pool).await?;
+    // Empty queues expose a null head in dispatch diagnostics.
+    sqlx::query("INSERT INTO scheduler_user_queues (namespace,tenant,provider,effective_user,weight) VALUES ('sample','tenant','provider','empty',1)")
+        .execute(&fixture.pool).await?;
+    // A second FIFO item exercises expiry after cancellation advances the head.
+    sqlx::query("INSERT INTO scheduler_jobs (job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,state,expires_at) VALUES ('due-job','sample','tenant','provider','user',2,'due-request',1,'inline',1,''::bytea,'pending',clock_timestamp()-interval '1 minute')").execute(&fixture.pool).await?;
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=2,next_sequence=3 WHERE effective_user='user'").execute(&fixture.pool).await?;
+    sqlx::query("UPDATE scheduler_partitions SET pending_count=2")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_capacity SET pending_count=2")
+        .execute(&fixture.pool)
+        .await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    println!("http://{}", listener.local_addr()?);
+    let (stop, shutdown) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = io::stdin().lock().lines().next();
+        let _ = stop.send(());
+    });
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async {
+            let _ = shutdown.await;
+        })
+        .await?;
+    drop(fixture);
+    Ok(())
+}

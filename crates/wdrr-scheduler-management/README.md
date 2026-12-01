@@ -1,0 +1,157 @@
+# WDRR Scheduler management adapter
+
+This optional crate exposes the initial partition API in
+[decision 0071](../../docs/0071-partition-management-http-api.md). It depends on
+core ports, Axum/Serde, and Utoipa documentation generation. Production
+dependencies do not include PostgreSQL or the worker runtime.
+
+Applications implement `ManagementAuthorizer` to validate a Bearer credential,
+grant the exact partition/user/operation, and return an authenticated `ActorId`.
+The router requires this authorizer; read permissions do not imply write access.
+Audit actors come from authorization. JSON bodies cannot override actor or scope.
+
+Use `partition_inspection_router` with a `ManagementInspection` adapter for health,
+bounded active queues, and queue dispatch snapshots. Use
+`partition_management_router` with `ManagementControls` to also expose pause,
+drain, queue hold/weight, provider spacing/concurrency, and unstarted capacity.
+The existing PostgreSQL inspection adapter implements all three read ports;
+control adapters are supplied separately. Opt into scoped job and delivery
+history with `partition_inspection_router_with_jobs` or
+`partition_management_router_with_jobs` and a `ScopedJobInspectionRepository`.
+The routes are `/queues/{effective_user}/jobs/{job_id}` and its `/deliveries`
+child, under the same partition prefix. Delivery pages accept `limit` (1–100)
+and an exclusive positive decimal `after_transition_version`; missing/wrong-scope
+jobs return 404, while known empty history returns 200. Existing constructors
+retain their partition-only routes.
+
+`ManagementTarget` now includes `job_id: Option<JobId>` for exact job authorization;
+partition operations use `None`. This pre-release struct addition requires
+existing literal constructors to add `job_id: None`. Job reads and history have
+separate permissions; inspection grants no mutation authority. See the explicit composition in
+[`tests/support/mod.rs`](tests/support/mod.rs).
+
+Opt into retry readiness overrides with
+`partition_management_router_with_job_controls` and `JobManagementRepositories`
+containing scoped inspection and scoped retry-wake adapters. It adds POST
+`/queues/{effective_user}/jobs/{job_id}/retry-wake` with a distinct `WakeRetry`
+permission on the exact job target. Inspect the job, then submit its positive
+lifecycle version as `expected_transition_version` (a canonical decimal string)
+and a `reason`. The authenticated actor is audited; body actor/target overrides
+are rejected. Scope is checked again under PostgreSQL writer locks. Successful
+responses distinguish `woken` and `already_ready`; stale cycles and policy
+refusals return sanitized 409 codes. Existing constructors do not enable this
+mutation. Wake preserves FIFO, held/paused gates, leases, rates, counters, and
+outbox, and never authorizes provider execution or terminal replay. See
+[decision 0073](../../docs/0073-scoped-retry-wake-http.md).
+
+Serve or merge the returned Axum `Router` in the application. Configure TLS,
+request timeouts, connection/pool limits, and real authorization policy there.
+Typed transport DTOs and shared Utoipa/Axum registrations supply the OpenAPI 3.1
+contract. `openapi()` generates the full contract and `OPENAPI` exports its
+committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
+
+| Router constructor | `ManagementApiProfile` | Operations |
+| --- | --- | --- |
+| `partition_inspection_router` | `PartitionInspection` | 3 |
+| `partition_management_router` | `PartitionManagement` | 10 |
+| `partition_inspection_router_with_jobs` | `PartitionInspectionWithJobs` | 5 |
+| `partition_management_router_with_jobs` | `PartitionManagementWithJobs` | 12 |
+| `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 13 |
+| `partition_management_router_with_job_lifecycle` | `PartitionManagementWithJobLifecycle` | 15 |
+| `outbox_inspection_router` | `OutboxInspection` | 2 |
+
+Applications choose how to serve these documents and may configure their servers.
+Regenerate from Rust, then refresh the collection:
+
+```sh
+cargo run -p wdrr-scheduler-management --example export_openapi -- --write
+python3 scripts/generate-management-collection.py
+cargo run -p wdrr-scheduler-management --example export_openapi -- --check
+python3 scripts/generate-management-collection.py --check
+```
+
+CI runs both freshness checks. Edit DTOs/metadata for the API contract, and the
+Python scenario builder for workflow assertions; generated JSON/YAML are not edit
+sources. The migration preserves wire behavior and corrects the old schema's
+non-null head declaration for empty queues. See
+[decision 0074](../../docs/0074-code-generated-management-openapi.md).
+
+There is no bundled production listener or
+credential implementation. Snapshot responses remain observations; they never
+authorize provider execution or certify a completed drain.
+
+The synthetic [`smoke_server`](examples/smoke_server.rs) example is a loopback-only
+contract fixture backed by a disposable PostgreSQL database. It uses development
+dependencies and test credentials. Run its local collection as described in the
+[Postman checks](../../postman/README.md). It closes when stdin closes.
+
+```sh
+cargo nextest run -p wdrr-scheduler-management --all-targets
+cargo nextest run -p wdrr-scheduler-management --test management_postgres --run-ignored only
+```
+
+## Scoped cancellation and expiry
+
+`partition_management_router_with_job_lifecycle` explicitly adds `POST` commands
+at `/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/cancel`
+and `/expire`. Supply the existing `JobManagementRepositories` plus
+`JobLifecycleControls`, containing scoped repositories, separate application-owned
+cancellation/expiry events, and validated outbox limits. The corresponding
+`ManagementApiProfile::PartitionManagementWithJobLifecycle` documents all 15
+operations. Earlier constructors retain their capabilities.
+
+Both commands accept only `{"reason":"operator-request"}`. Applications grant
+`CancelJob` and `ExpireJob` independently for the exact partition/user/job.
+Authenticated actor identity comes from the authorizer. These current-job
+commands have no lifecycle-version precondition; retry wake still requires one.
+Event encoding is configured by the application and cannot be supplied by clients.
+
+Cancellation returns `cancelled` or `already_cancelled` with a stable delivery ID
+and decimal-string version, or `requested`/`already_requested` with both fields
+null for a started lease. Requested cancellation preserves reservations and does
+not establish that an external call stopped. Confirmed success may still win.
+Expiry returns `expired`/`already_expired` only for due unleased work; it refuses
+all leased jobs, including expired leases, which require lease-safe recovery.
+Not-due/leased/competing-terminal states return 409. Missing and wrong-scope jobs
+return 404 without lifecycle metadata. Repeats add no audit or terminal event.
+See [decision 0075](../../docs/0075-scoped-cancellation-and-expiry-http.md).
+
+## Global outbox diagnostics
+
+`outbox_inspection_router` is a separate opt-in router with only
+`GET /v1/outbox/unpublished` and `GET /v1/outbox/health`. Supply an
+`OutboxAuthorizer` and an `OutboxInspection` adapter (the existing PostgreSQL
+inspection repository implements both read ports). `OutboxOperation` grants
+`ListUnpublished` and `InspectHealth` independently across the entire scheduler
+database. Partition/job authorization never grants these global reads.
+
+The standalone router has JSON fallbacks. When merging it with a partition
+router, retain one fallback, for example:
+
+```rust,ignore
+let app = partition_router.merge(
+    outbox_inspection_router(global_authorizer, outbox_inspection).reset_fallback(),
+);
+```
+
+`openapi_for(ManagementApiProfile::OutboxInspection)` documents these two routes.
+The full `openapi()`/`OPENAPI` document includes all 17 operations; each of the six
+partition/job profiles retains its existing capabilities. Applications can merge
+selected profile documents to match their actual router composition.
+
+Backlog queries allow `limit` (default 50, maximum 100) and the paired
+`after_created_at`/`after_delivery_id` cursor. Use both fields from `next_after`,
+URL-encoding them without rounding. Timestamps accept RFC 3339 offsets and
+microseconds, including pre-epoch times; output is UTC. Partial cursor pairs,
+sub-microsecond timestamps, leap seconds, duplicates, unknown fields, and invalid
+limits return 400 after authorization. Full pages return a continuation hint;
+its next page may be empty. Short/empty pages return `next_after: null`.
+Publication and insertion can change membership between statement snapshots.
+
+Health accepts `limit` (default 100, maximum 1000). Responses expose
+`sample_limit`, `sampled_count`, `complete`, database observation time, nullable
+oldest creation time, and sampled ready/claimed/exhausted counts. Incomplete
+counts describe an oldest prefix; zero ready count does not establish publisher
+idleness. Reads return body-free metadata, never claim generations or mutation
+tokens, and never authorize publication. See
+[decision 0076](../../docs/0076-global-outbox-http-diagnostics.md).

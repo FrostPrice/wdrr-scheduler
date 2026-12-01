@@ -1,0 +1,8 @@
+$kind: http-request
+order: 9000
+method: PUT
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/provider-concurrency"
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"max_in_flight\": 2, \"reason\": \"maintenance\"}"

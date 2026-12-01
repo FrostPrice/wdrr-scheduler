@@ -1,0 +1,9 @@
+$kind: http-request
+order: 47000
+method: POST
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}/cancel"
+auth: {"type": "noauth"}
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"reason\": \"operator-request\"}"

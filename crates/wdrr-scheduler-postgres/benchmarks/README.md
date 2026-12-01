@@ -156,3 +156,23 @@ These observations establish the captured synthetic access paths, not production
 latency, throughput, or bounded lock waits. Returned pages are statement snapshots;
 active membership can change between calls, and their ring order grants no
 claim authority or fair scheduling position.
+
+## Scoped job and delivery inspection
+
+Run `scoped_job_inspection_plans.sql` with the disposable-database command above.
+It applies the current migrations in a rolled-back transaction and seeds 10,001
+jobs plus 10,000 deliveries for the target job. Query bodies match embedded
+`inspection/sql/job.sql` (with the adapter's scope predicate suffix) and
+`scoped_job_deliveries.sql`; recheck both when these statements change.
+
+The [captured plans](scoped-job-inspection-pg17.txt) were recorded on 2026-11-13
+with PostgreSQL 17.11, default container settings, warm buffers, and one session.
+The matching job point probe used its primary key and four shared buffer hits,
+including a head check against the one-row queue fixture. Wrong-user probes used
+the FIFO identity index and rejected the job without executing head/history reads.
+A delivery continuation after version 9900 returned eleven candidates through
+`(job_id, transition_version)` index bounds, then sorted that bounded page, with
+six shared hits total. Empty known history returned one scope witness; missing
+and wrong-scope jobs did not execute the outbox scan. No new index was required.
+These synthetic plans do not establish production latency, throughput, or physical
+I/O bounds under churn, large payloads, or concurrent publication.

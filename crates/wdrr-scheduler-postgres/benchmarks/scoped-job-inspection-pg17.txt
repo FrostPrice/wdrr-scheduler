@@ -1,0 +1,123 @@
+                                         version
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+                                                                                   QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_jobs_pkey on scheduler_jobs j  (cost=0.29..9.34 rows=1 width=161) (actual time=0.018..0.018 rows=1 loops=1)
+   Index Cond: (job_id = 'job-10001'::text)
+   Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text) AND (effective_user = 'user'::text))
+   Buffers: shared hit=4
+   SubPlan 1
+     ->  Seq Scan on scheduler_user_queues q  (cost=0.00..1.02 rows=1 width=0) (actual time=0.005..0.005 rows=1 loops=1)
+           Filter: ((namespace = j.namespace) AND (tenant = j.tenant) AND (provider = j.provider) AND (effective_user = j.effective_user) AND (head_sequence = j.user_sequence))
+           Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=97
+ Planning Time: 0.371 ms
+ Execution Time: 0.038 ms
+(12 rows)
+
+                                                                                     QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs j  (cost=0.29..7.08 rows=1 width=161) (actual time=0.009..0.009 rows=0 loops=1)
+   Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text) AND (effective_user = 'other'::text))
+   Filter: (job_id = 'job-10001'::text)
+   Buffers: shared hit=2
+   SubPlan 1
+     ->  Seq Scan on scheduler_user_queues q  (cost=0.00..1.02 rows=1 width=0) (never executed)
+           Filter: ((namespace = j.namespace) AND (tenant = j.tenant) AND (provider = j.provider) AND (effective_user = j.effective_user) AND (head_sequence = j.user_sequence))
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.104 ms
+ Execution Time: 0.022 ms
+(11 rows)
+
+                                                                                       QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=24.00..24.03 rows=11 width=103) (actual time=0.034..0.035 rows=11 loops=1)
+   Sort Key: scheduler_outbox.transition_version
+   Sort Method: quicksort  Memory: 26kB
+   Buffers: shared hit=6
+   ->  Nested Loop Left Join  (cost=0.57..23.81 rows=11 width=103) (actual time=0.023..0.026 rows=11 loops=1)
+         Buffers: shared hit=6
+         ->  Index Scan using scheduler_jobs_pkey on scheduler_jobs j  (cost=0.29..8.31 rows=1 width=8) (actual time=0.007..0.008 rows=1 loops=1)
+               Index Cond: (job_id = 'job-10001'::text)
+               Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text) AND (effective_user = 'user'::text))
+               Buffers: shared hit=3
+         ->  Limit  (cost=0.29..15.36 rows=11 width=87) (actual time=0.014..0.016 rows=11 loops=1)
+               Buffers: shared hit=3
+               ->  Index Scan using scheduler_outbox_job_id_transition_version_key on scheduler_outbox  (cost=0.29..137.35 rows=100 width=87) (actual time=0.013..0.015 rows=11 loops=1)
+                     Index Cond: ((job_id = j.job_id) AND (transition_version > '9900'::bigint))
+                     Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=55
+ Planning Time: 0.233 ms
+ Execution Time: 0.059 ms
+(19 rows)
+
+                                                                                          QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=21.75..21.78 rows=11 width=103) (actual time=0.015..0.015 rows=0 loops=1)
+   Sort Key: scheduler_outbox.transition_version
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=2
+   ->  Nested Loop Left Join  (cost=0.57..21.56 rows=11 width=103) (actual time=0.012..0.012 rows=0 loops=1)
+         Buffers: shared hit=2
+         ->  Index Scan using scheduler_jobs_namespace_tenant_provider_effective_user_use_key on scheduler_jobs j  (cost=0.29..6.06 rows=1 width=8) (actual time=0.012..0.012 rows=0 loops=1)
+               Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text) AND (effective_user = 'other'::text))
+               Filter: (job_id = 'job-10001'::text)
+               Buffers: shared hit=2
+         ->  Limit  (cost=0.29..15.36 rows=11 width=87) (never executed)
+               ->  Index Scan using scheduler_outbox_job_id_transition_version_key on scheduler_outbox  (cost=0.29..137.35 rows=100 width=87) (never executed)
+                     Index Cond: ((job_id = j.job_id) AND (transition_version > '9900'::bigint))
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.113 ms
+ Execution Time: 0.033 ms
+(17 rows)
+
+                                                                                       QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=9.77..9.80 rows=11 width=103) (actual time=0.018..0.018 rows=1 loops=1)
+   Sort Key: scheduler_outbox.transition_version
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=5
+   ->  Nested Loop Left Join  (cost=0.57..9.58 rows=11 width=103) (actual time=0.014..0.015 rows=1 loops=1)
+         Buffers: shared hit=5
+         ->  Index Scan using scheduler_jobs_pkey on scheduler_jobs j  (cost=0.29..8.31 rows=1 width=8) (actual time=0.006..0.006 rows=1 loops=1)
+               Index Cond: (job_id = 'job-10000'::text)
+               Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text) AND (effective_user = 'user'::text))
+               Buffers: shared hit=3
+         ->  Limit  (cost=0.29..1.13 rows=11 width=87) (actual time=0.008..0.008 rows=0 loops=1)
+               Buffers: shared hit=2
+               ->  Index Scan using scheduler_outbox_job_id_transition_version_key on scheduler_outbox  (cost=0.29..769.82 rows=9999 width=87) (actual time=0.007..0.007 rows=0 loops=1)
+                     Index Cond: ((job_id = j.job_id) AND (transition_version > '0'::bigint))
+                     Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.092 ms
+ Execution Time: 0.035 ms
+(19 rows)
+
+                                                                           QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=9.77..9.80 rows=11 width=103) (actual time=0.008..0.008 rows=0 loops=1)
+   Sort Key: scheduler_outbox.transition_version
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=2
+   ->  Nested Loop Left Join  (cost=0.57..9.58 rows=11 width=103) (actual time=0.006..0.006 rows=0 loops=1)
+         Buffers: shared hit=2
+         ->  Index Scan using scheduler_jobs_pkey on scheduler_jobs j  (cost=0.29..8.31 rows=1 width=8) (actual time=0.005..0.005 rows=0 loops=1)
+               Index Cond: (job_id = 'missing'::text)
+               Filter: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text) AND (effective_user = 'user'::text))
+               Buffers: shared hit=2
+         ->  Limit  (cost=0.29..1.13 rows=11 width=87) (never executed)
+               ->  Index Scan using scheduler_outbox_job_id_transition_version_key on scheduler_outbox  (cost=0.29..769.82 rows=9999 width=87) (never executed)
+                     Index Cond: ((job_id = j.job_id) AND (transition_version > '0'::bigint))
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.095 ms
+ Execution Time: 0.026 ms
+(17 rows)

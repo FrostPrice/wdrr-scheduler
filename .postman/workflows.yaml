@@ -1,0 +1,4 @@
+workflows:
+  syncSpecToCollection:
+    - spec: ../crates/wdrr-scheduler-management/openapi.json
+      collection: ../postman/collections/partition-management

@@ -1,0 +1,132 @@
+//! Documentation is collected from the same registrations as the Axum routers.
+use crate::router::ApiState;
+use utoipa::openapi::{
+    Info, OpenApi, RefOr,
+    header::Header,
+    schema::{ObjectBuilder, Type},
+    security::{Http, HttpAuthScheme, SecurityRequirement, SecurityScheme},
+};
+use utoipa_axum::router::OpenApiRouter;
+
+pub(crate) const CACHE_CONTROL: &str = "no-store";
+pub(crate) const BEARER_CHALLENGE: &str = "Bearer";
+pub(crate) const MAX_BODY_BYTES: usize = 4096;
+
+/// Capabilities corresponding exactly to the public router constructors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManagementApiProfile {
+    PartitionInspection,
+    PartitionManagement,
+    PartitionInspectionWithJobs,
+    PartitionManagementWithJobs,
+    PartitionManagementWithJobControls,
+    PartitionManagementWithJobLifecycle,
+    OutboxInspection,
+}
+
+pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<ApiState> {
+    use ManagementApiProfile::*;
+    let mut router = crate::router::read_routes();
+    if matches!(
+        profile,
+        PartitionManagement
+            | PartitionManagementWithJobs
+            | PartitionManagementWithJobControls
+            | PartitionManagementWithJobLifecycle
+    ) {
+        router = router.merge(crate::controls::write_routes());
+    }
+    if matches!(
+        profile,
+        PartitionInspectionWithJobs
+            | PartitionManagementWithJobs
+            | PartitionManagementWithJobControls
+            | PartitionManagementWithJobLifecycle
+    ) {
+        router = router.merge(crate::jobs::read_routes());
+    }
+    if matches!(
+        profile,
+        PartitionManagementWithJobControls | PartitionManagementWithJobLifecycle
+    ) {
+        router = router.merge(crate::retry_wake::routes());
+    }
+    if profile == PartitionManagementWithJobLifecycle {
+        router = router.merge(crate::lifecycle::routes());
+    }
+    router
+}
+/// Generate the complete contract, including optional job controls and global reads.
+pub fn openapi() -> OpenApi {
+    let mut api = openapi_for(ManagementApiProfile::PartitionManagementWithJobLifecycle);
+    api.merge(openapi_for(ManagementApiProfile::OutboxInspection));
+    api.info.description = Some("All optional partition/job and global outbox operations. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
+    api
+}
+
+/// Generate documentation for the capabilities enabled by a router constructor.
+/// Applications may set their own servers or expose this through a docs route.
+pub fn openapi_for(profile: ManagementApiProfile) -> OpenApi {
+    let mut api = if profile == ManagementApiProfile::OutboxInspection {
+        crate::outbox::routes().into_openapi()
+    } else {
+        registered_routes(profile).into_openapi()
+    };
+    api.info = Info::new("WDRR management API", env!("CARGO_PKG_VERSION"));
+    api.info.description = Some(format!(
+        "Application-authorized partition inspection and audited controls. Body limit is {MAX_BODY_BYTES} bytes. Wide counters, versions, and microsecond intervals are decimal strings. Snapshot observations do not authorize execution. Applications provide credential verification, exact operation/target access policy, TLS, and hosting. This document contains only the selected router profile's operations."
+    ));
+    if profile == ManagementApiProfile::OutboxInspection {
+        api.info.description = Some("Global cross-partition outbox diagnostics. Applications supply a separate OutboxAuthorizer and explicitly grant each operation for the entire scheduler database. Partition/job credentials do not imply access. Bounded samples and pages never authorize publication or establish publisher idleness.".into());
+    }
+    api.components
+        .get_or_insert_with(Default::default)
+        .add_security_scheme(
+            "bearerAuth",
+            SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+        );
+    let security = vec![SecurityRequirement::new("bearerAuth", Vec::<String>::new())];
+    api.security = Some(security.clone());
+    let cache = Header::new(
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .enum_values(Some([CACHE_CONTROL]))
+            .build(),
+    );
+    let challenge = Header::new(
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .enum_values(Some([BEARER_CHALLENGE]))
+            .build(),
+    );
+    for path in api.paths.paths.values_mut() {
+        for operation in [
+            &mut path.get,
+            &mut path.put,
+            &mut path.post,
+            &mut path.delete,
+            &mut path.options,
+            &mut path.head,
+            &mut path.patch,
+            &mut path.trace,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            operation.security = Some(security.clone());
+            for (status, response) in &mut operation.responses.responses {
+                if let RefOr::T(response) = response {
+                    response
+                        .headers
+                        .insert("Cache-Control".into(), cache.clone().into());
+                    if status == "401" {
+                        response
+                            .headers
+                            .insert("WWW-Authenticate".into(), challenge.clone().into());
+                    }
+                }
+            }
+        }
+    }
+    api
+}

@@ -2,8 +2,9 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
-    RetryWakeCommand, RetryWakeError as Error, RetryWakeFuture, RetryWakeOutcome as Outcome,
-    RetryWakeRepository,
+    JobInspectionScope, RetryWakeCommand, RetryWakeError as Error, RetryWakeFuture,
+    RetryWakeOutcome as Outcome, RetryWakeRepository, ScopedRetryWakeCommand,
+    ScopedRetryWakeRepository,
 };
 
 #[derive(Clone)]
@@ -14,10 +15,20 @@ impl PostgresRetryWakeRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-    async fn wake_inner(&self, command: &RetryWakeCommand) -> Result<Outcome, Error> {
+    async fn wake_inner(
+        &self,
+        command: &RetryWakeCommand,
+        scope: Option<&JobInspectionScope>,
+    ) -> Result<Outcome, Error> {
         // Discover routing without taking a job lock ahead of the partition.
-        let identity = sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1")
-            .bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?;
+        let identity = if let Some(scope) = scope {
+            sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5")
+                .bind(command.job_id.as_str()).bind(scope.partition.namespace.as_str()).bind(scope.partition.tenant.as_str()).bind(scope.partition.provider.as_str()).bind(scope.effective_user.as_str())
+                .fetch_optional(&self.pool).await.map_err(unavailable)?
+        } else {
+            sqlx::query("SELECT namespace, tenant, provider, effective_user FROM scheduler_jobs WHERE job_id = $1")
+                .bind(command.job_id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?
+        };
         let Some(identity) = identity else {
             return Ok(Outcome::NotFound);
         };
@@ -26,14 +37,43 @@ impl PostgresRetryWakeRepository {
         let provider: String = identity.try_get("provider").map_err(inconsistent)?;
         let user: String = identity.try_get("effective_user").map_err(inconsistent)?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT 1 FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
-            .bind(&namespace).bind(&tenant).bind(&provider).fetch_optional(&mut *tx).await.map_err(unavailable)?
-            .ok_or(Error::InconsistentState)?;
+        let partition = sqlx::query("SELECT 1 FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
+            .bind(&namespace).bind(&tenant).bind(&provider).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        if partition.is_none() {
+            return if scope.is_some() {
+                Ok(Outcome::NotFound)
+            } else {
+                Err(Error::InconsistentState)
+            };
+        }
         let queue = sqlx::query("SELECT head_sequence, pending_count FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 FOR UPDATE")
-            .bind(&namespace).bind(&tenant).bind(&provider).bind(&user).fetch_optional(&mut *tx).await.map_err(unavailable)?
-            .ok_or(Error::InconsistentState)?;
-        let job = sqlx::query("SELECT namespace, tenant, provider, effective_user, user_sequence, state, transition_version, cancellation_requested, ready_at, expires_at, (lease_token IS NULL AND lease_owner IS NULL AND lease_expires_at IS NULL AND handoff_expires_at IS NULL AND attempt_started_at IS NULL) AS unleased FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE")
-            .bind(command.job_id.as_str()).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+            .bind(&namespace).bind(&tenant).bind(&provider).bind(&user).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        let Some(queue) = queue else {
+            return if scope.is_some() {
+                Ok(Outcome::NotFound)
+            } else {
+                Err(Error::InconsistentState)
+            };
+        };
+        let scope_predicate = if scope.is_some() {
+            " AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5"
+        } else {
+            ""
+        };
+        let sql = format!(
+            "SELECT namespace, tenant, provider, effective_user, user_sequence, state, transition_version, cancellation_requested, ready_at, expires_at, (lease_token IS NULL AND lease_owner IS NULL AND lease_expires_at IS NULL AND handoff_expires_at IS NULL AND attempt_started_at IS NULL) AS unleased FROM scheduler_jobs WHERE job_id = $1{scope_predicate} FOR UPDATE"
+        );
+        let query = sqlx::query(&sql).bind(command.job_id.as_str());
+        let query = if scope.is_some() {
+            query
+                .bind(&namespace)
+                .bind(&tenant)
+                .bind(&provider)
+                .bind(&user)
+        } else {
+            query
+        };
+        let job = query.fetch_optional(&mut *tx).await.map_err(unavailable)?;
         let Some(job) = job else {
             return Ok(Outcome::NotFound);
         };
@@ -128,7 +168,20 @@ impl PostgresRetryWakeRepository {
 }
 impl RetryWakeRepository for PostgresRetryWakeRepository {
     fn wake_retry<'a>(&'a self, command: &'a RetryWakeCommand) -> RetryWakeFuture<'a> {
-        Box::pin(self.wake_inner(command))
+        Box::pin(self.wake_inner(command, None))
+    }
+}
+impl ScopedRetryWakeRepository for PostgresRetryWakeRepository {
+    fn wake_scoped_retry<'a>(&'a self, command: &'a ScopedRetryWakeCommand) -> RetryWakeFuture<'a> {
+        Box::pin(async move {
+            let wake = RetryWakeCommand {
+                job_id: command.scope.job_id.clone(),
+                expected_transition_version: command.expected_transition_version,
+                actor: command.actor.clone(),
+                reason: command.reason.clone(),
+            };
+            self.wake_inner(&wake, Some(&command.scope)).await
+        })
     }
 }
 fn unavailable(_: sqlx::Error) -> Error {

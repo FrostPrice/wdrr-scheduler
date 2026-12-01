@@ -26,13 +26,14 @@ publisher and executes one already claimed job through the handler and fenced
 outcome transitions. A sequential partition runner now polls bounded claim
 opportunities and executes them through one ready worker lane. An audited
 [queue hold adapter](0049-audited-user-queue-hold.md) can block and release one
-user FIFO. The management API remains unimplemented. Product
+user FIFO. The optional management API now exposes the initial partition
+inspection and control operations under decision 0071. Product
 limits, service levels, WDRR edge cases, and the initial workload profile are
 to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
-The virtual workspace root contains three members. `wdrr-scheduler-core`
+The virtual workspace root contains four members. `wdrr-scheduler-core`
 exports contracts and pure policy from private `model/`, `policy/`, and
 `ports/` modules. `wdrr-scheduler-postgres` exports durable adapters and
 depends on core. Core integration tests exercise public contracts; they do
@@ -51,7 +52,9 @@ migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
 fencing, capacity, rate revalidation, and concurrent contenders. No load test
 exists yet.
 
-The repository is a three-package Cargo workspace. The
+The repository is a four-package Cargo workspace. The optional management crate
+isolates HTTP/JSON dependencies and application authorization; see
+[0071](0071-partition-management-http-api.md). The
 [workspace decisions](0023-cargo-workspace-boundaries.md) and
 [0043](0043-outbox-runner.md) record the acyclic core, PostgreSQL, and runtime
 graph. This packaging does not
@@ -536,14 +539,15 @@ leases and lets started workers finish; new admission, claim, and attempt start
 remain gated by durable mode. Draining partitions are refused by this control.
 Weight updates preserve earned credit and funded visits, applying the new quantum
 at the next unfunded eligible visit. Both mutations audit before/after values
-atomically. The authenticated management router and other policy changes remain
-planned.
+atomically. The authenticated partition router now exposes these setters under
+0071; other policy changes remain planned.
 
 The current [inspection slice](0022-read-only-inspection.md) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
-inconsistent. Authentication and broader eligibility diagnostics remain planned;
-administrative adapters are exposed separately from this read-only port.
+inconsistent. Application-authorized partition HTTP reads are provided by 0071;
+broader eligibility diagnostics remain planned. Administrative adapters are
+exposed separately from this read-only port.
 
 The [job and delivery inspection ports](0061-job-and-delivery-inspection.md)
 now expose a job's stored lifecycle and lease metadata and bounded per-job outbox
@@ -551,8 +555,8 @@ history. Reads return neither payload bodies nor mutation tokens, use one
 statement snapshot per call, and work with read-only database transactions.
 Delivery pages use transition-version continuation and a 1–100 limit. Publication
 and claim states are observations at database time; they never authorize a
-provider call or outbox acknowledgement. Authentication and a management router
-remain application responsibilities or planned work.
+provider call or outbox acknowledgement. Scoped job/delivery HTTP routes are now
+provided by 0072; applications must still authorize direct job-ID-only port access.
 
 The [bounded outbox backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
 now add global unpublished pages ordered by creation timestamp and delivery ID,
@@ -566,8 +570,8 @@ now combines the stored queue/head, partition ceilings, and resolved shared
 user-rate state in one read-only statement. It reports simultaneous observed
 blockers, timing, and credit metadata without granting credit or authorizing a
 claim. No blockers does not establish coordinator/cursor authority or sufficient
-execution budget. Broader eligibility counts and the management router remain
-planned.
+execution budget. The partition router exposes this snapshot under 0071; broader
+eligibility counts remain planned.
 
 The [provider start-rate control](0065-audited-provider-rate-updates.md) now
 updates one partition's interval with a durable version and atomic before/after
@@ -577,7 +581,8 @@ attempt start persists its rate anchor, with a compatibility trigger for older
 writers. A separate point inspection exposes the stored policy. This rate command
 preserves concurrency,
 user rates, permits, and FIFO state. Concurrency updates are provided separately
-by 0067; user-rate mutation and the management router remain planned.
+by 0067. The partition router exposes these controls under 0071; user-rate
+mutation remains planned.
 
 The [partition operational controls](0067-partition-operational-controls.md)
 now add audited drain/resume and versioned provider concurrency updates. Drain
@@ -592,8 +597,8 @@ ceiling; new claims wait until usage falls below it. The unchanged unstarted cap
 is the minimum permitted concurrency setting. A read-only inspection port reports
 limits, counts, and policy version. Counter repair still conservatively refuses
 counts above policy limits. Neither control changes rate slots or worker timing.
-The management router and user-rate mutations remain planned. Unstarted-cap
-mutation is implemented separately by 0068.
+The partition router exposes these controls under 0071; user-rate mutation remains
+planned. Unstarted-cap mutation is implemented separately by 0068.
 
 [Audited unstarted capacity control](0068-unstarted-capacity-control.md) now
 versions and audits handoff-cap changes under the partition lock. It refuses a
@@ -630,6 +635,78 @@ leases, and rate slots and emits no terminal outbox event. Held/paused gates
 remain intact. Claims and later retry transitions advance the normal lifecycle
 version, rejecting older commands. This is an application-authorized delay
 override, not terminal replay or provider execution authorization.
+
+[0071](0071-partition-management-http-api.md) implements the initial transport
+slice in an optional Axum crate. Applications supply exact operation/target
+Bearer authorization and the authenticated audit actor. Three read routes expose
+partition health, bounded active queues, and queue dispatch; seven desired-state
+setters expose pause, drain, queue hold/weight, provider spacing/concurrency, and
+unstarted capacity. Bodies are bounded and cannot override actor or scope.
+The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
+UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
+HTTP tests and a runnable local schema-checking collection verify this boundary.
+Other job mutations, global routes, metrics export, production identity/hosting,
+and broader operational tooling remain separate work.
+
+[0072](0072-scoped-job-management-inspection.md) now adds opt-in job and delivery
+HTTP inspection. The application authorizes the validated partition/user/job and
+specific read operation before repository access. A separate scoped core port
+applies all identity predicates inside PostgreSQL; it never performs a global
+job lookup followed by application-side filtering. The delivery scope witness
+and bounded page share one statement snapshot. Missing/wrong-scope jobs return
+404, known empty history returns 200, and one lookahead determines an exact
+transition-version continuation. Lease/lifecycle and delivery publication states
+remain observations without payloads, mutation tokens, or execution authority.
+Existing router constructors keep their partition-only requirements; `_with_jobs`
+constructors explicitly inject the scoped adapter. `ManagementTarget` gains an
+optional job ID, requiring pre-release literal constructors to supply it.
+
+[0073](0073-scoped-retry-wake-http.md) now adds opt-in audited retry wake over
+HTTP. A distinct permission authorizes the exact partition/user/job before body
+parsing. The scoped core command requires the inspected positive lifecycle
+version, authenticated actor, and reason. PostgreSQL constrains routing discovery
+and the locked job lookup to that scope, then uses the existing readiness-only
+transaction. Ownership changes/disappearance return not found without version
+disclosure. Matching already-due cycles are no-ops; stale versions and policy
+refusals are explicit 409 responses. FIFO, credit, attempts, lifecycle version,
+rates, counters, leases, held/paused gates, and outbox are preserved. The
+`_with_job_controls` constructor requires scoped inspection and retry-wake
+repositories; existing constructors expose no new mutation. Live collection
+checks cover inspect/wake/repeat/stale behavior and denied/invalid requests.
+
+[0074](0074-code-generated-management-openapi.md) now makes typed HTTP DTOs,
+request parameters, endpoint metadata, and shared Utoipa/Axum registration the
+documentation source of truth. The OpenAPI 3.1 JSON file and local collection are
+deterministic generated artifacts checked for drift in CI. Public router
+constructors retain their signatures, capabilities, authorization-before-body
+order, and runtime semantics. `openapi_for` supplies five matching documentation
+profiles; the full generated snapshot remains available through `OPENAPI`.
+Utoipa dependencies stay in management. The schema now correctly permits null
+queue heads for existing empty-queue responses. Live schema/flow assertions and
+Rust behavioral tests remain required; generated schemas do not authorize or
+validate scheduling decisions.
+
+[0075](0075-scoped-cancellation-and-expiry-http.md) adds a separate opt-in HTTP
+lifecycle constructor and sixth documentation profile, bringing the full API to
+15 operations. Cancellation and expiry have distinct exact-target permissions
+before body parsing and authoritative scope predicates at PostgreSQL discovery
+and in the locked job lookup. Applications supply terminal events and outbox
+limits; authenticated actors and client reason codes are audited atomically.
+Cancellation terminalizes unleased/unstarted work or requests cancellation for
+started leases without releasing their reservations. Expiry requires a due,
+unleased job and refuses all leases. Matching repeats retain delivery identity
+without new audit/events. These current-job commands have no version precondition;
+existing constructors and retry-wake behavior retain their capabilities.
+
+[0076](0076-global-outbox-http-diagnostics.md) adds a standalone opt-in global
+outbox HTTP router with its own authorizer and independent page/health operations.
+Partition/job grants never confer global access. Bounded unpublished pages retain
+paired microsecond timestamp/ID continuation without rounding; a full-page cursor
+can lead to an empty page. Bounded health observations expose sample limits and
+completeness explicitly, never estimated global totals or publisher-idleness
+proof. Neither read changes durable state or authorizes publication. The full
+OpenAPI document includes 17 operations, while seven constructor profiles preserve
+explicit capabilities. Applications choose router composition and hosting.
 
 ## Capacity and validation
 

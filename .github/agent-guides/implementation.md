@@ -131,13 +131,42 @@ Already due retries are no-ops. It preserves lifecycle version/state, attempt
 count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
 claim and later retry transitions advance versions normally. This changes only
 an existing retry delay; terminal replay and bulk retry remain open.
-Wake hints, bundled worker pools, and the
-management API remain unimplemented.
+Wake hints and bundled worker pools remain unimplemented.
+The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
+and required application authorization from core, PostgreSQL, and runtime. Its
+initial router implements the ten partition operations in decision 0071.
+The `_with_jobs` constructors add the two scoped read routes in decision 0072
+through a separate `ScopedJobInspectionRepository`; existing constructors retain
+partition-only routes. `ManagementTarget.job_id` identifies the authorized job
+and is `None` for partition operations. Literal constructors must supply it.
+Applications supply exact operation/target authorization and authenticated actors;
+HTTP bodies cannot override actor or scope. The `_with_job_controls` constructor
+adds the explicit `WakeRetry` permission and `ScopedRetryWakeRepository` from
+0073. Inspect the lifecycle version, then submit it with a reason; audit actor
+comes only from authentication. Both routing discovery and the locked job lookup
+constrain scope, sharing the existing retry-wake transaction. Never implement
+HTTP mutation by calling a job-ID-only port after an ownership read. Other job
+mutations and global HTTP routes remain open. Job and delivery scope predicates
+belong in PostgreSQL, not a global lookup followed by application-side filtering. The delivery scope witness and
+bounded history page share one statement; decode only the returned prefix.
 The root manifest is a virtual workspace with no package. PostgreSQL
 fixtures and integration tests live under
 `crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
 tests live under `crates/wdrr-scheduler-core/tests/`. Runtime tests live under
-`crates/wdrr-scheduler-runtime/tests/`.
+`crates/wdrr-scheduler-runtime/tests/`. HTTP authorization and wire tests live in
+`crates/wdrr-scheduler-management/tests/`; PostgreSQL remains a development-only
+dependency there. Typed DTOs in management's `dto.rs`, parameters used by request
+extraction, and handlers registered through Utoipa/Axum `routes!` are the OpenAPI
+source of truth under decision 0074. Preserve authorization-before-body parsing
+and runtime domain validation; schema attributes cannot enforce those rules.
+Keep Utoipa dependencies and derives out of core, PostgreSQL, and runtime.
+Regenerate `openapi.json` with
+`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`, then
+run `python3 scripts/generate-management-collection.py`. Both files are generated;
+edit Rust for contracts and the Python scenario builder for test workflows.
+The export and collection `--check` modes are read-only CI drift guards.
+`openapi_for(ManagementApiProfile)` documents the corresponding constructor;
+`OPENAPI` retains the generated full snapshot for existing consumers.
 The active design describes the target system beyond this foundation.
 Inspect the current tree before assuming a binary or other repository path
 exists.
@@ -212,3 +241,17 @@ PostgreSQL transactions.
   change their described contract. State explicitly what remains unimplemented.
 - Keep examples synthetic and public-safe. Do not copy identifiers, service
   topology, rates, payloads, or operational data from another repository.
+
+The opt-in `partition_management_router_with_job_lifecycle` extension in 0075
+requires scoped cancellation/expiry ports and application-owned terminal events
+and outbox limits. `CancelJob`/`ExpireJob` permissions are distinct. Existing
+constructors do not expose these commands; the new documentation profile contains
+15 operations. Preserve existing lifecycle behavior and current-job semantics
+without adding version preconditions or bypassing lease-safe recovery.
+
+Global outbox HTTP reads use a separate `outbox_inspection_router`,
+`OutboxAuthorizer`, and `OutboxOperation` under decision 0076; never fabricate a
+partition key or reuse a partition grant for global access. Existing partition
+constructors retain their capabilities. Keep authorization before query parsing,
+paired lossless timestamp/ID cursors, full-page continuation hints, and explicit
+health sample completeness. Compose routers with one retained Axum fallback.

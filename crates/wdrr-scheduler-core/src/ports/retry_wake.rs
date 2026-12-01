@@ -52,3 +52,19 @@ pub type RetryWakeFuture<'a> =
 pub trait RetryWakeRepository: Send + Sync {
     fn wake_retry<'a>(&'a self, command: &'a RetryWakeCommand) -> RetryWakeFuture<'a>;
 }
+
+/// Application-authorized wake constrained to the exact route identity.
+/// Scope must be revalidated under the mutation's normal writer locks.
+pub struct ScopedRetryWakeCommand {
+    pub scope: crate::JobInspectionScope,
+    pub expected_transition_version: TransitionVersion,
+    pub actor: ActorId,
+    pub reason: ErrorCode,
+}
+
+/// Same readiness-only semantics as RetryWakeRepository, with authoritative
+/// partition/user/job predicates before discovery and under writer locks.
+/// Missing or mismatched identity returns NotFound without version disclosure.
+pub trait ScopedRetryWakeRepository: Send + Sync {
+    fn wake_scoped_retry<'a>(&'a self, command: &'a ScopedRetryWakeCommand) -> RetryWakeFuture<'a>;
+}

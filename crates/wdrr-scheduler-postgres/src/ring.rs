@@ -42,6 +42,7 @@ impl PostgresRingPreparationRepository {
         .await
         .map_err(unavailable)?;
         let Some(partition) = partition else {
+            tx.rollback().await.map_err(unavailable)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         };
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
@@ -61,12 +62,16 @@ impl PostgresRingPreparationRepository {
                 != fence.get() as i64
             || expires_at.is_none_or(|expiry| expiry <= now)
         {
+            // Drop only queues SQLx rollback; release the row lock before a
+            // current coordinator can immediately prepare on another connection.
+            tx.rollback().await.map_err(unavailable)?;
             return Ok(RingPreparationOutcome::StaleCoordinator);
         }
         if !matches!(
             partition.try_get::<&str, _>("mode").map_err(inconsistent)?,
             "active" | "draining"
         ) {
+            tx.rollback().await.map_err(unavailable)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
         let config = WdrConfig::new(

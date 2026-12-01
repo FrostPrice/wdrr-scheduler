@@ -50,7 +50,31 @@ establishes execution authority, reconciliation, or completed-drain proof.
 An audited retry-wake adapter now makes one future retry head due using its
 observed lifecycle version, preserving FIFO, attempts, credit, rates, and gates.
 It refuses stale, leased/terminal, cancelled, non-head, and expired work.
-The management API described in `docs/` is still planned.
+The optional management crate now exposes authenticated partition health, bounded
+active queues, queue dispatch diagnostics, and seven audited desired-state
+controls through Axum and OpenAPI. Applications supply credential verification,
+operation/target authorization, adapters, and hosting. Opt-in job and delivery
+inspection applies partition/user/job predicates in PostgreSQL and exact job
+authorization before reads. Delivery pages use bounded version continuation with
+one lookahead; known empty history differs from absent/wrong-scope jobs. An opt-in
+HTTP retry-wake command now requires exact job authorization and an observed
+lifecycle version, revalidates scope under writer locks, and audits the
+authenticated actor. It preserves FIFO, credit, counters, rates, leases, and
+held/paused gates. A separate opt-in lifecycle constructor now adds scoped
+cancellation and expiry with independent exact-target permissions and application
+terminal events/limits. Scope is revalidated in PostgreSQL under normal writer
+locks. Cancellation terminalizes unstarted work or requests started cancellation;
+expiry refuses leased or not-due work. Both audit authenticated actors and repeat
+without additional events. A separate outbox router now exposes global bounded
+unpublished pages and health with its own global authorizer and separate read
+permissions. Paired timestamp/ID cursors preserve microseconds; full-page hints
+may lead to empty pages. Health states sample completeness and never grants
+publication authority. Other job mutations, metrics export, and broader tooling
+remain planned.
+Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
+3.1. The JSON spec and local collection are generated artifacts with CI drift
+checks; optional documentation profiles match the seven router constructors.
+Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
 

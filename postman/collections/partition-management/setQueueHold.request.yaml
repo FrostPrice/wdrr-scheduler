@@ -1,0 +1,8 @@
+$kind: http-request
+order: 6000
+method: PUT
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/hold"
+headers: [{key: Content-Type, value: application/json}]
+body:
+  type: json
+  content: "{\"held\": false, \"reason\": \"maintenance\"}"

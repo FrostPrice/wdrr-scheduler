@@ -153,6 +153,7 @@ pub use reconciliation::{
 pub use retry::{RetryError, RetryFuture, RetryOutcome, RetryRepository};
 pub use retry_wake::{
     RetryWakeCommand, RetryWakeError, RetryWakeFuture, RetryWakeOutcome, RetryWakeRepository,
+    ScopedRetryWakeCommand, ScopedRetryWakeRepository,
 };
 pub use ring::{
     PreparedHead, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
@@ -172,3 +173,11 @@ pub use unstarted_capacity::{
     UnstartedCapacityInspectionRepository, UnstartedCapacityOutcome, UnstartedCapacityRepository,
     UnstartedCapacitySnapshot,
 };
+
+mod scoped_job_inspection;
+pub use scoped_job_inspection::{
+    JobDeliverySnapshot, JobInspectionScope, ScopedJobInspectionRepository,
+};
+
+pub use cancellation::{ScopedCancellationCommand, ScopedCancellationRepository};
+pub use expiry::{ScopedJobExpiryCommand, ScopedJobExpiryRepository};

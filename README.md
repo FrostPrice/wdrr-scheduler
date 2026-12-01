@@ -13,7 +13,16 @@ claimed job through attempt start, handler timeout, and fenced outcome
 transitions. A sequential partition runner connects coordinator lease, ring
 preparation, claim, and worker execution. A recovery runner polls the durable
 lease and expiry adapters, including terminal recovery when a retry delay no
-longer fits before the business deadline. The management API is still planned.
+longer fits before the business deadline. An optional management crate exposes
+partition inspection and audited controls through application-authorized HTTP.
+Opt-in job and delivery-history routes enforce the authorized partition/user/job
+scope in PostgreSQL, with bounded version-based delivery pages.
+An opt-in audited retry-wake HTTP command uses the inspected lifecycle version
+and rechecks scope under writer locks while preserving execution gates.
+Separate opt-in cancellation and expiry commands enforce the same authoritative
+scope boundary and use application-owned terminal events.
+A separately authorized outbox router exposes bounded global backlog pages and
+health samples with explicit completeness.
 The partition runner declines a returned unstarted claim when it observes
 shutdown before worker execution.
 An audited queue-hold command can pause and resume one user FIFO without
@@ -84,9 +93,13 @@ check. It preserves FIFO and execution gates and cannot revive terminal jobs.
 | `wdrr-scheduler-core` | Transport-neutral model, scheduling policy, and ports |
 | `wdrr-scheduler-postgres` | Migrations, durable adapters, and database tests |
 | `wdrr-scheduler-runtime` | Tokio outbox polling, partition claim and worker execution, and bounded lifecycle recovery |
+| `wdrr-scheduler-management` | Application-authorized HTTP adapter with typed DTOs and generated OpenAPI 3.1 |
 
 Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
-`wdrr_scheduler_postgres`, and orchestration from `wdrr_scheduler_runtime`.
+`wdrr_scheduler_postgres`, orchestration from `wdrr_scheduler_runtime`, and the
+optional HTTP adapter from `wdrr_scheduler_management`. See its
+[integration guide](crates/wdrr-scheduler-management/README.md) and
+[local API contract checks](postman/README.md).
 
 See the [workspace decision](docs/0023-cargo-workspace-boundaries.md) for the
 crate graph. Run checks for every package with

@@ -1,6 +1,7 @@
 # 0070 — Audited retry wake
 
-Status: Accepted Milestone 5 implementation slice.
+Status: Accepted Milestone 5 implementation slice; extended by
+[0073](0073-scoped-retry-wake-http.md).
 
 ## Context
 
@@ -62,5 +63,7 @@ terminal-job replay, or wake notification transport is introduced.
 
 Operators can shorten a known retry cycle's delay using a reviewed, audited
 command. They must inspect the current version again after a later retry cycle.
-Terminal replay, automatic outage policy, user-rate mutation, management HTTP,
-and metrics remain separate work.
+Scoped, authenticated HTTP retry wake is now provided by
+[0073](0073-scoped-retry-wake-http.md) through a separate scoped port. Terminal
+replay, automatic outage policy, user-rate mutation, other management HTTP, and
+metrics remain separate work.
