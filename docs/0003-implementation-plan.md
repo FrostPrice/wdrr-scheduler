@@ -517,9 +517,36 @@ Both implementation commit hooks passed. Hosted CI/act verification is separate
 from this local evidence. M5 remains partial; other job/policy controls, broader observability, and tooling
 remain open.
 
+The [bounded eligibility and recovery package](0079-bounded-partition-eligibility-diagnostics.md)
+extends the same open operations branch with core/PostgreSQL aggregate diagnostics,
+an opt-in exact-partition HTTP read, and [operator runbooks](operations/README.md).
+One statement selects a bounded active ring prefix before indexed head/shared-rate
+probes and reuses point-queue validation/blockers. Lookahead detects completeness
+but is not decoded or classified. Simultaneous blocker counts overlap; incomplete
+counts and oldest sampled readiness are not partition totals or minima. Readiness
+age measures elapsed time since persisted ready_at, not continuous eligibility.
+The existing router constructors retain their capabilities and dependencies.
+Core/public, HTTP, and PostgreSQL checks cover bounds, scope/permission isolation,
+complete/partial/empty/missing samples, all rate scopes, due retries, leases,
+held/paused/draining gates, corrupt sampled/lookahead metadata, read-only access,
+and unchanged state. Sparse/dense PostgreSQL 17 captures with long terminal history
+show bounded active-index candidates, indexed FIFO heads, and lateral rate probes;
+fixture timing does not establish production performance. The full generated API
+now contains 24 operations and twelve profiles; the real Axum/PostgreSQL collection
+passes 116 requests and 511 assertions, and local collection lint has no issues.
+Runbooks cover diagnosis, saturation/provider outage, worker/coordinator recovery,
+bounded repair, delivery backlog, application-owned backup/restore, and shutdown.
+Full workspace verification passed all 332 tests with no failures or ignored
+tests using the documented `cargo test` fallback, plus compilation, Clippy,
+formatting, doctests, generated-artifact checks, and changed Markdown link checks.
+Implementation/live-workflow commit hooks passed. Hosted CI/act verification and
+application-specific operational drills remain separate from this local evidence.
+M5 remains partial: other job/policy controls, metrics, projections, dashboards,
+and deployment-specific operational validation remain open.
+
 - Extend authenticated HTTP tooling with remaining job and policy controls.
-- Add aggregate eligibility and oldest eligible age diagnostics beyond the
-  existing bounded partition, queue, and outbox observations.
+- Validate bounded eligibility/readiness observations against deployment workloads;
+  global unbounded totals and continuous eligibility duration are not implemented.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
   reason, quota use, and diagnostic position.
 - Add audited pause, drain, rate/weight change, cancellation, retry, and scoped
@@ -529,8 +556,8 @@ remain open.
 - Send detailed audit/history to a reporting store or read replica.
 - Add recoverable Redis cache projections for configuration, candidate hints,
   and management reads, followed by PostgreSQL claim revalidation.
-- Publish runbooks for failover, stuck leases, saturation, provider outage,
-  repair, backup restore, and graceful termination.
+- Exercise the generic operations runbooks in application-specific failover,
+  provider outage, restore, and graceful-termination drills.
 
 Exit criteria: operators can diagnose and remediate a queue through supported
 APIs and dashboards, without raw job deletion or Redis-key maintenance.
