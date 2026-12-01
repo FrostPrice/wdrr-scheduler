@@ -2,11 +2,11 @@
 
 Status: Active roadmap. Superseded by: none.
 
-Current scope: [0082](0082-optional-quarantine-and-retention.md) makes job
-quarantine/sideline, successor release, retention automation, and payload
-scrubbing optional enhancements only if needed. Their absence is not a
-milestone, release, or production-readiness blocker. Supported cancellation,
-business-deadline expiry, queue hold/release, and durability remain required.
+Current scope: [0083](0083-required-retention-optional-quarantine.md) keeps job
+quarantine/sideline and successor release optional, only if needed. Retention
+policy and safe bounded cleanup/scrubbing are required planned work, currently
+unimplemented. Supported cancellation, business-deadline expiry, queue hold/release,
+idempotency, outbox, and lease/deletion safety remain required.
 
 Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
 scope keys, versioned job contracts, a bounded coordinator fence, a retry
@@ -109,7 +109,9 @@ production cutover.
 - Confirm Redis L1/L2 cache boundaries and its PostgreSQL fallback/rebuild
   behavior; Redis is non-authoritative in the first release.
 - Confirm required application lifecycle commands and domain-outbox events.
-  Job quarantine/release and retention automation are optional under 0082.
+  Job quarantine/release remains optional under 0083.
+- Define retention windows, eligible terminal/published data, audit/history
+  handling, batch bounds, and the required deduplication/reconciliation horizon.
 - Establish initial throughput, p95/p99 claim latency, failover, queue-age, and
   recovery SLOs, including provider-start slot utilization and gap bounds.
 
@@ -249,8 +251,8 @@ above policy limits and incomplete samples are refused. The
 queue pending count and FIFO head together after a bounded exact recount under
 partition and queue locks. It handles empty queues, preserves credit on
 counter-only corrections, and audits before/after values atomically. Broader
-reconciliation remains open. Quarantine/release and payload scrubbing are optional
-enhancements under 0082.
+reconciliation remains open. Quarantine/release remains optional; retention and
+safe payload/history cleanup are required planned work under 0083.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
@@ -266,8 +268,8 @@ now expire a due unleased job by ID or a bounded set within one partition.
 They record caller actor and reason and share the existing atomic expiry
 transaction. Per-job retries return the original delivery; scoped passes
 commit each candidate independently and can resume after partial progress.
-Leased jobs still require lease-safe recovery. Quarantine/release and payload
-scrubbing are optional enhancements under 0082.
+Leased jobs still require lease-safe recovery. Quarantine/release remains optional;
+retention and safe payload/history cleanup are required planned work under 0083.
 The [application cancellation adapter](0040-application-cancellation-request.md)
 terminalizes unleased and unstarted leased jobs and marks started leases for
 safe later recovery.
@@ -289,14 +291,21 @@ remaining requests terminal after the worker lease expires.
 - Implement bounded head/counter reconciliation and scoped repair commands.
 - Implement application-issued idempotent cancellation and expiry alongside the
   scheduler deadline reaper.
-- Retain supported audited queue hold/release. Job-sideline quarantine,
-  successor release, and retention/scrubbing automation are outside current
-  milestone acceptance under [0082](0082-optional-quarantine-and-retention.md).
+- Implement policy-driven bounded retention and safe cleanup/scrubbing for eligible
+  terminal jobs/payloads and published outbox history, with explicit audit/history
+  treatment. Preserve active/leased work, unpublished intent, and required
+  idempotency/publication/reconciliation records; define deletion/FK ordering
+  and deduplication horizons before removing terminal job identities.
+- Retain supported audited queue hold/release. Job-sideline quarantine and
+  successor release remain outside current milestone acceptance under
+  [0083](0083-required-retention-optional-quarantine.md).
 
 Exit criteria: fault injection covers crashes before/after provider calls,
 lease takeover, duplicate completion, outbox-publisher outage, and database
 outage. Multi-replica attempt-start tests prove provider and scoped-user
-rate ceilings under contention and policy changes.
+rate ceilings under contention and policy changes. Retention/cleanup tests must
+prove bounded maintenance and preservation of active work, unpublished intent,
+and promised idempotency/history guarantees under concurrent normal writers.
 
 Due retry resumption is now corrected through the normal fenced preparation
 and claim path, as described in [0063](0063-due-retry-resumption.md). A due
@@ -639,6 +648,8 @@ job across replica churn, and SLOs hold at expected peak load.
 - Test representative and stress-level user populations with sparse and dense
   active queues, cache loss, and
   supported lifecycle races. Quarantine scenarios apply only if implemented.
+- Validate bounded retention/cleanup under load and concurrent lifecycle,
+  admission, and publication without losing required history or deduplication.
 - Measure PostgreSQL lock waits, transaction latency, I/O, autovacuum, index
   growth, and connection-pool saturation.
 - Canary one provider using isolated table, worker, metric, and outbox-event
@@ -650,27 +661,25 @@ job across replica churn, and SLOs hold at expected peak load.
 Exit criteria: controlled-provider acceptance criteria and SLOs pass, rollback
 is rehearsed, and production enablement is approved.
 
-The [scope decision in 0082](0082-optional-quarantine-and-retention.md) is now
-reflected in the baseline, active design, roadmap, and agent guides. Quarantine
-and retention implementation/tests are excluded from current mandatory work;
-future design constraints apply only if the enhancement is selected. This is a
-documentation-only scope change with no runtime/schema changes. Changed Markdown
-links and staged diffs passed verification; unrelated Rust tests were not rerun.
-Other milestone exit criteria and production validation remain in force.
+The initial [scope decision in 0082](0082-optional-quarantine-and-retention.md)
+deferred both quarantine and retention. Its retention deferral is superseded by
+[0083](0083-required-retention-optional-quarantine.md): retention and safe cleanup
+are required remaining work; job quarantine/successor release remains optional.
+The baseline, active design, roadmap, and agent guides reflect this distinction.
+This correction changes planning only, adds no cleanup/deletion behavior, and
+leaves all current runtime/schema behavior intact. Changed Markdown links and
+diffs passed verification; unrelated Rust tests were not rerun.
 
-## Optional lifecycle and storage enhancements
+## Optional quarantine enhancements
 
-Under [0082](0082-optional-quarantine-and-retention.md), the following are
-unimplemented enhancements to consider only when needed. They do not block
-Milestone 4 completion, release, production readiness, or current load acceptance:
+Under [0083](0083-required-retention-optional-quarantine.md), individual-job
+quarantine/sideline and idempotent successor-at-tail release are unimplemented
+optional enhancements to consider only when needed. Their absence does not block
+current milestone acceptance, release, production readiness, or load validation.
 
-- Individual-job quarantine/sideline and idempotent successor-at-tail release.
-- Retention automation and terminal/audit/payload cleanup policies or defaults.
-- Payload scrubbing or deletion after explicit safety and application review.
-
-Existing queue hold/release, cancellation, expiry, audit, outbox, idempotency,
-and lease-safety guarantees remain required. Business-deadline expiry stays in
-scope. No active-job deletion or new cleanup behavior is introduced.
+Retention/cleanup is separate required planned work in Milestone 4 and does not
+depend on quarantine. Existing queue hold/release, cancellation, expiry, audit,
+outbox, idempotency, and lease-safety guarantees remain required.
 
 ## Milestone 8 — optional partitioned high-throughput mode
 
