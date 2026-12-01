@@ -201,3 +201,20 @@ The two new profiles are `PartitionReconciliation` (2 operations) and
 `PartitionReconciliationWithRepairs` (4); full documentation now has 21 operations
 across nine constructor profiles. See
 [decision 0077](../../docs/0077-scoped-reconciliation-and-repair-http.md).
+
+Global capacity checks and repair are separate opt-in capabilities under
+[0078](../../docs/0078-global-capacity-reconciliation-http.md).
+`capacity_reconciliation_router` requires `CapacityAuthorizer` and
+`GlobalCapacityReconciliationRepository`; `_with_repairs` additionally requires
+`GlobalCapacityRepairRepository`. `CheckGlobalCapacity` and `RepairGlobalCapacity`
+are independent permissions for the entire database, separate from partition and
+outbox grants. The matching profiles are `CapacityReconciliation` and
+`CapacityReconciliationWithRepairs`.
+
+`GET /v1/capacity/reconciliation?limit=100` reports bounded active-job counts;
+incomplete samples include a lookahead and return null exact matches.
+`POST /v1/capacity/repair` accepts only `{"limit":100,"reason":"operator-request"}`.
+It recounts under the singleton writer lock and audits authenticated actors and
+actual changes. Repeats are no-ops; incomplete/over-policy counts return 409.
+This administrative lock can delay admissions and terminal transitions across
+partitions. Queue/partition counters and policies remain unchanged.

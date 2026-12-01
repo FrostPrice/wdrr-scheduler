@@ -263,3 +263,12 @@ operation's exact-target permission separate, authorization before parsing,
 limit-plus-one observation semantics, and authenticated repair audit identity.
 Never accept client corrections or use a prior report to authorize a repair.
 Global capacity repair is not part of these constructors.
+
+Global capacity HTTP uses the separate read-only and repair-enabled constructors
+in decision 0078. Require independent global `CapacityAuthorizer` permissions
+before parsing or repository access; partition/job and outbox access does not
+imply capacity access. Preserve bounded lookahead/null incomplete matches.
+Repairs accept reason/budget only and recount under the singleton capacity lock,
+which also excludes admissions and terminal transitions across partitions.
+Audit authenticated actors and actual corrections atomically; no-ops and refused
+counts add no audit. Preserve all queue/partition state and policy limits.

@@ -74,11 +74,18 @@ queue/partition checks and explicitly enabled audited repairs. Each operation
 requires exact-scope permission before parsing. Incomplete observations include
 lookahead and use null exact-match flags. Repairs recount under writer locks,
 audit authenticated actors and actual corrections, and refuse incomplete or
-over-policy counts. No-op repairs add no audit; global capacity repair is not
-exposed. Other job mutations, metrics export, and broader tooling remain planned.
+over-policy counts. No-op repairs add no audit; these constructors exclude global capacity repair.
+A separate global capacity HTTP extension now exposes bounded checks and explicitly
+enabled audited repair with independent global permissions through its own
+capacity authorizer. Partition/job and outbox permissions do not imply access.
+Incomplete checks include lookahead with null exact matches. Repair recounts
+under the singleton writer lock, audits authenticated actors and actual changes,
+and preserves other scheduling state. Repeats add no audit; incomplete or
+over-policy counts are refused. Other job mutations, metrics export, and broader
+tooling remain planned.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the nine router constructors.
+checks; optional documentation profiles match the eleven router constructors.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

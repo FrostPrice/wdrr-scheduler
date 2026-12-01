@@ -28,6 +28,15 @@ impl OutboxAuthorizer for Deny {
         Box::pin(async { Err(AuthorizationError::Forbidden) })
     }
 }
+impl CapacityAuthorizer for Deny {
+    fn authorize_capacity<'a>(
+        &'a self,
+        _: &'a str,
+        _: CapacityOperation,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async { Err(AuthorizationError::Forbidden) })
+    }
+}
 struct NeverCalled;
 macro_rules! unreachable_port {
     ($port:ident,fn $method:ident<$lt:lifetime>($($params:tt)*)->$ret:ty)=>{
@@ -53,6 +62,8 @@ unreachable_port!(ReconciliationRepository,fn check_queue<'a>(&'a self,_:&'a Par
 unreachable_port!(PartitionReconciliationRepository,fn check_partition<'a>(&'a self,_:&'a PartitionKey,_:ReconciliationLimit)->PartitionReconciliationFuture<'a>);
 unreachable_port!(QueueRepairRepository,fn repair_queue<'a>(&'a self,_:&'a QueueRepairCommand)->QueueRepairFuture<'a>);
 unreachable_port!(PartitionCounterRepairRepository,fn repair_partition_counters<'a>(&'a self,_:&'a PartitionCounterRepairCommand)->CounterRepairFuture<'a,PartitionCounterValues>);
+unreachable_port!(GlobalCapacityReconciliationRepository,fn check_global_capacity<'a>(&'a self,_:ReconciliationLimit)->GlobalCapacityReconciliationFuture<'a>);
+unreachable_port!(GlobalCapacityRepairRepository,fn repair_global_capacity<'a>(&'a self,_:&'a GlobalCapacityRepairCommand)->CounterRepairFuture<'a,u64>);
 impl ScopedJobInspectionRepository for NeverCalled {
     fn scoped_job<'a>(
         &'a self,
@@ -96,6 +107,10 @@ fn router_with_policy(
     use ManagementApiProfile::*;
     let r = Arc::new(NeverCalled);
     match profile {
+        CapacityReconciliation => capacity_reconciliation_router(Arc::new(Deny(None)), r),
+        CapacityReconciliationWithRepairs => {
+            capacity_reconciliation_router_with_repairs(Arc::new(Deny(None)), r.clone(), r)
+        }
         PartitionReconciliation => partition_reconciliation_router(auth, r),
         PartitionReconciliationWithRepairs => partition_reconciliation_router_with_repairs(
             auth,
@@ -203,6 +218,8 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
     ];
     let jobs = ["inspectJob", "inspectJobDeliveries"];
     for (profile, with_controls, with_jobs, with_wake) in [
+        (CapacityReconciliation, false, false, false),
+        (CapacityReconciliationWithRepairs, false, false, false),
         (OutboxInspection, false, false, false),
         (PartitionReconciliation, false, false, false),
         (PartitionReconciliationWithRepairs, false, false, false),
@@ -232,6 +249,18 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
                 .collect();
             if profile == PartitionReconciliationWithRepairs {
                 expected.extend(["repairPartitionCounters".into(), "repairQueue".into()]);
+            }
+        }
+        if matches!(
+            profile,
+            CapacityReconciliation | CapacityReconciliationWithRepairs
+        ) {
+            expected = ["checkGlobalCapacity"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            if profile == CapacityReconciliationWithRepairs {
+                expected.insert("repairGlobalCapacity".into());
             }
         }
         if with_controls {
@@ -299,7 +328,7 @@ fn generated_contract_preserves_headers_authentication_and_wire_constraints() {
                     );
                 }
             }
-            for parameter in op["parameters"].as_array().unwrap() {
+            for parameter in op["parameters"].as_array().into_iter().flatten() {
                 if parameter["in"] == "path" {
                     assert_eq!(parameter["required"], true);
                 }

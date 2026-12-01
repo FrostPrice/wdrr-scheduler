@@ -1,6 +1,6 @@
 # 0078 — Global capacity reconciliation and repair over HTTP
 
-Status: Accepted Milestone 5 global administration contract; implementation pending.
+Status: Implemented Milestone 5 global administration slice.
 Extends [0056](0056-bounded-global-capacity-reconciliation.md),
 [0057](0057-scoped-counter-repair.md), and
 [0074](0074-code-generated-management-openapi.md).

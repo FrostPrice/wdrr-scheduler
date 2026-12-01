@@ -762,3 +762,28 @@ pub(crate) struct PartitionRepairResult {
     #[schema(required = true)]
     pub corrected: Option<PartitionCounterValues>,
 }
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GlobalCapacityReconciliation {
+    #[schema(minimum = 1, maximum = 1000)]
+    pub limit: u16,
+    #[schema(pattern = "^(0|[1-9][0-9]*)$")]
+    pub stored_pending: String,
+    /// Includes one lookahead when incomplete; not an exact global total.
+    #[schema(minimum = 0, maximum = 1001)]
+    pub observed_pending: u16,
+    pub complete: bool,
+    #[schema(required = true)]
+    pub pending_matches: Option<bool>,
+    pub is_consistent: bool,
+}
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GlobalCapacityRepairResult {
+    pub outcome: RepairState,
+    #[schema(required = true, pattern = "^(0|[1-9][0-9]*)$")]
+    pub previous: Option<String>,
+    #[schema(required = true, pattern = "^(0|[1-9][0-9]*)$")]
+    pub corrected: Option<String>,
+}

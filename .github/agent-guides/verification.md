@@ -421,3 +421,11 @@ rules, read-only checks including expired leases, missing scope, and authoritati
 recounts after a writer-lock wait. The live fixture uses a held FIFO with deliberate
 head/count drift and tests both scoped repair workflows after existing job/outbox
 flows. Neither repair changes global capacity or emits outbox events.
+
+Global capacity HTTP (0078) adds `capacity_http` and `capacity_postgres` management
+tests. Run the latter with ignored tests enabled against isolated PostgreSQL
+fixtures for cross-partition detect/refuse/repair/recheck/repeat, authenticated
+global audit, concurrent no-ops, audit rollback, policy refusal, read-only
+connections, and recount after waiting on the singleton writer lock. The live
+collection uses independent capacity check/repair credentials and verifies
+access isolation, bounded incomplete matches, actual corrections, and no-ops.

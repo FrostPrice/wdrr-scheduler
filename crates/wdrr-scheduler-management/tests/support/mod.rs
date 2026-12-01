@@ -187,3 +187,43 @@ pub fn reconciliation_router(pool: &sqlx::PgPool, repairs: bool) -> axum::Router
         partition_reconciliation_router(Arc::new(Policy), inspection)
     }
 }
+
+#[allow(dead_code)]
+pub struct CapacityPolicy;
+impl CapacityAuthorizer for CapacityPolicy {
+    fn authorize_capacity<'a>(
+        &'a self,
+        bearer: &'a str,
+        operation: CapacityOperation,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            match (bearer, operation) {
+                ("synthetic-capacity-reader", CapacityOperation::CheckGlobalCapacity)
+                | ("synthetic-capacity-operator", CapacityOperation::RepairGlobalCapacity) => (),
+                (
+                    "synthetic-reader"
+                    | "synthetic-operator"
+                    | "synthetic-global-reader"
+                    | "synthetic-capacity-reader"
+                    | "synthetic-capacity-operator",
+                    _,
+                ) => return Err(AuthorizationError::Forbidden),
+                _ => return Err(AuthorizationError::Unauthenticated),
+            }
+            Ok(ActorId::new("authenticated-capacity-actor").unwrap())
+        })
+    }
+}
+#[allow(dead_code)]
+pub fn capacity_router(pool: &sqlx::PgPool, repairs: bool) -> axum::Router {
+    let inspection = Arc::new(PostgresReconciliationRepository::new(pool.clone()));
+    if repairs {
+        capacity_reconciliation_router_with_repairs(
+            Arc::new(CapacityPolicy),
+            inspection,
+            Arc::new(PostgresCounterRepairRepository::new(pool.clone())),
+        )
+    } else {
+        capacity_reconciliation_router(Arc::new(CapacityPolicy), inspection)
+    }
+}

@@ -165,3 +165,12 @@ Milestone 0 and record the decision before coding around it.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or
   management views. Test the authoritative PostgreSQL fallback under stale,
   missing, and unavailable caches.
+
+Global capacity HTTP uses the separate read-only and repair-enabled constructors
+in decision 0078. Require independent global `CapacityAuthorizer` permissions
+before parsing or repository access; partition/job and outbox access does not
+imply capacity access. Preserve bounded lookahead/null incomplete matches.
+Repairs accept reason/budget only and recount under the singleton capacity lock,
+which also excludes admissions and terminal transitions across partitions.
+Audit authenticated actors and actual corrections atomically; no-ops and refused
+counts add no audit. Preserve all queue/partition state and policy limits.
