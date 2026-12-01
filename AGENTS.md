@@ -129,7 +129,10 @@ the current task; do not silently treat either as already correct.
   review its staged diff. Inspect the latest comparable capability commits and
   follow their contract, implementation with Rust tests, live API workflow, and
   milestone commit boundaries when those layers change. See the branching guide
-  for the format and history-rewrite rules; do not push without authorization.
+  for the format and history-rewrite rules. Related outcomes may extend the
+  current unmerged branch and its checklist; completing one adapter or HTTP
+  extension does not require another branch or merge. Do not push without
+  authorization.
 - Treat this as a public repository: do not add customer names, internal host
   or service names, real traffic figures, credentials, personal data, or
   private architecture details to code, tests, examples, logs, or docs. Use

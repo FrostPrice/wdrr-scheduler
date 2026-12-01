@@ -73,7 +73,9 @@ recent comparable capability history for commit boundaries: contract first,
 implementation with Rust tests and generated OpenAPI second, live API workflows
 third when applicable, and verified milestone progress last. The
 [branching guide](../.github/agent-guides/branching.md) records this procedure;
-branch scope does not justify combining these review layers.
+branch scope does not justify combining these review layers. Related outcomes may extend an open
+branch and its acceptance checklist before one merge; completing a single
+adapter or HTTP extension does not require closing the capability package.
 
 ## Guarantees and limits
 
