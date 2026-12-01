@@ -7,5 +7,6 @@ pub use contracts::{
 pub use identifiers::{
     ActorId, ApplicationReferenceId, CoordinatorId, DeliveryId, EffectiveUserId, ErrorCode,
     EventType, IdentifierError, JobId, LeaseToken, MAX_IDENTIFIER_BYTES, NamespaceId,
-    OriginalUserId, PartitionKey, PayloadReferenceId, ProviderId, TenantId, UserRateKey, WorkerId,
+    OriginalUserId, PartitionKey, PayloadReferenceId, ProviderId, RetentionRecordId, TenantId,
+    UserRateKey, WorkerId,
 };

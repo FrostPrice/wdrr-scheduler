@@ -196,3 +196,8 @@ cargo test -p wdrr-scheduler-management --test eligibility_postgres sparse_dense
 
 These single-session fixture observations verify access shape; they do not
 establish production latency, cold-cache behavior, lock contention, or SLOs.
+
+[Retention candidate plans](retention_plans.md) record deep timestamp/ID
+continuation over synthetic terminal and published history with the generic
+prepared-query planner. Reproduce through the dedicated retention integration
+test; these bounded-query checks do not establish production maintenance SLOs.
