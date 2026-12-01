@@ -558,8 +558,8 @@ limited to dev-dependencies for application-composition drills. The full generat
 API has 25 operations and thirteen constructor profiles, including text success
 and sanitized JSON errors. The real Axum/PostgreSQL collection passes 121 requests
 and 533 assertions; local collection lint has no issues. Six PostgreSQL drills
-verify takeover fencing, once-only stalled handoff recovery, uncertain provider
-timeout and safe retry, partial-cycle observations, timeout/shutdown, publisher
+verify takeover fencing, once-only stalled handoff recovery, uncertain handler-budget
+exhaustion and safe retry, partial-cycle observations, timeout/shutdown, publisher
 retry with stable delivery ID, and read-only unchanged durable state. The
 [metrics/drill runbook](operations/metrics-and-drills.md) documents wiring,
 cardinality, sample/counter interpretation, and reproducible fixture commands.
@@ -571,6 +571,24 @@ passed. Hosted CI/act and deployment-specific chaos/restore drills remain
 separate from local fixture evidence. M5 remains partial: OpenTelemetry,
 histograms, dashboards, projections, remaining controls, and deployment
 operational validation remain open.
+
+The [timeout ownership clarification](0081-application-timeouts-and-handler-budget.md)
+now names the generic outer budget `ExecutionTiming::handler_timeout` and its
+validation variant `HandlerTimeoutNotBelowLease`. Applications configure and
+interpret their own provider-client timeouts and report generic outcomes; the
+scheduler does not classify transport errors. Argument order, persisted generic
+start budgets, conservative handoff/margin/lease arithmetic, and outer-exhaustion
+recovery behavior remain unchanged. This is an explicit pre-release Rust source
+migration without an alias, schema migration, HTTP change, or new dependency.
+Two real PostgreSQL worker tests demonstrate application-caught timeouts choosing
+retryable or terminal outcomes before the handler budget expires, with normal
+fenced reservation release and FIFO preservation/advance. The stalled-handler
+drill and runbooks now use handler-budget terminology. All 97 core tests and
+28 affected PostgreSQL/runtime/drill tests passed with no failures or ignored
+tests, plus workspace compilation, Clippy, formatting, doctests, generated-artifact
+checks, and changed Markdown link checks. HTTP contracts/live artifacts are
+unchanged, so no new live-workflow commit or repeat collection run was needed.
+Hosted CI remains separate from this local verification.
 
 - Extend authenticated HTTP tooling with remaining job and policy controls.
 - Validate bounded eligibility/readiness observations against deployment workloads;
@@ -595,7 +613,7 @@ APIs and dashboards, without raw job deletion or Redis-key maintenance.
 - Deploy admission/API, coordinator, and worker roles separately; they may
   share an image but have independent scaling policies.
 - Generate a unique instance ID per pod; stop new claims before termination.
-- Set termination grace periods above request timeout plus completion margin.
+- Set termination grace periods above handler timeout plus completion margin.
 - Use bounded PostgreSQL pools and PgBouncer for scheduler components.
 - Test HPA scaling, rolling updates, eviction, network partitions, database
   failover, and outbox-backlog recovery without a publisher.
