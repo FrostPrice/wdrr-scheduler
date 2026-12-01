@@ -1,0 +1,94 @@
+# 0084 — Bounded payload retention
+
+Status: Accepted contract; implementation in progress.
+Amends the direct payload comparison rule in [0021](0021-postgres-admission-schema.md)
+for scrubbed terminal jobs. Implements the required maintenance policy in
+[0083](0083-required-retention-optional-quarantine.md).
+
+## Decision
+
+Provide opt-in global storage maintenance through a core port, a PostgreSQL
+adapter, and a stoppable runtime runner. Applications own database-wide policy,
+actor/reason identity, authorization, pool sizing, hosting, and scheduling.
+There is no HTTP extension or default TTL. Each data class can be disabled
+(indefinite retention), or configured with a positive whole-microsecond window
+up to 36,500 days. Each pass examines at most 1–100 candidates of one class.
+
+| Data class | Age anchor and eligibility | Maintenance |
+| --- | --- | --- |
+| Job payload bytes/reference | Terminal transition time; succeeded/failed/expired/cancelled, no lease, no unpublished outbox intent | Store SHA-256 of original content, clear bytes/reference, retain kind/version and job metadata |
+| Published outbox body | Durable published_at; no live publication claim; parent job terminal and unleased | Clear body to empty bytes with an explicit scrub timestamp; retain delivery metadata |
+| Job identity, lifecycle/correlation, FIFO metadata, payload digest | Indefinite | Retain |
+| Delivery identity, transition/publication metadata | Indefinite | Retain |
+| Audit, queue/rate/policy state | Indefinite | Retain |
+
+This is payload cleanup, not physical row deletion or complete personal-data
+erasure. Applications needing shorter metadata retention or archival require a
+separate design. External payload references are removed locally; referenced
+business objects remain application owned. Database backups, WAL, replicas,
+MVCC dead tuples and filesystem erasure are outside the scrub guarantee.
+
+Terminal time is captured by a database trigger, including legacy lifecycle
+writers. Existing terminal rows receive migration time conservatively rather
+than an invented historical completion time. Sidelined work is excluded. A
+scrubbed job cannot become active again. Published bodies cannot be scrubbed
+before publication or while their parent is active/leased. Empty original
+content remains distinguishable from scrubbed content through timestamps.
+
+Admission compares unscrubbed payloads directly as before. After scrubbing,
+kind/version remain exact and content is compared by SHA-256 (UTF-8 for
+references). Other immutable fields and normalized deadlines remain exact.
+This explicitly changes the byte-equality guarantee after retention to a
+cryptographic collision-resistance assumption. Digests can disclose equality
+and permit guessing of low-entropy content; they are retained sensitive metadata,
+not anonymization. Job IDs remain reserved indefinitely, including after the
+payload window. Identical retries return AlreadyPresent; conflicts do not
+allocate sequence or quota. Older admission binaries conservatively reject
+scrubbed retries; upgrade admission readers before enabling maintenance.
+
+Retained delivery rows preserve repeated completion/cancellation/expiry results
+and delivery-history inspection. No lifecycle event or counter/rate/credit update
+is caused by cleanup. Each changed record receives a transactional audit with
+actor/reason, job scope, class, configured window, and removed content size;
+no-op or skipped records add no audit. Audit failure rolls back the whole pass.
+
+## Bounded traversal and concurrency
+
+Select a timestamp/ID keyset prefix before checking blockers or acquiring locks.
+Return examined, scrubbed and skipped counts, removed content bytes and a
+continuation hint when the prefix is full. Counts describe this pass only.
+Continuation may lead to an empty page. Skipped/unpublished/locked prefixes must
+not starve later candidates: follow continuation and restart from the beginning
+when exhausted. New/changed membership can require another sweep.
+
+Each pass uses one transaction and database time. Candidate rows are locked
+individually with SKIP LOCKED and revalidated after locking. Cleanup takes only
+the terminal job or published delivery lock and appends audit; it never acquires
+partition, queue, rate, or capacity locks afterward. This narrow exception to
+writer lock order changes no scheduling membership and cannot create a lock
+cycle with ordinary lifecycle writers. An indexed unpublished-intent probe
+protects job payloads. Supported lifecycle writers never append new transitions
+to terminal jobs. No external I/O occurs inside maintenance transactions.
+
+The runtime alternates enabled classes, retaining independent in-memory cursors.
+It delays between every bounded pass, including full passes. Shutdown is observed
+between passes and during delays. A pass timeout drops the future; an uncertain
+commit is resolved safely by replay, with no claim of exact returned totals.
+Restart loses cursors and safely starts another sweep. Database statement/lock
+budgets and vacuum/storage impact still need deployment/load validation.
+
+## Acceptance checklist
+
+- [ ] Public policy, limits, cursor, command, report and object-safe port.
+- [ ] Forward migration: upgrade/backfill, replay, catalog/constraint checks.
+- [ ] Bounded PostgreSQL passes, locked eligibility checks, atomic audit.
+- [ ] Admission retries/conflicts after inline/reference scrubbing.
+- [ ] Preserve active/leased jobs, unpublished/claimed events, FIFO, counters,
+      credit, rates, history and repeated lifecycle results.
+- [ ] Concurrent passes, locked-prefix continuation, rollback and repeat safety.
+- [ ] Stoppable, delayed, timeout-bounded runtime with independent cursors.
+- [ ] Operator wiring/limitations and verified milestone evidence.
+
+Physical deletion, audit pruning, metadata archival, quarantine and sharding are
+outside this capability. Representative retention-under-load validation remains
+part of Milestone 7; fixture results do not establish production SLOs.

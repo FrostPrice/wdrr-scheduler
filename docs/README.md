@@ -101,6 +101,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0083 | [Required retention, optional quarantine](0083-required-retention-optional-quarantine.md) | Accepted scope correction | Required safe storage cleanup, independently of optional job quarantine/release |
 
+| 0084 | [Bounded payload retention](0084-bounded-payload-retention.md) | Accepted contract; implementation in progress | Opt-in bounded terminal/published payload scrubbing with retained idempotency and history |
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.
@@ -111,7 +113,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0084-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0085-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

@@ -491,6 +491,10 @@ published delivery history, and audit treatment; bounded maintenance must preser
 active/leased work, unpublished intent, and required idempotency/reconciliation
 records. Business-deadline expiry remains a separate active lifecycle operation.
 No default TTL or cleanup behavior is introduced by the planning correction.
+[0084](0084-bounded-payload-retention.md) defines the next implementation: opt-in
+bounded payload scrubbing with indefinite identity, delivery metadata and audit
+retention. Its SHA-256 comparison rule explicitly amends exact payload retry
+comparison only after terminal payload scrubbing. Implementation is in progress.
 
 Individual-job quarantine/sideline and successor release remain optional future
 enhancements. If selected, sideline would remove a job from active FIFO/quota
