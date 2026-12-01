@@ -826,3 +826,9 @@ claim-coordination bottleneck, a later opt-in mode may assign queues to stable
 shards and allocate provider permits. WDRR remains exact within a shard;
 cross-shard service and burst bounds must be documented and measured. This is
 Milestone 8, not part of the initial strict contract.
+
+The retention capability's next validation extension compares synthetic concurrent
+admission/cancellation/publication workloads with maintenance off and on. The
+bounded configurable fixture and latency/storage observations are in progress
+under [0084](0084-bounded-payload-retention.md); this does not select production
+SLOs or replace representative maintenance-under-load cutover acceptance.

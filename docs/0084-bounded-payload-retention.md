@@ -98,3 +98,23 @@ part of Milestone 7; fixture results do not establish production SLOs.
 Synthetic [candidate plans](../crates/wdrr-scheduler-postgres/benchmarks/retention_plans.md)
 confirm timestamp/ID index bounds for deep generic-plan pages; fixture safety and
 plan evidence do not replace representative maintenance load validation.
+
+## Concurrent load validation extension
+
+Extend this branch with a reproducible synthetic PostgreSQL comparison using the
+same configured admission/cancellation/publication workload with maintenance off
+and on. History size, new-job count, producer lanes, payload size and maintenance
+candidate budget are explicit bounded fixture inputs. Keep the small default
+profile in the ignored PostgreSQL suite; larger profiles are opt-in commands.
+There are no new production defaults or scheduler semantics.
+
+- [ ] Run real admission, cancellation and outbox dispatch concurrently with
+      bounded maintenance over retained history.
+- [ ] Compare measured operation latency distributions with an unchanged workload;
+      separate setup, concurrent maintenance and final cleanup measurements.
+- [ ] Verify final FIFO/counters, active/leased/unpublished/live-claim protection,
+      admission deduplication, stable lifecycle/delivery history and atomic audits.
+- [ ] Report content removed and database storage/WAL observations with explicit
+      limitations; do not treat scrubbing as immediate physical space reclamation.
+- [ ] Record reproducible small and larger synthetic profiles and remaining
+      deployment/SLO, contention, vacuum and representative-workload gaps.
