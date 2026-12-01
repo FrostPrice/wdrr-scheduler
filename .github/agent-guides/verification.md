@@ -459,8 +459,9 @@ an uncertain started lease. Preserve persisted budget arithmetic and verify all
 workspace targets compile with the renamed accessor/error variant. HTTP contracts
 and live workflows are unchanged; no extra live workflow commit is needed.
 
-Quarantine/successor release and retention/scrubbing (0082) are optional future
-enhancements. Exclude their absent tests from current milestone/release blockers;
-retain verification of supported cancellation/expiry, queue hold/release,
-idempotency, fencing, and outbox. A documentation-only deferral needs link/diff
-checks rather than unrelated Rust tests.
+Under 0083, quarantine/successor release remains optional, but retention/cleanup
+is required planned work. Its implementation must verify bounded batches,
+eligibility/windows, and protection of active/leased jobs, unpublished events,
+idempotency horizons, and audit/reconciliation/history relationships. Retain
+verification of supported cancellation/expiry, queue hold/release, fencing, and
+outbox. A docs-only scope correction needs link/diff checks, not Rust test reruns.

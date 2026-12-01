@@ -1,6 +1,8 @@
 # 0082 — Optional quarantine and retention enhancements
 
-Status: Accepted scope decision; effective immediately.
+Status: Amended by [0083](0083-required-retention-optional-quarantine.md).
+The retention/cleanup deferral below is superseded; retention is required planned
+work. The quarantine/successor-release deferral remains in effect.
 Amends [0001](0001-architecture-decisions.md),
 [0002](0002-wdrr-scheduler-design.md), and
 [0003](0003-implementation-plan.md).

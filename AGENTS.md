@@ -116,11 +116,13 @@ the intended behavior and the current code/tests for what exists today. If
 code and design disagree, report the discrepancy and handle it in the scope of
 the current task; do not silently treat either as already correct.
 
-Quarantine/job sideline, successor release, retention automation, and payload
-scrubbing are optional future enhancements under decision 0082, only if needed.
-Their absence is not a milestone or production-readiness blocker. Existing queue
-hold/release, cancellation, business-deadline expiry, audit/outbox, idempotency,
-and lease/deletion safety remain required; no cleanup behavior is introduced.
+Job quarantine/sideline and successor release are optional future enhancements
+under decision 0083, only if needed. Retention and safe cleanup/scrubbing are
+required planned work, still unimplemented. Define policy/windows and bounded
+maintenance that preserve active/leased work, unpublished events, and required
+idempotency/audit/reconciliation records. Existing queue hold/release,
+cancellation, expiry, and durability remain required; no cleanup behavior is
+introduced by this scope correction.
 
 ## Task routing
 

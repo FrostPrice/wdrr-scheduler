@@ -1,7 +1,7 @@
 # 0001 — WDRR scheduler architecture decisions
 
 Status: Active baseline. Superseded by: none.
-Quarantine/retention scope amended by [0082](0082-optional-quarantine-and-retention.md).
+Quarantine/retention scope amended by [0083](0083-required-retention-optional-quarantine.md).
 
 This document records the decisions made before implementation. It complements
 the scheduler design and is the source for Milestone 0 product-contract work.
@@ -193,34 +193,36 @@ application updates its aggregate/read model idempotently
 
 The scheduler emits durable outbox events for admission, attempt start, retry,
 success, failure, cancellation, and expiry as implemented by their adapters.
-Quarantine/release events are conditional future enhancements under 0082.
+Quarantine/release events remain conditional future enhancements under 0083.
 Applications consume these idempotently. Where possible, jobs contain a compact
 payload reference rather than a duplicated large ingress payload; the
 application retains ownership of its own data-retention policy.
 
-## 6. Optional quarantine and retention
+## 6. Required retention and optional quarantine
 
-[0082](0082-optional-quarantine-and-retention.md) defers individual-job sideline,
-successor release, retention automation, and payload scrubbing as enhancements
-only if needed. They are not current milestone or production-readiness gates.
-The existing audited queue hold/release remains an implemented independent
-control. Cancellation and business-deadline expiry remain supported lifecycle
-transitions and are distinct from deleting stored history.
+[0083](0083-required-retention-optional-quarantine.md) makes retention and safe
+cleanup required planned storage maintenance. Policies must distinguish terminal
+jobs/payloads, published outbox history, and audit/history treatment, with
+application-defined retention windows and bounded maintenance. Some metadata may
+be retained indefinitely. Cleanup is not implemented; no TTL or deletion behavior
+is introduced by the scope decision.
 
-If job sideline is later introduced, its design must account for audit,
-lease uncertainty, active quota removal, FIFO advancement, and transactional
-outbox. Releasing a sidelined job would admit an idempotently linked successor
-at the tail, preserving active FIFO rather than restoring an old position.
-A requested sideline of started work could not prove the provider did no work.
-Those details require an explicit enhancement acceptance checklist at that time.
+Cleanup must preserve active/leased work, unpublished events, and records needed
+for idempotency, audit, publication, or application reconciliation. Policy and
+implementation must address deduplication horizons and foreign-key/outbox history
+before deleting terminal job records. Required storage maintenance is independent
+of supported business-deadline expiry, which stops expired active work executing.
 
-If retention or payload cleanup is later introduced, it must preserve required
-idempotency, publication, lease, and application reconciliation records. No
-cleanup policy or TTL is implemented by this scope decision. Applications retain
-ownership of their business-data policies and storage provisioning. Existing
-retained records and schema states are unchanged.
+Individual-job quarantine/sideline and linked successor release remain optional
+under 0083. Existing audited queue hold/release is an implemented independent
+control. If sideline is later introduced, its design must account for audit,
+lease uncertainty, active quota removal, FIFO advancement, and outbox. Release
+would admit an idempotently linked successor at the tail rather than restoring
+an old FIFO position. These are conditional future enhancement constraints.
 
-No supported API may raw-delete an active or leased scheduler job.
+Applications retain ownership of business-data policies and storage provisioning.
+Existing retained records and schema states are unchanged. No supported API may
+raw-delete an active or leased scheduler job.
 
 ## 7. Strict versus partitioned scaling
 

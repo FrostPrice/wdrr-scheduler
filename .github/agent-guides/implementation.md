@@ -224,8 +224,8 @@ PostgreSQL transactions.
   buildable commits within the branch; do not stop after each adapter. Avoid
   building optional partitioned mode during strict-mode work.
 - Add configuration with validation and documented scope. Weight, cost, rate,
-  quotas, lease lifetime, and retry policy need bounded values. Any optional
-  retention policy introduced later must also define explicit bounds.
+  quotas, lease lifetime, and retry policy need bounded values. The planned
+  retention policy must also define explicit bounds.
   `ProviderLimits` validates independent positive start intervals and leased
   capacity; it does not enforce them. Keep provider policy per partition and
   choose operational ranges in Milestone 0 before persistence.
@@ -299,8 +299,10 @@ retains lease-safe recovery when the handler supplies no result. Keep handoff,
 handler budget, margin and lease arithmetic unchanged during the pre-release
 naming migration; do not rename already generic persisted start_budget_us.
 
-Decision 0082 defers individual-job quarantine/sideline, successor release,
-retention automation, and payload scrubbing as optional enhancements only if
-needed. Do not report their absence as unfinished mandatory milestone work or a
-production-readiness blocker. Existing queue hold/release, cancellation, business
-expiry, audit/outbox, idempotency, and lease/deletion safety remain required.
+Decision 0083 keeps individual-job quarantine/sideline and successor release
+optional, while restoring retention/cleanup as required planned work. Do not
+implement quarantine as a prerequisite for storage maintenance. Before cleanup,
+define application-supplied retention windows, bounded batches, eligible data,
+audit/history handling, and idempotency/publication/reconciliation safety.
+Cleanup remains unimplemented; existing queue hold/release, cancellation,
+business expiry, audit/outbox, and lease/deletion safety remain required.

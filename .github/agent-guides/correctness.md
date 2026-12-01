@@ -113,8 +113,9 @@ Milestone 0 and record the decision before coding around it.
 ## Lifecycle and integration
 
 - Applications may request supported idempotent cancellation and expiry.
-  Job-sideline quarantine/release and retention automation are optional under
-  decision 0082, not current acceptance gates.
+  Job-sideline quarantine/release is optional under 0083. Retention/cleanup is
+  required planned work and must preserve active/leased jobs, unpublished events,
+  and required idempotency, audit, and reconciliation records.
   The scheduler also enforces persisted deadlines when application automation
   is delayed or absent.
 - If job sideline is later implemented, it leaves the active FIFO; release

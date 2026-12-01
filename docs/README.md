@@ -97,7 +97,9 @@ unused number when created. Numbers are never reused or changed.
 
 | 0081 | [Application timeouts and handler budget](0081-application-timeouts-and-handler-budget.md) | Implemented clarification | Application-owned provider timeouts and explicit generic handler execution budget |
 
-| 0082 | [Optional quarantine and retention](0082-optional-quarantine-and-retention.md) | Accepted scope change | Defer job sideline/release and retention/scrubbing from current acceptance gates |
+| 0082 | [Optional quarantine and retention](0082-optional-quarantine-and-retention.md) | Amended by 0083 | Initial deferral; quarantine remains optional, retention restored as required work |
+
+| 0083 | [Required retention, optional quarantine](0083-required-retention-optional-quarantine.md) | Accepted scope correction | Required safe storage cleanup, independently of optional job quarantine/release |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
@@ -109,7 +111,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0083-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0084-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

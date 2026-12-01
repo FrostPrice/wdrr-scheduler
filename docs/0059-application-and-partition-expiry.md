@@ -51,8 +51,9 @@ raw state changes. The application supplies authorization and opaque event bodie
 no management router or transport is bundled. Discovery bounds candidate count,
 not lock wait time. The added index increases write and storage cost. Synthetic
 query plans validate lookup shape, not production latency or throughput.
-Quarantine/release, payload scrubbing, and retention defaults are optional
-enhancements under [0082](0082-optional-quarantine-and-retention.md).
+Quarantine/release remains optional. Retention policy and safe payload/history
+cleanup are required planned work under
+[0083](0083-required-retention-optional-quarantine.md).
 
 Related: [unleased expiry](0036-unleased-expiry.md),
 [leased expiry](0039-leased-deadline-expiry.md),

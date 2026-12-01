@@ -484,20 +484,22 @@ Commands carry stable job identity and authenticated actor/reason through the
 supported interfaces. Queue hold/release remains an implemented audited control
 that preserves FIFO, pending quota, and existing leases.
 
-Under [0082](0082-optional-quarantine-and-retention.md), individual-job sideline,
-successor release, retention automation, and payload scrubbing are optional
-unimplemented enhancements, not milestone acceptance or production-readiness
-gates. Business-deadline expiry is a required scheduling transition; it is not
-optional retention cleanup.
+Under [0083](0083-required-retention-optional-quarantine.md), retention and safe
+cleanup/scrubbing are required planned maintenance. They remain unimplemented.
+Application policies must define eligibility/windows for terminal data, payloads,
+published delivery history, and audit treatment; bounded maintenance must preserve
+active/leased work, unpublished intent, and required idempotency/reconciliation
+records. Business-deadline expiry remains a separate active lifecycle operation.
+No default TTL or cleanup behavior is introduced by the planning correction.
 
-If selected later, job sideline would remove one job from the active FIFO and
-quota with audit/outbox, while release would admit a linked successor at the
-current tail. Started work would retain external-result uncertainty. Cleanup
-would need lease, publication, deduplication, and application-reconciliation safety
-checks. These are conditional future design constraints, not existing APIs.
-Applications retain ownership of their own data-retention policies. This deferral
-adds no deletion or TTL behavior and preserves existing stored records and
-idempotency contracts. No supported API may raw-delete active or leased work.
+Individual-job quarantine/sideline and successor release remain optional future
+enhancements. If selected, sideline would remove a job from active FIFO/quota
+with audit/outbox, and release would admit a linked successor at the tail.
+Started work would retain external-result uncertainty. Existing queue hold/release
+is independent of that optional capability. Applications own business-data
+retention policy; scheduler cleanup must respect the promised deduplication
+horizon and publication/history relationships. No supported API may raw-delete
+active or leased work.
 
 For cancellation, the implemented
 [prompt unstarted transition](0050-prompt-unstarted-cancellation.md) terminalizes
