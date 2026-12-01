@@ -42,7 +42,7 @@ impl PostgresClaimRepository {
         }
         let handoff_us = exact_micros(handoff.handoff_timeout())?;
         let required_us = ceil_micros(handoff.handoff_timeout())?
-            .checked_add(ceil_micros(timing.request_timeout())?)
+            .checked_add(ceil_micros(timing.handler_timeout())?)
             .and_then(|sum| sum.checked_add(ceil_micros(handoff.safety_margin()).ok()?))
             .ok_or(ClaimError::InvalidLimits)?;
         if required_us > lease_us {
@@ -342,7 +342,7 @@ impl PostgresClaimRepository {
         .bind(required_end)
         .bind(required_us)
         .bind(
-            ceil_micros(timing.request_timeout())?
+            ceil_micros(timing.handler_timeout())?
                 .checked_add(ceil_micros(handoff.safety_margin())?)
                 .ok_or(ClaimError::InvalidLimits)?,
         )

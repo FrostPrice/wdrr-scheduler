@@ -23,8 +23,10 @@
    runner. The runner handles expired deadlines, requested cancellations,
    exhausted attempts, retryable expired attempts, and insufficient retry windows
    using application-supplied terminal events and retry policy.
-4. A live worker may complete or renew only through its current token. A timeout
-   is uncertain external execution; leave the started lease for safe recovery.
+4. A live worker may complete or renew only through its current token. An outer handler timeout
+   provides no reported result; leave the started lease for safe recovery.
+   Application-caught provider timeouts instead return an application-chosen
+   generic outcome and use the normal fenced transition path.
    Retries remain at least once, with provider/application idempotency where
    available. A confirmed successful result keeps success precedence over a
    racing cancellation request.
@@ -56,7 +58,7 @@ verify this sequence with the application's selected runner configuration:
 4. Stop local recovery/outbox loops through their configured stop futures after
    allowing bounded in-progress operations. Keep healthy replicas running those
    loops, or arrange application startup to resume them.
-5. Set the hosting termination grace period to cover configured request timeout
+5. Set the hosting termination grace period to cover configured handler timeout
    and completion margin. The library does not install Kubernetes resources,
    signal handlers, or a universal shutdown endpoint.
 
@@ -89,6 +91,6 @@ Related: [0026](../0026-postgres-coordinator-lease.md),
 [0054](../0054-shutdown-after-claim.md).
 
 The [metrics and recovery drills](metrics-and-drills.md) exercise coordinator loss,
-stalled handoffs, provider timeouts, publisher outages, and bounded recovery
+stalled handoffs, handler-budget exhaustion, publisher outages, and bounded recovery
 shutdown against disposable PostgreSQL fixtures. Deployment-specific rehearsals
 and restored external-effect reconciliation remain application owned.

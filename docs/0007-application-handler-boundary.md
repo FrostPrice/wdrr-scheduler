@@ -17,6 +17,10 @@ must be decided by a fenced repository transition. These are different facts.
   borrowed `StartedAttempt` input carries the stable job ID, payload or
   reference, positive attempt number, and lease context. Its boxed, `Send`
   future does not require a particular async runtime or external crate.
+- Applications configure provider-client timeouts and interpret their errors in
+  the handler. The scheduler's independent outer `handler_timeout` budgets the
+  whole handler future and does not classify transport errors; see
+  [0081](0081-application-timeouts-and-handler-budget.md).
 - A handler returns `HandlerOutcome`: success, retryable failure with a bounded
   error code, or terminal failure with a bounded error code. It cannot return
   scheduler-only states such as already completed or expired.

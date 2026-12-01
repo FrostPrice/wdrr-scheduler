@@ -148,7 +148,8 @@ Before implementation, capture these workload inputs:
 
 - provider-bound fraction of API traffic and 1/5/15-minute peak rates;
 - active effective-user queues per provider at peak;
-- provider timeout, start-rate, concurrency, retry, and business-deadline
+- application provider-client timeout, handler budget, start-rate, concurrency,
+  retry, and business-deadline
   policies;
 - job payload size, pending horizon, terminal retention, and total queue quota;
 - claim p95/p99 latency, maximum eligible-queue age, failover, and recovery

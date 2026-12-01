@@ -98,8 +98,14 @@ Independent global metrics authorization precedes validation/storage; existing
 grants do not imply access. Core recovery observations and additive runtime entry
 points feed local saturating counters of returned results, not exact durable
 totals or liveness. Scrapes emit no partial results on failure and omit absent
-ages. Fixture recovery drills cover takeover, stalled workers, uncertain provider
-timeouts, recovery timeout/shutdown, publisher retry, and read-only scrapes.
+ages. Fixture recovery drills cover takeover, stalled workers, uncertain handler-budget
+exhaustion, recovery timeout/shutdown, publisher retry, and read-only scrapes.
+Applications own provider-client timeouts, interpretation, and idempotency.
+ExecutionTiming::handler_timeout is the generic outer handler-future budget,
+not provider transport policy. Caught application timeouts return generic outcomes;
+missing handler results preserve started leases for safe recovery. The pre-release
+Rust accessor/error variant use handler naming; durable budgets and timing rules
+remain unchanged.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

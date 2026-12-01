@@ -67,7 +67,7 @@ responses alongside existing JSON operations.
 - Test observer success/failure/timeout behavior and local counter semantics,
   including partial cycles, repeats, saturation, and concurrent increments.
 - PostgreSQL drills connect real metrics observations to coordinator takeover,
-  stalled unstarted worker recovery, provider timeout with uncertain started
+  stalled unstarted worker recovery, handler-budget exhaustion with uncertain started
   execution, and publisher outage/recovery using stable delivery IDs. Faults are
   injected only in disposable fixtures; assert fencing, unchanged FIFO/credit
   rules, once-only releases, bounded shutdown, and metric/sample meaning.

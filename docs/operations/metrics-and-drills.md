@@ -111,10 +111,16 @@ recovery command or an exposed HTTP capability.
 | --- | --- |
 | Coordinator loss/takeover | Coordinator-live changes from expired to live, fence advances, stale preparation is rejected, and the current worker lease remains valid. |
 | Stalled unstarted worker | Expired handoff releases reservations once, preserves FIFO/attempt count and rate slots, refunds bounded credit, and rejects the old worker token. A later batch error preserves the earlier returned transition in local counters. |
-| Provider timeout | Real handler timeout retains a started lease and uncertain external outcome. Recovery before expiry does nothing; after expiry it schedules one retry without inventing terminal events or calling the provider again. |
+| Handler-budget exhaustion | The outer handler timeout retains a started lease and uncertain external outcome. Recovery before expiry does nothing; after expiry it schedules one retry without inventing terminal events or calling the provider again. |
 | Recovery cycle timeout | A stalled batch produces a cycle timeout without a fabricated returned batch result. Stop handling remains bounded, with no job transition inferred from telemetry. |
 | Publisher outage | Metrics distinguish ready and claimed backlog. Recovery retries the same delivery ID, acknowledges publication, and empties backlog without inferring lifecycle-recovery transitions. |
 | Read-only scrape | All gauges can be read with read-only connections and leave jobs, queues, policies, counters, rates, outbox, and audit unchanged. |
+
+The handler-budget drill deliberately stalls the entire application handler.
+It does not classify an application/provider-client timeout. The runtime
+`claim_worker` tests separately verify that applications can catch their own
+transport timeout and return either retryable or terminal failure before the
+outer handler budget expires.
 
 These deterministic fixture drills validate library fencing, recovery, metrics,
 and shutdown behavior. They do not exercise network partitions, Kubernetes

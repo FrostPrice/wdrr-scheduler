@@ -290,3 +290,10 @@ independently of other permissions. Targets/budgets are fixed and bounded at
 construction; never derive labels from job/user identities or request input.
 Reuse eligibility/outbox validators across JSON and text to preserve sample
 semantics. Failed scrapes emit no partial success or cached stale values.
+
+Use ExecutionTiming::handler_timeout for the generic outer handler-future budget
+under decision 0081. Provider-client timeouts, classification and idempotency
+belong in the application JobHandler. The runtime sees generic outcomes and
+retains lease-safe recovery when the handler supplies no result. Keep handoff,
+handler budget, margin and lease arithmetic unchanged during the pre-release
+naming migration; do not rename already generic persisted start_budget_us.

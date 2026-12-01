@@ -1,6 +1,6 @@
 # 0081 — Application timeouts and the handler execution budget
 
-Status: Accepted contract; implementation pending.
+Status: Implemented naming and application-ownership clarification.
 Amends [0010](0010-execution-timing-contract.md),
 [0018](0018-handoff-limits-value-contract.md), and
 [0044](0044-claimed-job-execution.md).
@@ -68,3 +68,17 @@ semantics remain unchanged. No migration or new dependency is required.
 Applications own provider-specific policy while generic execution safety remains
 in the scheduler. A handled transport timeout can resolve promptly through a
 reported outcome; a missing handler result remains a lease-recovery concern.
+
+## Implementation evidence
+
+The renamed accessor and validation variant are used throughout core, claim
+budget calculations, worker, and public API tests. No deprecated alias or schema
+migration was added. PostgreSQL still persists the same generic start budget.
+Two real PostgreSQL worker tests verify application-caught timeouts independently
+choose retryable and terminal outcomes, release reservations through normal
+fenced transitions, and preserve/advance FIFO appropriately. Existing handler
+budget exhaustion retains the uncertain started lease and safe recovery path.
+All 97 core tests and 28 affected PostgreSQL/runtime/drill tests passed, with no
+failures or ignored tests, plus workspace compilation, Clippy, formatting,
+doctests, generated-artifact checks, and changed Markdown link checks. HTTP
+contracts and live workflow artifacts are unchanged.

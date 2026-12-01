@@ -344,8 +344,8 @@ async fn stalled_worker_recovery_counts_returned_commits_before_later_failure_on
     assert_eq!(state, ("pending".into(), 0, 1, 1, true));
     Ok(())
 }
-struct StalledProvider(AtomicUsize);
-impl JobHandler for StalledProvider {
+struct StalledHandler(AtomicUsize);
+impl JobHandler for StalledHandler {
     fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
         self.0.fetch_add(1, Ordering::Relaxed);
         Box::pin(std::future::pending())
@@ -376,13 +376,13 @@ impl WorkerDecisions for Decisions {
 }
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn provider_timeout_preserves_uncertainty_until_lease_safe_retry()
+async fn handler_budget_exhaustion_preserves_uncertainty_until_lease_safe_retry()
 -> Result<(), Box<dyn std::error::Error>> {
     let (f, _) = support::setup().await?;
     let claimed = claim(&f.pool).await?;
     let metrics = Arc::new(RecoveryMetrics::default());
     let app = router(&f.pool, metrics.clone());
-    let provider = StalledProvider(AtomicUsize::new(0));
+    let handler = StalledHandler(AtomicUsize::new(0));
     let start = PostgresAttemptStartRepository::new(f.pool.clone());
     let decline = PostgresDeclineRepository::new(f.pool.clone());
     let success = PostgresSuccessCompletionRepository::new(f.pool.clone());
@@ -395,7 +395,7 @@ async fn provider_timeout_preserves_uncertainty_until_lease_safe_retry()
         failure: &failure,
         retry: &retry,
         cancellation: &failure,
-        handler: &provider,
+        handler: &handler,
         decisions: &Decisions,
         timing: claimed.timing,
         retry_policy: RetryPolicy::new(2)?,
@@ -405,7 +405,7 @@ async fn provider_timeout_preserves_uncertainty_until_lease_safe_retry()
         worker.execute(&claimed.job).await?,
         ClaimExecutionOutcome::HandlerTimedOut
     );
-    assert_eq!(provider.0.load(Ordering::Relaxed), 1);
+    assert_eq!(handler.0.load(Ordering::Relaxed), 1);
     assert_eq!(
         value(
             &scrape(&app).await,
@@ -450,7 +450,7 @@ async fn provider_timeout_preserves_uncertainty_until_lease_safe_retry()
     );
     let row:(String,i32,bool,i64)=sqlx::query_as("SELECT state,previous_attempts,ready_at>statement_timestamp(),(SELECT count(*) FROM scheduler_outbox) FROM scheduler_jobs").fetch_one(&f.pool).await?;
     assert_eq!(row, ("retry_wait".into(), 1, true, 0));
-    assert_eq!(provider.0.load(Ordering::Relaxed), 1);
+    assert_eq!(handler.0.load(Ordering::Relaxed), 1);
     Ok(())
 }
 #[tokio::test]

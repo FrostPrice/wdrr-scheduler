@@ -4,6 +4,9 @@ Status: Accepted Milestone 4 implementation slice; cancellation behavior
 amended by [0050](0050-prompt-unstarted-cancellation.md) and
 [0051](0051-started-cancellation-acknowledgement.md). Superseded by: none.
 
+Amended by [0081](0081-application-timeouts-and-handler-budget.md) for
+application timeout ownership and the handler-budget naming contract.
+
 ## Context
 
 PostgreSQL already fences attempt start and lifecycle transitions, and the
@@ -15,15 +18,20 @@ outcome without guessing the result of a timed-out external call.
 
 - `ClaimWorker::execute` accepts one already committed `ClaimedJob`. Claim
   polling, coordinator lease ownership, and worker scaling remain separate.
-  The caller supplies the same `ExecutionTiming` request timeout used for
+  The caller supplies the same `ExecutionTiming` handler timeout used for
   claim and an application `JobHandler` and `WorkerDecisions` implementation.
 - The worker calls fenced attempt start before invoking the handler. A stale
   or ambiguous start never invokes it. An ordinary prestart block promptly
   declines the lease. An unstarted cancellation now terminalizes the lease
   immediately; an older persisted request remains recoverable.
-- The handler runs outside any PostgreSQL transaction under a Tokio request
+- The handler runs outside any PostgreSQL transaction under a Tokio handler
   timeout. A timeout leaves the started lease and reservation unchanged for
   fenced recovery because the external result is uncertain.
+- Applications configure and catch provider-client timeouts inside the handler,
+  choosing generic retryable or terminal failure when appropriate. Returning
+  such an outcome before the outer budget expires uses the normal fenced path,
+  rather than waiting for lease recovery. The scheduler does not inspect the
+  provider's transport error.
 - Applications encode success and failure events and choose a positive retry
   delay through `WorkerDecisions`; the runtime chooses no event format,
   provider transport, or numeric backoff. Success and terminal failure use

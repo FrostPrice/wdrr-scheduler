@@ -132,8 +132,11 @@ impl ClaimWorker<'_> {
             }
         };
 
+        // The application owns provider-client timeouts and their classification.
+        // This outer budget covers the whole handler future; exhaustion yields
+        // no reported outcome and leaves the started lease for safe recovery.
         let handler_result = time::timeout(
-            self.timing.request_timeout(),
+            self.timing.handler_timeout(),
             self.handler.execute(&attempt),
         )
         .await;

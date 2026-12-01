@@ -42,9 +42,9 @@ impl Display for HandoffLimitsError {
                 f,
                 "maximum unstarted claims {max_unstarted} exceeds provider capacity {max_in_flight}"
             ),
-            Self::InsufficientLeaseBudget => {
-                f.write_str("initial lease cannot cover handoff, request, and safety margin")
-            }
+            Self::InsufficientLeaseBudget => f.write_str(
+                "initial lease cannot cover handoff, handler execution, and safety margin",
+            ),
         }
     }
 }
@@ -75,7 +75,7 @@ impl HandoffLimits {
         let handoff_timeout = normalize_duration(handoff_timeout, "handoff timeout")?;
         let safety_margin = normalize_duration(safety_margin, "handoff safety margin")?;
         let required = handoff_timeout
-            .checked_add(timing.request_timeout())
+            .checked_add(timing.handler_timeout())
             .and_then(|sum| sum.checked_add(safety_margin))
             .ok_or(HandoffLimitsError::InsufficientLeaseBudget)?;
         // The persisted lease may lose sub-microsecond precision. Compare a

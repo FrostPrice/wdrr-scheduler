@@ -444,9 +444,17 @@ recovery_drills tests. Verify bounded configuration/label safety, text metadata
 and unique series, independent global authorization before reads, closed queries,
 all-or-error sanitized failures, complete/partial samples, omitted ages, and local
 counter concurrency/saturation. Reproduce coordinator takeover, expired handoff,
-provider timeout, partial recovery failure, cycle timeout/shutdown, and publisher
+handler-budget exhaustion, partial recovery failure, cycle timeout/shutdown, and publisher
 outage using disposable PostgreSQL; assert fencing, once-only releases, FIFO,
 external uncertainty, stable delivery IDs, and read-only unchanged state. These
 are local deterministic drills, not deployment chaos/restore validation.
 The generated collection must handle text success and JSON errors, retain prior
 JSON schema assertions, and verify fixed labels/sample semantics on real HTTP.
+
+For 0081 timing naming/ownership changes, run core timing/handoff/public API tests,
+PostgreSQL claim and attempt-start tests, runtime claim_worker/partition_runner,
+and management recovery_drills. Distinguish an application-caught timeout
+returning Retryable/TerminalFailure from outer handler-budget exhaustion leaving
+an uncertain started lease. Preserve persisted budget arithmetic and verify all
+workspace targets compile with the renamed accessor/error variant. HTTP contracts
+and live workflows are unchanged; no extra live workflow commit is needed.

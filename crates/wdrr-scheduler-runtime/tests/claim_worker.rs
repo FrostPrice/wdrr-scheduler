@@ -203,7 +203,7 @@ async fn run(
 async fn run_with_policy(
     fixture: &PostgresFixture,
     claim: &ClaimedJob,
-    handler: &ProbeHandler,
+    handler: &dyn JobHandler,
     retry_policy: RetryPolicy,
 ) -> Result<ClaimExecutionOutcome, Box<dyn std::error::Error>> {
     let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
@@ -379,7 +379,8 @@ async fn retryable_result_preserves_head_and_releases_permit()
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn timeout_leaves_started_lease_for_recovery() -> Result<(), Box<dyn std::error::Error>> {
+async fn handler_budget_exhaustion_leaves_started_lease_for_recovery()
+-> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     let claim = seed_and_claim(&fixture).await?;
     let handler = handler(&fixture, HandlerOutcome::Succeeded, true);
@@ -565,5 +566,79 @@ async fn blocked_prestart_declines_without_calling_handler()
         (state.as_str(), token, in_flight, unstarted),
         ("pending", None, 0, 0)
     );
+    Ok(())
+}
+
+/// The application catches its own transport timeout and chooses a generic
+/// outcome. The scheduler sees that outcome before its outer budget expires.
+struct ApplicationTimeoutHandler {
+    outcome: HandlerOutcome,
+    calls: AtomicUsize,
+}
+impl JobHandler for ApplicationTimeoutHandler {
+    fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
+        Box::pin(async move {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let transport_result =
+                tokio::time::timeout(Duration::from_millis(5), std::future::pending::<()>()).await;
+            assert!(transport_result.is_err());
+            self.outcome.clone()
+        })
+    }
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn application_timeout_can_report_retryable_before_handler_budget_expires()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    let handler = ApplicationTimeoutHandler {
+        outcome: HandlerOutcome::Retryable {
+            code: ErrorCode::new("application-timeout")?,
+        },
+        calls: AtomicUsize::new(0),
+    };
+    assert!(matches!(
+        run_with_policy(&fixture, &claim, &handler, RetryPolicy::new(2)?).await?,
+        ClaimExecutionOutcome::Retried(_)
+    ));
+    let row: (String, i32, i32, i32, i64, i64) = sqlx::query_as(
+        "SELECT j.state,j.previous_attempts,p.in_flight,p.unstarted,q.head_sequence, \
+         (SELECT count(*) FROM scheduler_outbox) FROM scheduler_jobs j \
+         JOIN scheduler_user_queues q USING(namespace,tenant,provider,effective_user) \
+         JOIN scheduler_partitions p USING(namespace,tenant,provider) WHERE j.job_id='job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(row, ("retry_wait".into(), 1, 0, 0, 1, 0));
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn application_timeout_can_report_terminal_before_handler_budget_expires()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    let handler = ApplicationTimeoutHandler {
+        outcome: HandlerOutcome::TerminalFailure {
+            code: ErrorCode::new("application-timeout")?,
+        },
+        calls: AtomicUsize::new(0),
+    };
+    assert!(matches!(
+        run_with_policy(&fixture, &claim, &handler, RetryPolicy::new(2)?).await?,
+        ClaimExecutionOutcome::Failed(_)
+    ));
+    let row: (String, i32, i32, i32, i64, i64) = sqlx::query_as(
+        "SELECT j.state,j.previous_attempts,p.in_flight,p.unstarted,q.head_sequence, \
+         (SELECT count(*) FROM scheduler_outbox) FROM scheduler_jobs j \
+         JOIN scheduler_user_queues q USING(namespace,tenant,provider,effective_user) \
+         JOIN scheduler_partitions p USING(namespace,tenant,provider) WHERE j.job_id='job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(row, ("failed".into(), 1, 0, 0, 2, 1));
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
     Ok(())
 }

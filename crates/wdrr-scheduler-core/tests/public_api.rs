@@ -693,7 +693,7 @@ fn application_can_validate_worker_timing_without_a_runtime() {
         Duration::from_secs(9),
     )
     .unwrap();
-    assert_eq!(timing.request_timeout(), Duration::from_secs(2));
+    assert_eq!(timing.handler_timeout(), Duration::from_secs(2));
     assert_eq!(timing.lease_duration(), Duration::from_secs(3));
     assert_eq!(timing.max_lease_lifetime(), Duration::from_secs(9));
     assert_eq!(
@@ -702,7 +702,7 @@ fn application_can_validate_worker_timing_without_a_runtime() {
             Duration::from_secs(3),
             Duration::from_secs(9)
         ),
-        Err(ExecutionTimingError::RequestTimeoutNotBelowLease)
+        Err(ExecutionTimingError::HandlerTimeoutNotBelowLease)
     );
 }
 

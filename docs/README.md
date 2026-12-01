@@ -17,7 +17,7 @@ unused number when created. Numbers are never reused or changed.
 | 0007 | [Application handler boundary](0007-application-handler-boundary.md) | Accepted; amended by 0019 | Async handler port and separation of external results from durable outcomes |
 | 0008 | [Outbox publisher boundary](0008-outbox-publisher-boundary.md) | Accepted | Transport-neutral delivery envelope and publisher port |
 | 0009 | [Outbox body limit contract](0009-outbox-body-limit-contract.md) | Accepted | Configurable size check for new durable events |
-| 0010 | [Execution timing contract](0010-execution-timing-contract.md) | Accepted | Structural provider timeout and job-lease timing bounds |
+| 0010 | [Execution timing contract](0010-execution-timing-contract.md) | Accepted | Structural handler execution budget and job-lease timing bounds |
 | 0011 | [Admission repository boundary](0011-admission-repository-boundary.md) | Accepted | Idempotent admission outcomes and uncertain-commit retry contract |
 | 0012 | [Strict WDRR eligibility proposal](0012-strict-wdrr-eligibility-proposal.md) | Superseded by 0013 | Historical proposal; not an implementation contract |
 | 0013 | [Work-conserving provider flow](0013-work-conserving-provider-flow.md) | Accepted | Isolation of blocked users, smooth provider starts, bounded preparation |
@@ -95,7 +95,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0080 | [Operational metrics and recovery drills](0080-operational-metrics-and-recovery-drills.md) | Implemented slice | Bounded Prometheus observations, local recovery counters, and reproducible fault drills |
 
-| 0081 | [Application timeouts and handler budget](0081-application-timeouts-and-handler-budget.md) | Accepted contract | Application-owned provider timeouts and explicit generic handler execution budget |
+| 0081 | [Application timeouts and handler budget](0081-application-timeouts-and-handler-budget.md) | Implemented clarification | Application-owned provider timeouts and explicit generic handler execution budget |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,

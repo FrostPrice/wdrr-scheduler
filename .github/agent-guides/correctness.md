@@ -192,3 +192,9 @@ counts add no audit. Preserve all queue/partition state and policy limits.
   error bodies, and must not block/panic. Count returned earlier commits even
   when a later batch fails; never infer unreturned commits after errors/timeouts.
   Local counters reset and are not exact durable totals or liveness indicators.
+
+- Provider-client timeouts and their classification are application owned (0081).
+  A returned generic outcome uses the ordinary fenced transition path. The
+  separate handler_timeout bounds the whole asynchronous handler future; its
+  exhaustion provides no result and preserves the started lease for recovery.
+  It does not prove external cancellation or preempt non-yielding blocking code.

@@ -58,7 +58,7 @@ impl PartitionRunSettings {
 /// One worker lane. The next claim waits for the previous worker to return.
 /// Shutdown declines a claim whose handoff has not started, then waits for an
 /// already executing worker; its external call is bounded by
-/// `ClaimWorker`'s request timeout, while database calls need operational
+/// `ClaimWorker`'s handler timeout, while database calls need operational
 /// connection/query timeouts from their adapter or pool configuration.
 pub struct PartitionRunner<'a> {
     pub dispatch: PartitionDispatch<'a>,

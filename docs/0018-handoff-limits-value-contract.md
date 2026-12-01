@@ -3,11 +3,14 @@
 Status: Accepted for the Milestone 1 handoff-configuration slice.
 Superseded by: none.
 
+Amended by [0081](0081-application-timeouts-and-handler-budget.md) for
+application timeout ownership and the handler-budget naming contract.
+
 ## Context
 
 The accepted [handoff policy](0017-unstarted-lease-handoff-proposal.md)
 requires a cap on unstarted claims, a short nonrenewable handoff deadline, and
-enough remaining job lease time for one provider request and a safety margin.
+enough remaining job lease time for one handler invocation and a safety margin.
 The repository now has durable claims and attempt-start authorization, but no
 worker or recovery path; Milestone 0 has not selected operational values.
 
@@ -20,7 +23,7 @@ worker or recovery path; Milestone 0 has not selected operational values.
 - `handoff_timeout` and `safety_margin` must be positive. Both are rounded up
   to whole microseconds and must fit a PostgreSQL `BIGINT` microsecond value.
   Rounding never grants a shorter handoff or margin than requested.
-- The normalized handoff timeout plus provider request timeout plus normalized
+- The normalized handoff timeout plus handler execution timeout plus normalized
   safety margin must fit the initial lease duration. The requirement is rounded
   up and the available lease budget down to whole microseconds for this check,
   so storage precision cannot manufacture extra budget. Checked arithmetic

@@ -399,14 +399,20 @@ the handler. The worker receives a job lease and token. Immediately before an
 external call, it performs a short fenced transaction to check cancellation
 and deadline, validate its lease and current provider/user rate policy,
 advance both rate slots, increment `attempt_count`, and record attempt start.
-Only after that commit does it construct the handler input. The provider
-request timeout is shorter than the lease duration; renewal is bounded by a
+Only after that commit does it construct the handler input. The outer
+handler timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](0010-execution-timing-contract.md) validates this
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](0044-claimed-job-execution.md) enforces the handler timeout,
 while PostgreSQL uses database time for deadlines. The application handler
 should pass `job_id` as a provider idempotency key when supported.
+Applications own provider-client timeouts and their interpretation inside
+`JobHandler`, returning generic success/retryable/terminal outcomes. The worker's
+`ExecutionTiming::handler_timeout` bounds how long it awaits the entire handler
+future; it does not inspect a provider timeout. A caught application timeout may
+resolve through the ordinary fenced outcome path. Missing handler results keep
+the started lease for safe recovery.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
 fenced transitions. The job remains the queue head while leased or waiting to
@@ -768,9 +774,11 @@ execution, recovery timeout/shutdown, publisher retry, and read-only state
 preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
 histograms, dashboards, and other operational controls remain open.
 
-[0081](0081-application-timeouts-and-handler-budget.md) defines the clarification
-of application-owned provider timeouts and the scheduler's generic outer handler
-budget, including a pre-release Rust naming change. Implementation pending.
+[0081](0081-application-timeouts-and-handler-budget.md) clarifies application-owned
+provider timeouts and the scheduler's generic outer handler budget. The pre-release
+Rust accessor/validation variant now use handler naming. Argument order, durable
+budgets, timing arithmetic, HTTP contracts, and runtime semantics remain unchanged.
+Application timeout classification and outer handler exhaustion have separate tests.
 
 ## Capacity and validation
 

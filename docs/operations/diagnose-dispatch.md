@@ -70,8 +70,10 @@ observations with separate global authorization; it grants no execution authorit
    `SetPause`; ordinary pause refuses draining mode. Existing started calls may
    complete. Drain blocks admission while continuing accepted work, so it does
    not stop calls to an unavailable provider.
-3. Preserve uncertain started attempts for lease-safe recovery. Do not replay
-   them immediately or treat timeout as proof that the provider did no work.
+3. The application handles provider-client timeouts and returns its chosen
+   generic outcome. If the handler never reports a result or exceeds its outer
+   execution budget, preserve the started attempt for lease-safe recovery.
+   A missing result does not prove the provider did no work.
 4. Resume through supported desired-state controls after provider recovery and
    inspect rates, capacity, retries, and oldest sampled readiness again.
 
