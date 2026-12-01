@@ -725,6 +725,11 @@ rules; partition repair does not change global capacity, queue state, policies,
 leases, rates, jobs, or outbox. The full document now covers 21 operations and
 nine constructor profiles; earlier constructors retain their capabilities.
 
+[0078](0078-global-capacity-reconciliation-http.md) defines the next optional
+HTTP capacity package: independent global check/repair permissions, bounded
+lookahead observations, and explicitly enabled audited repair through existing
+PostgreSQL ports. Implementation and verification remain pending.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
