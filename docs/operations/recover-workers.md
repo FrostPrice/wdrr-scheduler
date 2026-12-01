@@ -87,3 +87,8 @@ Related: [0026](../0026-postgres-coordinator-lease.md),
 [0046](../0046-sequential-partition-runner.md),
 [0047](../0047-continuous-recovery-runner.md), and
 [0054](../0054-shutdown-after-claim.md).
+
+The [metrics and recovery drills](metrics-and-drills.md) exercise coordinator loss,
+stalled handoffs, provider timeouts, publisher outages, and bounded recovery
+shutdown against disposable PostgreSQL fixtures. Deployment-specific rehearsals
+and restored external-effect reconciliation remain application owned.

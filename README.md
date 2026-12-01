@@ -23,6 +23,10 @@ Separate opt-in cancellation and expiry commands enforce the same authoritative
 scope boundary and use application-owned terminal events.
 A separately authorized outbox router exposes bounded global backlog pages and
 health samples with explicit completeness.
+An independent global metrics router exports fixed-label Prometheus observations
+for capacity, leases, sampled eligibility/outbox state, and local recovery results.
+The recovery runner has additive observed entry points; telemetry grants no
+scheduling authority and does not establish exact durable transition totals.
 Opt-in scoped reconciliation and audited queue/partition repair routes verify
 current jobs under normal writer locks before correcting stored state.
 The partition runner declines a returned unstarted claim when it observes

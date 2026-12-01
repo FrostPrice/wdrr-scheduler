@@ -236,3 +236,40 @@ pub fn eligibility_router(pool: &sqlx::PgPool) -> axum::Router {
         Arc::new(PostgresInspectionRepository::new(pool.clone())),
     )
 }
+
+#[allow(dead_code)]
+pub struct MetricsPolicy;
+impl MetricsAuthorizer for MetricsPolicy {
+    fn authorize_metrics<'a>(&'a self, bearer: &'a str) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            if bearer == "synthetic-metrics" {
+                Ok(ActorId::new("authenticated-metrics-reader").unwrap())
+            } else if bearer.starts_with("synthetic-") {
+                Err(AuthorizationError::Forbidden)
+            } else {
+                Err(AuthorizationError::Unauthenticated)
+            }
+        })
+    }
+}
+#[allow(dead_code)]
+pub fn metrics_router(pool: &sqlx::PgPool) -> axum::Router {
+    operational_metrics_router(
+        Arc::new(MetricsPolicy),
+        Arc::new(PostgresInspectionRepository::new(pool.clone())),
+        MetricsSettings::new(
+            vec![MetricsPartition {
+                label: "provider_a".into(),
+                partition: PartitionKey::new(
+                    NamespaceId::new("sample").unwrap(),
+                    TenantId::new("tenant").unwrap(),
+                    ProviderId::new("provider").unwrap(),
+                ),
+            }],
+            EligibilityLimit::new(1).unwrap(),
+            OutboxHealthLimit::new(1).unwrap(),
+        )
+        .unwrap(),
+        Arc::new(RecoveryMetrics::default()),
+    )
+}

@@ -628,8 +628,8 @@ stored pending counts. They use a 1–100 limit, exclusive ring-position cursor,
 one lookahead, and direct stored-head lookups. A separate partial index includes
 held queues without changing scheduling's active-ring predicate. Missing
 partitions differ from empty pages; membership can change between pages. No
-payloads or mutation tokens are returned. Management HTTP, aggregate eligible
-counts, oldest eligible age, and metrics export remain planned.
+payloads or mutation tokens are returned. Management HTTP is supplied by 0071, bounded aggregate eligibility/readiness by
+0079, and bounded operational metrics by 0080.
 
 [Audited retry wake](0070-audited-retry-wake.md) now shortens a future delay for
 one unleased `retry_wait` head under partition, queue, and job locks. The command
@@ -652,8 +652,9 @@ unstarted capacity. Bodies are bounded and cannot override actor or scope.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
 HTTP tests and a runnable local schema-checking collection verify this boundary.
-Other job mutations, global routes, metrics export, production identity/hosting,
-and broader operational tooling remain separate work.
+Later extensions 0072–0080 add scoped job operations, global reads/repairs, and
+metrics. Production identity/hosting and broader operational tooling remain
+application-owned or separate work.
 
 [0072](0072-scoped-job-management-inspection.md) now adds opt-in job and delivery
 HTTP inspection. The application authorizes the validated partition/user/job and
@@ -751,10 +752,21 @@ The full API now has 24 operations and twelve profiles. The
 recovery, including application-owned hosting and restore boundaries. Metrics,
 automated recovery tooling, and unbounded aggregate totals remain open.
 
-[0080](0080-operational-metrics-and-recovery-drills.md) defines the next related
-operations outcome: separately authorized bounded Prometheus scrapes, local
-recovery observation counters, and reproducible recovery drills. Implementation
-and verification remain pending.
+[0080](0080-operational-metrics-and-recovery-drills.md) adds a separately authorized
+Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease
+gauges, explicit sampled eligibility/outbox completeness, independent observation
+timestamps, and local recovery counters. The core observation port receives only
+fixed categories and returned results. Additive runtime observed entry points
+preserve existing construction/behavior; telemetry never authorizes recovery.
+Saturating process counters are not exact durable totals: unreturned partial
+commits may be missing. Scrapes are all-or-error and omit absent oldest-age series.
+No user/job identities become labels. Production crate dependencies remain
+unchanged; management drill tests use runtime as a dev-dependency. The full API
+contains 25 operations and thirteen profiles, including text metrics. Reproducible
+PostgreSQL/HTTP drills exercise takeover, stalled handoffs, uncertain provider
+execution, recovery timeout/shutdown, publisher retry, and read-only state
+preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
+histograms, dashboards, and other operational controls remain open.
 
 ## Capacity and validation
 

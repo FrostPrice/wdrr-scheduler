@@ -37,6 +37,11 @@ impl CapacityAuthorizer for Deny {
         Box::pin(async { Err(AuthorizationError::Forbidden) })
     }
 }
+impl MetricsAuthorizer for Deny {
+    fn authorize_metrics<'a>(&'a self, _: &'a str) -> AuthorizationFuture<'a> {
+        Box::pin(async { Err(AuthorizationError::Forbidden) })
+    }
+}
 struct NeverCalled;
 macro_rules! unreachable_port {
     ($port:ident,fn $method:ident<$lt:lifetime>($($params:tt)*)->$ret:ty)=>{
@@ -108,6 +113,17 @@ fn router_with_policy(
     use ManagementApiProfile::*;
     let r = Arc::new(NeverCalled);
     match profile {
+        OperationalMetrics => operational_metrics_router(
+            Arc::new(Deny(None)),
+            r,
+            MetricsSettings::new(
+                vec![],
+                EligibilityLimit::new(100).unwrap(),
+                OutboxHealthLimit::new(100).unwrap(),
+            )
+            .unwrap(),
+            Arc::new(RecoveryMetrics::default()),
+        ),
         PartitionEligibility => partition_eligibility_router(auth, r),
         CapacityReconciliation => capacity_reconciliation_router(Arc::new(Deny(None)), r),
         CapacityReconciliationWithRepairs => {
@@ -220,6 +236,7 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
     ];
     let jobs = ["inspectJob", "inspectJobDeliveries"];
     for (profile, with_controls, with_jobs, with_wake) in [
+        (OperationalMetrics, false, false, false),
         (PartitionEligibility, false, false, false),
         (CapacityReconciliation, false, false, false),
         (CapacityReconciliationWithRepairs, false, false, false),
@@ -268,6 +285,12 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
         }
         if profile == PartitionEligibility {
             expected = ["inspectPartitionEligibility"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+        }
+        if profile == OperationalMetrics {
+            expected = ["scrapeOperationalMetrics"]
                 .into_iter()
                 .map(str::to_owned)
                 .collect();

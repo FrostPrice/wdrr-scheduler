@@ -16,6 +16,7 @@ pub(crate) const MAX_BODY_BYTES: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManagementApiProfile {
     PartitionInspection,
+    OperationalMetrics,
     PartitionEligibility,
     PartitionManagement,
     PartitionInspectionWithJobs,
@@ -72,14 +73,17 @@ pub fn openapi() -> OpenApi {
         ManagementApiProfile::CapacityReconciliationWithRepairs,
     ));
     api.merge(openapi_for(ManagementApiProfile::PartitionEligibility));
-    api.info.description = Some("All optional partition/job, scoped reconciliation/repair, global capacity check/repair, and global outbox operations. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
+    api.merge(openapi_for(ManagementApiProfile::OperationalMetrics));
+    api.info.description = Some("All optional partition/job, scoped reconciliation/repair, global capacity check/repair, global outbox operations, and operational metrics. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
     api
 }
 
 /// Generate documentation for the capabilities enabled by a router constructor.
 /// Applications may set their own servers or expose this through a docs route.
 pub fn openapi_for(profile: ManagementApiProfile) -> OpenApi {
-    let mut api = if profile == ManagementApiProfile::PartitionEligibility {
+    let mut api = if profile == ManagementApiProfile::OperationalMetrics {
+        crate::metrics::routes().into_openapi()
+    } else if profile == ManagementApiProfile::PartitionEligibility {
         crate::eligibility::routes().into_openapi()
     } else if matches!(
         profile,
@@ -115,6 +119,9 @@ pub fn openapi_for(profile: ManagementApiProfile) -> OpenApi {
             | ManagementApiProfile::CapacityReconciliationWithRepairs
     ) {
         api.info.description = Some("Global pending capacity reconciliation and explicitly enabled audited repair. Applications supply a separate CapacityAuthorizer and independently grant each database-wide operation. Partition/job and outbox grants do not imply access. Incomplete samples cannot certify consistency. Repair recounts under the singleton writer lock and may delay admissions and terminal transitions across partitions. Bodies are limited to 4096 bytes; stored and corrected counters are decimal strings.".into());
+    }
+    if profile == ManagementApiProfile::OperationalMetrics {
+        api.info.description=Some("Global Prometheus text 0.0.4 exporter with fixed bounded deployment targets and independent MetricsAuthorizer access. Eligibility/outbox counts remain bounded samples with completeness indicators. Local recovery counters report returned results, not exact durable totals. Database observations have independent timestamps and grant no execution or repair authority.".into());
     }
     api.components
         .get_or_insert_with(Default::default)

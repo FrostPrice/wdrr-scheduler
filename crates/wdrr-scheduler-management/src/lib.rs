@@ -47,3 +47,9 @@ pub use capacity::{
 
 mod eligibility;
 pub use eligibility::partition_eligibility_router;
+
+mod metrics;
+pub use metrics::{
+    MetricsAuthorizer, MetricsInspection, MetricsPartition, MetricsSettings, MetricsSettingsError,
+    RecoveryBatchMetrics, RecoveryMetrics, RecoveryMetricsSnapshot, operational_metrics_router,
+};

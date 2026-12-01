@@ -9,6 +9,7 @@ permissions, event encoding, shutdown wiring, and provider idempotency.
 | --- | --- |
 | Accepted work is not progressing, saturation, provider outage | [Diagnose dispatch](diagnose-dispatch.md) |
 | Coordinator loss, stuck leases, cancellation, shutdown, database restore | [Recover workers and hosting](recover-workers.md) |
+| Metrics configuration, sample/counter interpretation, reproducible fault drills | [Metrics and recovery drills](metrics-and-drills.md) |
 | Counter/head drift, bounded repair, outbox backlog | [Reconcile state and inspect delivery](reconcile-and-delivery.md) |
 
 Use synthetic values in commands and supply credentials through the application.

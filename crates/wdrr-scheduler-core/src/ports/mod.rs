@@ -31,6 +31,7 @@ mod queue_dispatch_inspection;
 mod queue_hold;
 mod queue_repair;
 mod reconciliation;
+mod recovery_observation;
 mod retry;
 mod retry_wake;
 mod ring;
@@ -187,3 +188,5 @@ pub use partition_eligibility::{
     EligibilityBlockCount, EligibilityLimit, EligibilityLimitError, PartitionEligibility,
     PartitionEligibilityInspectionRepository,
 };
+
+pub use recovery_observation::{RecoveryCategory, RecoveryObservation, RecoveryObserver};

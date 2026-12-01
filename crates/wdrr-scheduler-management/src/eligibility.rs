@@ -72,6 +72,12 @@ async fn eligibility(
         .partition_eligibility(&auth.target.partition, limit)
         .await?
         .ok_or_else(ApiError::missing)?;
+    Ok(Json(eligibility_view(&r, limit)?))
+}
+pub(crate) fn eligibility_view(
+    r: &PartitionEligibility,
+    limit: EligibilityLimit,
+) -> Result<dto::PartitionEligibility, ApiError> {
     let blocked = r
         .sampled_count
         .checked_sub(r.eligible_count)
@@ -101,7 +107,7 @@ async fn eligibility(
                 .map_err(|_| ApiError::inconsistent())
         })
         .transpose()?;
-    Ok(Json(dto::PartitionEligibility {
+    Ok(dto::PartitionEligibility {
         observed_at: views::timestamp(r.observed_at)?,
         sample_limit: limit.get(),
         sampled_count: r.sampled_count,
@@ -117,5 +123,5 @@ async fn eligibility(
             .collect(),
         oldest_eligible_ready_at: views::optional_time(r.oldest_eligible_ready_at)?,
         oldest_eligible_ready_age_us: age,
-    }))
+    })
 }

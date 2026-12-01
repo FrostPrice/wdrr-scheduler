@@ -60,7 +60,8 @@ No observed blockers means only that the sampled diagnostic gates were clear.
 The coordinator still owns fenced cursor selection, credit funding, claim checks,
 and attempt-start authorization. If ready work remains old with clear gates,
 inspect coordinator ownership and the application's dispatch runner, connection
-pool, and provider handler. There is no metrics-export endpoint in this slice.
+pool, and provider handler. The optional [metrics exporter](metrics-and-drills.md) supports bounded operational
+observations with separate global authorization; it grants no execution authority.
 
 ## Provider outage
 

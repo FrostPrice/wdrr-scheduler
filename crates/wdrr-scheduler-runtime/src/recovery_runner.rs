@@ -9,7 +9,8 @@ use wdrr_scheduler_core::{
     HandoffRecoveryRepository, InsufficientWindowRecoveryError,
     InsufficientWindowRecoveryRepository, LeasedCancellationError,
     LeasedCancellationRecoveryRepository, LeasedExpiryError, LeasedExpiryRepository, OutboxLimits,
-    RetryPolicy, StartedLeaseRecoveryError, StartedLeaseRecoveryRepository,
+    RecoveryCategory, RecoveryObservation, RecoveryObserver, RetryPolicy,
+    StartedLeaseRecoveryError, StartedLeaseRecoveryRepository,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +113,15 @@ pub struct RecoveryRunner<'a> {
 impl RecoveryRunner<'_> {
     /// Returns the number of durable transitions in one bounded cycle.
     pub async fn recover_once(&self) -> Result<usize, RecoveryRunError> {
+        self.recover_once_observed(&NoopObserver).await
+    }
+
+    /// Observe returned batch results after repository calls. A later failure or
+    /// timeout does not undo earlier commits; counters cannot infer unreturned work.
+    pub async fn recover_once_observed(
+        &self,
+        observer: &dyn RecoveryObserver,
+    ) -> Result<usize, RecoveryRunError> {
         let limit = self.settings.batch_limit;
         let inputs = &self.inputs;
         if inputs.started_retry_delay.as_micros() == 0
@@ -119,82 +129,112 @@ impl RecoveryRunner<'_> {
         {
             return Err(RecoveryRunError::InvalidTiming);
         }
-        let mut changed = self
-            .cancellation
-            .recover_requested(limit, inputs.cancellation_event, inputs.outbox_limits)
-            .await
-            .map_err(RecoveryRunError::Cancellation)?
-            .cancelled
-            .len();
-        changed += self
-            .leased_expiry
-            .expire_due(limit, inputs.leased_expiry_event, inputs.outbox_limits)
-            .await
-            .map_err(RecoveryRunError::LeasedExpiry)?
-            .expired
-            .len();
-        changed += self
-            .handoff
-            .recover_expired(limit)
-            .await
-            .map_err(RecoveryRunError::Handoff)?
-            .recovered
-            .len();
-        changed += self
-            .unleased_expiry
-            .expire_due(limit, inputs.unleased_expiry_event, inputs.outbox_limits)
-            .await
-            .map_err(RecoveryRunError::UnleasedExpiry)?
-            .expired
-            .len();
-        changed += self
-            .exhausted
-            .fail_exhausted(
-                limit,
-                inputs.retry_policy,
-                inputs.exhausted_event,
-                inputs.outbox_limits,
-            )
-            .await
-            .map_err(RecoveryRunError::Exhausted)?
-            .failed
-            .len();
-        changed += self
-            .insufficient_window
-            .fail_insufficient_window(
-                limit,
-                inputs.retry_policy,
-                inputs.started_retry_delay,
-                inputs.insufficient_window_event,
-                inputs.outbox_limits,
-            )
-            .await
-            .map_err(RecoveryRunError::InsufficientWindow)?
-            .failed
-            .len();
-        changed += self
-            .started
-            .recover_expired(limit, inputs.retry_policy, inputs.started_retry_delay)
-            .await
-            .map_err(RecoveryRunError::Started)?
-            .retried
-            .len();
+        let mut changed = report_batch(
+            observer,
+            RecoveryCategory::Cancellation,
+            self.cancellation
+                .recover_requested(limit, inputs.cancellation_event, inputs.outbox_limits)
+                .await
+                .map(|b| b.cancelled.len())
+                .map_err(RecoveryRunError::Cancellation),
+        )?;
+        changed += report_batch(
+            observer,
+            RecoveryCategory::LeasedExpiry,
+            self.leased_expiry
+                .expire_due(limit, inputs.leased_expiry_event, inputs.outbox_limits)
+                .await
+                .map(|b| b.expired.len())
+                .map_err(RecoveryRunError::LeasedExpiry),
+        )?;
+        changed += report_batch(
+            observer,
+            RecoveryCategory::Handoff,
+            self.handoff
+                .recover_expired(limit)
+                .await
+                .map(|b| b.recovered.len())
+                .map_err(RecoveryRunError::Handoff),
+        )?;
+        changed += report_batch(
+            observer,
+            RecoveryCategory::UnleasedExpiry,
+            self.unleased_expiry
+                .expire_due(limit, inputs.unleased_expiry_event, inputs.outbox_limits)
+                .await
+                .map(|b| b.expired.len())
+                .map_err(RecoveryRunError::UnleasedExpiry),
+        )?;
+        changed += report_batch(
+            observer,
+            RecoveryCategory::Exhausted,
+            self.exhausted
+                .fail_exhausted(
+                    limit,
+                    inputs.retry_policy,
+                    inputs.exhausted_event,
+                    inputs.outbox_limits,
+                )
+                .await
+                .map(|b| b.failed.len())
+                .map_err(RecoveryRunError::Exhausted),
+        )?;
+        changed += report_batch(
+            observer,
+            RecoveryCategory::InsufficientWindow,
+            self.insufficient_window
+                .fail_insufficient_window(
+                    limit,
+                    inputs.retry_policy,
+                    inputs.started_retry_delay,
+                    inputs.insufficient_window_event,
+                    inputs.outbox_limits,
+                )
+                .await
+                .map(|b| b.failed.len())
+                .map_err(RecoveryRunError::InsufficientWindow),
+        )?;
+        changed += report_batch(
+            observer,
+            RecoveryCategory::StartedRetry,
+            self.started
+                .recover_expired(limit, inputs.retry_policy, inputs.started_retry_delay)
+                .await
+                .map(|b| b.retried.len())
+                .map_err(RecoveryRunError::Started),
+        )?;
         Ok(changed)
     }
 
     /// Stops between cycles. A timed-out cycle may already have committed
     /// some transitions; the next cycle safely rechecks durable state.
     pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), RecoveryRunError> {
+        self.run_observed(stop, &NoopObserver).await
+    }
+
+    /// Continuous recovery with local, non-authoritative telemetry.
+    pub async fn run_observed(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        observer: &dyn RecoveryObserver,
+    ) -> Result<(), RecoveryRunError> {
         loop {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let delay = match time::timeout(self.settings.cycle_timeout, self.recover_once()).await
+            let delay = match time::timeout(
+                self.settings.cycle_timeout,
+                self.recover_once_observed(observer),
+            )
+            .await
             {
                 Ok(Ok(0)) => self.settings.idle_delay,
                 Ok(Ok(_)) => self.settings.busy_delay,
                 Ok(Err(error)) if error.unavailable() => self.settings.retry_delay,
-                Err(_) => self.settings.retry_delay,
+                Err(_) => {
+                    observer.observe(RecoveryObservation::CycleTimedOut);
+                    self.settings.retry_delay
+                }
                 Ok(Err(error)) => return Err(error),
             };
             tokio::select! {
@@ -205,4 +245,23 @@ impl RecoveryRunner<'_> {
             }
         }
     }
+}
+
+struct NoopObserver;
+impl RecoveryObserver for NoopObserver {
+    fn observe(&self, _: RecoveryObservation) {}
+}
+fn report_batch(
+    observer: &dyn RecoveryObserver,
+    category: RecoveryCategory,
+    result: Result<usize, RecoveryRunError>,
+) -> Result<usize, RecoveryRunError> {
+    observer.observe(match &result {
+        Ok(transitions) => RecoveryObservation::BatchCompleted {
+            category,
+            transitions: *transitions,
+        },
+        Err(_) => RecoveryObservation::BatchFailed { category },
+    });
+    result
 }

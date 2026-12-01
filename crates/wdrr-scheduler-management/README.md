@@ -230,3 +230,42 @@ incompleteness but is not counted; simultaneous blocker counts may overlap.
 heads and time since persisted readiness, not continuously eligible duration.
 Incomplete counts and oldest readiness are not partition totals/minima.
 See [operator runbooks](../../docs/operations/README.md) for diagnosis/recovery.
+
+## Operational metrics
+
+`operational_metrics_router` installs only `GET /metrics` with an independent
+global `MetricsAuthorizer`. It covers the configured partitions and global outbox;
+other management/outbox/capacity credentials do not imply access. Set fixed
+sample budgets and at most sixteen unique deployment aliases with
+`MetricsSettings::new`. Aliases are 1–32 ASCII letters/digits/underscores, start
+with a letter, and must never encode user/job identities. Existing constructors
+retain their routes/ports. `OperationalMetrics` is the matching OpenAPI profile.
+
+```rust,ignore
+let counters = Arc::new(RecoveryMetrics::default());
+let settings = MetricsSettings::new(
+    vec![MetricsPartition { label: "provider_a".into(), partition }],
+    EligibilityLimit::new(100)?,
+    OutboxHealthLimit::new(100)?,
+)?;
+let router = operational_metrics_router(
+    metrics_authorizer, inspection, settings, counters.clone(),
+);
+// Pass counters.as_ref() to RecoveryRunner::run_observed/recover_once_observed.
+```
+
+The exporter uses Prometheus text 0.0.4 for success and sanitized JSON for errors.
+It collects stored capacity/lease gauges, bounded eligibility and outbox samples
+with completeness/observation times, and local recovery counters. Samples remain
+samples; missing oldest-age series are omitted. Scrapes are all-or-error and
+have separate database observation timestamps. Saturating process-local counters
+track returned results, may omit unreturned partial commits, and reset on restart.
+They do not establish exact durable totals or runtime liveness. Numeric metrics
+can round wide counters; JSON and locked repair remain the exact interfaces.
+See the [metrics/drill runbook](../../docs/operations/metrics-and-drills.md).
+
+The runnable `smoke_server` example composes all current routers with disposable
+PostgreSQL and synthetic credentials for local verification. It is not a bundled
+production identity policy or deployment service. The production management
+crate still has no PostgreSQL/runtime dependency; recovery drill tests use a
+runtime dev-dependency to verify the application composition.

@@ -1576,3 +1576,22 @@ fn application_can_inspect_bounded_partition_eligibility() {
         Ok(None)
     );
 }
+
+#[test]
+fn application_can_observe_recovery_without_transport_dependencies() {
+    use wdrr_scheduler_core::{RecoveryCategory, RecoveryObservation, RecoveryObserver};
+    struct Observer(std::sync::Mutex<Vec<RecoveryObservation>>);
+    impl RecoveryObserver for Observer {
+        fn observe(&self, event: RecoveryObservation) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+    let concrete = Observer(std::sync::Mutex::new(Vec::new()));
+    let observer: &dyn RecoveryObserver = &concrete;
+    let event = RecoveryObservation::BatchCompleted {
+        category: RecoveryCategory::Handoff,
+        transitions: 2,
+    };
+    observer.observe(event);
+    assert_eq!(*concrete.0.lock().unwrap(), vec![event]);
+}

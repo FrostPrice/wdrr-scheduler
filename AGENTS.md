@@ -81,17 +81,25 @@ capacity authorizer. Partition/job and outbox permissions do not imply access.
 Incomplete checks include lookahead with null exact matches. Repair recounts
 under the singleton writer lock, audits authenticated actors and actual changes,
 and preserves other scheduling state. Repeats add no audit; incomplete or
-over-policy counts are refused. Other job mutations, metrics export, and broader
-tooling remain planned.
+over-policy counts are refused. Other job mutations and broader tooling remain planned; operational metrics
+are described below.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the twelve router constructors.
+checks; optional documentation profiles match the thirteen router constructors.
 Bounded partition eligibility diagnostics now classify an active ring prefix
 with shared queue blocker rules, independent exact-partition HTTP permission,
 and one statement snapshot. Lookahead is not classified; incomplete counts and
 oldest readiness describe only the sample. Readiness age is not continuously
 eligible time. Operator runbooks cover supported diagnosis/recovery and
 application-owned hosting/restore boundaries.
+An opt-in global metrics router now exports bounded Prometheus observations with
+fixed deployment aliases and explicit eligibility/outbox sample completeness.
+Independent global metrics authorization precedes validation/storage; existing
+grants do not imply access. Core recovery observations and additive runtime entry
+points feed local saturating counters of returned results, not exact durable
+totals or liveness. Scrapes emit no partial results on failure and omit absent
+ages. Fixture recovery drills cover takeover, stalled workers, uncertain provider
+timeouts, recovery timeout/shutdown, publisher retry, and read-only scrapes.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

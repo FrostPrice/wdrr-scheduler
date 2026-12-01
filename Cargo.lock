@@ -2547,6 +2547,7 @@ dependencies = [
  "utoipa-axum",
  "wdrr-scheduler-core",
  "wdrr-scheduler-postgres",
+ "wdrr-scheduler-runtime",
 ]
 
 [[package]]

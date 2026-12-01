@@ -209,6 +209,12 @@ async fn health(
     let Query(q) = query.map_err(|_| ApiError::invalid())?;
     let limit = OutboxHealthLimit::new(q.limit.unwrap_or(100)).map_err(|_| ApiError::invalid())?;
     let h = state.inspection.backlog_health(limit).await?;
+    Ok(Json(health_view(&h, limit)?))
+}
+pub(crate) fn health_view(
+    h: &OutboxBacklogHealth,
+    limit: OutboxHealthLimit,
+) -> Result<dto::OutboxHealth, ApiError> {
     if h.sampled_count > limit.get()
         || (!h.complete && h.sampled_count != limit.get())
         || (h.sampled_count == 0) != h.oldest_created_at.is_none()
@@ -217,7 +223,7 @@ async fn health(
     {
         return Err(ApiError::inconsistent());
     }
-    Ok(Json(dto::OutboxHealth {
+    Ok(dto::OutboxHealth {
         sample_limit: limit.get(),
         observed_at: timestamp(h.observed_at)?,
         sampled_count: h.sampled_count,
@@ -226,5 +232,5 @@ async fn health(
         ready_to_claim: h.ready_to_claim,
         claimed: h.claimed,
         generation_exhausted: h.generation_exhausted,
-    }))
+    })
 }

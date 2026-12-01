@@ -183,3 +183,12 @@ counts add no audit. Preserve all queue/partition state and policy limits.
   coordinator authority. Oldest readiness/age describe only sampled eligible
   heads and time since persisted readiness; never imply continuous eligibility,
   exact totals from incomplete samples, reconciliation, or completed drain.
+
+- Metrics (0080) are observations, never authority. Preserve independent global
+  authorization, bounded fixed target aliases/budgets, sample completeness and
+  per-read observation times. Omit absent age rather than fabricating zero.
+  Scrapes have no cross-scope atomic snapshot and fail without partial exposition.
+  Recovery observers run after returned batch results, receive no identities or
+  error bodies, and must not block/panic. Count returned earlier commits even
+  when a later batch fails; never infer unreturned commits after errors/timeouts.
+  Local counters reset and are not exact durable totals or liveness indicators.

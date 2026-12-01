@@ -1,6 +1,6 @@
 # 0080 — Operational metrics and recovery drills
 
-Status: Accepted Milestone 5 contract; implementation pending.
+Status: Implemented Milestone 5 operational metrics and fixture recovery drills.
 Extends [0079](0079-bounded-partition-eligibility-diagnostics.md) on the existing
 operations capability branch.
 
@@ -8,7 +8,8 @@ operations capability branch.
 
 Add an opt-in `operational_metrics_router` exposing `GET /metrics` in Prometheus
 text 0.0.4. A separate global `MetricsAuthorizer` verifies credentials and grants
-visibility across the explicitly configured partitions and global outbox. Other
+visibility across the explicitly configured partitions, global outbox, and shared
+process-local recovery observations (which may span other partitions). Other
 partition/job, capacity, or outbox grants imply no metrics permission. Authorization
 precedes query validation and storage. Queries are closed: no request parameters.
 Errors retain sanitized JSON, no-store, and Bearer challenge; successful scrapes
@@ -31,6 +32,7 @@ observation timestamps. Different reads are separate snapshots; no cross-scope
 atomic snapshot, reconciliation, execution authority, or drain completion is
 implied. Incomplete observations remain sampled metrics, never estimated totals.
 Absent eligible/outbox oldest age is omitted rather than fabricated as zero.
+Future stored outbox creation timestamps clamp oldest age to zero.
 Wide integer values may lose precision in Prometheus floating-point storage and
 must never be used as repair values. All-or-error scrapes emit no partial metrics
 on missing targets, malformed adapter observations, or unavailable repositories.
@@ -83,3 +85,16 @@ can fail when any configured scope is unavailable; Prometheus `up` and
 application-owned request timeouts distinguish scrape failure from an observed
 zero. OpenTelemetry integration, histograms, dashboards, deployment failure drills,
 and a dedicated runnable production management service remain separate work.
+
+## Implementation evidence
+
+Core exports the object-safe recovery observation port. Runtime observed entry
+points preserve existing construction and default behavior while reporting each
+returned batch before continuing. Management exports fixed Prometheus families,
+bounded immutable target settings, independent global authorization, and local
+atomic counters, with no production runtime/PostgreSQL dependency. Shared JSON/
+metrics validators retain sample semantics. Rust tests cover public composition,
+cardinality and alias safety, metadata/series, authorization, all-or-error failure,
+empty ages, partial samples, multiple targets, atomic concurrency/saturation, and
+real PostgreSQL fault/recovery scenarios. Read-only scrapes preserve all durable
+state. The operator runbook documents interpretation, wiring, and drill commands.

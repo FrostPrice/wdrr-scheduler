@@ -1,0 +1,123 @@
+# Operational metrics and recovery drills
+
+## Configure and scrape
+
+Applications explicitly compose `operational_metrics_router` with their other
+management routers, retaining one Axum fallback. Supply:
+
+- `MetricsAuthorizer`: a separate global credential/access policy covering the
+  configured partitions, entire database outbox, and shared process-local recovery
+  observations, which may span other partitions. Existing partition,
+  outbox, and capacity grants imply no metrics access.
+- `MetricsSettings`: up to sixteen unique partition keys and unique 1–32 ASCII
+  deployment aliases, plus fixed eligibility and outbox sample budgets (1–1000).
+  Aliases start with a letter and contain letters/digits/underscores. Use stable
+  deployment/provider names, never user/job identities. Targets are configured
+  at startup rather than discovered from request parameters or job records.
+- The existing PostgreSQL inspection adapter through `MetricsInspection`.
+- An `Arc<RecoveryMetrics>` shared with the recovery runner in this process.
+
+The composition is optional and does not add routes to earlier constructors.
+The matching OpenAPI profile is `OperationalMetrics`; the full generated API
+also documents the text response. See the management integration guide for
+Rust composition and the local runnable fixture for a synthetic hosted example.
+
+With the application's metrics credential:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer ${METRICS_TOKEN}" \
+  "${MANAGEMENT_URL}/metrics"
+```
+
+Successful responses use Prometheus text 0.0.4, HELP/TYPE metadata, seconds for
+time values, and no-store. Errors use the existing sanitized JSON envelope.
+No query override is accepted. Scrapes read existing diagnostics; they do not
+publish, repair, claim, or change scheduling state. Applications own TLS,
+credential verification, request/database timeouts, and Prometheus configuration.
+
+## Interpret the metric families
+
+| Family | Meaning and limits |
+| --- | --- |
+| `wdrr_partition_*` | Stored pending, leased/unstarted reservations and ceilings, paused/draining mode, coordinator-live observation, and database observation time per deployment alias. Counters are not reconciled. Existing leases may exceed a decreased concurrency ceiling. Coordinator-live is not caller authority or process-health proof. |
+| `wdrr_eligibility_*` | Fixed budget, classified count, completeness, sampled eligible and per-reason blocker counts, observation time, and optional sampled oldest readiness age. Blockers overlap; partial counts are not partition totals. Age is since persisted readiness, not continuously eligible duration. |
+| `wdrr_outbox_*` | Fixed budget, sampled backlog, completeness, sampled ready/claimed/exhausted deliveries, observation time, and optional sampled oldest creation age. An incomplete zero-ready prefix cannot prove publisher idleness. Future creation timestamps clamp age to zero. |
+| `wdrr_recovery_batches_total` | Process-local returned batch successes/failures, labeled by seven fixed categories and outcome. An empty successful batch still increments completed. |
+| `wdrr_recovery_observed_transitions_total` | Transitions returned by successful batches to this process, by category. This is not an exact durable committed total. |
+| `wdrr_recovery_cycle_timeouts_total` | Process-local timed-out recovery cycles; some work may already have committed. |
+
+Every database read has its own observation timestamp. The combined scrape is
+not one cross-scope snapshot. Omitted oldest-age series mean no sampled oldest
+value, not zero age or zero backlog. Use sample completeness with counts and age.
+A scrape fails as a whole when a configured target is missing, any read fails,
+or an observation is malformed. Previously gathered values are not emitted as a
+partial success. Monitor scrape success separately from observed zeros.
+
+Prometheus stores numeric samples as floating point. Very large integers may
+round; use the JSON diagnostics and locked audited commands for exact counters
+and repair. Do not sum database gauges across exporters that inspect the same
+underlying partition/outbox: they are repeated observations of the same state.
+Local recovery counters can reset on restart, omit unreturned commits after
+errors/timeouts, and are read independently. Use reset-aware counter queries and
+keep the process/instance identity supplied by the scraper.
+
+## Wire local recovery observations
+
+Keep the existing `RecoveryRunner` construction and pass the same local counter
+object to its observed entry point and the metrics router:
+
+```rust,ignore
+let recovery_metrics = Arc::new(RecoveryMetrics::default());
+let app = operational_metrics_router(
+    metrics_authorizer,
+    inspection,
+    metrics_settings,
+    recovery_metrics.clone(),
+);
+// Application hosting supplies the stop receiver and owns both lifetimes.
+recovery_runner.run_observed(&mut stop, recovery_metrics.as_ref()).await?;
+```
+
+`recover_once_observed` serves application-driven bounded passes. Existing
+`run`/`recover_once` entry points retain their behavior and omit observations.
+A zero local counter can mean no observed results, an unwired runner, or a
+stopped process; it does not prove the absence of work. Observers receive no job,
+user, token, or error body. Custom observers must be fast, nonblocking, and
+nonpanicking. No telemetry result participates in a durable recovery decision.
+
+## Run the recovery drills
+
+The runnable local fixture (`smoke_server`) composes the diagnostics, repair,
+eligibility, and metrics routers with synthetic access policies. The live
+collection starts/stops that fixture automatically:
+
+```sh
+python3 scripts/check-management-contract.py
+```
+
+The recovery drills exercise real PostgreSQL adapters and runtimes against
+isolated fixtures, with metrics observed through the HTTP router:
+
+```sh
+cargo test -p wdrr-scheduler-management --test recovery_drills -- --ignored --test-threads=3
+```
+
+Use Docker with `WDRR_TEST_DATABASE_URL` unset so each test owns a disposable
+database. The explicit URL alternative requires a fresh dedicated database per
+test. Fault-injection SQL in the tests is fixture setup, not a production
+recovery command or an exposed HTTP capability.
+
+| Drill | Expected proof |
+| --- | --- |
+| Coordinator loss/takeover | Coordinator-live changes from expired to live, fence advances, stale preparation is rejected, and the current worker lease remains valid. |
+| Stalled unstarted worker | Expired handoff releases reservations once, preserves FIFO/attempt count and rate slots, refunds bounded credit, and rejects the old worker token. A later batch error preserves the earlier returned transition in local counters. |
+| Provider timeout | Real handler timeout retains a started lease and uncertain external outcome. Recovery before expiry does nothing; after expiry it schedules one retry without inventing terminal events or calling the provider again. |
+| Recovery cycle timeout | A stalled batch produces a cycle timeout without a fabricated returned batch result. Stop handling remains bounded, with no job transition inferred from telemetry. |
+| Publisher outage | Metrics distinguish ready and claimed backlog. Recovery retries the same delivery ID, acknowledges publication, and empties backlog without inferring lifecycle-recovery transitions. |
+| Read-only scrape | All gauges can be read with read-only connections and leave jobs, queues, policies, counters, rates, outbox, and audit unchanged. |
+
+These deterministic fixture drills validate library fencing, recovery, metrics,
+and shutdown behavior. They do not exercise network partitions, Kubernetes
+failover, HPA, production backup restore, or downstream provider side effects.
+Use the [hosting/recovery runbook](recover-workers.md) to plan application-owned
+operational rehearsals and reconcile uncertain external results.

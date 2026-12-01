@@ -280,3 +280,13 @@ index. Decode/classify only the requested prefix, not lookahead. The standalone
 HTTP constructor requires independent exact-partition InspectEligibility access.
 Readiness age is elapsed time since persisted ready_at, not continuous eligible
 time. Keep incomplete samples explicit and preserve existing constructor ports.
+
+Operational metrics (0080) stay in management with no production PostgreSQL or
+runtime dependency. The core RecoveryObserver receives fixed categories/results;
+additive runtime observed methods retain prior literal construction and behavior.
+Applications share a local RecoveryMetrics object with the runner/exporter.
+MetricsAuthorizer grants configured partition and global outbox visibility
+independently of other permissions. Targets/budgets are fixed and bounded at
+construction; never derive labels from job/user identities or request input.
+Reuse eligibility/outbox validators across JSON and text to preserve sample
+semantics. Failed scrapes emit no partial success or cached stale values.
