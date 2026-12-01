@@ -95,6 +95,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0080 | [Operational metrics and recovery drills](0080-operational-metrics-and-recovery-drills.md) | Implemented slice | Bounded Prometheus observations, local recovery counters, and reproducible fault drills |
 
+| 0081 | [Application timeouts and handler budget](0081-application-timeouts-and-handler-budget.md) | Accepted contract | Application-owned provider timeouts and explicit generic handler execution budget |
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.
@@ -105,7 +107,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0081-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0082-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

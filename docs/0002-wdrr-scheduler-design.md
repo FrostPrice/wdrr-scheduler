@@ -768,6 +768,10 @@ execution, recovery timeout/shutdown, publisher retry, and read-only state
 preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
 histograms, dashboards, and other operational controls remain open.
 
+[0081](0081-application-timeouts-and-handler-budget.md) defines the clarification
+of application-owned provider timeouts and the scheduler's generic outer handler
+budget, including a pre-release Rust naming change. Implementation pending.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
