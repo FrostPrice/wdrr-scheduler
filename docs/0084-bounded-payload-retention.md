@@ -108,13 +108,19 @@ candidate budget are explicit bounded fixture inputs. Keep the small default
 profile in the ignored PostgreSQL suite; larger profiles are opt-in commands.
 There are no new production defaults or scheduler semantics.
 
-- [ ] Run real admission, cancellation and outbox dispatch concurrently with
+- [x] Run real admission, cancellation and outbox dispatch concurrently with
       bounded maintenance over retained history.
-- [ ] Compare measured operation latency distributions with an unchanged workload;
+- [x] Compare measured operation latency distributions with an unchanged workload;
       separate setup, concurrent maintenance and final cleanup measurements.
-- [ ] Verify final FIFO/counters, active/leased/unpublished/live-claim protection,
+- [x] Verify final FIFO/counters, active/leased/unpublished/live-claim protection,
       admission deduplication, stable lifecycle/delivery history and atomic audits.
-- [ ] Report content removed and database storage/WAL observations with explicit
+- [x] Report content removed and database storage/WAL observations with explicit
       limitations; do not treat scrubbing as immediate physical space reclamation.
-- [ ] Record reproducible small and larger synthetic profiles and remaining
+- [x] Record reproducible small and larger synthetic profiles and remaining
       deployment/SLO, contention, vacuum and representative-workload gaps.
+
+
+The [implemented comparison and captured profiles](../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md)
+exercise real adapters with small and larger synthetic loads. Their invariant
+checks and numeric observations do not close representative-workload, latency
+SLO, long-running vacuum/storage or deployment acceptance.

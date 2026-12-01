@@ -201,3 +201,9 @@ establish production latency, cold-cache behavior, lock contention, or SLOs.
 continuation over synthetic terminal and published history with the generic
 prepared-query planner. Reproduce through the dedicated retention integration
 test; these bounded-query checks do not establish production maintenance SLOs.
+
+[Concurrent retention workload comparison](retention_load.md) runs configurable
+synthetic off/on profiles with real admission, cancellation, publication and
+maintenance adapters. It checks state/history/idempotency safety and reports
+operation latency, content, relation-size and WAL observations. It does not
+establish representative production latency or vacuum/erasure acceptance.

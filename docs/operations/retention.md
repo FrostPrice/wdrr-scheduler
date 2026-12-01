@@ -101,3 +101,10 @@ cargo test -p wdrr-scheduler-runtime --test retention_runner
 
 These fixtures establish bounded/safe behavior, not production throughput or a
 complete deployment restore/erasure drill.
+
+A [concurrent retention comparison](../../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md)
+also runs synthetic history plus admission, cancellation, admission retries and
+publication with maintenance off/on in independent disposable containers. The
+small profile is part of the ignored PostgreSQL suite; bounded larger profiles
+are opt-in. Read its configuration, measurement boundaries and remaining
+representative-workload/SLO/storage-validation gaps before interpreting results.

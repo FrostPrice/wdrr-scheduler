@@ -478,3 +478,14 @@ audit-failure rollback, dropped-pass rollback/replay, runtime cursor alternation
 timeout replay and shutdown. Run existing admission, lifecycle, publication,
 inspection and recovery tests for shared-schema regressions. HTTP contracts are
 unchanged; generated artifact drift checks suffice without new live workflows.
+
+
+The ignored PostgreSQL `retention_load_postgres` comparison runs fresh containers
+for maintenance-off/on profiles with concurrent producers, cancellation,
+admission retries and publication. It refuses WDRR_TEST_DATABASE_URL rather than
+reset an existing database. Follow the bounded profile inputs and measurement
+limits in [the load notes](../../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md).
+The small profile belongs in ordinary ignored-suite verification; larger profiles
+are explicit load commands. Validate invariant/audit/content accounting and
+protected state, and retain raw synthetic observations. Do not infer production
+SLOs, lock/pool wait attribution, vacuum behavior or physical erasure from them.
