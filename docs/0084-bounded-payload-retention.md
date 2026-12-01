@@ -89,7 +89,7 @@ Operator guidance: [payload retention](operations/retention.md).
       credit, rates, history and repeated lifecycle results.
 - [x] Concurrent passes, locked-prefix continuation, rollback and repeat safety.
 - [x] Stoppable, delayed, timeout-bounded runtime with independent cursors.
-- [ ] Operator wiring/limitations and verified milestone evidence.
+- [x] Operator wiring/limitations and verified milestone evidence.
 
 Physical deletion, audit pruning, metadata archival, quarantine and sharding are
 outside this capability. Representative retention-under-load validation remains
