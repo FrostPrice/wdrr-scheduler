@@ -58,6 +58,8 @@ scripts:
             "stale_transition_version",
             "not_retry_wait",
             "not_due",
+            "incomplete",
+            "exceeds_limits",
             "leased",
             "already_terminal",
             "not_queue_head",
@@ -686,6 +688,29 @@ scripts:
           },
           "additionalProperties": false
         },
+        "PartitionCounterValues": {
+          "type": "object",
+          "required": [
+            "pending",
+            "in_flight",
+            "unstarted"
+          ],
+          "properties": {
+            "in_flight": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "pending": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "unstarted": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        },
         "PartitionDispatchBlock": {
           "type": "string",
           "enum": [
@@ -798,6 +823,116 @@ scripts:
             "paused",
             "draining"
           ]
+        },
+        "PartitionReconciliation": {
+          "type": "object",
+          "required": [
+            "limit",
+            "stored_pending",
+            "stored_in_flight",
+            "stored_unstarted",
+            "observed_pending",
+            "observed_in_flight",
+            "observed_unstarted",
+            "complete",
+            "pending_matches",
+            "in_flight_matches",
+            "unstarted_matches",
+            "is_consistent"
+          ],
+          "properties": {
+            "complete": {
+              "type": "boolean"
+            },
+            "in_flight_matches": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "is_consistent": {
+              "type": "boolean"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "observed_in_flight": {
+              "type": "integer",
+              "maximum": 1001,
+              "minimum": 0
+            },
+            "observed_pending": {
+              "type": "integer",
+              "maximum": 1001,
+              "minimum": 0
+            },
+            "observed_unstarted": {
+              "type": "integer",
+              "maximum": 1001,
+              "minimum": 0
+            },
+            "pending_matches": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "stored_in_flight": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "stored_pending": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "stored_unstarted": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "unstarted_matches": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "PartitionRepairResult": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "previous",
+            "corrected"
+          ],
+          "properties": {
+            "corrected": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/PartitionCounterValues"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "outcome": {
+              "$ref": "#/definitions/RepairState"
+            },
+            "previous": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/PartitionCounterValues"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
         },
         "PartitionSummary": {
           "type": "object",
@@ -1143,6 +1278,121 @@ scripts:
             "user_rate_policy_mismatch"
           ]
         },
+        "QueueReconciliation": {
+          "type": "object",
+          "required": [
+            "limit",
+            "stored_pending",
+            "stored_head_sequence",
+            "observed_pending",
+            "observed_head_sequence",
+            "complete",
+            "head_matches",
+            "pending_matches",
+            "is_consistent"
+          ],
+          "properties": {
+            "complete": {
+              "type": "boolean"
+            },
+            "head_matches": {
+              "type": "boolean"
+            },
+            "is_consistent": {
+              "type": "boolean"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "observed_head_sequence": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "observed_pending": {
+              "type": "integer",
+              "maximum": 1001,
+              "minimum": 0
+            },
+            "pending_matches": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "stored_head_sequence": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "stored_pending": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "QueueRepairResult": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "previous",
+            "corrected"
+          ],
+          "properties": {
+            "corrected": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/QueueRepairValues"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "outcome": {
+              "$ref": "#/definitions/RepairState"
+            },
+            "previous": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/QueueRepairValues"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "QueueRepairValues": {
+          "type": "object",
+          "required": [
+            "pending",
+            "head"
+          ],
+          "properties": {
+            "head": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "pending": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        },
         "RateOutcome": {
           "type": "object",
           "required": [
@@ -1194,6 +1444,33 @@ scripts:
             }
           },
           "additionalProperties": false
+        },
+        "RepairRequest": {
+          "type": "object",
+          "required": [
+            "limit",
+            "reason"
+          ],
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "RepairState": {
+          "type": "string",
+          "enum": [
+            "repaired",
+            "already_correct"
+          ]
         },
         "RetryWakeRequest": {
           "type": "object",
@@ -1295,8 +1572,8 @@ scripts:
           "additionalProperties": false
         }
       };
-      const contracts = {"inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "setQueueWeight": "Outcome", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400};
+      const contracts = {"inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "checkQueueConsistency": "QueueReconciliation", "repairQueue": "QueueRepairResult", "setQueueWeight": "Outcome", "checkPartitionConsistency": "PartitionReconciliation", "repairPartitionCounters": "PartitionRepairResult", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth", "incompletePartitionCheck": "PartitionReconciliation", "recheckPartition": "PartitionReconciliation", "incompleteQueueCheck": "QueueReconciliation", "recheckQueue": "QueueReconciliation", "repeatPartitionRepair": "PartitionRepairResult", "repeatQueueRepair": "QueueRepairResult"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400, "incompletePartitionRepair": 409, "incompleteQueueRepair": 409, "readerCannotRepairQueue": 403, "readerCannotRepairPartition": 403, "spoofQueueRepairActor": 400, "spoofPartitionRepairActor": 400, "clientQueueCorrectionRejected": 400, "clientPartitionCorrectionRejected": 400, "invalidRepairBudget": 400, "invalidCheckBudget": 400, "wrongUserCheck": 404, "wrongUserRepair": 404, "wrongProviderCheck": 404, "wrongProviderRepair": 404, "missingCheckBearer": 401, "missingRepairBearer": 401, "duplicateCheckLimit": 400, "repairReasonRequired": 400, "repairLimitRequired": 400};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -1389,6 +1666,37 @@ scripts:
         pm.expect(h.generation_exhausted).to.eql(complete ? 1 : 0);
         pm.expect(h.oldest_created_at).to.eql("1969-12-31T23:59:59.999999Z");
       });
+      if (["checkPartitionConsistency", "checkQueueConsistency"].includes(pm.info.requestName)) pm.test("bounded checks detect stored drift", () => {
+        const r = pm.response.json();
+        pm.expect(r.stored_pending).to.eql("3");
+        pm.expect(r.observed_pending).to.eql(2);
+        pm.expect(r.complete).to.eql(true);
+        pm.expect(r.pending_matches).to.eql(false);
+        pm.expect(r.is_consistent).to.eql(false);
+        if (pm.info.requestName === "checkQueueConsistency") pm.expect(r.head_matches).to.eql(false);
+      });
+      if (["incompletePartitionCheck", "incompleteQueueCheck"].includes(pm.info.requestName)) pm.test("incomplete checks cannot verify exact counts", () => {
+        const r = pm.response.json();
+        pm.expect(r.limit).to.eql(1);
+        pm.expect(r.observed_pending).to.eql(2);
+        pm.expect(r.complete).to.eql(false);
+        pm.expect(r.pending_matches).to.eql(null);
+        pm.expect(r.is_consistent).to.eql(false);
+      });
+      if (["incompletePartitionRepair", "incompleteQueueRepair"].includes(pm.info.requestName)) pm.test("incomplete repair is explicitly refused", () => pm.expect(pm.response.json().error.code).to.eql("incomplete"));
+      if (["repairQueue", "repairPartitionCounters"].includes(pm.info.requestName)) pm.test("repair reports recounted previous and corrected values", () => {
+        const r = pm.response.json();
+        pm.expect(r.outcome).to.eql("repaired");
+        pm.expect(r.previous.pending).to.eql("3");
+        pm.expect(r.corrected.pending).to.eql("2");
+        if (pm.info.requestName === "repairQueue") { pm.expect(r.previous.head).to.eql("2"); pm.expect(r.corrected.head).to.eql("1"); }
+      });
+      if (["recheckPartition", "recheckQueue"].includes(pm.info.requestName)) pm.test("recheck verifies the corrected scope", () => {
+        pm.expect(pm.response.json().complete).to.eql(true);
+        pm.expect(pm.response.json().pending_matches).to.eql(true);
+        pm.expect(pm.response.json().is_consistent).to.eql(true);
+      });
+      if (["repeatPartitionRepair", "repeatQueueRepair"].includes(pm.info.requestName)) pm.test("repeat repair is a no-op", () => pm.expect(pm.response.json()).to.eql({outcome:"already_correct",previous:null,corrected:null}));
       if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
       pm.test("no payloads or mutation tokens", () => {
         const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "claim_generation", "claim_owner", "bearerToken"];

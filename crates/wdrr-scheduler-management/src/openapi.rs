@@ -22,6 +22,8 @@ pub enum ManagementApiProfile {
     PartitionManagementWithJobControls,
     PartitionManagementWithJobLifecycle,
     OutboxInspection,
+    PartitionReconciliation,
+    PartitionReconciliationWithRepairs,
 }
 
 pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<ApiState> {
@@ -60,7 +62,10 @@ pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<
 pub fn openapi() -> OpenApi {
     let mut api = openapi_for(ManagementApiProfile::PartitionManagementWithJobLifecycle);
     api.merge(openapi_for(ManagementApiProfile::OutboxInspection));
-    api.info.description = Some("All optional partition/job and global outbox operations. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
+    api.merge(openapi_for(
+        ManagementApiProfile::PartitionReconciliationWithRepairs,
+    ));
+    api.info.description = Some("All optional partition/job, scoped reconciliation/repair, and global outbox operations. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
     api
 }
 
@@ -69,6 +74,15 @@ pub fn openapi() -> OpenApi {
 pub fn openapi_for(profile: ManagementApiProfile) -> OpenApi {
     let mut api = if profile == ManagementApiProfile::OutboxInspection {
         crate::outbox::routes().into_openapi()
+    } else if matches!(
+        profile,
+        ManagementApiProfile::PartitionReconciliation
+            | ManagementApiProfile::PartitionReconciliationWithRepairs
+    ) {
+        crate::reconciliation::routes(
+            profile == ManagementApiProfile::PartitionReconciliationWithRepairs,
+        )
+        .into_openapi()
     } else {
         registered_routes(profile).into_openapi()
     };

@@ -55,6 +55,12 @@ Milestone 0 and record the decision before coding around it.
   a prior read-only report cannot supply repair values. User-queue repair takes
   partition then queue locks, corrects head and pending count together, and
   clears WDRR credit only when the head changes.
+- Scoped reconciliation/repair HTTP must distinguish bounded observations from
+  exact verification. Incomplete samples include the lookahead row, return null
+  exact counter-match flags, and do not certify consistency. Authorize each
+  partition/queue check or repair before parsing. Repairs accept reason and
+  budget only; re-count under writer locks and atomically audit actual changes.
+  No-op, incomplete, or over-policy results must not create new audit/events.
 - A worker atomically rechecks and charges provider/scoped-user start-rate
   slots and marks attempt start in a fenced transaction before calling an
   external provider. Only after that commit may it pass `StartedAttempt` to

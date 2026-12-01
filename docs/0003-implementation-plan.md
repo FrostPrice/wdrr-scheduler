@@ -475,8 +475,28 @@ composition, and sanitized failures. The live collection passes 68 requests and
 failures or ignored tests, plus compilation, Clippy, formatting, doctests, and
 generated-artifact checks. M5 remains partial.
 
-- Extend the authenticated Axum/OpenAPI routers with other job mutations and
-  scoped repair routes.
+The [scoped reconciliation and repair HTTP extension](0077-scoped-reconciliation-and-repair-http.md)
+now adds read-only and explicitly repair-enabled queue/partition constructors.
+Four independent exact-scope permissions precede parsing and repository access.
+Bounded reports preserve limit-plus-one observations and null exact counter-match
+flags when incomplete. Repairs accept only authenticated reason/budget commands,
+recount after normal writer locks, and audit actual previous/corrected values
+atomically. Matching repeats add no audit; incomplete or over-policy recounts
+are refused. Queue head/count repair preserves credit when the head is unchanged;
+partition repair leaves queue/global state, policies, jobs, leases, rates, and
+outbox intact. Existing core/PostgreSQL contracts and algorithms are reused.
+The generated full API now contains 21 operations and nine constructor profiles.
+HTTP and PostgreSQL tests cover detect/repair/recheck/repeat, concurrent no-ops,
+audit rollback, scope and budget refusals, read-only checks, and recounts after
+writer-lock waits. The live collection passes 97 requests and 427 assertions.
+Full workspace verification passed all 314 tests with no failures or ignored
+tests using the documented `cargo test` fallback, plus compilation, Clippy,
+formatting, doctests, and generated-artifact checks. Hosted CI/act verification
+is separate from this local evidence. M5 remains partial; global capacity HTTP repair, other job controls, broader
+observability, and tooling remain open.
+
+- Extend authenticated HTTP tooling with remaining job controls and explicitly
+  global-authorized capacity reconciliation/repair.
 - Add aggregate eligibility and oldest eligible age diagnostics beyond the
   existing bounded partition, queue, and outbox observations.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility

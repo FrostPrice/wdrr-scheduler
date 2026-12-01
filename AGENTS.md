@@ -69,11 +69,16 @@ without additional events. A separate outbox router now exposes global bounded
 unpublished pages and health with its own global authorizer and separate read
 permissions. Paired timestamp/ID cursors preserve microseconds; full-page hints
 may lead to empty pages. Health states sample completeness and never grants
-publication authority. Other job mutations, metrics export, and broader tooling
-remain planned.
+publication authority. Separate reconciliation constructors now expose bounded
+queue/partition checks and explicitly enabled audited repairs. Each operation
+requires exact-scope permission before parsing. Incomplete observations include
+lookahead and use null exact-match flags. Repairs recount under writer locks,
+audit authenticated actors and actual corrections, and refuse incomplete or
+over-policy counts. No-op repairs add no audit; global capacity repair is not
+exposed. Other job mutations, metrics export, and broader tooling remain planned.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the seven router constructors.
+checks; optional documentation profiles match the nine router constructors.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

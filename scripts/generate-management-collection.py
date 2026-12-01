@@ -60,6 +60,7 @@ def generate(destination):
         "inspectJob", "inspectJobDeliveries", "wakeRetry",
     ], 1)}
     operation_order.update({"cancelJob": 37000, "expireJob": 38000, "listUnpublishedDeliveries": 51000, "inspectOutboxHealth": 52000})
+    operation_order.update({"checkPartitionConsistency":69000,"checkQueueConsistency":70000,"repairQueue":75000,"repairPartitionCounters":76000})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -85,10 +86,14 @@ def generate(destination):
                         body[flag] = False
             if name == "expireJob":
                 url = url.replace("{{jobId}}", "due-job")
+            if name in ("checkQueueConsistency", "repairQueue"):
+                url = url.replace("{{effectiveUser}}", "repair-user")
             auth = None
             if name in ("listUnpublishedDeliveries", "inspectOutboxHealth"):
                 url += "?limit=1"
                 auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
+            elif name in ("checkPartitionConsistency", "checkQueueConsistency"):
+                auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
             writer(name, operation_order[name], method.upper(), url, body, auth)
     writer("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
     writer("readOnlyCannotPause", 22000, "PUT", base + "/pause", {"paused": True, "reason": "contract-check"}, auth={"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]})
@@ -172,6 +177,45 @@ def generate(destination):
     ], 57):
         auth = {"type": "noauth"} if token is None else {"type": "bearer", "credentials": [{"key": "token", "value": "{{" + token + "}}"}]}
         writer(name, index * 1000, "GET", url, auth=auth)
+        statuses[name] = status
+    checks = [("Partition", base + "/reconciliation", "PartitionReconciliation"), ("Queue", base + "/queues/repair-user/reconciliation", "QueueReconciliation")]
+    repairs = [("Partition", base + "/repair-counters", "PartitionRepairResult"), ("Queue", base + "/queues/repair-user/repair", "QueueRepairResult")]
+    for index, (kind, url, contract) in enumerate(checks):
+        for name, order, query in [("incomplete" + kind + "Check", 71000 + index * 1000, "?limit=1"), ("recheck" + kind, 77000 + index * 1000, "")]:
+            names[name] = contract
+            writer(name, order, "GET", url + query, auth={"type":"bearer","credentials":[{"key":"token","value":"{{readerToken}}"}]})
+    for index, (kind, url, contract) in enumerate(repairs):
+        writer("incomplete" + kind + "Repair", 73000 + index * 1000, "POST", url, {"limit":1,"reason":"operator-request"})
+        statuses["incomplete" + kind + "Repair"] = 409
+        name = "repeat" + kind + "Repair"
+        names[name] = contract
+        writer(name, 79000 + index * 1000, "POST", url, {"limit":100,"reason":"operator-request"})
+    queue_check = base + "/queues/repair-user/reconciliation"
+    queue_repair = base + "/queues/repair-user/repair"
+    partition_check = base + "/reconciliation"
+    partition_repair = base + "/repair-counters"
+    repair_body = {"limit":100,"reason":"operator-request"}
+    for index, (name, method, url, body, kind, status) in enumerate([
+        ("readerCannotRepairQueue", "POST", queue_repair, repair_body, "reader", 403),
+        ("readerCannotRepairPartition", "POST", partition_repair, repair_body, "reader", 403),
+        ("spoofQueueRepairActor", "POST", queue_repair, dict(repair_body,actor="spoofed"), "normal", 400),
+        ("spoofPartitionRepairActor", "POST", partition_repair, dict(repair_body,actor="spoofed"), "normal", 400),
+        ("clientQueueCorrectionRejected", "POST", queue_repair, dict(repair_body,corrected={"pending":"0","head":None}), "normal", 400),
+        ("clientPartitionCorrectionRejected", "POST", partition_repair, dict(repair_body,pending="0"), "normal", 400),
+        ("invalidRepairBudget", "POST", queue_repair, dict(repair_body,limit=0), "normal", 400),
+        ("invalidCheckBudget", "GET", partition_check + "?limit=1001", None, "normal", 400),
+        ("wrongUserCheck", "GET", queue_check.replace("repair-user","missing"), None, "normal", 404),
+        ("wrongUserRepair", "POST", queue_repair.replace("repair-user","missing"), repair_body, "normal", 404),
+        ("wrongProviderCheck", "GET", partition_check.replace("{{provider}}","other"), None, "normal", 404),
+        ("wrongProviderRepair", "POST", partition_repair.replace("{{provider}}","other"), repair_body, "normal", 404),
+        ("missingCheckBearer", "GET", partition_check, None, "missing", 401),
+        ("missingRepairBearer", "POST", queue_repair, repair_body, "missing", 401),
+        ("duplicateCheckLimit", "GET", queue_check + "?limit=1&limit=2", None, "normal", 400),
+        ("repairReasonRequired", "POST", queue_repair, {"limit":100}, "normal", 400),
+        ("repairLimitRequired", "POST", partition_repair, {"reason":"operator-request"}, "normal", 400),
+    ], 81):
+        auth = {"type":"noauth"} if kind == "missing" else ({"type":"bearer","credentials":[{"key":"token","value":"{{readerToken}}"}]} if kind == "reader" else None)
+        writer(name,index * 1000,method,url,body,auth)
         statuses[name] = status
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
@@ -267,6 +311,37 @@ if (["inspectOutboxHealth", "completeOutboxHealth"].includes(pm.info.requestName
   pm.expect(h.generation_exhausted).to.eql(complete ? 1 : 0);
   pm.expect(h.oldest_created_at).to.eql("1969-12-31T23:59:59.999999Z");
 });
+if (["checkPartitionConsistency", "checkQueueConsistency"].includes(pm.info.requestName)) pm.test("bounded checks detect stored drift", () => {
+  const r = pm.response.json();
+  pm.expect(r.stored_pending).to.eql("3");
+  pm.expect(r.observed_pending).to.eql(2);
+  pm.expect(r.complete).to.eql(true);
+  pm.expect(r.pending_matches).to.eql(false);
+  pm.expect(r.is_consistent).to.eql(false);
+  if (pm.info.requestName === "checkQueueConsistency") pm.expect(r.head_matches).to.eql(false);
+});
+if (["incompletePartitionCheck", "incompleteQueueCheck"].includes(pm.info.requestName)) pm.test("incomplete checks cannot verify exact counts", () => {
+  const r = pm.response.json();
+  pm.expect(r.limit).to.eql(1);
+  pm.expect(r.observed_pending).to.eql(2);
+  pm.expect(r.complete).to.eql(false);
+  pm.expect(r.pending_matches).to.eql(null);
+  pm.expect(r.is_consistent).to.eql(false);
+});
+if (["incompletePartitionRepair", "incompleteQueueRepair"].includes(pm.info.requestName)) pm.test("incomplete repair is explicitly refused", () => pm.expect(pm.response.json().error.code).to.eql("incomplete"));
+if (["repairQueue", "repairPartitionCounters"].includes(pm.info.requestName)) pm.test("repair reports recounted previous and corrected values", () => {
+  const r = pm.response.json();
+  pm.expect(r.outcome).to.eql("repaired");
+  pm.expect(r.previous.pending).to.eql("3");
+  pm.expect(r.corrected.pending).to.eql("2");
+  if (pm.info.requestName === "repairQueue") { pm.expect(r.previous.head).to.eql("2"); pm.expect(r.corrected.head).to.eql("1"); }
+});
+if (["recheckPartition", "recheckQueue"].includes(pm.info.requestName)) pm.test("recheck verifies the corrected scope", () => {
+  pm.expect(pm.response.json().complete).to.eql(true);
+  pm.expect(pm.response.json().pending_matches).to.eql(true);
+  pm.expect(pm.response.json().is_consistent).to.eql(true);
+});
+if (["repeatPartitionRepair", "repeatQueueRepair"].includes(pm.info.requestName)) pm.test("repeat repair is a no-op", () => pm.expect(pm.response.json()).to.eql({outcome:"already_correct",previous:null,corrected:null}));
 if (expected === 401) pm.test("Bearer challenge", () => pm.expect(pm.response.headers.get("WWW-Authenticate")).to.eql("Bearer"));
 pm.test("no payloads or mutation tokens", () => {
   const forbidden = ["payload", "payload_bytes", "lease_token", "coordinator_token", "claim_generation", "claim_owner", "bearerToken"];

@@ -39,6 +39,8 @@ impl ManagementAuthorizer for Policy {
                         | ManagementOperation::InspectQueueDispatch
                         | ManagementOperation::InspectJob
                         | ManagementOperation::InspectJobDeliveries
+                        | ManagementOperation::CheckPartitionConsistency
+                        | ManagementOperation::CheckQueueConsistency
                 )
             {
                 return Err(AuthorizationError::Forbidden);
@@ -167,4 +169,21 @@ pub fn outbox_router(pool: &sqlx::PgPool) -> axum::Router {
         Arc::new(OutboxPolicy),
         Arc::new(PostgresInspectionRepository::new(pool.clone())),
     )
+}
+
+#[allow(dead_code)]
+pub fn reconciliation_router(pool: &sqlx::PgPool, repairs: bool) -> axum::Router {
+    let inspection = Arc::new(PostgresReconciliationRepository::new(pool.clone()));
+    if repairs {
+        partition_reconciliation_router_with_repairs(
+            Arc::new(Policy),
+            inspection,
+            ReconciliationRepairs {
+                queue: Arc::new(PostgresQueueRepairRepository::new(pool.clone())),
+                partition: Arc::new(PostgresCounterRepairRepository::new(pool.clone())),
+            },
+        )
+    } else {
+        partition_reconciliation_router(Arc::new(Policy), inspection)
+    }
 }

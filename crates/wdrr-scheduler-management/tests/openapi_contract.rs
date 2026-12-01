@@ -49,6 +49,10 @@ unreachable_port!(ScopedCancellationRepository,fn cancel_scoped<'a>(&'a self,_:&
 unreachable_port!(ScopedJobExpiryRepository,fn expire_job_scoped<'a>(&'a self,_:&'a ScopedJobExpiryCommand,_:&'a ExpiryEvent,_:OutboxLimits)->JobExpiryFuture<'a>);
 unreachable_port!(OutboxBacklogInspectionRepository,fn unpublished_deliveries<'a>(&'a self,_:&'a OutboxBacklogPage)->InspectionFuture<'a,Vec<DeliverySummary>>);
 unreachable_port!(OutboxHealthInspectionRepository,fn backlog_health<'a>(&'a self,_:OutboxHealthLimit)->InspectionFuture<'a,OutboxBacklogHealth>);
+unreachable_port!(ReconciliationRepository,fn check_queue<'a>(&'a self,_:&'a PartitionKey,_:&'a EffectiveUserId,_:ReconciliationLimit)->ReconciliationFuture<'a>);
+unreachable_port!(PartitionReconciliationRepository,fn check_partition<'a>(&'a self,_:&'a PartitionKey,_:ReconciliationLimit)->PartitionReconciliationFuture<'a>);
+unreachable_port!(QueueRepairRepository,fn repair_queue<'a>(&'a self,_:&'a QueueRepairCommand)->QueueRepairFuture<'a>);
+unreachable_port!(PartitionCounterRepairRepository,fn repair_partition_counters<'a>(&'a self,_:&'a PartitionCounterRepairCommand)->CounterRepairFuture<'a,PartitionCounterValues>);
 impl ScopedJobInspectionRepository for NeverCalled {
     fn scoped_job<'a>(
         &'a self,
@@ -92,6 +96,15 @@ fn router_with_policy(
     use ManagementApiProfile::*;
     let r = Arc::new(NeverCalled);
     match profile {
+        PartitionReconciliation => partition_reconciliation_router(auth, r),
+        PartitionReconciliationWithRepairs => partition_reconciliation_router_with_repairs(
+            auth,
+            r.clone(),
+            ReconciliationRepairs {
+                queue: r.clone(),
+                partition: r,
+            },
+        ),
         OutboxInspection => outbox_inspection_router(Arc::new(Deny(None)), r),
         PartitionManagementWithJobLifecycle => partition_management_router_with_job_lifecycle(
             auth,
@@ -191,6 +204,8 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
     let jobs = ["inspectJob", "inspectJobDeliveries"];
     for (profile, with_controls, with_jobs, with_wake) in [
         (OutboxInspection, false, false, false),
+        (PartitionReconciliation, false, false, false),
+        (PartitionReconciliationWithRepairs, false, false, false),
         (PartitionInspection, false, false, false),
         (PartitionManagement, true, false, false),
         (PartitionInspectionWithJobs, false, true, false),
@@ -206,6 +221,18 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
                 .into_iter()
                 .map(str::to_owned)
                 .collect();
+        }
+        if matches!(
+            profile,
+            PartitionReconciliation | PartitionReconciliationWithRepairs
+        ) {
+            expected = ["checkPartitionConsistency", "checkQueueConsistency"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            if profile == PartitionReconciliationWithRepairs {
+                expected.extend(["repairPartitionCounters".into(), "repairQueue".into()]);
+            }
         }
         if with_controls {
             expected.extend(controls.into_iter().map(str::to_owned));

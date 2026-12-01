@@ -255,3 +255,11 @@ partition key or reuse a partition grant for global access. Existing partition
 constructors retain their capabilities. Keep authorization before query parsing,
 paired lossless timestamp/ID cursors, full-page continuation hints, and explicit
 health sample completeness. Compose routers with one retained Axum fallback.
+
+Scoped queue/partition check/repair HTTP uses the separate constructors in 0077.
+The read-only constructor requires only reconciliation ports; the explicit repair
+constructor adds queue and partition counter repair repositories. Keep each
+operation's exact-target permission separate, authorization before parsing,
+limit-plus-one observation semantics, and authenticated repair audit identity.
+Never accept client corrections or use a prior report to authorize a repair.
+Global capacity repair is not part of these constructors.

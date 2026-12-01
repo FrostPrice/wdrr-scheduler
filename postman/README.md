@@ -3,9 +3,8 @@
 Rust DTOs and shared Utoipa/Axum registrations generate the OpenAPI 3.1 snapshot
 [`openapi.json`](../crates/wdrr-scheduler-management/openapi.json). Treat Rust as
 the edit source and regenerate both the snapshot and collection.
-The local v3 collection covers seventeen operations, delivery continuation/empty
-pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, and thirty-nine
-rejection cases.
+The local v3 collection covers twenty-one operations, delivery continuation/empty
+pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, scoped detect/repair/recheck flows, and fifty-eight rejection cases.
 Its shared assertions validate status, response schemas, non-cacheable JSON,
 Bearer challenges, and absence of payloads or mutation tokens.
 
@@ -49,13 +48,13 @@ The delivery requests pass the first page cursor through `deliveryCursor` to the
 next request, assert that the exact final page ends continuation, and check an
 empty page after the maximum version. Wrong-user/provider and missing-job reads
 return 404; noncanonical cursors return 400. Job routes are enabled explicitly
-by the fixture through `partition_management_router_with_job_controls`.
+by the fixture through `partition_management_router_with_job_lifecycle`.
 The job inspection response supplies `retryTransitionVersion` to the wake and
 repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 68 HTTP requests and 297 assertions passed
+Verified locally with Postman CLI 1.75.0: 97 HTTP requests and 427 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -83,3 +82,12 @@ Claimed and exhausted oldest deliveries plus the lifecycle-created events make
 incomplete and complete health samples observable. Assertions check chained
 pages, empty continuation, sample completeness, absence of claim generations,
 and denial of partition credentials and mismatched global permissions.
+
+The reconciliation-enabled fixture also has a held user FIFO with deliberately
+incorrect head/count and a partition pending-count discrepancy. After the
+existing job and outbox workflows, bounded checks expose that drift and
+incomplete exact-match flags. Budget-one repairs are refused; full-budget
+repairs report actual before/after values. Rechecks verify consistency and
+repeats return no-ops. Reader credentials cannot repair, and requests cannot
+supply actor identities or correction values. The PostgreSQL HTTP tests also
+verify audit rollback, credit preservation, policy refusal, and lock-wait recounts.
