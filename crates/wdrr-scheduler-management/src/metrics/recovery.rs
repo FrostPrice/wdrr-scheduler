@@ -33,9 +33,18 @@ fn index(category: RecoveryCategory) -> usize {
     }
 }
 fn increment(counter: &AtomicU64, value: u64) {
-    let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
-        Some(old.saturating_add(value))
-    });
+    let mut old = counter.load(Ordering::Relaxed);
+    loop {
+        match counter.compare_exchange_weak(
+            old,
+            old.saturating_add(value),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return,
+            Err(current) => old = current,
+        }
+    }
 }
 impl RecoveryObserver for RecoveryMetrics {
     fn observe(&self, event: RecoveryObservation) {
