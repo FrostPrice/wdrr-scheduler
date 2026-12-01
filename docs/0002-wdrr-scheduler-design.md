@@ -751,6 +751,11 @@ The full API now has 24 operations and twelve profiles. The
 recovery, including application-owned hosting and restore boundaries. Metrics,
 automated recovery tooling, and unbounded aggregate totals remain open.
 
+[0080](0080-operational-metrics-and-recovery-drills.md) defines the next related
+operations outcome: separately authorized bounded Prometheus scrapes, local
+recovery observation counters, and reproducible recovery drills. Implementation
+and verification remain pending.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

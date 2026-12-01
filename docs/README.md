@@ -93,6 +93,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0079 | [Bounded partition eligibility diagnostics](0079-bounded-partition-eligibility-diagnostics.md) | Implemented slice | Aggregate blockers, sampled readiness age, HTTP, and recovery guidance |
 
+| 0080 | [Operational metrics and recovery drills](0080-operational-metrics-and-recovery-drills.md) | Accepted contract | Bounded Prometheus observations, local recovery counters, and reproducible fault drills |
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.
@@ -103,7 +105,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0080-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0081-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
