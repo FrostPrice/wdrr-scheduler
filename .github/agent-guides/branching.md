@@ -42,6 +42,24 @@ the repository and hosting settings when those facts matter.
   outcomes on the same branch until its acceptance checklist is
   complete; split work that has a separate operational purpose or unrelated
   invariants.
+- Before planning commits, inspect the latest comparable capability on `main`
+  with `git log` and `git show --stat`. Match its review boundaries as well as
+  its Conventional Commit subjects. For an HTTP capability like decisions
+  0076–0078, use this sequence when those layers change:
+  1. `docs(api): define ... contract` — the decision, acceptance checklist,
+     documentation index, and planned active-design contract.
+  2. `feat(management): expose ...` — runtime implementation, Rust HTTP and
+     PostgreSQL tests, generated OpenAPI, constructor/profile checks, and
+     implementation documentation/guides. Mark the contract implemented here.
+  3. `test(api): verify ... workflows over HTTP` — the live fixture, generated
+     collection, generator, runner, and live-validation documentation.
+  4. `docs(milestone): record ... completion` — milestone progress and verified
+     evidence after the package passes its checks.
+  Keep a separate `docs(branching)` commit for changes to these conventions.
+  Omit a layer only when it has no changes; explain a materially different split.
+  Do not combine these layers into one feature commit merely because the final
+  tree builds or the branch delivers one capability. Keep behavior-specific Rust
+  tests with the implementation; the separate test commit is for live workflows.
 - Use Conventional Commit subjects: `type(scope): imperative summary`, with
   a narrow, lowercase scope and a concise summary. For example,
   `feat(core): add typed queue identifiers`,

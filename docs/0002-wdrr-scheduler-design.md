@@ -68,7 +68,12 @@ references, and handlers. They retain ownership of their business state.
 
 Branch delivery follows [0066](0066-capability-branch-scope.md): complete related
 implementation outcomes as one capability package with an acceptance checklist,
-while preserving small buildable commits and milestone exit criteria.
+while preserving small buildable commits and milestone exit criteria. Follow
+recent comparable capability history for commit boundaries: contract first,
+implementation with Rust tests and generated OpenAPI second, live API workflows
+third when applicable, and verified milestone progress last. The
+[branching guide](../.github/agent-guides/branching.md) records this procedure;
+branch scope does not justify combining these review layers.
 
 ## Guarantees and limits
 
