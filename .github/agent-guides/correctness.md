@@ -112,11 +112,13 @@ Milestone 0 and record the decision before coding around it.
 
 ## Lifecycle and integration
 
-- Applications may request idempotent cancel, expire, quarantine, and release.
+- Applications may request supported idempotent cancellation and expiry.
+  Job-sideline quarantine/release and retention automation are optional under
+  decision 0082, not current acceptance gates.
   The scheduler also enforces persisted deadlines when application automation
   is delayed or absent.
-- A sidelined quarantined job leaves the active FIFO; release admits a linked
-  successor at the tail. A queue hold preserves the FIFO and blocks it until
+- If job sideline is later implemented, it leaves the active FIFO; release
+  must admit a linked successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
 - Administrative retry wake must require the inspected retry's lifecycle version,
   lock partition then queue then job, and revalidate identity and current head.

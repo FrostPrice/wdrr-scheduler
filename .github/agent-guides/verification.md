@@ -196,7 +196,7 @@ format/check/test run as full CI parity.
 | --- | --- |
 | Pure WDRR logic or policy | Deterministic reference-model scenarios and property checks for share, mixed costs, cursor/deficit persistence, sleeping queues, bounded scans, and progress past a blocked user |
 | PostgreSQL admission or claim | Real PostgreSQL integration tests for uniqueness, FIFO, quotas, lock order, concurrent replicas, rate, and fencing |
-| Worker/lifecycle transition | Attempt-start rate authorization across replicas and user scopes; failure injection before and after its commit; duplicate completion, lease takeover, expiry/cancel races, quarantine release, and outbox failure |
+| Worker/lifecycle transition | Attempt-start rate authorization across replicas and user scopes; failure injection before and after its commit; duplicate completion, lease takeover, expiry/cancel races and outbox failure; quarantine/release only if implemented |
 | Claim-to-attempt handoff | Race unstarted lease expiry with worker start, verify once-only permit release and WDRR credit recovery, exercise user-rate changes across providers, and measure bounded interference from a stalled worker; compare claim order with actual network starts |
 | Redis cache or notification | Stale, lost, and unavailable cache paths with PostgreSQL-only progress |
 | Administrative API | Authorization, audited mutations, idempotency, and inspection of a stuck queue |
@@ -458,3 +458,9 @@ returning Retryable/TerminalFailure from outer handler-budget exhaustion leaving
 an uncertain started lease. Preserve persisted budget arithmetic and verify all
 workspace targets compile with the renamed accessor/error variant. HTTP contracts
 and live workflows are unchanged; no extra live workflow commit is needed.
+
+Quarantine/successor release and retention/scrubbing (0082) are optional future
+enhancements. Exclude their absent tests from current milestone/release blockers;
+retain verification of supported cancellation/expiry, queue hold/release,
+idempotency, fencing, and outbox. A documentation-only deferral needs link/diff
+checks rather than unrelated Rust tests.

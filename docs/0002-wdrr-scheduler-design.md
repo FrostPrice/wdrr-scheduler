@@ -475,33 +475,29 @@ one partition. Both record the caller's actor and reason and share the reaper's
 atomic FIFO, counter, and outbox transition. Leased work remains with lease-safe
 recovery; a partition pass commits each job independently.
 
-## Application lifecycle and quarantine
+## Application lifecycle and optional enhancements
 
-Applications own business deadlines and may issue idempotent `cancel`,
-`expire`, `quarantine`, and `release` commands. The scheduler independently
-enforces the persisted deadline, so a missed application cleanup
-cannot leave a job claimable. Commands identify the stable job ID and carry a
-reason, actor, and optional lifecycle version to reject stale requests.
+Applications own business deadlines and may issue supported idempotent `cancel`
+and `expire` commands. The scheduler independently enforces persisted deadlines,
+so missed application automation cannot leave work claimable past expiry.
+Commands carry stable job identity and authenticated actor/reason through the
+supported interfaces. Queue hold/release remains an implemented audited control
+that preserves FIFO, pending quota, and existing leases.
 
-Individual job quarantine sidelines an unleased job: it becomes
-non-schedulable, leaves active pending quota, advances its FIFO head, and emits
-an audit/outbox event. Later jobs may proceed. Releasing it creates a linked,
-idempotently admitted successor at the current tail; it never reuses the old
-FIFO position. A queue hold instead blocks the whole FIFO while preserving
-job order and quota until released. The implemented
-[queue hold command](0049-audited-user-queue-hold.md) records actor, reason,
-and effective user in a transactional audit row. Existing leases are retained.
-Quarantine has separate retention and
-capacity limits.
+Under [0082](0082-optional-quarantine-and-retention.md), individual-job sideline,
+successor release, retention automation, and payload scrubbing are optional
+unimplemented enhancements, not milestone acceptance or production-readiness
+gates. Business-deadline expiry is a required scheduling transition; it is not
+optional retention cleanup.
 
-A leased job with a started attempt receives a cancellation or quarantine
-request. Before attempt start, cancellation can terminalize without contacting
-the provider. After an attempt starts, a request prevents further retries where
-policy permits, but cannot prove that the provider did no work. The eventual
-outcome and audit must record
-this uncertainty. No API deletes an active or leased job directly. Payloads
-may be scrubbed after terminal/quarantine retention and lease safety checks;
-minimal metadata remains for audit and deduplication.
+If selected later, job sideline would remove one job from the active FIFO and
+quota with audit/outbox, while release would admit a linked successor at the
+current tail. Started work would retain external-result uncertainty. Cleanup
+would need lease, publication, deduplication, and application-reconciliation safety
+checks. These are conditional future design constraints, not existing APIs.
+Applications retain ownership of their own data-retention policies. This deferral
+adds no deletion or TTL behavior and preserves existing stored records and
+idempotency contracts. No supported API may raw-delete active or leased work.
 
 For cancellation, the implemented
 [prompt unstarted transition](0050-prompt-unstarted-cancellation.md) terminalizes
@@ -541,7 +537,8 @@ Authenticated administration exposes partition mode, provider/user rates,
 weights, quotas, queue heads and depth, eligibility reason, deficit, lease
 owner/age, coordinator fence, retries, oldest eligible age, outbox backlog,
 and reconciliation status. Mutations are audited: pause, drain, rate/weight
-change, scoped cancellation/quarantine, and scoped repair. Metrics use provider
+change, scoped cancellation, and scoped repair. Optional quarantine would require
+its own audited transition if introduced. Metrics use provider
 and result labels; arbitrary user IDs stay in authenticated queries and
 bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
 
@@ -784,7 +781,7 @@ Application timeout classification and outer handler exhaustion have separate te
 
 Capacity planning must use measured workload inputs rather than total
 registered users or daily averages. Measure provider-bound fraction and
-1/5/15-minute peaks, active queues per partition, job size, retention, and
+1/5/15-minute peaks, active queues per partition, job size, stored history volume, and
 provider latency before setting pool sizes and service levels. A dedicated
 PostgreSQL instance isolates queue writes, index churn, vacuum, and locks from
 application/read-model workloads.
@@ -793,7 +790,8 @@ Acceptance tests must cover weighted shares for continuously eligible users,
 mixed costs, cost larger than base quantum, bounded deficit, noisy and quiet
 users, sleeping/retry queues, cross-provider user-rate contention, FIFO,
 duplicate admission/completion, lease takeover, cache loss, publisher outage,
-application expiry races, quarantine release, and rolling replica failure.
+application expiry races and rolling replica failure. Quarantine/release tests
+apply only if that optional enhancement is implemented.
 Benchmark sparse and dense active sets at representative and stress-test
 cardinalities. Record claim p95/p99, lock waits, I/O, autovacuum,
 connection pressure, queue age, and recovery time. Do not infer that user
