@@ -492,11 +492,32 @@ writer-lock waits. The live collection passes 97 requests and 427 assertions.
 Full workspace verification passed all 314 tests with no failures or ignored
 tests using the documented `cargo test` fallback, plus compilation, Clippy,
 formatting, doctests, and generated-artifact checks. Hosted CI/act verification
-is separate from this local evidence. M5 remains partial; global capacity HTTP repair, other job controls, broader
-observability, and tooling remain open.
+is separate from this local evidence. M5 remains partial; other job controls,
+broader observability, and tooling remain open. Global capacity HTTP is implemented separately below.
 
-- Extend authenticated HTTP tooling with remaining job controls and explicitly
-  global-authorized capacity reconciliation/repair.
+The [global capacity HTTP extension](0078-global-capacity-reconciliation-http.md)
+now adds separate read-only and explicitly repair-enabled constructors. Independent
+global check/repair permissions through `CapacityAuthorizer` precede parsing and
+storage; partition/job and outbox grants confer neither. Bounded reports retain
+lookahead/null exact-match semantics and lossless stored counters. Repairs accept
+only reason/budget, recount under the singleton writer lock, and audit authenticated
+actors and actual corrections atomically. Repeats add no audit; incomplete and
+over-policy counts are refused. Queue/partition state, jobs, policy limits,
+leases, credit, rates, and outbox remain unchanged. Existing PostgreSQL adapters
+are reused without migrations. HTTP and PostgreSQL checks cover cross-partition
+detect/refuse/repair/recheck/repeat, independent permissions, closed inputs,
+concurrent no-ops, audit rollback, policy refusal, read-only connections, and
+recount after waiting on a writer. The full generated API contains 23 operations
+and eleven constructor profiles; the real Axum/PostgreSQL collection passes
+110 requests and 484 assertions. Local syntax/schema lint reports no issues.
+Full workspace verification passed all 323 tests with no failures or ignored
+tests using the documented `cargo test` fallback, plus compilation, Clippy,
+formatting, doctests, generated-artifact checks, and changed Markdown link checks.
+Both implementation commit hooks passed. Hosted CI/act verification is separate
+from this local evidence. M5 remains partial; other job/policy controls, broader observability, and tooling
+remain open.
+
+- Extend authenticated HTTP tooling with remaining job and policy controls.
 - Add aggregate eligibility and oldest eligible age diagnostics beyond the
   existing bounded partition, queue, and outbox observations.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
