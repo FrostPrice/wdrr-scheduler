@@ -220,3 +220,11 @@ architecture decisions, implementation plan, and history.
 
 Contributors and coding agents should start with [AGENTS.md](AGENTS.md) for
 task routing and the repository's working guides.
+
+
+Opt-in [payload retention](docs/operations/retention.md) now scrubs eligible
+terminal job payloads and published event bodies in bounded audited passes, with
+separate application-configured windows and a stoppable runtime. Identity,
+lifecycle/delivery metadata and audit remain indefinitely; no default TTL or
+physical row deletion is supplied. Admission retries use SHA-256 content comparison
+after payload scrubbing. Upgrade admission readers before enabling maintenance.

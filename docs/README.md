@@ -101,7 +101,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0083 | [Required retention, optional quarantine](0083-required-retention-optional-quarantine.md) | Accepted scope correction | Required safe storage cleanup, independently of optional job quarantine/release |
 
-| 0084 | [Bounded payload retention](0084-bounded-payload-retention.md) | Accepted contract; implementation in progress | Opt-in bounded terminal/published payload scrubbing with retained idempotency and history |
+| 0084 | [Bounded payload retention](0084-bounded-payload-retention.md) | Implemented slice | Opt-in bounded terminal/published payload scrubbing with retained idempotency and history |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,

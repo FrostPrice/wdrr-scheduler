@@ -117,12 +117,16 @@ code and design disagree, report the discrepancy and handle it in the scope of
 the current task; do not silently treat either as already correct.
 
 Job quarantine/sideline and successor release are optional future enhancements
-under decision 0083, only if needed. Retention and safe cleanup/scrubbing are
-required planned work, still unimplemented. Define policy/windows and bounded
-maintenance that preserve active/leased work, unpublished events, and required
-idempotency/audit/reconciliation records. Existing queue hold/release,
-cancellation, expiry, and durability remain required; no cleanup behavior is
-introduced by this scope correction.
+under decision 0083, only if needed. Retention is required; decision 0084 now
+implements opt-in bounded terminal
+payload and published-body scrubbing with separate application-configured windows.
+Job identity, lifecycle/delivery metadata and audit remain indefinitely; SHA-256
+content comparison preserves admission retries after payload scrubbing. Active/
+leased work, unpublished intent and scheduling state are preserved. Upgrade
+admission readers before enabling maintenance. No default TTL, physical deletion,
+audit pruning or external-object erasure is provided. Representative maintenance
+load/storage validation remains required. Existing queue hold/release,
+cancellation, expiry and durability remain required.
 
 ## Task routing
 

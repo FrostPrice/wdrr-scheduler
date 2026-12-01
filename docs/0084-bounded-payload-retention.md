@@ -1,6 +1,6 @@
 # 0084 — Bounded payload retention
 
-Status: Accepted contract; implementation in progress.
+Status: Implemented bounded payload-scrubbing capability.
 Amends the direct payload comparison rule in [0021](0021-postgres-admission-schema.md)
 for scrubbed terminal jobs. Implements the required maintenance policy in
 [0083](0083-required-retention-optional-quarantine.md).
@@ -77,18 +77,24 @@ commit is resolved safely by replay, with no claim of exact returned totals.
 Restart loses cursors and safely starts another sweep. Database statement/lock
 budgets and vacuum/storage impact still need deployment/load validation.
 
+Operator guidance: [payload retention](operations/retention.md).
+
 ## Acceptance checklist
 
-- [ ] Public policy, limits, cursor, command, report and object-safe port.
-- [ ] Forward migration: upgrade/backfill, replay, catalog/constraint checks.
-- [ ] Bounded PostgreSQL passes, locked eligibility checks, atomic audit.
-- [ ] Admission retries/conflicts after inline/reference scrubbing.
-- [ ] Preserve active/leased jobs, unpublished/claimed events, FIFO, counters,
+- [x] Public policy, limits, cursor, command, report and object-safe port.
+- [x] Forward migration: upgrade/backfill, replay, catalog/constraint checks.
+- [x] Bounded PostgreSQL passes, locked eligibility checks, atomic audit.
+- [x] Admission retries/conflicts after inline/reference scrubbing.
+- [x] Preserve active/leased jobs, unpublished/claimed events, FIFO, counters,
       credit, rates, history and repeated lifecycle results.
-- [ ] Concurrent passes, locked-prefix continuation, rollback and repeat safety.
-- [ ] Stoppable, delayed, timeout-bounded runtime with independent cursors.
+- [x] Concurrent passes, locked-prefix continuation, rollback and repeat safety.
+- [x] Stoppable, delayed, timeout-bounded runtime with independent cursors.
 - [ ] Operator wiring/limitations and verified milestone evidence.
 
 Physical deletion, audit pruning, metadata archival, quarantine and sharding are
 outside this capability. Representative retention-under-load validation remains
 part of Milestone 7; fixture results do not establish production SLOs.
+
+Synthetic [candidate plans](../crates/wdrr-scheduler-postgres/benchmarks/retention_plans.md)
+confirm timestamp/ID index bounds for deep generic-plan pages; fixture safety and
+plan evidence do not replace representative maintenance load validation.

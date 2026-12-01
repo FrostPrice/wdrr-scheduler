@@ -485,16 +485,25 @@ supported interfaces. Queue hold/release remains an implemented audited control
 that preserves FIFO, pending quota, and existing leases.
 
 Under [0083](0083-required-retention-optional-quarantine.md), retention and safe
-cleanup/scrubbing are required planned maintenance. They remain unimplemented.
+cleanup/scrubbing are required maintenance. The bounded payload-scrubbing
+capability is now implemented under [0084](0084-bounded-payload-retention.md).
 Application policies must define eligibility/windows for terminal data, payloads,
 published delivery history, and audit treatment; bounded maintenance must preserve
 active/leased work, unpublished intent, and required idempotency/reconciliation
 records. Business-deadline expiry remains a separate active lifecycle operation.
-No default TTL or cleanup behavior is introduced by the planning correction.
-[0084](0084-bounded-payload-retention.md) defines the next implementation: opt-in
-bounded payload scrubbing with indefinite identity, delivery metadata and audit
-retention. Its SHA-256 comparison rule explicitly amends exact payload retry
-comparison only after terminal payload scrubbing. Implementation is in progress.
+[0084](0084-bounded-payload-retention.md) provides opt-in global bounded passes
+and a stoppable runtime with separate application-configured terminal-payload and
+published-body windows. Identity, immutable/lifecycle metadata, delivery history
+and audit remain indefinitely. SHA-256 content comparison explicitly replaces
+byte comparison only after terminal payload scrubbing. Indexed candidate prefixes
+and independent timestamp/ID cursors prevent blocked/locked prefixes from starving
+later records. Each scrub and its actor/reason/window/size audit commit atomically;
+no scheduling counters, leases, credit or rates change. A database trigger records
+terminal time for legacy writers and conservatively anchors old terminal rows at
+migration time. No HTTP route, default TTL, physical row deletion or external-object
+erasure is added. Upgrade admission readers before enabling maintenance; see the
+[retention runbook](operations/retention.md). Representative maintenance load and
+storage/vacuum validation remain required before cutover.
 
 Individual-job quarantine/sideline and successor release remain optional future
 enhancements. If selected, sideline would remove a job from active FIFO/quota

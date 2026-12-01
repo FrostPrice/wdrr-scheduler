@@ -460,8 +460,21 @@ workspace targets compile with the renamed accessor/error variant. HTTP contract
 and live workflows are unchanged; no extra live workflow commit is needed.
 
 Under 0083, quarantine/successor release remains optional, but retention/cleanup
-is required planned work. Its implementation must verify bounded batches,
+is required; 0084 implements bounded payload scrubbing. Verify bounded batches,
 eligibility/windows, and protection of active/leased jobs, unpublished events,
 idempotency horizons, and audit/reconciliation/history relationships. Retain
 verification of supported cancellation/expiry, queue hold/release, fencing, and
 outbox. A docs-only scope correction needs link/diff checks, not Rust test reruns.
+
+
+Decision 0084 adds core retention public-contract tests, PostgreSQL
+`retention_postgres` tests (run with ignored tests enabled), and runtime
+`retention_runner` tests. Verify migration upgrade/backfill/replay/catalog shape,
+independent windows, bounded locked/unpublished prefixes and keyset precision,
+all supported terminal states, active/leased/sidelined protection, live publication
+claims, unchanged scheduling/history metadata, admission conflicts/retries after
+inline/reference scrubbing, repeat lifecycle results, concurrent once-only audits,
+audit-failure rollback, dropped-pass rollback/replay, runtime cursor alternation,
+timeout replay and shutdown. Run existing admission, lifecycle, publication,
+inspection and recovery tests for shared-schema regressions. HTTP contracts are
+unchanged; generated artifact drift checks suffice without new live workflows.

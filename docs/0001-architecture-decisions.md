@@ -204,8 +204,11 @@ application retains ownership of its own data-retention policy.
 cleanup required planned storage maintenance. Policies must distinguish terminal
 jobs/payloads, published outbox history, and audit/history treatment, with
 application-defined retention windows and bounded maintenance. Some metadata may
-be retained indefinitely. Cleanup is not implemented; no TTL or deletion behavior
-is introduced by the scope decision.
+be retained indefinitely. The opt-in bounded payload-scrubbing capability is now implemented under
+[0084](0084-bounded-payload-retention.md). It retains identity/lifecycle/delivery
+metadata and audit indefinitely, preserves admission retries through SHA-256
+content comparison after scrubbing, and introduces no default TTL or row deletion.
+Application policies configure separate terminal-payload/published-body windows.
 
 Cleanup must preserve active/leased work, unpublished events, and records needed
 for idempotency, audit, publication, or application reconciliation. Policy and
