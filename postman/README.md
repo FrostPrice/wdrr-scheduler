@@ -54,7 +54,7 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 110 HTTP requests and 484 assertions passed
+Verified locally with Postman CLI 1.75.0: 116 HTTP requests and 511 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -100,3 +100,11 @@ and repeats as a no-op. Partition/outbox credentials and mismatched capacity
 permissions are denied; actor/correction fields and invalid budgets are refused.
 PostgreSQL HTTP tests separately verify authenticated global audit, concurrent
 no-ops, rollback, policy refusal, read-only checks, and a locked-writer recount.
+
+The eligibility router adds independent exact-partition inspection. Before
+lifecycle commands, a limit-one sample verifies partial-prefix counts and a
+non-null readiness age. After scoped/global repairs, the held remaining queue
+verifies complete blocker counts and null eligible age. Duplicate/unknown/invalid
+query values and global-only credentials are refused. The collection checks the
+new schema while PostgreSQL tests verify shared-rate scopes, corrupt lookahead,
+read-only behavior, and bounded sparse/dense query plans.

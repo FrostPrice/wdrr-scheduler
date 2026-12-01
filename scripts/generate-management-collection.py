@@ -62,6 +62,7 @@ def generate(destination):
     operation_order.update({"cancelJob": 37000, "expireJob": 38000, "listUnpublishedDeliveries": 51000, "inspectOutboxHealth": 52000})
     operation_order.update({"checkPartitionConsistency":69000,"checkQueueConsistency":70000,"repairQueue":75000,"repairPartitionCounters":76000})
     operation_order.update({"checkGlobalCapacity":110000,"repairGlobalCapacity":115000})
+    operation_order.update({"inspectPartitionEligibility":123000})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -96,7 +97,7 @@ def generate(destination):
             elif name in ("checkGlobalCapacity", "repairGlobalCapacity"):
                 token = "capacityReaderToken" if name == "checkGlobalCapacity" else "capacityOperatorToken"
                 auth = {"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]}
-            elif name in ("checkPartitionConsistency", "checkQueueConsistency"):
+            elif name in ("checkPartitionConsistency", "checkQueueConsistency", "inspectPartitionEligibility"):
                 auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
             writer(name, operation_order[name], method.upper(), url, body, auth)
     writer("missingBearer", 21000, "GET", base + "/health", auth={"type": "noauth"})
@@ -241,6 +242,17 @@ def generate(destination):
         statuses[name]=status
         if status==200:
             names[name]="GlobalCapacityRepairResult" if method=="POST" else "GlobalCapacityReconciliation"
+    eligibility_url = base + "/eligibility"
+    for name, order, suffix, token, status in [
+        ("partialPartitionEligibility",36500,"?limit=1","readerToken",200),
+        ("invalidEligibilityLimit",125000,"?limit=1001","readerToken",400),
+        ("unknownEligibilityQuery",126000,"?actor=spoof","readerToken",400),
+        ("duplicateEligibilityLimit",127000,"?limit=1&limit=2","readerToken",400),
+        ("globalCannotInspectEligibility",128000,"?limit=bad","globalReaderToken",401),
+    ]:
+        writer(name,order,"GET",eligibility_url+suffix,auth=capacity_auth(token))
+        statuses[name]=status
+        if status==200:names[name]="PartitionEligibility"
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
     code += '''const expected = statuses[pm.info.requestName] || 200;
@@ -391,6 +403,23 @@ if (pm.info.requestName === "repairGlobalCapacity") pm.test("global repair recou
 });
 if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repeat adds no correction", () => {
   pm.expect(pm.response.json()).to.eql({outcome:"already_correct",previous:null,corrected:null});
+});
+'''
+    code += r'''if (["inspectPartitionEligibility","partialPartitionEligibility"].includes(pm.info.requestName)) pm.test("held active prefix has blockers and no eligible age", () => {
+  const b=pm.response.json();
+  const partial=pm.info.requestName === "partialPartitionEligibility";
+  pm.expect(b.complete).to.eql(!partial);
+  pm.expect(b.sampled_count).to.eql(1);
+  pm.expect(b.eligible_count).to.eql(partial ? 1 : 0);
+  if (partial) {
+    pm.expect(b.oldest_eligible_ready_at).to.be.a("string");
+    pm.expect(b.oldest_eligible_ready_age_us).to.match(/^[0-9]+$/);
+    pm.expect(b.blockers).to.eql([]);
+  } else {
+    pm.expect(b.oldest_eligible_ready_at).to.eql(null);
+    pm.expect(b.oldest_eligible_ready_age_us).to.eql(null);
+    pm.expect(b.blockers).to.deep.include({blocker:"queue_held",count:1});
+  }
 });
 '''
     variables = [{"key": k, "value": v} for k, v in {"capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]

@@ -9,7 +9,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = router
         .merge(support::outbox_router(&fixture.pool).reset_fallback())
         .merge(support::reconciliation_router(&fixture.pool, true).reset_fallback())
-        .merge(support::capacity_router(&fixture.pool, true).reset_fallback());
+        .merge(support::capacity_router(&fixture.pool, true).reset_fallback())
+        .merge(support::eligibility_router(&fixture.pool).reset_fallback());
     // Synthetic delivery observations exercise nonempty pages without executing
     // application handlers or publishing real events.
     for version in [1_i64, 3] {

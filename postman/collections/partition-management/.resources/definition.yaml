@@ -262,6 +262,24 @@ scripts:
           },
           "additionalProperties": false
         },
+        "EligibilityBlockCount": {
+          "type": "object",
+          "required": [
+            "blocker",
+            "count"
+          ],
+          "properties": {
+            "blocker": {
+              "$ref": "#/definitions/QueueDispatchBlock"
+            },
+            "count": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
         "Error": {
           "type": "object",
           "required": [
@@ -788,6 +806,63 @@ scripts:
             "unstarted_capacity",
             "provider_rate"
           ]
+        },
+        "PartitionEligibility": {
+          "type": "object",
+          "required": [
+            "observed_at",
+            "sample_limit",
+            "sampled_count",
+            "complete",
+            "eligible_count",
+            "blockers",
+            "oldest_eligible_ready_at",
+            "oldest_eligible_ready_age_us"
+          ],
+          "properties": {
+            "blockers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/EligibilityBlockCount"
+              }
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "eligible_count": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 0
+            },
+            "observed_at": {
+              "type": "string"
+            },
+            "oldest_eligible_ready_age_us": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "oldest_eligible_ready_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "sample_limit": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "sampled_count": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
         },
         "PartitionHealth": {
           "type": "object",
@@ -1640,8 +1715,8 @@ scripts:
           "additionalProperties": false
         }
       };
-      const contracts = {"checkGlobalCapacity": "GlobalCapacityReconciliation", "repairGlobalCapacity": "GlobalCapacityRepairResult", "inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "checkQueueConsistency": "QueueReconciliation", "repairQueue": "QueueRepairResult", "setQueueWeight": "Outcome", "checkPartitionConsistency": "PartitionReconciliation", "repairPartitionCounters": "PartitionRepairResult", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth", "incompletePartitionCheck": "PartitionReconciliation", "recheckPartition": "PartitionReconciliation", "incompleteQueueCheck": "QueueReconciliation", "recheckQueue": "QueueReconciliation", "repeatPartitionRepair": "PartitionRepairResult", "repeatQueueRepair": "QueueRepairResult", "incompleteCapacityCheck": "GlobalCapacityReconciliation", "recheckCapacity": "GlobalCapacityReconciliation", "repeatCapacityRepair": "GlobalCapacityRepairResult"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400, "incompletePartitionRepair": 409, "incompleteQueueRepair": 409, "readerCannotRepairQueue": 403, "readerCannotRepairPartition": 403, "spoofQueueRepairActor": 400, "spoofPartitionRepairActor": 400, "clientQueueCorrectionRejected": 400, "clientPartitionCorrectionRejected": 400, "invalidRepairBudget": 400, "invalidCheckBudget": 400, "wrongUserCheck": 404, "wrongUserRepair": 404, "wrongProviderCheck": 404, "wrongProviderRepair": 404, "missingCheckBearer": 401, "missingRepairBearer": 401, "duplicateCheckLimit": 400, "repairReasonRequired": 400, "repairLimitRequired": 400, "incompleteCapacityCheck": 200, "incompleteCapacityRepair": 409, "partitionCannotCheckCapacity": 403, "outboxCannotRepairCapacity": 403, "recheckCapacity": 200, "repeatCapacityRepair": 200, "readerCannotRepairCapacity": 403, "repairCannotCheckCapacity": 403, "spoofCapacityActor": 400, "clientCapacityCorrection": 400, "invalidCapacityLimit": 400};
+      const contracts = {"checkGlobalCapacity": "GlobalCapacityReconciliation", "repairGlobalCapacity": "GlobalCapacityRepairResult", "inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionEligibility": "PartitionEligibility", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "checkQueueConsistency": "QueueReconciliation", "repairQueue": "QueueRepairResult", "setQueueWeight": "Outcome", "checkPartitionConsistency": "PartitionReconciliation", "repairPartitionCounters": "PartitionRepairResult", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth", "incompletePartitionCheck": "PartitionReconciliation", "recheckPartition": "PartitionReconciliation", "incompleteQueueCheck": "QueueReconciliation", "recheckQueue": "QueueReconciliation", "repeatPartitionRepair": "PartitionRepairResult", "repeatQueueRepair": "QueueRepairResult", "incompleteCapacityCheck": "GlobalCapacityReconciliation", "recheckCapacity": "GlobalCapacityReconciliation", "repeatCapacityRepair": "GlobalCapacityRepairResult", "partialPartitionEligibility": "PartitionEligibility"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400, "incompletePartitionRepair": 409, "incompleteQueueRepair": 409, "readerCannotRepairQueue": 403, "readerCannotRepairPartition": 403, "spoofQueueRepairActor": 400, "spoofPartitionRepairActor": 400, "clientQueueCorrectionRejected": 400, "clientPartitionCorrectionRejected": 400, "invalidRepairBudget": 400, "invalidCheckBudget": 400, "wrongUserCheck": 404, "wrongUserRepair": 404, "wrongProviderCheck": 404, "wrongProviderRepair": 404, "missingCheckBearer": 401, "missingRepairBearer": 401, "duplicateCheckLimit": 400, "repairReasonRequired": 400, "repairLimitRequired": 400, "incompleteCapacityCheck": 200, "incompleteCapacityRepair": 409, "partitionCannotCheckCapacity": 403, "outboxCannotRepairCapacity": 403, "recheckCapacity": 200, "repeatCapacityRepair": 200, "readerCannotRepairCapacity": 403, "repairCannotCheckCapacity": 403, "spoofCapacityActor": 400, "clientCapacityCorrection": 400, "invalidCapacityLimit": 400, "partialPartitionEligibility": 200, "invalidEligibilityLimit": 400, "unknownEligibilityQuery": 400, "duplicateEligibilityLimit": 400, "globalCannotInspectEligibility": 401};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -1789,4 +1864,20 @@ scripts:
       });
       if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repeat adds no correction", () => {
         pm.expect(pm.response.json()).to.eql({outcome:"already_correct",previous:null,corrected:null});
+      });
+      if (["inspectPartitionEligibility","partialPartitionEligibility"].includes(pm.info.requestName)) pm.test("held active prefix has blockers and no eligible age", () => {
+        const b=pm.response.json();
+        const partial=pm.info.requestName === "partialPartitionEligibility";
+        pm.expect(b.complete).to.eql(!partial);
+        pm.expect(b.sampled_count).to.eql(1);
+        pm.expect(b.eligible_count).to.eql(partial ? 1 : 0);
+        if (partial) {
+          pm.expect(b.oldest_eligible_ready_at).to.be.a("string");
+          pm.expect(b.oldest_eligible_ready_age_us).to.match(/^[0-9]+$/);
+          pm.expect(b.blockers).to.eql([]);
+        } else {
+          pm.expect(b.oldest_eligible_ready_at).to.eql(null);
+          pm.expect(b.oldest_eligible_ready_age_us).to.eql(null);
+          pm.expect(b.blockers).to.deep.include({blocker:"queue_held",count:1});
+        }
       });

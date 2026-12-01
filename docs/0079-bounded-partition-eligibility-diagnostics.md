@@ -97,3 +97,9 @@ preservation. Sparse/dense PostgreSQL 17 plans with long terminal history retain
 bounded active-index candidates, indexed FIFO heads, and lateral rate probes.
 The operator runbooks distinguish supported transitions from application-owned
 hosting, signal handling, provider reconciliation, and backup/restore work.
+
+The real Axum/PostgreSQL collection passes 116 requests and 511 assertions,
+including partial-prefix readiness age before lifecycle transitions and complete
+held-queue blockers with null eligible age after repairs. Closed/duplicate/bounded
+queries and global-only credentials are refused. Existing workflows remain in the
+same collection; syntax/schema lint and generated-artifact checks pass locally.
