@@ -737,6 +737,11 @@ add no audit; incomplete and over-policy counts are refused. Only global pending
 capacity changes, preserving all other scheduling state. The full generated API
 now has 23 operations and eleven profiles; existing profiles retain their routes.
 
+[0079](0079-bounded-partition-eligibility-diagnostics.md) defines the next related
+operations package on the open branch: bounded aggregate queue eligibility and
+readiness-age observations, separately enabled HTTP inspection, and operator
+recovery runbooks. Implementation and verification remain pending.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
