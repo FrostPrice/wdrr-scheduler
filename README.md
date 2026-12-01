@@ -23,6 +23,10 @@ Separate opt-in cancellation and expiry commands enforce the same authoritative
 scope boundary and use application-owned terminal events.
 A separately authorized outbox router exposes bounded global backlog pages and
 health samples with explicit completeness.
+An independent global metrics router exports fixed-label Prometheus observations
+for capacity, leases, sampled eligibility/outbox state, and local recovery results.
+The recovery runner has additive observed entry points; telemetry grants no
+scheduling authority and does not establish exact durable transition totals.
 Opt-in scoped reconciliation and audited queue/partition repair routes verify
 current jobs under normal writer locks before correcting stored state.
 The partition runner declines a returned unstarted claim when it observes
@@ -207,6 +211,9 @@ For a proven high-rate hotspot, `partitioned` mode can map queues to stable
 shards and allocate provider capacity between them. It preserves exact WDRR
 inside each shard but offers a bounded, documented approximation across shards.
 The scheduler must never silently change this guarantee.
+
+See the [operator runbooks](docs/operations/README.md) for supported diagnosis,
+bounded repair, lease recovery, delivery backlog, restore, and shutdown workflows.
 
 See the [ordered documentation index](docs/README.md) for the active design,
 architecture decisions, implementation plan, and history.

@@ -201,3 +201,71 @@ The two new profiles are `PartitionReconciliation` (2 operations) and
 `PartitionReconciliationWithRepairs` (4); full documentation now has 21 operations
 across nine constructor profiles. See
 [decision 0077](../../docs/0077-scoped-reconciliation-and-repair-http.md).
+
+Global capacity checks and repair are separate opt-in capabilities under
+[0078](../../docs/0078-global-capacity-reconciliation-http.md).
+`capacity_reconciliation_router` requires `CapacityAuthorizer` and
+`GlobalCapacityReconciliationRepository`; `_with_repairs` additionally requires
+`GlobalCapacityRepairRepository`. `CheckGlobalCapacity` and `RepairGlobalCapacity`
+are independent permissions for the entire database, separate from partition and
+outbox grants. The matching profiles are `CapacityReconciliation` and
+`CapacityReconciliationWithRepairs`.
+
+`GET /v1/capacity/reconciliation?limit=100` reports bounded active-job counts;
+incomplete samples include a lookahead and return null exact matches.
+`POST /v1/capacity/repair` accepts only `{"limit":100,"reason":"operator-request"}`.
+It recounts under the singleton writer lock and audits authenticated actors and
+actual changes. Repeats are no-ops; incomplete/over-policy counts return 409.
+This administrative lock can delay admissions and terminal transitions across
+partitions. Queue/partition counters and policies remain unchanged.
+
+`partition_eligibility_router` adds only
+`GET /v1/partitions/{namespace}/{tenant}/{provider}/eligibility?limit=100` under
+independent exact-partition `InspectEligibility` authorization. Supply a
+`PartitionEligibilityInspectionRepository`; earlier constructors gain no ports
+or routes. `PartitionEligibility` is its matching OpenAPI profile.
+The 1–1000 budget bounds classified queues in one snapshot. Lookahead detects
+incompleteness but is not counted; simultaneous blocker counts may overlap.
+`oldest_eligible_ready_at`/`oldest_eligible_ready_age_us` describe sampled eligible
+heads and time since persisted readiness, not continuously eligible duration.
+Incomplete counts and oldest readiness are not partition totals/minima.
+See [operator runbooks](../../docs/operations/README.md) for diagnosis/recovery.
+
+## Operational metrics
+
+`operational_metrics_router` installs only `GET /metrics` with an independent
+global `MetricsAuthorizer`. It covers the configured partitions and global outbox;
+other management/outbox/capacity credentials do not imply access. Set fixed
+sample budgets and at most sixteen unique deployment aliases with
+`MetricsSettings::new`. Aliases are 1–32 ASCII letters/digits/underscores, start
+with a letter, and must never encode user/job identities. Existing constructors
+retain their routes/ports. `OperationalMetrics` is the matching OpenAPI profile.
+
+```rust,ignore
+let counters = Arc::new(RecoveryMetrics::default());
+let settings = MetricsSettings::new(
+    vec![MetricsPartition { label: "provider_a".into(), partition }],
+    EligibilityLimit::new(100)?,
+    OutboxHealthLimit::new(100)?,
+)?;
+let router = operational_metrics_router(
+    metrics_authorizer, inspection, settings, counters.clone(),
+);
+// Pass counters.as_ref() to RecoveryRunner::run_observed/recover_once_observed.
+```
+
+The exporter uses Prometheus text 0.0.4 for success and sanitized JSON for errors.
+It collects stored capacity/lease gauges, bounded eligibility and outbox samples
+with completeness/observation times, and local recovery counters. Samples remain
+samples; missing oldest-age series are omitted. Scrapes are all-or-error and
+have separate database observation timestamps. Saturating process-local counters
+track returned results, may omit unreturned partial commits, and reset on restart.
+They do not establish exact durable totals or runtime liveness. Numeric metrics
+can round wide counters; JSON and locked repair remain the exact interfaces.
+See the [metrics/drill runbook](../../docs/operations/metrics-and-drills.md).
+
+The runnable `smoke_server` example composes all current routers with disposable
+PostgreSQL and synthetic credentials for local verification. It is not a bundled
+production identity policy or deployment service. The production management
+crate still has no PostgreSQL/runtime dependency; recovery drill tests use a
+runtime dev-dependency to verify the application composition.

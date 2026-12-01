@@ -2,6 +2,12 @@
 
 Status: Active roadmap. Superseded by: none.
 
+Current scope: [0083](0083-required-retention-optional-quarantine.md) keeps job
+quarantine/sideline and successor release optional, only if needed. Retention
+policy and safe bounded cleanup/scrubbing are required planned work, currently
+unimplemented. Supported cancellation, business-deadline expiry, queue hold/release,
+idempotency, outbox, and lease/deletion safety remain required.
+
 Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
 scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
@@ -84,8 +90,7 @@ production cutover.
 
 - Confirm the default fairness partition key and tenant isolation model.
 - Define valid ranges and defaults for `weight`, `quantum`, `cost`, maximum
-  deficit, queue quotas, retention, retry policy, lease duration, and provider
-  timeout.
+  deficit, queue quotas, retry policy, lease duration, and handler execution budget.
 - Verify the accepted WDRR visit semantics for empty, rate-limited,
   retry-waiting, and over-cost queues; choose the maximum queues examined per
   claim from benchmarks.
@@ -103,8 +108,10 @@ production cutover.
   policy, and development/test database strategy.
 - Confirm Redis L1/L2 cache boundaries and its PostgreSQL fallback/rebuild
   behavior; Redis is non-authoritative in the first release.
-- Confirm application lifecycle commands, domain-outbox events, quarantine
-  modes, and payload/audit retention policy.
+- Confirm required application lifecycle commands and domain-outbox events.
+  Job quarantine/release remains optional under 0083.
+- Define retention windows, eligible terminal/published data, audit/history
+  handling, batch bounds, and the required deduplication/reconciliation horizon.
 - Establish initial throughput, p95/p99 claim latency, failover, queue-age, and
   recovery SLOs, including provider-start slot utilization and gap bounds.
 
@@ -244,7 +251,8 @@ above policy limits and incomplete samples are refused. The
 queue pending count and FIFO head together after a bounded exact recount under
 partition and queue locks. It handles empty queues, preserves credit on
 counter-only corrections, and audits before/after values atomically. Broader
-reconciliation, quarantine/release, and payload scrubbing remain open.
+reconciliation remains open. Quarantine/release remains optional; retention and
+safe payload/history cleanup are required planned work under 0083.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
@@ -260,8 +268,8 @@ now expire a due unleased job by ID or a bounded set within one partition.
 They record caller actor and reason and share the existing atomic expiry
 transaction. Per-job retries return the original delivery; scoped passes
 commit each candidate independently and can resume after partial progress.
-Leased jobs still require lease-safe recovery. Quarantine/release and payload
-scrubbing remain open.
+Leased jobs still require lease-safe recovery. Quarantine/release remains optional;
+retention and safe payload/history cleanup are required planned work under 0083.
 The [application cancellation adapter](0040-application-cancellation-request.md)
 terminalizes unleased and unstarted leased jobs and marks started leases for
 safe later recovery.
@@ -283,13 +291,21 @@ remaining requests terminal after the worker lease expires.
 - Implement bounded head/counter reconciliation and scoped repair commands.
 - Implement application-issued idempotent cancellation and expiry alongside the
   scheduler deadline reaper.
-- Implement job-sideline quarantine, safe release, and staged payload
-  scrubbing; the audited queue hold is implemented.
+- Implement policy-driven bounded retention and safe cleanup/scrubbing for eligible
+  terminal jobs/payloads and published outbox history, with explicit audit/history
+  treatment. Preserve active/leased work, unpublished intent, and required
+  idempotency/publication/reconciliation records; define deletion/FK ordering
+  and deduplication horizons before removing terminal job identities.
+- Retain supported audited queue hold/release. Job-sideline quarantine and
+  successor release remain outside current milestone acceptance under
+  [0083](0083-required-retention-optional-quarantine.md).
 
 Exit criteria: fault injection covers crashes before/after provider calls,
 lease takeover, duplicate completion, outbox-publisher outage, and database
 outage. Multi-replica attempt-start tests prove provider and scoped-user
-rate ceilings under contention and policy changes.
+rate ceilings under contention and policy changes. Retention/cleanup tests must
+prove bounded maintenance and preservation of active work, unpublished intent,
+and promised idempotency/history guarantees under concurrent normal writers.
 
 Due retry resumption is now corrected through the normal fenced preparation
 and claim path, as described in [0063](0063-due-retry-resumption.md). A due
@@ -492,24 +508,118 @@ writer-lock waits. The live collection passes 97 requests and 427 assertions.
 Full workspace verification passed all 314 tests with no failures or ignored
 tests using the documented `cargo test` fallback, plus compilation, Clippy,
 formatting, doctests, and generated-artifact checks. Hosted CI/act verification
-is separate from this local evidence. M5 remains partial; global capacity HTTP repair, other job controls, broader
-observability, and tooling remain open.
+is separate from this local evidence. M5 remains partial; other job controls,
+broader observability, and tooling remain open. Global capacity HTTP is implemented separately below.
 
-- Extend authenticated HTTP tooling with remaining job controls and explicitly
-  global-authorized capacity reconciliation/repair.
-- Add aggregate eligibility and oldest eligible age diagnostics beyond the
-  existing bounded partition, queue, and outbox observations.
+The [global capacity HTTP extension](0078-global-capacity-reconciliation-http.md)
+now adds separate read-only and explicitly repair-enabled constructors. Independent
+global check/repair permissions through `CapacityAuthorizer` precede parsing and
+storage; partition/job and outbox grants confer neither. Bounded reports retain
+lookahead/null exact-match semantics and lossless stored counters. Repairs accept
+only reason/budget, recount under the singleton writer lock, and audit authenticated
+actors and actual corrections atomically. Repeats add no audit; incomplete and
+over-policy counts are refused. Queue/partition state, jobs, policy limits,
+leases, credit, rates, and outbox remain unchanged. Existing PostgreSQL adapters
+are reused without migrations. HTTP and PostgreSQL checks cover cross-partition
+detect/refuse/repair/recheck/repeat, independent permissions, closed inputs,
+concurrent no-ops, audit rollback, policy refusal, read-only connections, and
+recount after waiting on a writer. The full generated API contains 23 operations
+and eleven constructor profiles; the real Axum/PostgreSQL collection passes
+110 requests and 484 assertions. Local syntax/schema lint reports no issues.
+Full workspace verification passed all 323 tests with no failures or ignored
+tests using the documented `cargo test` fallback, plus compilation, Clippy,
+formatting, doctests, generated-artifact checks, and changed Markdown link checks.
+Both implementation commit hooks passed. Hosted CI/act verification is separate
+from this local evidence. M5 remains partial; other job/policy controls, broader observability, and tooling
+remain open.
+
+The [bounded eligibility and recovery package](0079-bounded-partition-eligibility-diagnostics.md)
+extends the same open operations branch with core/PostgreSQL aggregate diagnostics,
+an opt-in exact-partition HTTP read, and [operator runbooks](operations/README.md).
+One statement selects a bounded active ring prefix before indexed head/shared-rate
+probes and reuses point-queue validation/blockers. Lookahead detects completeness
+but is not decoded or classified. Simultaneous blocker counts overlap; incomplete
+counts and oldest sampled readiness are not partition totals or minima. Readiness
+age measures elapsed time since persisted ready_at, not continuous eligibility.
+The existing router constructors retain their capabilities and dependencies.
+Core/public, HTTP, and PostgreSQL checks cover bounds, scope/permission isolation,
+complete/partial/empty/missing samples, all rate scopes, due retries, leases,
+held/paused/draining gates, corrupt sampled/lookahead metadata, read-only access,
+and unchanged state. Sparse/dense PostgreSQL 17 captures with long terminal history
+show bounded active-index candidates, indexed FIFO heads, and lateral rate probes;
+fixture timing does not establish production performance. The full generated API
+now contains 24 operations and twelve profiles; the real Axum/PostgreSQL collection
+passes 116 requests and 511 assertions, and local collection lint has no issues.
+Runbooks cover diagnosis, saturation/provider outage, worker/coordinator recovery,
+bounded repair, delivery backlog, application-owned backup/restore, and shutdown.
+Full workspace verification passed all 332 tests with no failures or ignored
+tests using the documented `cargo test` fallback, plus compilation, Clippy,
+formatting, doctests, generated-artifact checks, and changed Markdown link checks.
+Implementation/live-workflow commit hooks passed. Hosted CI/act verification and
+application-specific operational drills remain separate from this local evidence.
+M5 remains partial: other job/policy controls, metrics, projections, dashboards,
+and deployment-specific operational validation remain open.
+
+The [operational metrics and recovery-drill package](0080-operational-metrics-and-recovery-drills.md)
+continues on the same branch with an opt-in global Prometheus text endpoint,
+fixed bounded deployment aliases, independent MetricsAuthorizer access, stored
+capacity/lease gauges, and bounded eligibility/outbox samples with completeness
+and independent observation timestamps. Missing age series are omitted; failed
+scrapes emit no partial success. Core recovery observations and additive runtime
+observed entry points feed local saturating counters of returned batch results.
+They preserve prior construction/default behavior, grant no scheduling authority,
+and cannot establish exact durable totals or liveness after unreturned commits.
+Management retains its production dependency boundary; the runtime edge is
+limited to dev-dependencies for application-composition drills. The full generated
+API has 25 operations and thirteen constructor profiles, including text success
+and sanitized JSON errors. The real Axum/PostgreSQL collection passes 121 requests
+and 533 assertions; local collection lint has no issues. Six PostgreSQL drills
+verify takeover fencing, once-only stalled handoff recovery, uncertain handler-budget
+exhaustion and safe retry, partial-cycle observations, timeout/shutdown, publisher
+retry with stable delivery ID, and read-only unchanged durable state. The
+[metrics/drill runbook](operations/metrics-and-drills.md) documents wiring,
+cardinality, sample/counter interpretation, and reproducible fixture commands.
+Full workspace verification passed all 345 tests with no failures or ignored
+tests using the documented cargo test fallback, plus compilation, Clippy,
+formatting, doctests, generated-artifact checks, changed Markdown link checks,
+and production dependency inspection. Implementation/live-workflow commit hooks
+passed. Hosted CI/act and deployment-specific chaos/restore drills remain
+separate from local fixture evidence. M5 remains partial: OpenTelemetry,
+histograms, dashboards, projections, remaining controls, and deployment
+operational validation remain open.
+
+The [timeout ownership clarification](0081-application-timeouts-and-handler-budget.md)
+now names the generic outer budget `ExecutionTiming::handler_timeout` and its
+validation variant `HandlerTimeoutNotBelowLease`. Applications configure and
+interpret their own provider-client timeouts and report generic outcomes; the
+scheduler does not classify transport errors. Argument order, persisted generic
+start budgets, conservative handoff/margin/lease arithmetic, and outer-exhaustion
+recovery behavior remain unchanged. This is an explicit pre-release Rust source
+migration without an alias, schema migration, HTTP change, or new dependency.
+Two real PostgreSQL worker tests demonstrate application-caught timeouts choosing
+retryable or terminal outcomes before the handler budget expires, with normal
+fenced reservation release and FIFO preservation/advance. The stalled-handler
+drill and runbooks now use handler-budget terminology. All 97 core tests and
+28 affected PostgreSQL/runtime/drill tests passed with no failures or ignored
+tests, plus workspace compilation, Clippy, formatting, doctests, generated-artifact
+checks, and changed Markdown link checks. HTTP contracts/live artifacts are
+unchanged, so no new live-workflow commit or repeat collection run was needed.
+Hosted CI remains separate from this local verification.
+
+- Extend authenticated HTTP tooling with remaining job and policy controls.
+- Validate bounded eligibility/readiness observations against deployment workloads;
+  global unbounded totals and continuous eligibility duration are not implemented.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
   reason, quota use, and diagnostic position.
 - Add audited pause, drain, rate/weight change, cancellation, retry, and scoped
   reconciliation commands.
-- Export low-cardinality Prometheus/OpenTelemetry metrics; keep user IDs out of
-  labels.
+- Extend bounded telemetry with OpenTelemetry integration and useful histograms;
+  keep user/job identities out of labels.
 - Send detailed audit/history to a reporting store or read replica.
 - Add recoverable Redis cache projections for configuration, candidate hints,
   and management reads, followed by PostgreSQL claim revalidation.
-- Publish runbooks for failover, stuck leases, saturation, provider outage,
-  repair, backup restore, and graceful termination.
+- Exercise the generic operations runbooks in application-specific failover,
+  provider outage, restore, and graceful-termination drills.
 
 Exit criteria: operators can diagnose and remediate a queue through supported
 APIs and dashboards, without raw job deletion or Redis-key maintenance.
@@ -519,7 +629,7 @@ APIs and dashboards, without raw job deletion or Redis-key maintenance.
 - Deploy admission/API, coordinator, and worker roles separately; they may
   share an image but have independent scaling policies.
 - Generate a unique instance ID per pod; stop new claims before termination.
-- Set termination grace periods above request timeout plus completion margin.
+- Set termination grace periods above handler timeout plus completion margin.
 - Use bounded PostgreSQL pools and PgBouncer for scheduler components.
 - Test HPA scaling, rolling updates, eviction, network partitions, database
   failover, and outbox-backlog recovery without a publisher.
@@ -537,7 +647,9 @@ job across replica churn, and SLOs hold at expected peak load.
   contention, long calls, full quotas, and simultaneous queue readiness.
 - Test representative and stress-level user populations with sparse and dense
   active queues, cache loss, and
-  lifecycle/quarantine races.
+  supported lifecycle races. Quarantine scenarios apply only if implemented.
+- Validate bounded retention/cleanup under load and concurrent lifecycle,
+  admission, and publication without losing required history or deduplication.
 - Measure PostgreSQL lock waits, transaction latency, I/O, autovacuum, index
   growth, and connection-pool saturation.
 - Canary one provider using isolated table, worker, metric, and outbox-event
@@ -548,6 +660,26 @@ job across replica churn, and SLOs hold at expected peak load.
 
 Exit criteria: controlled-provider acceptance criteria and SLOs pass, rollback
 is rehearsed, and production enablement is approved.
+
+The initial [scope decision in 0082](0082-optional-quarantine-and-retention.md)
+deferred both quarantine and retention. Its retention deferral is superseded by
+[0083](0083-required-retention-optional-quarantine.md): retention and safe cleanup
+are required remaining work; job quarantine/successor release remains optional.
+The baseline, active design, roadmap, and agent guides reflect this distinction.
+This correction changes planning only, adds no cleanup/deletion behavior, and
+leaves all current runtime/schema behavior intact. Changed Markdown links and
+diffs passed verification; unrelated Rust tests were not rerun.
+
+## Optional quarantine enhancements
+
+Under [0083](0083-required-retention-optional-quarantine.md), individual-job
+quarantine/sideline and idempotent successor-at-tail release are unimplemented
+optional enhancements to consider only when needed. Their absence does not block
+current milestone acceptance, release, production readiness, or load validation.
+
+Retention/cleanup is separate required planned work in Milestone 4 and does not
+depend on quarantine. Existing queue hold/release, cancellation, expiry, audit,
+outbox, idempotency, and lease-safety guarantees remain required.
 
 ## Milestone 8 — optional partitioned high-throughput mode
 

@@ -68,7 +68,14 @@ references, and handlers. They retain ownership of their business state.
 
 Branch delivery follows [0066](0066-capability-branch-scope.md): complete related
 implementation outcomes as one capability package with an acceptance checklist,
-while preserving small buildable commits and milestone exit criteria.
+while preserving small buildable commits and milestone exit criteria. Follow
+recent comparable capability history for commit boundaries: contract first,
+implementation with Rust tests and generated OpenAPI second, live API workflows
+third when applicable, and verified milestone progress last. The
+[branching guide](../.github/agent-guides/branching.md) records this procedure;
+branch scope does not justify combining these review layers. Related outcomes may extend an open
+branch and its acceptance checklist before one merge; completing a single
+adapter or HTTP extension does not require closing the capability package.
 
 ## Guarantees and limits
 
@@ -392,14 +399,20 @@ the handler. The worker receives a job lease and token. Immediately before an
 external call, it performs a short fenced transaction to check cancellation
 and deadline, validate its lease and current provider/user rate policy,
 advance both rate slots, increment `attempt_count`, and record attempt start.
-Only after that commit does it construct the handler input. The provider
-request timeout is shorter than the lease duration; renewal is bounded by a
+Only after that commit does it construct the handler input. The outer
+handler timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](0010-execution-timing-contract.md) validates this
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](0044-claimed-job-execution.md) enforces the handler timeout,
 while PostgreSQL uses database time for deadlines. The application handler
 should pass `job_id` as a provider idempotency key when supported.
+Applications own provider-client timeouts and their interpretation inside
+`JobHandler`, returning generic success/retryable/terminal outcomes. The worker's
+`ExecutionTiming::handler_timeout` bounds how long it awaits the entire handler
+future; it does not inspect a provider timeout. A caught application timeout may
+resolve through the ordinary fenced outcome path. Missing handler results keep
+the started lease for safe recovery.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
 fenced transitions. The job remains the queue head while leased or waiting to
@@ -462,33 +475,31 @@ one partition. Both record the caller's actor and reason and share the reaper's
 atomic FIFO, counter, and outbox transition. Leased work remains with lease-safe
 recovery; a partition pass commits each job independently.
 
-## Application lifecycle and quarantine
+## Application lifecycle and optional enhancements
 
-Applications own business deadlines and may issue idempotent `cancel`,
-`expire`, `quarantine`, and `release` commands. The scheduler independently
-enforces the persisted deadline, so a missed application cleanup
-cannot leave a job claimable. Commands identify the stable job ID and carry a
-reason, actor, and optional lifecycle version to reject stale requests.
+Applications own business deadlines and may issue supported idempotent `cancel`
+and `expire` commands. The scheduler independently enforces persisted deadlines,
+so missed application automation cannot leave work claimable past expiry.
+Commands carry stable job identity and authenticated actor/reason through the
+supported interfaces. Queue hold/release remains an implemented audited control
+that preserves FIFO, pending quota, and existing leases.
 
-Individual job quarantine sidelines an unleased job: it becomes
-non-schedulable, leaves active pending quota, advances its FIFO head, and emits
-an audit/outbox event. Later jobs may proceed. Releasing it creates a linked,
-idempotently admitted successor at the current tail; it never reuses the old
-FIFO position. A queue hold instead blocks the whole FIFO while preserving
-job order and quota until released. The implemented
-[queue hold command](0049-audited-user-queue-hold.md) records actor, reason,
-and effective user in a transactional audit row. Existing leases are retained.
-Quarantine has separate retention and
-capacity limits.
+Under [0083](0083-required-retention-optional-quarantine.md), retention and safe
+cleanup/scrubbing are required planned maintenance. They remain unimplemented.
+Application policies must define eligibility/windows for terminal data, payloads,
+published delivery history, and audit treatment; bounded maintenance must preserve
+active/leased work, unpublished intent, and required idempotency/reconciliation
+records. Business-deadline expiry remains a separate active lifecycle operation.
+No default TTL or cleanup behavior is introduced by the planning correction.
 
-A leased job with a started attempt receives a cancellation or quarantine
-request. Before attempt start, cancellation can terminalize without contacting
-the provider. After an attempt starts, a request prevents further retries where
-policy permits, but cannot prove that the provider did no work. The eventual
-outcome and audit must record
-this uncertainty. No API deletes an active or leased job directly. Payloads
-may be scrubbed after terminal/quarantine retention and lease safety checks;
-minimal metadata remains for audit and deduplication.
+Individual-job quarantine/sideline and successor release remain optional future
+enhancements. If selected, sideline would remove a job from active FIFO/quota
+with audit/outbox, and release would admit a linked successor at the tail.
+Started work would retain external-result uncertainty. Existing queue hold/release
+is independent of that optional capability. Applications own business-data
+retention policy; scheduler cleanup must respect the promised deduplication
+horizon and publication/history relationships. No supported API may raw-delete
+active or leased work.
 
 For cancellation, the implemented
 [prompt unstarted transition](0050-prompt-unstarted-cancellation.md) terminalizes
@@ -528,7 +539,8 @@ Authenticated administration exposes partition mode, provider/user rates,
 weights, quotas, queue heads and depth, eligibility reason, deficit, lease
 owner/age, coordinator fence, retries, oldest eligible age, outbox backlog,
 and reconciliation status. Mutations are audited: pause, drain, rate/weight
-change, scoped cancellation/quarantine, and scoped repair. Metrics use provider
+change, scoped cancellation, and scoped repair. Optional quarantine would require
+its own audited transition if introduced. Metrics use provider
 and result labels; arbitrary user IDs stay in authenticated queries and
 bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
 
@@ -621,8 +633,8 @@ stored pending counts. They use a 1–100 limit, exclusive ring-position cursor,
 one lookahead, and direct stored-head lookups. A separate partial index includes
 held queues without changing scheduling's active-ring predicate. Missing
 partitions differ from empty pages; membership can change between pages. No
-payloads or mutation tokens are returned. Management HTTP, aggregate eligible
-counts, oldest eligible age, and metrics export remain planned.
+payloads or mutation tokens are returned. Management HTTP is supplied by 0071, bounded aggregate eligibility/readiness by
+0079, and bounded operational metrics by 0080.
 
 [Audited retry wake](0070-audited-retry-wake.md) now shortens a future delay for
 one unleased `retry_wait` head under partition, queue, and job locks. The command
@@ -645,8 +657,9 @@ unstarted capacity. Bodies are bounded and cannot override actor or scope.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
 HTTP tests and a runnable local schema-checking collection verify this boundary.
-Other job mutations, global routes, metrics export, production identity/hosting,
-and broader operational tooling remain separate work.
+Later extensions 0072–0080 add scoped job operations, global reads/repairs, and
+metrics. Production identity/hosting and broader operational tooling remain
+application-owned or separate work.
 
 [0072](0072-scoped-job-management-inspection.md) now adds opt-in job and delivery
 HTTP inspection. The application authorizes the validated partition/user/job and
@@ -720,11 +733,57 @@ rules; partition repair does not change global capacity, queue state, policies,
 leases, rates, jobs, or outbox. The full document now covers 21 operations and
 nine constructor profiles; earlier constructors retain their capabilities.
 
+[0078](0078-global-capacity-reconciliation-http.md) adds separate read-only and
+repair-enabled global capacity constructors. Independent global check/repair
+permissions through `CapacityAuthorizer` precede parsing and repository access;
+partition/job and outbox grants imply neither. Checks preserve bounded lookahead
+and null incomplete-match semantics. Repairs recount under the singleton writer
+lock and audit the authenticated actor and actual correction atomically. Repeats
+add no audit; incomplete and over-policy counts are refused. Only global pending
+capacity changes, preserving all other scheduling state. The full generated API
+now has 23 operations and eleven profiles; existing profiles retain their routes.
+
+[0079](0079-bounded-partition-eligibility-diagnostics.md) adds a bounded aggregate
+eligibility port, one-statement PostgreSQL adapter, and standalone opt-in HTTP
+router with independent exact-partition `InspectEligibility` authorization.
+An ordered prefix of positive-pending queues is classified using the same
+validation/blockers as point queue diagnostics. One lookahead detects incomplete
+samples but is not decoded or counted. Counts may overlap across blockers.
+Oldest sampled eligible readiness and age describe persisted readiness, not
+continuous eligibility; incomplete samples establish neither totals nor a global
+oldest head. Existing constructors retain their dependencies and capabilities.
+The full API now has 24 operations and twelve profiles. The
+[operations runbooks](operations/README.md) document supported diagnosis and
+recovery, including application-owned hosting and restore boundaries. Metrics,
+automated recovery tooling, and unbounded aggregate totals remain open.
+
+[0080](0080-operational-metrics-and-recovery-drills.md) adds a separately authorized
+Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease
+gauges, explicit sampled eligibility/outbox completeness, independent observation
+timestamps, and local recovery counters. The core observation port receives only
+fixed categories and returned results. Additive runtime observed entry points
+preserve existing construction/behavior; telemetry never authorizes recovery.
+Saturating process counters are not exact durable totals: unreturned partial
+commits may be missing. Scrapes are all-or-error and omit absent oldest-age series.
+No user/job identities become labels. Production crate dependencies remain
+unchanged; management drill tests use runtime as a dev-dependency. The full API
+contains 25 operations and thirteen profiles, including text metrics. Reproducible
+PostgreSQL/HTTP drills exercise takeover, stalled handoffs, uncertain provider
+execution, recovery timeout/shutdown, publisher retry, and read-only state
+preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
+histograms, dashboards, and other operational controls remain open.
+
+[0081](0081-application-timeouts-and-handler-budget.md) clarifies application-owned
+provider timeouts and the scheduler's generic outer handler budget. The pre-release
+Rust accessor/validation variant now use handler naming. Argument order, durable
+budgets, timing arithmetic, HTTP contracts, and runtime semantics remain unchanged.
+Application timeout classification and outer handler exhaustion have separate tests.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
 registered users or daily averages. Measure provider-bound fraction and
-1/5/15-minute peaks, active queues per partition, job size, retention, and
+1/5/15-minute peaks, active queues per partition, job size, stored history volume, and
 provider latency before setting pool sizes and service levels. A dedicated
 PostgreSQL instance isolates queue writes, index churn, vacuum, and locks from
 application/read-model workloads.
@@ -733,7 +792,8 @@ Acceptance tests must cover weighted shares for continuously eligible users,
 mixed costs, cost larger than base quantum, bounded deficit, noisy and quiet
 users, sleeping/retry queues, cross-provider user-rate contention, FIFO,
 duplicate admission/completion, lease takeover, cache loss, publisher outage,
-application expiry races, quarantine release, and rolling replica failure.
+application expiry races and rolling replica failure. Quarantine/release tests
+apply only if that optional enhancement is implemented.
 Benchmark sparse and dense active sets at representative and stress-test
 cardinalities. Record claim p95/p99, lock waits, I/O, autovacuum,
 connection pressure, queue age, and recovery time. Do not infer that user

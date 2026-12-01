@@ -158,28 +158,7 @@ pub(crate) fn active_queues(s: &ActiveQueueSnapshot) -> Result<dto::ActiveQueues
     })
 }
 pub(crate) fn dispatch(s: &QueueDispatchSnapshot) -> Result<dto::QueueDispatch, ApiError> {
-    let blockers = s
-        .blockers
-        .iter()
-        .map(|b| match b {
-            QueueDispatchBlock::PartitionInactive => dto::QueueDispatchBlock::PartitionInactive,
-            QueueDispatchBlock::QueueHeld => dto::QueueDispatchBlock::QueueHeld,
-            QueueDispatchBlock::Empty => dto::QueueDispatchBlock::Empty,
-            QueueDispatchBlock::HeadLeased => dto::QueueDispatchBlock::HeadLeased,
-            QueueDispatchBlock::NotYetAvailable => dto::QueueDispatchBlock::NotYetAvailable,
-            QueueDispatchBlock::BusinessDeadline => dto::QueueDispatchBlock::BusinessDeadline,
-            QueueDispatchBlock::CancellationRequested => {
-                dto::QueueDispatchBlock::CancellationRequested
-            }
-            QueueDispatchBlock::ProviderConcurrency => dto::QueueDispatchBlock::ProviderConcurrency,
-            QueueDispatchBlock::UnstartedCapacity => dto::QueueDispatchBlock::UnstartedCapacity,
-            QueueDispatchBlock::ProviderRate => dto::QueueDispatchBlock::ProviderRate,
-            QueueDispatchBlock::UserRate => dto::QueueDispatchBlock::UserRate,
-            QueueDispatchBlock::UserRatePolicyMismatch => {
-                dto::QueueDispatchBlock::UserRatePolicyMismatch
-            }
-        })
-        .collect();
+    let blockers = s.blockers.iter().map(dispatch_block).collect();
     Ok(dto::QueueDispatch {
         queue: queue(&s.queue)?,
         observed_at: timestamp(s.observed_at)?,
@@ -198,4 +177,23 @@ pub(crate) fn dispatch(s: &QueueDispatchSnapshot) -> Result<dto::QueueDispatch, 
         max_deficit: s.max_deficit.to_string(),
         blockers,
     })
+}
+
+pub(crate) fn dispatch_block(b: &QueueDispatchBlock) -> dto::QueueDispatchBlock {
+    match b {
+        QueueDispatchBlock::PartitionInactive => dto::QueueDispatchBlock::PartitionInactive,
+        QueueDispatchBlock::QueueHeld => dto::QueueDispatchBlock::QueueHeld,
+        QueueDispatchBlock::Empty => dto::QueueDispatchBlock::Empty,
+        QueueDispatchBlock::HeadLeased => dto::QueueDispatchBlock::HeadLeased,
+        QueueDispatchBlock::NotYetAvailable => dto::QueueDispatchBlock::NotYetAvailable,
+        QueueDispatchBlock::BusinessDeadline => dto::QueueDispatchBlock::BusinessDeadline,
+        QueueDispatchBlock::CancellationRequested => dto::QueueDispatchBlock::CancellationRequested,
+        QueueDispatchBlock::ProviderConcurrency => dto::QueueDispatchBlock::ProviderConcurrency,
+        QueueDispatchBlock::UnstartedCapacity => dto::QueueDispatchBlock::UnstartedCapacity,
+        QueueDispatchBlock::ProviderRate => dto::QueueDispatchBlock::ProviderRate,
+        QueueDispatchBlock::UserRate => dto::QueueDispatchBlock::UserRate,
+        QueueDispatchBlock::UserRatePolicyMismatch => {
+            dto::QueueDispatchBlock::UserRatePolicyMismatch
+        }
+    }
 }

@@ -35,6 +35,7 @@ impl ManagementAuthorizer for Policy {
                 && !matches!(
                     target.operation,
                     ManagementOperation::InspectHealth
+                        | ManagementOperation::InspectEligibility
                         | ManagementOperation::ListActiveQueues
                         | ManagementOperation::InspectQueueDispatch
                         | ManagementOperation::InspectJob
@@ -186,4 +187,89 @@ pub fn reconciliation_router(pool: &sqlx::PgPool, repairs: bool) -> axum::Router
     } else {
         partition_reconciliation_router(Arc::new(Policy), inspection)
     }
+}
+
+#[allow(dead_code)]
+pub struct CapacityPolicy;
+impl CapacityAuthorizer for CapacityPolicy {
+    fn authorize_capacity<'a>(
+        &'a self,
+        bearer: &'a str,
+        operation: CapacityOperation,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            match (bearer, operation) {
+                ("synthetic-capacity-reader", CapacityOperation::CheckGlobalCapacity)
+                | ("synthetic-capacity-operator", CapacityOperation::RepairGlobalCapacity) => (),
+                (
+                    "synthetic-reader"
+                    | "synthetic-operator"
+                    | "synthetic-global-reader"
+                    | "synthetic-capacity-reader"
+                    | "synthetic-capacity-operator",
+                    _,
+                ) => return Err(AuthorizationError::Forbidden),
+                _ => return Err(AuthorizationError::Unauthenticated),
+            }
+            Ok(ActorId::new("authenticated-capacity-actor").unwrap())
+        })
+    }
+}
+#[allow(dead_code)]
+pub fn capacity_router(pool: &sqlx::PgPool, repairs: bool) -> axum::Router {
+    let inspection = Arc::new(PostgresReconciliationRepository::new(pool.clone()));
+    if repairs {
+        capacity_reconciliation_router_with_repairs(
+            Arc::new(CapacityPolicy),
+            inspection,
+            Arc::new(PostgresCounterRepairRepository::new(pool.clone())),
+        )
+    } else {
+        capacity_reconciliation_router(Arc::new(CapacityPolicy), inspection)
+    }
+}
+
+#[allow(dead_code)]
+pub fn eligibility_router(pool: &sqlx::PgPool) -> axum::Router {
+    partition_eligibility_router(
+        Arc::new(Policy),
+        Arc::new(PostgresInspectionRepository::new(pool.clone())),
+    )
+}
+
+#[allow(dead_code)]
+pub struct MetricsPolicy;
+impl MetricsAuthorizer for MetricsPolicy {
+    fn authorize_metrics<'a>(&'a self, bearer: &'a str) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            if bearer == "synthetic-metrics" {
+                Ok(ActorId::new("authenticated-metrics-reader").unwrap())
+            } else if bearer.starts_with("synthetic-") {
+                Err(AuthorizationError::Forbidden)
+            } else {
+                Err(AuthorizationError::Unauthenticated)
+            }
+        })
+    }
+}
+#[allow(dead_code)]
+pub fn metrics_router(pool: &sqlx::PgPool) -> axum::Router {
+    operational_metrics_router(
+        Arc::new(MetricsPolicy),
+        Arc::new(PostgresInspectionRepository::new(pool.clone())),
+        MetricsSettings::new(
+            vec![MetricsPartition {
+                label: "provider_a".into(),
+                partition: PartitionKey::new(
+                    NamespaceId::new("sample").unwrap(),
+                    TenantId::new("tenant").unwrap(),
+                    ProviderId::new("provider").unwrap(),
+                ),
+            }],
+            EligibilityLimit::new(1).unwrap(),
+            OutboxHealthLimit::new(1).unwrap(),
+        )
+        .unwrap(),
+        Arc::new(RecoveryMetrics::default()),
+    )
 }

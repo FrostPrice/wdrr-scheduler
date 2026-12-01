@@ -176,3 +176,23 @@ six shared hits total. Empty known history returned one scope witness; missing
 and wrong-scope jobs did not execute the outbox scan. No new index was required.
 These synthetic plans do not establish production latency, throughput, or physical
 I/O bounds under churn, large payloads, or concurrent publication.
+
+## Bounded aggregate eligibility
+
+Decision [0079](../../../docs/0079-bounded-partition-eligibility-diagnostics.md)
+uses the existing inspection active-queue index to select at most budget plus
+one queues before bounded FIFO-head and shared-rate lateral lookups. The
+[PostgreSQL 17 capture](eligibility-plans-pg17.txt) records actual nodes, rows,
+loops, and shared buffers for 10,000 registered queues, sparse (100 active) and
+dense (10,000 active) profiles, with 10,000 terminal-history jobs. Budget 100
+returns 100/101 SQL rows, respectively, and classifies at most 100. Both profiles
+use `scheduler_inspect_active_queues` and full FIFO-key index probes under a
+per-head limit; rate lookups are also bounded lateral probes. No planner options
+were overridden. The management PostgreSQL test reproduces these observations:
+
+```sh
+cargo test -p wdrr-scheduler-management --test eligibility_postgres sparse_dense_plans -- --ignored --nocapture
+```
+
+These single-session fixture observations verify access shape; they do not
+establish production latency, cold-cache behavior, lock contention, or SLOs.

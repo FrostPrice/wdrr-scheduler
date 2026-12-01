@@ -112,11 +112,14 @@ Milestone 0 and record the decision before coding around it.
 
 ## Lifecycle and integration
 
-- Applications may request idempotent cancel, expire, quarantine, and release.
+- Applications may request supported idempotent cancellation and expiry.
+  Job-sideline quarantine/release is optional under 0083. Retention/cleanup is
+  required planned work and must preserve active/leased jobs, unpublished events,
+  and required idempotency, audit, and reconciliation records.
   The scheduler also enforces persisted deadlines when application automation
   is delayed or absent.
-- A sidelined quarantined job leaves the active FIFO; release admits a linked
-  successor at the tail. A queue hold preserves the FIFO and blocks it until
+- If job sideline is later implemented, it leaves the active FIFO; release
+  must admit a linked successor at the tail. A queue hold preserves the FIFO and blocks it until
   released. Leased work cannot be presumed unexecuted after attempt start.
 - Administrative retry wake must require the inspected retry's lifecycle version,
   lock partition then queue then job, and revalidate identity and current head.
@@ -165,3 +168,36 @@ Milestone 0 and record the decision before coding around it.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or
   management views. Test the authoritative PostgreSQL fallback under stale,
   missing, and unavailable caches.
+
+Global capacity HTTP uses the separate read-only and repair-enabled constructors
+in decision 0078. Require independent global `CapacityAuthorizer` permissions
+before parsing or repository access; partition/job and outbox access does not
+imply capacity access. Preserve bounded lookahead/null incomplete matches.
+Repairs accept reason/budget only and recount under the singleton capacity lock,
+which also excludes admissions and terminal transitions across partitions.
+Audit authenticated actors and actual corrections atomically; no-ops and refused
+counts add no audit. Preserve all queue/partition state and policy limits.
+
+- Aggregate eligibility diagnostics (0079) classify a bounded active ring prefix
+  in one database snapshot and reuse point-queue blockers. Limit candidates
+  before bounded stored-head/shared-rate lookups. Exclude the completeness
+  lookahead from decoding/counts; it cannot invalidate a valid prefix. Counts
+  across blockers may overlap. No observed blockers grants no execution or
+  coordinator authority. Oldest readiness/age describe only sampled eligible
+  heads and time since persisted readiness; never imply continuous eligibility,
+  exact totals from incomplete samples, reconciliation, or completed drain.
+
+- Metrics (0080) are observations, never authority. Preserve independent global
+  authorization, bounded fixed target aliases/budgets, sample completeness and
+  per-read observation times. Omit absent age rather than fabricating zero.
+  Scrapes have no cross-scope atomic snapshot and fail without partial exposition.
+  Recovery observers run after returned batch results, receive no identities or
+  error bodies, and must not block/panic. Count returned earlier commits even
+  when a later batch fails; never infer unreturned commits after errors/timeouts.
+  Local counters reset and are not exact durable totals or liveness indicators.
+
+- Provider-client timeouts and their classification are application owned (0081).
+  A returned generic outcome uses the ordinary fenced transition path. The
+  separate handler_timeout bounds the whole asynchronous handler future; its
+  exhaustion provides no result and preserves the started lease for recovery.
+  It does not prove external cancellation or preempt non-yielding blocking code.

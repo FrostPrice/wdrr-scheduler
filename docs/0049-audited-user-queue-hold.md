@@ -28,7 +28,9 @@ and deadline checks. No outbox event is emitted for this administrative action.
 
 Operators can pause and resume a single FIFO with a durable audit trail.
 Applications still need their own authorization and management API. Job
-quarantine, release at the tail, and payload scrubbing remain separate work.
+quarantine and release at the tail remain optional enhancements. Retention and
+payload cleanup are required planned work under
+[0083](0083-required-retention-optional-quarantine.md).
 
 Related: [active design](0002-wdrr-scheduler-design.md),
 [milestone plan](0003-implementation-plan.md), and

@@ -74,11 +74,38 @@ queue/partition checks and explicitly enabled audited repairs. Each operation
 requires exact-scope permission before parsing. Incomplete observations include
 lookahead and use null exact-match flags. Repairs recount under writer locks,
 audit authenticated actors and actual corrections, and refuse incomplete or
-over-policy counts. No-op repairs add no audit; global capacity repair is not
-exposed. Other job mutations, metrics export, and broader tooling remain planned.
+over-policy counts. No-op repairs add no audit; these constructors exclude global capacity repair.
+A separate global capacity HTTP extension now exposes bounded checks and explicitly
+enabled audited repair with independent global permissions through its own
+capacity authorizer. Partition/job and outbox permissions do not imply access.
+Incomplete checks include lookahead with null exact matches. Repair recounts
+under the singleton writer lock, audits authenticated actors and actual changes,
+and preserves other scheduling state. Repeats add no audit; incomplete or
+over-policy counts are refused. Other job mutations and broader tooling remain planned; operational metrics
+are described below.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the nine router constructors.
+checks; optional documentation profiles match the thirteen router constructors.
+Bounded partition eligibility diagnostics now classify an active ring prefix
+with shared queue blocker rules, independent exact-partition HTTP permission,
+and one statement snapshot. Lookahead is not classified; incomplete counts and
+oldest readiness describe only the sample. Readiness age is not continuously
+eligible time. Operator runbooks cover supported diagnosis/recovery and
+application-owned hosting/restore boundaries.
+An opt-in global metrics router now exports bounded Prometheus observations with
+fixed deployment aliases and explicit eligibility/outbox sample completeness.
+Independent global metrics authorization precedes validation/storage; existing
+grants do not imply access. Core recovery observations and additive runtime entry
+points feed local saturating counters of returned results, not exact durable
+totals or liveness. Scrapes emit no partial results on failure and omit absent
+ages. Fixture recovery drills cover takeover, stalled workers, uncertain handler-budget
+exhaustion, recovery timeout/shutdown, publisher retry, and read-only scrapes.
+Applications own provider-client timeouts, interpretation, and idempotency.
+ExecutionTiming::handler_timeout is the generic outer handler-future budget,
+not provider transport policy. Caught application timeouts return generic outcomes;
+missing handler results preserve started leases for safe recovery. The pre-release
+Rust accessor/error variant use handler naming; durable budgets and timing rules
+remain unchanged.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
@@ -88,6 +115,14 @@ for routing and the guides for working conventions. Use the active design for
 the intended behavior and the current code/tests for what exists today. If
 code and design disagree, report the discrepancy and handle it in the scope of
 the current task; do not silently treat either as already correct.
+
+Job quarantine/sideline and successor release are optional future enhancements
+under decision 0083, only if needed. Retention and safe cleanup/scrubbing are
+required planned work, still unimplemented. Define policy/windows and bounded
+maintenance that preserve active/leased work, unpublished events, and required
+idempotency/audit/reconciliation records. Existing queue hold/release,
+cancellation, expiry, and durability remain required; no cleanup behavior is
+introduced by this scope correction.
 
 ## Task routing
 
@@ -119,8 +154,13 @@ the current task; do not silently treat either as already correct.
 - Use a branch for a capability package spanning related implementation outcomes,
   with an explicit acceptance checklist and multiple small,
   coherent Conventional Commits as needed. Keep each commit buildable and
-  review its staged diff. See the branching guide for the format and
-  history-rewrite rules; do not push without authorization.
+  review its staged diff. Inspect the latest comparable capability commits and
+  follow their contract, implementation with Rust tests, live API workflow, and
+  milestone commit boundaries when those layers change. See the branching guide
+  for the format and history-rewrite rules. Related outcomes may extend the
+  current unmerged branch and its checklist; completing one adapter or HTTP
+  extension does not require another branch or merge. Do not push without
+  authorization.
 - Treat this as a public repository: do not add customer names, internal host
   or service names, real traffic figures, credentials, personal data, or
   private architecture details to code, tests, examples, logs, or docs. Use

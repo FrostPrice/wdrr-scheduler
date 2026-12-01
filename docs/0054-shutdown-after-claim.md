@@ -22,7 +22,7 @@ An error from decline stops the runner with a worker error. The durable lease
 then remains subject to bounded expiry recovery. A timed-out dispatch still
 has an uncertain claim outcome and uses its existing recovery path. The runner
 continues to wait for a worker whose attempt has already started; its handler
-call remains bounded by the configured request timeout.
+call remains bounded by the configured handler timeout.
 
 ## Consequences
 

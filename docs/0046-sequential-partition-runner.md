@@ -31,7 +31,7 @@ A Tokio watch signal stops polling between dispatches or after the current
 worker completes. If shutdown is observed after a claim returns and before
 worker execution, the runner [declines the unstarted claim](0054-shutdown-after-claim.md)
 and exits. The runner does not cancel a provider call on shutdown.
-The worker bounds the handler call with its request timeout; database calls
+The worker bounds the handler call with its handler timeout; database calls
 need operational connection and query timeouts configured by the application.
 
 ## Consequences

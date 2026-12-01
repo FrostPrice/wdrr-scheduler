@@ -196,7 +196,7 @@ format/check/test run as full CI parity.
 | --- | --- |
 | Pure WDRR logic or policy | Deterministic reference-model scenarios and property checks for share, mixed costs, cursor/deficit persistence, sleeping queues, bounded scans, and progress past a blocked user |
 | PostgreSQL admission or claim | Real PostgreSQL integration tests for uniqueness, FIFO, quotas, lock order, concurrent replicas, rate, and fencing |
-| Worker/lifecycle transition | Attempt-start rate authorization across replicas and user scopes; failure injection before and after its commit; duplicate completion, lease takeover, expiry/cancel races, quarantine release, and outbox failure |
+| Worker/lifecycle transition | Attempt-start rate authorization across replicas and user scopes; failure injection before and after its commit; duplicate completion, lease takeover, expiry/cancel races and outbox failure; quarantine/release only if implemented |
 | Claim-to-attempt handoff | Race unstarted lease expiry with worker start, verify once-only permit release and WDRR credit recovery, exercise user-rate changes across providers, and measure bounded interference from a stalled worker; compare claim order with actual network starts |
 | Redis cache or notification | Stale, lost, and unavailable cache paths with PostgreSQL-only progress |
 | Administrative API | Authorization, audited mutations, idempotency, and inspection of a stuck queue |
@@ -421,3 +421,47 @@ rules, read-only checks including expired leases, missing scope, and authoritati
 recounts after a writer-lock wait. The live fixture uses a held FIFO with deliberate
 head/count drift and tests both scoped repair workflows after existing job/outbox
 flows. Neither repair changes global capacity or emits outbox events.
+
+Global capacity HTTP (0078) adds `capacity_http` and `capacity_postgres` management
+tests. Run the latter with ignored tests enabled against isolated PostgreSQL
+fixtures for cross-partition detect/refuse/repair/recheck/repeat, authenticated
+global audit, concurrent no-ops, audit rollback, policy refusal, read-only
+connections, and recount after waiting on the singleton writer lock. The live
+collection uses independent capacity check/repair credentials and verifies
+access isolation, bounded incomplete matches, actual corrections, and no-ops.
+
+Eligibility diagnostics (0079) add management `eligibility_http` and ignored
+`eligibility_postgres` tests, plus core public-port/limit checks. Verify partial,
+complete, empty and missing partitions; simultaneous blockers; all shared-rate
+scopes; due retries, leases, held/paused/draining gates; sampled readiness age;
+corrupt sampled/lookahead metadata; authorization before parsing; read-only
+connections and unchanged durable state. The same PostgreSQL test captures
+sparse/dense plans with long terminal history; record candidate bounds, indexed
+head probes, and buffers without treating fixture timing as production evidence.
+
+Metrics/recovery drills (0080) add management metrics_http and ignored
+recovery_drills tests. Verify bounded configuration/label safety, text metadata
+and unique series, independent global authorization before reads, closed queries,
+all-or-error sanitized failures, complete/partial samples, omitted ages, and local
+counter concurrency/saturation. Reproduce coordinator takeover, expired handoff,
+handler-budget exhaustion, partial recovery failure, cycle timeout/shutdown, and publisher
+outage using disposable PostgreSQL; assert fencing, once-only releases, FIFO,
+external uncertainty, stable delivery IDs, and read-only unchanged state. These
+are local deterministic drills, not deployment chaos/restore validation.
+The generated collection must handle text success and JSON errors, retain prior
+JSON schema assertions, and verify fixed labels/sample semantics on real HTTP.
+
+For 0081 timing naming/ownership changes, run core timing/handoff/public API tests,
+PostgreSQL claim and attempt-start tests, runtime claim_worker/partition_runner,
+and management recovery_drills. Distinguish an application-caught timeout
+returning Retryable/TerminalFailure from outer handler-budget exhaustion leaving
+an uncertain started lease. Preserve persisted budget arithmetic and verify all
+workspace targets compile with the renamed accessor/error variant. HTTP contracts
+and live workflows are unchanged; no extra live workflow commit is needed.
+
+Under 0083, quarantine/successor release remains optional, but retention/cleanup
+is required planned work. Its implementation must verify bounded batches,
+eligibility/windows, and protection of active/leased jobs, unpublished events,
+idempotency horizons, and audit/reconciliation/history relationships. Retain
+verification of supported cancellation/expiry, queue hold/release, fencing, and
+outbox. A docs-only scope correction needs link/diff checks, not Rust test reruns.

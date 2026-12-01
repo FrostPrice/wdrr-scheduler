@@ -1,0 +1,83 @@
+# Diagnose dispatch, saturation, and provider outage
+
+## Establish scope and observe
+
+1. Inspect partition health and its bounded eligibility report with independent
+   `InspectHealth` and `InspectEligibility` permissions:
+
+   ```sh
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/partitions/sample/tenant/provider/health"
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/partitions/sample/tenant/provider/eligibility?limit=100"
+   ```
+
+2. Record `observed_at`, `sample_limit`, `sampled_count`, `complete`,
+   `eligible_count`, and `blockers`. Multiple blockers may describe one queue;
+   summing their counts does not give blocked queue count. A partial ring-prefix
+   sample is not a partition total. Increase the budget up to 1000 if suitable;
+   otherwise inspect bounded active-queue pages. Do not sum independent samples
+   or assume an incomplete zero eligible count means there is no eligible work.
+
+3. `oldest_eligible_ready_at` and `oldest_eligible_ready_age_us` describe eligible
+   heads within this sample. Age measures elapsed time since persisted readiness,
+   including time spent held or rate blocked. It does not measure continuously
+   eligible time, admission age, external-call latency, or a proven SLO breach.
+   Null means no sampled eligible head. A partial sample's oldest readiness is
+   not the partition-wide oldest head.
+
+4. List active queues with `ListActiveQueues`, following
+   `next_after_ring_position`, then inspect affected queues with
+   `InspectQueueDispatch`:
+
+   ```sh
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/partitions/sample/tenant/provider/queues?limit=50"
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/partitions/sample/tenant/provider/queues/user/dispatch"
+   ```
+
+   Pages include held queues and leased/retry heads. Page membership may change;
+   a fresh pass finds newly active queues behind an earlier cursor. Ring position
+   is diagnostic ordering, not authorization or a promised next claim.
+
+## Select the supported response
+
+| Observation | Response |
+| --- | --- |
+| `partition_inactive` / paused mode | Confirm the intended pause. An authorized operator may use the pause desired-state control to resume; existing leases remain valid. |
+| Draining | Accepted FIFO work may continue; new admission is blocked. Diagnose queue/rate/capacity blockers. Empty stored counters do not certify completion. |
+| `queue_held` | Confirm the hold's purpose and audit history. Use the authorized hold desired-state control to release it; preserve FIFO and earned credit. |
+| `not_yet_available` | Wait for `ready_at`. If business policy calls for overriding a future retry, inspect that exact job and use version-conditional retry wake. |
+| `head_leased` | Inspect the exact job under its own permission and follow [lease recovery](recover-workers.md). Expired leases still reserve capacity until a durable transition releases them. |
+| `provider_concurrency` / `unstarted_capacity` | Check worker health and lease age first. Capacity changes require their own audited permissions; concurrency decreases do not revoke existing reservations. |
+| `provider_rate` / `user_rate` | Check persisted slots and configured intervals. Rates are ceilings, not a promise of continuous throughput. Inspect again after the slot becomes due. |
+| `user_rate_policy_mismatch` | Have the application reconcile its shared user-rate configuration and deployment versions. No scoped-user rate mutation HTTP control is implemented. |
+| `business_deadline` / `cancellation_requested` | Follow the supported lifecycle/recovery path. A diagnostic read cannot expire a lease or release a reservation. |
+| Inconsistent-state error | Use bounded reconciliation; do not guess replacement counters from diagnostics. |
+
+No observed blockers means only that the sampled diagnostic gates were clear.
+The coordinator still owns fenced cursor selection, credit funding, claim checks,
+and attempt-start authorization. If ready work remains old with clear gates,
+inspect coordinator ownership and the application's dispatch runner, connection
+pool, and provider handler. The optional [metrics exporter](metrics-and-drills.md) supports bounded operational
+observations with separate global authorization; it grants no execution authority.
+
+## Provider outage
+
+1. Have the application establish provider health using its own telemetry.
+2. If new provider starts should stop, use audited partition pause under
+   `SetPause`; ordinary pause refuses draining mode. Existing started calls may
+   complete. Drain blocks admission while continuing accepted work, so it does
+   not stop calls to an unavailable provider.
+3. The application handles provider-client timeouts and returns its chosen
+   generic outcome. If the handler never reports a result or exceeds its outer
+   execution budget, preserve the started attempt for lease-safe recovery.
+   A missing result does not prove the provider did no work.
+4. Resume through supported desired-state controls after provider recovery and
+   inspect rates, capacity, retries, and oldest sampled readiness again.
+
+Related: [0064](../0064-queue-dispatch-diagnostics.md),
+[0067](../0067-partition-operational-controls.md),
+[0070](../0070-audited-retry-wake.md), and
+[0079](../0079-bounded-partition-eligibility-diagnostics.md).

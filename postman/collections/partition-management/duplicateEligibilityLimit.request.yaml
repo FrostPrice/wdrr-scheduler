@@ -1,0 +1,5 @@
+$kind: http-request
+order: 127000
+method: GET
+url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/eligibility?limit=1&limit=2"
+auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}

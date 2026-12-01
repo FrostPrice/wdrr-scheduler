@@ -1,0 +1,90 @@
+# Reconcile durable state and inspect delivery backlog
+
+## Bounded detect, repair, and recheck
+
+1. Authorize the exact operation and scope. Queue checks, partition checks, queue
+   repairs, and partition counter repairs have independent permissions. Global
+   capacity uses separate `CapacityAuthorizer` check/repair permissions for the
+   entire database. Partition and outbox credentials do not imply global repair.
+2. Request a bounded report with `limit` from 1 to 1000:
+
+   ```sh
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/partitions/sample/tenant/provider/reconciliation?limit=100"
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/partitions/sample/tenant/provider/queues/user/reconciliation?limit=100"
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/capacity/reconciliation?limit=100"
+   ```
+
+   Use the credential for each operation. These checks include the lookahead in
+   incomplete observed job counts and return null exact counter matches. That
+   differs from eligibility diagnostics, whose lookahead is not classified.
+   An incomplete observation cannot certify consistency or supply corrections.
+   If more than 1000 active jobs need verification, use an application-owned
+   operational plan; the HTTP API will not perform an unbounded recount.
+
+3. For a complete mismatch, request the repair-enabled constructor's matching
+   command with reason and budget only. The repository locks and recounts again;
+   a prior read is never repair input. For example, with independent global
+   repair authorization:
+
+   ```sh
+   curl --fail-with-body -X POST \
+     -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     -H 'Content-Type: application/json' \
+     --data '{"limit":100,"reason":"operator-verified-drift"}' \
+     "${MANAGEMENT_URL}/v1/capacity/repair"
+   ```
+
+   Queue repair is `POST .../queues/user/repair`; partition counter repair is
+   `POST .../repair-counters`. Bodies accept neither actor nor correction values.
+   Authenticated actors and actual before/after corrections audit atomically.
+   `repaired` reports the actual correction; `already_correct` adds no audit.
+   `409 incomplete` or `exceeds_limits` commits no correction. Resolve the budget
+   or policy issue separately rather than changing active rows to force success.
+
+4. Recheck the repaired scope. Inspect related scopes separately: queue repair
+   corrects head/count together, partition repair corrects its counters, and
+   global repair changes only global pending capacity. One repair does not prove
+   other counters or FIFO heads correct. Queue head changes reset WDRR credit;
+   count-only corrections preserve it. Global repair's singleton lock may delay
+   admission and terminal transitions across partitions, so schedule it as an
+   administrative operation with application-owned request/lock timeouts.
+
+## Outbox backlog and missing downstream updates
+
+1. Inspect exact-job delivery metadata if the issue concerns one authorized job.
+   Lifecycle success and publication are different durable facts; body-free
+   delivery pages show publication/claim state without authorizing publication.
+2. For a cross-partition issue, obtain independent `OutboxAuthorizer` permissions
+   for health and unpublished pages:
+
+   ```sh
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/outbox/health?limit=100"
+   curl --fail-with-body -H "Authorization: Bearer ${MANAGEMENT_TOKEN}" \
+     "${MANAGEMENT_URL}/v1/outbox/unpublished?limit=50"
+   ```
+
+3. Record sample completeness and sampled ready/claimed/exhausted counts. A zero
+   ready count in an incomplete oldest prefix does not prove publisher idleness.
+   Page continuation requires both timestamp and ID, preserving microseconds;
+   use the returned pair and URL-encode it. A full-page hint may lead to an empty
+   page. Concurrent publication changes page membership.
+4. Check the application's continuous publisher runtime, transport connectivity,
+   configured dispatch timeout/retry delays, and consumer idempotency. Publication
+   happens outside transactions; uncertain acceptance may retry the same delivery
+   ID. Claims expire and can be taken over through normal fenced publication.
+5. A generation-exhausted delivery needs an application-owned escalation. No HTTP
+   replay, claim-reset, publication acknowledgement, or generation-reset control
+   is implemented. Do not edit delivery claims to manufacture progress.
+6. Reinspect after restoring the application publisher/transport and confirm
+   downstream deduplication. Counter repair does not publish events or recreate
+   missing application state.
+
+Related: [0057](../0057-scoped-counter-repair.md),
+[0058](../0058-atomic-user-queue-repair.md),
+[0076](../0076-global-outbox-http-diagnostics.md),
+[0077](../0077-scoped-reconciliation-and-repair-http.md), and
+[0078](../0078-global-capacity-reconciliation-http.md).

@@ -18,7 +18,11 @@ pub enum HandlerOutcome {
 /// Runtime-neutral future returned by an application handler.
 pub type HandlerFuture<'a> = Pin<Box<dyn Future<Output = HandlerOutcome> + Send + 'a>>;
 
-/// Application-owned provider execution behind the scheduler's worker boundary.
+/// Application-owned execution behind the scheduler's worker boundary.
+///
+/// Configure provider-client timeouts and interpret their errors here, then
+/// report a generic outcome. The worker's separate outer handler budget limits
+/// how long it awaits this future; it does not classify provider timeouts.
 ///
 /// A worker must durably mark attempt start before constructing its
 /// `StartedAttempt` and invoking this method, then complete through a fenced

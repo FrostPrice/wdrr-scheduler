@@ -6,6 +6,7 @@ use wdrr_scheduler_core::{ActorId, EffectiveUserId, JobId, PartitionKey};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManagementOperation {
     InspectHealth,
+    InspectEligibility,
     CheckPartitionConsistency,
     CheckQueueConsistency,
     RepairPartitionCounters,

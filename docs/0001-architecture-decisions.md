@@ -1,6 +1,7 @@
 # 0001 — WDRR scheduler architecture decisions
 
 Status: Active baseline. Superseded by: none.
+Quarantine/retention scope amended by [0083](0083-required-retention-optional-quarantine.md).
 
 This document records the decisions made before implementation. It complements
 the scheduler design and is the source for Milestone 0 product-contract work.
@@ -136,7 +137,7 @@ optimization.
 
 Total registered users are not the hot-path cost. The important measures are
 provider-job admission rate, peak-to-average
-ratio, active queues per provider, provider rate/concurrency, job retention,
+ratio, active queues per provider, provider rate/concurrency, stored history volume,
 and payload size.
 
 The claim path must be bounded: it may inspect a configured finite number of
@@ -148,9 +149,10 @@ Before implementation, capture these workload inputs:
 
 - provider-bound fraction of API traffic and 1/5/15-minute peak rates;
 - active effective-user queues per provider at peak;
-- provider timeout, start-rate, concurrency, retry, and business-deadline
+- application provider-client timeout, handler budget, start-rate, concurrency,
+  retry, and business-deadline
   policies;
-- job payload size, pending horizon, terminal retention, and total queue quota;
+- job payload size, pending horizon, stored history volume, and total queue quota;
 - claim p95/p99 latency, maximum eligible-queue age, failover, and recovery
   SLOs.
 
@@ -190,50 +192,37 @@ application updates its aggregate/read model idempotently
 ```
 
 The scheduler emits durable outbox events for admission, attempt start, retry,
-success, failure, cancellation, expiry, quarantine, and quarantine release.
+success, failure, cancellation, and expiry as implemented by their adapters.
+Quarantine/release events remain conditional future enhancements under 0083.
 Applications consume these idempotently. Where possible, jobs contain a compact
 payload reference rather than a duplicated large ingress payload; the
 application retains ownership of its own data-retention policy.
 
-## 6. Quarantine and deletion
+## 6. Required retention and optional quarantine
 
-Quarantine is a first-class, auditable lifecycle transition, not raw deletion.
-It removes work from scheduling while retaining enough metadata for diagnosis,
-release, and retention policy.
+[0083](0083-required-retention-optional-quarantine.md) makes retention and safe
+cleanup required planned storage maintenance. Policies must distinguish terminal
+jobs/payloads, published outbox history, and audit/history treatment, with
+application-defined retention windows and bounded maintenance. Some metadata may
+be retained indefinitely. Cleanup is not implemented; no TTL or deletion behavior
+is introduced by the scope decision.
 
-Each quarantine action records job/queue identity, reason code, sanitized note,
-actor, timestamp, correlation ID, attempt status, and payload-retention
-deadline. A quarantined job is excluded from active WDRR/FIFO selection and
-active pending quota; quarantine storage has its own bounded count/byte
-retention policy.
+Cleanup must preserve active/leased work, unpublished events, and records needed
+for idempotency, audit, publication, or application reconciliation. Policy and
+implementation must address deduplication horizons and foreign-key/outbox history
+before deleting terminal job records. Required storage maintenance is independent
+of supported business-deadline expiry, which stops expired active work executing.
 
-For an unleased job, quarantine atomically marks the state, advances the FIFO
-head, adjusts active counters, and writes an audit/outbox record. For a leased
-job, it sets `cancel_requested`; the worker rechecks that state before the
-provider call. If an external attempt already began, quarantine prevents retry
-or further work but cannot claim that the provider did no work.
+Individual-job quarantine/sideline and linked successor release remain optional
+under 0083. Existing audited queue hold/release is an implemented independent
+control. If sideline is later introduced, its design must account for audit,
+lease uncertainty, active quota removal, FIFO advancement, and outbox. Release
+would admit an idempotently linked successor at the tail rather than restoring
+an old FIFO position. These are conditional future enhancement constraints.
 
-Two quarantine modes are required:
-
-| Mode | Behavior | Use |
-| --- | --- | --- |
-| Queue hold | The user's FIFO queue remains blocked. | Compliance, account, or abuse holds. |
-| Job sideline | Later jobs may proceed; the quarantined job leaves the active FIFO. | Default for one bad or obsolete message. |
-
-Releasing a sidelined job must not restore its old FIFO position after later
-jobs have run. Release creates a linked, idempotently admitted successor at the
-current tail, preserving FIFO for active work. Releasing a queue hold simply
-restores normal processing according to its preserved FIFO position.
-
-Deletion is staged:
-
-1. Immediately make the job non-schedulable through cancellation, expiry, or
-   quarantine.
-2. Retain minimal audit metadata for the configured period.
-3. Scrub/delete payload data later, only after no active lease or business
-   reconciliation needs it; crypto-shredding is an option where required.
-
-No supported API may raw-delete an active or leased scheduler job.
+Applications retain ownership of business-data policies and storage provisioning.
+Existing retained records and schema states are unchanged. No supported API may
+raw-delete an active or leased scheduler job.
 
 ## 7. Strict versus partitioned scaling
 

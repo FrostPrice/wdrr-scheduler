@@ -14,6 +14,7 @@ utoipa = { version = "6.0.0", default-features = false, features = ["macros", "a
 utoipa-axum = "0.3.0"
 
 [dev-dependencies]
+wdrr-scheduler-runtime = { path = "../wdrr-scheduler-runtime" }
 wdrr-scheduler-postgres = { path = "../wdrr-scheduler-postgres" }
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "process", "io-util"] }

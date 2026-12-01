@@ -67,3 +67,8 @@ code belongs under
 and database tests belong under `crates/wdrr-scheduler-postgres/`. Keep
 `crates/wdrr-scheduler-core/tests/public_api.rs` and `wdrr_reference.rs`
 exercising the core's public API.
+
+Operational metrics do not add a production runtime/management dependency.
+Management's recovery_drills tests use runtime as a dev-dependency to compose
+real runners with authenticated HTTP observations. Keep that edge test-only;
+core remains independent of telemetry frameworks and HTTP/database runtimes.

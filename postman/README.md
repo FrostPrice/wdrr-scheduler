@@ -54,7 +54,7 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 97 HTTP requests and 427 assertions passed
+Verified locally with Postman CLI 1.75.0: 121 HTTP requests and 533 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -91,3 +91,29 @@ repairs report actual before/after values. Rechecks verify consistency and
 repeats return no-ops. Reader credentials cannot repair, and requests cannot
 supply actor identities or correction values. The PostgreSQL HTTP tests also
 verify audit rollback, credit preservation, policy refusal, and lock-wait recounts.
+
+The global capacity fixture adds its own capacity router and independent
+`capacityReaderToken`/`capacityOperatorToken` credentials. After scoped repairs,
+the collection detects global drift, observes incomplete null matches, refuses
+an insufficient repair budget, repairs with actual before/after values, rechecks,
+and repeats as a no-op. Partition/outbox credentials and mismatched capacity
+permissions are denied; actor/correction fields and invalid budgets are refused.
+PostgreSQL HTTP tests separately verify authenticated global audit, concurrent
+no-ops, rollback, policy refusal, read-only checks, and a locked-writer recount.
+
+The eligibility router adds independent exact-partition inspection. Before
+lifecycle commands, a limit-one sample verifies partial-prefix counts and a
+non-null readiness age. After scoped/global repairs, the held remaining queue
+verifies complete blocker counts and null eligible age. Duplicate/unknown/invalid
+query values and global-only credentials are refused. The collection checks the
+new schema while PostgreSQL tests verify shared-rate scopes, corrupt lookahead,
+read-only behavior, and bounded sparse/dense query plans.
+
+The fixture also installs the separately authorized metrics router. Supply its
+independent `metricsToken`; existing reader/outbox tokens are denied, and no
+scrape query override is accepted. The generated runner now handles text 0.0.4
+success responses as well as existing JSON schemas/errors. Assertions validate
+HELP/TYPE metadata, unique finite samples, fixed aliases, explicit incomplete
+outbox state, held-queue eligibility, and zero local recovery observations in
+this fixture. The separate recovery_drills tests wire the same local counters to
+real recovery runners and verify transitions, failures, and timeouts.

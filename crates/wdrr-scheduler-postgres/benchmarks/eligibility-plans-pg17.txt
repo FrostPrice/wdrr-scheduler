@@ -1,0 +1,33 @@
+Bounded partition eligibility plans — PostgreSQL 17 test container
+Captured 2026-12-01; default planner; one session; warmed synthetic data.
+10,000 queues; sparse 100 active / dense 10,000 active; 10,000 terminal-history jobs.
+Budget 100 classified queues; SQL candidate limit 101; no planner overrides.
+Reproduce: cargo test -p wdrr-scheduler-management --test eligibility_postgres sparse_dense_plans -- --ignored --nocapture
+
+SPARSE
+Planning ms: 1.362; execution ms: 0.748
+Sort rows=100, loops=1, shared_hits=508, shared_reads=0
+  Nested Loop rows=100, loops=1, shared_hits=508, shared_reads=0
+    Nested Loop rows=100, loops=1, shared_hits=308, shared_reads=0
+      Nested Loop rows=100, loops=1, shared_hits=8, shared_reads=0
+        Index Scan index=scheduler_partitions_pkey, rows=1, loops=1, shared_hits=2, shared_reads=0, condition=((namespace = 'sample'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text))
+        Limit rows=100, loops=1, shared_hits=6, shared_reads=0
+          Index Scan index=scheduler_inspect_active_queues, rows=100, loops=1, shared_hits=6, shared_reads=0, condition=((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider))
+      Limit rows=1, loops=100, shared_hits=300, shared_reads=0
+        Index Scan index=scheduler_jobs_namespace_tenant_provider_effective_user_use_key, rows=1, loops=100, shared_hits=300, shared_reads=0, condition=((namespace = scheduler_user_queues.namespace) AND (tenant = scheduler_user_queues.tenant) AND (provider = scheduler_user_queues.provider) AND (effective_user = scheduler_user_queues.effective_user) AND (user_sequence = scheduler_user_queues.head_sequence))
+    Limit rows=0, loops=100, shared_hits=200, shared_reads=0
+      Index Scan index=scheduler_user_rates_pkey, rows=0, loops=100, shared_hits=200, shared_reads=0, condition=((scope = p.user_rate_scope) AND (namespace = p.namespace) AND (tenant = CASE WHEN (p.user_rate_scope = 'namespace'::text) THEN ''::text ELSE p.tenant END) AND (provider = CASE WHEN (p.user_rate_scope = 'provider'::text) THEN p.provider ELSE ''::text END) AND (effective_user = scheduler_user_queues.effective_user))
+
+DENSE
+Planning ms: 1.186; execution ms: 1.283
+Sort rows=101, loops=1, shared_hits=807, shared_reads=0
+  Nested Loop rows=101, loops=1, shared_hits=807, shared_reads=0
+    Nested Loop rows=101, loops=1, shared_hits=605, shared_reads=0
+      Nested Loop rows=101, loops=1, shared_hits=201, shared_reads=0
+        Index Scan index=scheduler_partitions_pkey, rows=1, loops=1, shared_hits=2, shared_reads=0, condition=((namespace = 'sample'::text) AND (tenant = 'tenant'::text) AND (provider = 'provider'::text))
+        Limit rows=101, loops=1, shared_hits=199, shared_reads=0
+          Index Scan index=scheduler_inspect_active_queues, rows=101, loops=1, shared_hits=199, shared_reads=0, condition=((namespace = p.namespace) AND (tenant = p.tenant) AND (provider = p.provider))
+      Limit rows=1, loops=101, shared_hits=404, shared_reads=0
+        Index Scan index=scheduler_jobs_namespace_tenant_provider_effective_user_use_key, rows=1, loops=101, shared_hits=404, shared_reads=0, condition=((namespace = scheduler_user_queues.namespace) AND (tenant = scheduler_user_queues.tenant) AND (provider = scheduler_user_queues.provider) AND (effective_user = scheduler_user_queues.effective_user) AND (user_sequence = scheduler_user_queues.head_sequence))
+    Limit rows=0, loops=101, shared_hits=202, shared_reads=0
+      Index Scan index=scheduler_user_rates_pkey, rows=0, loops=101, shared_hits=202, shared_reads=0, condition=((scope = p.user_rate_scope) AND (namespace = p.namespace) AND (tenant = CASE WHEN (p.user_rate_scope = 'namespace'::text) THEN ''::text ELSE p.tenant END) AND (provider = CASE WHEN (p.user_rate_scope = 'provider'::text) THEN p.provider ELSE ''::text END) AND (effective_user = scheduler_user_queues.effective_user))

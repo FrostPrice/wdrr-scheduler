@@ -190,7 +190,7 @@ identity hierarchy at its adapter boundary before admission; persist the
 resolved effective user for fairness and rate accounting.
 
 Expose stable, idempotent operations for admission, claim, attempt start,
-completion, retry, cancellation, expiry, quarantine, and inspection as each
+completion, retry, cancellation, expiry, and inspection as each
 milestone calls for them. Keep provider execution behind a handler interface
 and outbox delivery behind a publisher interface. Use versioned payloads or
 durable payload references with a declared size limit. Avoid a provider name,
@@ -224,7 +224,8 @@ PostgreSQL transactions.
   buildable commits within the branch; do not stop after each adapter. Avoid
   building optional partitioned mode during strict-mode work.
 - Add configuration with validation and documented scope. Weight, cost, rate,
-  quotas, lease lifetime, retry policy, and retention need bounded values.
+  quotas, lease lifetime, and retry policy need bounded values. The planned
+  retention policy must also define explicit bounds.
   `ProviderLimits` validates independent positive start intervals and leased
   capacity; it does not enforce them. Keep provider policy per partition and
   choose operational ranges in Milestone 0 before persistence.
@@ -263,3 +264,45 @@ operation's exact-target permission separate, authorization before parsing,
 limit-plus-one observation semantics, and authenticated repair audit identity.
 Never accept client corrections or use a prior report to authorize a repair.
 Global capacity repair is not part of these constructors.
+
+Global capacity HTTP uses the separate read-only and repair-enabled constructors
+in decision 0078. Require independent global `CapacityAuthorizer` permissions
+before parsing or repository access; partition/job and outbox access does not
+imply capacity access. Preserve bounded lookahead/null incomplete matches.
+Repairs accept reason/budget only and recount under the singleton capacity lock,
+which also excludes admissions and terminal transitions across partitions.
+Audit authenticated actors and actual corrections atomically; no-ops and refused
+counts add no audit. Preserve all queue/partition state and policy limits.
+
+Bounded partition eligibility (0079) reuses the point queue diagnostic decoder
+and blocker classification. Limit candidates before FIFO-head/shared-rate probes
+in one statement; use bounded lateral lookups and the existing active inspection
+index. Decode/classify only the requested prefix, not lookahead. The standalone
+HTTP constructor requires independent exact-partition InspectEligibility access.
+Readiness age is elapsed time since persisted ready_at, not continuous eligible
+time. Keep incomplete samples explicit and preserve existing constructor ports.
+
+Operational metrics (0080) stay in management with no production PostgreSQL or
+runtime dependency. The core RecoveryObserver receives fixed categories/results;
+additive runtime observed methods retain prior literal construction and behavior.
+Applications share a local RecoveryMetrics object with the runner/exporter.
+MetricsAuthorizer grants configured partition and global outbox visibility
+independently of other permissions. Targets/budgets are fixed and bounded at
+construction; never derive labels from job/user identities or request input.
+Reuse eligibility/outbox validators across JSON and text to preserve sample
+semantics. Failed scrapes emit no partial success or cached stale values.
+
+Use ExecutionTiming::handler_timeout for the generic outer handler-future budget
+under decision 0081. Provider-client timeouts, classification and idempotency
+belong in the application JobHandler. The runtime sees generic outcomes and
+retains lease-safe recovery when the handler supplies no result. Keep handoff,
+handler budget, margin and lease arithmetic unchanged during the pre-release
+naming migration; do not rename already generic persisted start_budget_us.
+
+Decision 0083 keeps individual-job quarantine/sideline and successor release
+optional, while restoring retention/cleanup as required planned work. Do not
+implement quarantine as a prerequisite for storage maintenance. Before cleanup,
+define application-supplied retention windows, bounded batches, eligible data,
+audit/history handling, and idempotency/publication/reconciliation safety.
+Cleanup remains unimplemented; existing queue hold/release, cancellation,
+business expiry, audit/outbox, and lease/deletion safety remain required.

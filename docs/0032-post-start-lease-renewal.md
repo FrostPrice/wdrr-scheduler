@@ -34,7 +34,7 @@ remain measured from the original claim, even if a worker renews repeatedly.
 PostgreSQL tests cover unstarted and forged attempts, extension to the
 persisted cap, repeated renewal, expired leases, and unchanged capacity.
 The future worker must choose a renewal cadence and enforce its provider
-request timeout. Completion, retry, post-start lease recovery, and terminal
+handler timeout. Completion, retry, post-start lease recovery, and terminal
 transitions remain separate.
 
 See the [execution timing contract](0010-execution-timing-contract.md),

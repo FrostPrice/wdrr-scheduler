@@ -206,6 +206,7 @@ impl<S: AuthorizationState> FromRequestParts<S> for AuthorizedPartition {
             if !matches!(
                 operation,
                 ManagementOperation::ListActiveQueues
+                    | ManagementOperation::InspectEligibility
                     | ManagementOperation::InspectJobDeliveries
                     | ManagementOperation::CheckPartitionConsistency
                     | ManagementOperation::CheckQueueConsistency
