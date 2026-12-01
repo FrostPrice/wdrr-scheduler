@@ -54,7 +54,7 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 97 HTTP requests and 427 assertions passed
+Verified locally with Postman CLI 1.75.0: 110 HTTP requests and 484 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -91,3 +91,12 @@ repairs report actual before/after values. Rechecks verify consistency and
 repeats return no-ops. Reader credentials cannot repair, and requests cannot
 supply actor identities or correction values. The PostgreSQL HTTP tests also
 verify audit rollback, credit preservation, policy refusal, and lock-wait recounts.
+
+The global capacity fixture adds its own capacity router and independent
+`capacityReaderToken`/`capacityOperatorToken` credentials. After scoped repairs,
+the collection detects global drift, observes incomplete null matches, refuses
+an insufficient repair budget, repairs with actual before/after values, rechecks,
+and repeats as a no-op. Partition/outbox credentials and mismatched capacity
+permissions are denied; actor/correction fields and invalid budgets are refused.
+PostgreSQL HTTP tests separately verify authenticated global audit, concurrent
+no-ops, rollback, policy refusal, read-only checks, and a locked-writer recount.

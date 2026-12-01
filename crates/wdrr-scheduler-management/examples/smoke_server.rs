@@ -8,7 +8,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (fixture, router) = support::setup_lifecycle().await?;
     let router = router
         .merge(support::outbox_router(&fixture.pool).reset_fallback())
-        .merge(support::reconciliation_router(&fixture.pool, true).reset_fallback());
+        .merge(support::reconciliation_router(&fixture.pool, true).reset_fallback())
+        .merge(support::capacity_router(&fixture.pool, true).reset_fallback());
     // Synthetic delivery observations exercise nonempty pages without executing
     // application handlers or publishing real events.
     for version in [1_i64, 3] {
@@ -49,7 +50,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("UPDATE scheduler_partitions SET pending_count=5")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("UPDATE scheduler_capacity SET pending_count=4")
+    sqlx::query("UPDATE scheduler_capacity SET pending_count=5")
         .execute(&fixture.pool)
         .await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

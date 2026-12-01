@@ -1,6 +1,6 @@
 $kind: collection
 description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.
-variables: [{"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "globalReaderToken", "value": ""}, {"key": "outboxPagesToken", "value": ""}, {"key": "outboxHealthToken", "value": ""}, {"key": "outboxCreatedAt", "value": ""}, {"key": "outboxDeliveryId", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}, {"key": "retryTransitionVersion", "value": ""}, {"key": "wokenReadyAt", "value": ""}]
+variables: [{"key": "capacityReaderToken", "value": ""}, {"key": "capacityOperatorToken", "value": ""}, {"key": "baseUrl", "value": "http://127.0.0.1:3000"}, {"key": "bearerToken", "value": ""}, {"key": "readerToken", "value": ""}, {"key": "globalReaderToken", "value": ""}, {"key": "outboxPagesToken", "value": ""}, {"key": "outboxHealthToken", "value": ""}, {"key": "outboxCreatedAt", "value": ""}, {"key": "outboxDeliveryId", "value": ""}, {"key": "namespace", "value": "sample"}, {"key": "tenant", "value": "tenant"}, {"key": "provider", "value": "provider"}, {"key": "effectiveUser", "value": "user"}, {"key": "jobId", "value": "sample-job"}, {"key": "deliveryCursor", "value": ""}, {"key": "retryTransitionVersion", "value": ""}, {"key": "wokenReadyAt", "value": ""}]
 auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}
 scripts:
   - type: http:afterResponse
@@ -315,6 +315,74 @@ scripts:
             "expired",
             "already_expired"
           ]
+        },
+        "GlobalCapacityReconciliation": {
+          "type": "object",
+          "required": [
+            "limit",
+            "stored_pending",
+            "observed_pending",
+            "complete",
+            "pending_matches",
+            "is_consistent"
+          ],
+          "properties": {
+            "complete": {
+              "type": "boolean"
+            },
+            "is_consistent": {
+              "type": "boolean"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "observed_pending": {
+              "type": "integer",
+              "maximum": 1001,
+              "minimum": 0
+            },
+            "pending_matches": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "stored_pending": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "GlobalCapacityRepairResult": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "previous",
+            "corrected"
+          ],
+          "properties": {
+            "corrected": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "outcome": {
+              "$ref": "#/definitions/RepairState"
+            },
+            "previous": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
         },
         "Head": {
           "type": "object",
@@ -1572,8 +1640,8 @@ scripts:
           "additionalProperties": false
         }
       };
-      const contracts = {"inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "checkQueueConsistency": "QueueReconciliation", "repairQueue": "QueueRepairResult", "setQueueWeight": "Outcome", "checkPartitionConsistency": "PartitionReconciliation", "repairPartitionCounters": "PartitionRepairResult", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth", "incompletePartitionCheck": "PartitionReconciliation", "recheckPartition": "PartitionReconciliation", "incompleteQueueCheck": "QueueReconciliation", "recheckQueue": "QueueReconciliation", "repeatPartitionRepair": "PartitionRepairResult", "repeatQueueRepair": "QueueRepairResult"};
-      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400, "incompletePartitionRepair": 409, "incompleteQueueRepair": 409, "readerCannotRepairQueue": 403, "readerCannotRepairPartition": 403, "spoofQueueRepairActor": 400, "spoofPartitionRepairActor": 400, "clientQueueCorrectionRejected": 400, "clientPartitionCorrectionRejected": 400, "invalidRepairBudget": 400, "invalidCheckBudget": 400, "wrongUserCheck": 404, "wrongUserRepair": 404, "wrongProviderCheck": 404, "wrongProviderRepair": 404, "missingCheckBearer": 401, "missingRepairBearer": 401, "duplicateCheckLimit": 400, "repairReasonRequired": 400, "repairLimitRequired": 400};
+      const contracts = {"checkGlobalCapacity": "GlobalCapacityReconciliation", "repairGlobalCapacity": "GlobalCapacityRepairResult", "inspectOutboxHealth": "OutboxHealth", "listUnpublishedDeliveries": "OutboxBacklog", "setPartitionDrain": "Outcome", "inspectPartitionHealth": "PartitionHealth", "setPartitionPause": "Outcome", "setProviderConcurrency": "CapacityOutcome", "setProviderRate": "RateOutcome", "listActiveQueues": "ActiveQueues", "inspectQueueDispatch": "QueueDispatch", "setQueueHold": "Outcome", "inspectJob": "Job", "cancelJob": "CancellationResult", "inspectJobDeliveries": "JobDeliveries", "expireJob": "JobExpiryResult", "wakeRetry": "RetryWakeResult", "checkQueueConsistency": "QueueReconciliation", "repairQueue": "QueueRepairResult", "setQueueWeight": "Outcome", "checkPartitionConsistency": "PartitionReconciliation", "repairPartitionCounters": "PartitionRepairResult", "setUnstartedCapacity": "CapacityOutcome", "firstDeliveryPage": "JobDeliveries", "lastDeliveryPage": "JobDeliveries", "emptyDeliveryPage": "JobDeliveries", "repeatRetryWake": "RetryWakeResult", "inspectWokenJob": "Job", "inspectEmptyQueueDispatch": "QueueDispatch", "repeatCancellation": "CancellationResult", "repeatExpiry": "JobExpiryResult", "secondOutboxPage": "OutboxBacklog", "remainingOutboxPage": "OutboxBacklog", "emptyOutboxPage": "OutboxBacklog", "completeOutboxHealth": "OutboxHealth", "incompletePartitionCheck": "PartitionReconciliation", "recheckPartition": "PartitionReconciliation", "incompleteQueueCheck": "QueueReconciliation", "recheckQueue": "QueueReconciliation", "repeatPartitionRepair": "PartitionRepairResult", "repeatQueueRepair": "QueueRepairResult", "incompleteCapacityCheck": "GlobalCapacityReconciliation", "recheckCapacity": "GlobalCapacityReconciliation", "repeatCapacityRepair": "GlobalCapacityRepairResult"};
+      const statuses = {"missingBearer": 401, "readOnlyCannotPause": 403, "actorSpoofRejected": 400, "invalidPageRejected": 400, "wrongUserJob": 404, "wrongUserDeliveries": 404, "wrongProviderJob": 404, "missingScopedJob": 404, "invalidDeliveryCursor": 400, "missingJobBearer": 401, "wrongUserCancel": 404, "wrongUserExpire": 404, "readerCannotCancel": 403, "readerCannotExpire": 403, "actorSpoofCancel": 400, "actorSpoofExpire": 400, "missingCancelBearer": 401, "missingExpireBearer": 401, "expireCancelledJob": 409, "cancelExpiredJob": 409, "staleRetryWake": 409, "wrongUserWake": 404, "wrongProviderWake": 404, "readOnlyCannotWake": 403, "actorSpoofWakeRejected": 400, "invalidRetryVersion": 400, "missingRetryBearer": 401, "partitionCannotListOutbox": 403, "operatorCannotInspectOutbox": 403, "missingOutboxBearer": 401, "pagesCannotInspectOutboxHealth": 403, "healthCannotListOutbox": 403, "invalidOutboxPageLimit": 400, "invalidOutboxHealthLimit": 400, "partialOutboxCursor": 400, "submicroOutboxCursor": 400, "duplicateOutboxLimit": 400, "unknownOutboxQuery": 400, "invalidOutboxTimestamp": 400, "incompletePartitionRepair": 409, "incompleteQueueRepair": 409, "readerCannotRepairQueue": 403, "readerCannotRepairPartition": 403, "spoofQueueRepairActor": 400, "spoofPartitionRepairActor": 400, "clientQueueCorrectionRejected": 400, "clientPartitionCorrectionRejected": 400, "invalidRepairBudget": 400, "invalidCheckBudget": 400, "wrongUserCheck": 404, "wrongUserRepair": 404, "wrongProviderCheck": 404, "wrongProviderRepair": 404, "missingCheckBearer": 401, "missingRepairBearer": 401, "duplicateCheckLimit": 400, "repairReasonRequired": 400, "repairLimitRequired": 400, "incompleteCapacityCheck": 200, "incompleteCapacityRepair": 409, "partitionCannotCheckCapacity": 403, "outboxCannotRepairCapacity": 403, "recheckCapacity": 200, "repeatCapacityRepair": 200, "readerCannotRepairCapacity": 403, "repairCannotCheckCapacity": 403, "spoofCapacityActor": 400, "clientCapacityCorrection": 400, "invalidCapacityLimit": 400};
       const expected = statuses[pm.info.requestName] || 200;
       pm.test("contract status", () => pm.response.to.have.status(expected));
       pm.test("response is non-cacheable JSON", () => {
@@ -1708,4 +1776,17 @@ scripts:
           });
         }
         inspect(pm.response.json());
+      });
+      if (["checkGlobalCapacity", "incompleteCapacityCheck", "recheckCapacity"].includes(pm.info.requestName)) pm.test("global counter observation is explicitly bounded", () => {
+        const b=pm.response.json();
+        pm.expect(b.complete).to.eql(pm.info.requestName !== "incompleteCapacityCheck");
+        pm.expect(b.is_consistent).to.eql(pm.info.requestName === "recheckCapacity");
+        pm.expect(b.pending_matches).to.eql(pm.info.requestName === "incompleteCapacityCheck" ? null : pm.info.requestName === "recheckCapacity");
+        pm.expect(b.observed_pending).to.eql(2);
+      });
+      if (pm.info.requestName === "repairGlobalCapacity") pm.test("global repair recounts and reports actual correction", () => {
+        pm.expect(pm.response.json()).to.eql({outcome:"repaired", previous:"3", corrected:"2"});
+      });
+      if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repeat adds no correction", () => {
+        pm.expect(pm.response.json()).to.eql({outcome:"already_correct",previous:null,corrected:null});
       });

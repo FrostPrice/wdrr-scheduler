@@ -61,6 +61,7 @@ def generate(destination):
     ], 1)}
     operation_order.update({"cancelJob": 37000, "expireJob": 38000, "listUnpublishedDeliveries": 51000, "inspectOutboxHealth": 52000})
     operation_order.update({"checkPartitionConsistency":69000,"checkQueueConsistency":70000,"repairQueue":75000,"repairPartitionCounters":76000})
+    operation_order.update({"checkGlobalCapacity":110000,"repairGlobalCapacity":115000})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -92,6 +93,9 @@ def generate(destination):
             if name in ("listUnpublishedDeliveries", "inspectOutboxHealth"):
                 url += "?limit=1"
                 auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
+            elif name in ("checkGlobalCapacity", "repairGlobalCapacity"):
+                token = "capacityReaderToken" if name == "checkGlobalCapacity" else "capacityOperatorToken"
+                auth = {"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]}
             elif name in ("checkPartitionConsistency", "checkQueueConsistency"):
                 auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
             writer(name, operation_order[name], method.upper(), url, body, auth)
@@ -217,6 +221,26 @@ def generate(destination):
         auth = {"type":"noauth"} if kind == "missing" else ({"type":"bearer","credentials":[{"key":"token","value":"{{readerToken}}"}]} if kind == "reader" else None)
         writer(name,index * 1000,method,url,body,auth)
         statuses[name] = status
+    capacity = "{{baseUrl}}/v1/capacity"
+    def capacity_auth(token):
+        return {"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]}
+    for name, order, method, suffix, body, token, status in [
+        ("incompleteCapacityCheck",111000,"GET","/reconciliation?limit=1",None,"capacityReaderToken",200),
+        ("incompleteCapacityRepair",112000,"POST","/repair",dict(repair_body,limit=1),"capacityOperatorToken",409),
+        ("partitionCannotCheckCapacity",113000,"GET","/reconciliation?limit=bad",None,"readerToken",403),
+        ("outboxCannotRepairCapacity",114000,"POST","/repair",repair_body,"globalReaderToken",403),
+        ("recheckCapacity",116000,"GET","/reconciliation",None,"capacityReaderToken",200),
+        ("repeatCapacityRepair",117000,"POST","/repair",repair_body,"capacityOperatorToken",200),
+        ("readerCannotRepairCapacity",118000,"POST","/repair",repair_body,"capacityReaderToken",403),
+        ("repairCannotCheckCapacity",119000,"GET","/reconciliation",None,"capacityOperatorToken",403),
+        ("spoofCapacityActor",120000,"POST","/repair",dict(repair_body,actor="spoof"),"capacityOperatorToken",400),
+        ("clientCapacityCorrection",121000,"POST","/repair",dict(repair_body,pending="0"),"capacityOperatorToken",400),
+        ("invalidCapacityLimit",122000,"GET","/reconciliation?limit=1001",None,"capacityReaderToken",400),
+    ]:
+        writer(name,order,method,capacity+suffix,body,capacity_auth(token))
+        statuses[name]=status
+        if status==200:
+            names[name]="GlobalCapacityRepairResult" if method=="POST" else "GlobalCapacityReconciliation"
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
     code += '''const expected = statuses[pm.info.requestName] || 200;
@@ -355,7 +379,21 @@ pm.test("no payloads or mutation tokens", () => {
   inspect(pm.response.json());
 });
 '''
-    variables = [{"key": k, "value": v} for k, v in {"baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
+    code += r'''if (["checkGlobalCapacity", "incompleteCapacityCheck", "recheckCapacity"].includes(pm.info.requestName)) pm.test("global counter observation is explicitly bounded", () => {
+  const b=pm.response.json();
+  pm.expect(b.complete).to.eql(pm.info.requestName !== "incompleteCapacityCheck");
+  pm.expect(b.is_consistent).to.eql(pm.info.requestName === "recheckCapacity");
+  pm.expect(b.pending_matches).to.eql(pm.info.requestName === "incompleteCapacityCheck" ? null : pm.info.requestName === "recheckCapacity");
+  pm.expect(b.observed_pending).to.eql(2);
+});
+if (pm.info.requestName === "repairGlobalCapacity") pm.test("global repair recounts and reports actual correction", () => {
+  pm.expect(pm.response.json()).to.eql({outcome:"repaired", previous:"3", corrected:"2"});
+});
+if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repeat adds no correction", () => {
+  pm.expect(pm.response.json()).to.eql({outcome:"already_correct",previous:null,corrected:null});
+});
+'''
+    variables = [{"key": k, "value": v} for k, v in {"capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
     lines = ["$kind: collection", "description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.", "variables: " + encode(variables), 'auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}', "scripts:", "  - type: http:afterResponse", "    language: text/javascript", "    code: |"]
     lines += ["      " + line for line in code.splitlines()]
     (destination / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")

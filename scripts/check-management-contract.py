@@ -27,6 +27,8 @@ def main():
             "--env-var", "globalReaderToken=synthetic-global-reader",
             "--env-var", "outboxPagesToken=synthetic-outbox-pages",
             "--env-var", "outboxHealthToken=synthetic-outbox-health",
+            "--env-var", "capacityReaderToken=synthetic-capacity-reader",
+            "--env-var", "capacityOperatorToken=synthetic-capacity-operator",
             "--no-report-events",
             "--timeout", "60000",
             "--timeout-request", "10000",
