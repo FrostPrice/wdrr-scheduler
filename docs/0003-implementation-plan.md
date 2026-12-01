@@ -353,6 +353,27 @@ restore/erasure validation remain separate. This implements payload scrubbing;
 physical row deletion, metadata archival and audit pruning are not supplied.
 Other milestone exit criteria remain open; quarantine remains optional.
 
+The same retention branch now adds a [configurable concurrent off/on harness](../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md)
+using independent fresh PostgreSQL containers. Real admission, immediate identical
+admission retries, cancellation and outbox publication run alongside bounded
+maintenance with a separate connection pool. Protected snapshots and final checks
+verify active/leased work, unpublished/live-claim delivery content, earned credit,
+shared/provider rates, exact FIFO/counters, retained history, stable repeat results
+and once-only audit. Returned removed bytes reconcile with queried content changes.
+Operation distributions separate concurrent passes from final cleanup; captures
+also report cluster WAL and scheduler relation sizes with explicit limitations.
+
+Both the 64-new/128-history and 512-new/2,048-history synthetic profiles passed
+on PostgreSQL 17.11. Enabled profiles scrubbed 385 and 5,121 records respectively,
+with matching audits and content accounting. Nine existing retention safety tests,
+all-target compilation through workspace Clippy, formatting and changed Markdown
+links passed. No production code, schema or HTTP contracts changed. These are
+single fixed-order trials with compressible synthetic content, not production
+latency thresholds or causal performance comparisons. Representative profiles,
+direct lock/pool wait attribution, long-running vacuum/storage behavior and
+deployment acceptance remain open. The default small comparison joins the ignored
+PostgreSQL suite; larger bounded profiles are explicit commands.
+
 ## Milestone 5 — operations and administration
 
 The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
