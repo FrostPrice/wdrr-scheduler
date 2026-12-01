@@ -35,6 +35,7 @@ impl ManagementAuthorizer for Policy {
                 && !matches!(
                     target.operation,
                     ManagementOperation::InspectHealth
+                        | ManagementOperation::InspectEligibility
                         | ManagementOperation::ListActiveQueues
                         | ManagementOperation::InspectQueueDispatch
                         | ManagementOperation::InspectJob
@@ -226,4 +227,12 @@ pub fn capacity_router(pool: &sqlx::PgPool, repairs: bool) -> axum::Router {
     } else {
         capacity_reconciliation_router(Arc::new(CapacityPolicy), inspection)
     }
+}
+
+#[allow(dead_code)]
+pub fn eligibility_router(pool: &sqlx::PgPool) -> axum::Router {
+    partition_eligibility_router(
+        Arc::new(Policy),
+        Arc::new(PostgresInspectionRepository::new(pool.clone())),
+    )
 }

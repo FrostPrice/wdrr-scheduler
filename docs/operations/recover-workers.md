@@ -1,0 +1,89 @@
+# Recover workers, coordinators, and hosting
+
+## Coordinator failover
+
+1. Inspect partition health, including coordinator owner, fence, lease status,
+   and observation time. A live row does not prove the process is healthy; an
+   expired row does not authorize the reader to dispatch.
+2. Check the application's coordinator runner and PostgreSQL connectivity. Allow
+   a healthy replica to acquire the database lease through the normal adapter.
+   A takeover increments the fence and rejects the former owner's stale claims.
+3. Inspect health and queue progress again. Do not replace lease rows or manually
+   advance fences. Kubernetes ownership and Redis hints do not replace the
+   PostgreSQL fence.
+
+## Stuck or expired job leases
+
+1. Obtain exact-job inspection permission and inspect lifecycle/lease metadata.
+   Distinguish unstarted handoffs from attempts with a committed start marker.
+2. For an unstarted expired handoff, keep the bounded recovery runner active.
+   Recovery releases reservations and refunds bounded credit once. A stale worker
+   cannot start after recovery has fenced it out.
+3. For started work, the application must continue its bounded lifecycle recovery
+   runner. The runner handles expired deadlines, requested cancellations,
+   exhausted attempts, retryable expired attempts, and insufficient retry windows
+   using application-supplied terminal events and retry policy.
+4. A live worker may complete or renew only through its current token. A timeout
+   is uncertain external execution; leave the started lease for safe recovery.
+   Retries remain at least once, with provider/application idempotency where
+   available. A confirmed successful result keeps success precedence over a
+   racing cancellation request.
+5. Reinspect job state, partition counters, and queue dispatch after a durable
+   transition. If counters disagree, use the separate bounded checks and audited
+   repair workflow. Diagnostic reads themselves release no reservation.
+
+A cancellation command requires exact `CancelJob` permission and an enabled
+lifecycle router. It terminalizes unleased/unstarted work or requests cancellation
+of a started lease. Expiry requires separate `ExpireJob` permission and refuses
+leased or not-yet-due work. A retry-wake command changes readiness only: inspect
+its lifecycle version, then submit that version and a reason under `WakeRetry`.
+It does not release a lease, replay terminal work, bypass a hold/pause, or create
+an attempt. There is no bulk replay or raw lease-reset HTTP operation.
+
+## Graceful termination
+
+Application hosting owns signal handling and the runtime stop future. Wire and
+verify this sequence with the application's selected runner configuration:
+
+1. Stop admission to the terminating instance as appropriate for hosting, and
+   stop requesting new claims in its dispatch runner. Other replicas may continue.
+2. Signal the sequential partition runner. If shutdown is observed after a claim
+   returns but before execution, the runner declines that unstarted claim. A
+   decline failure leaves the durable lease for bounded recovery.
+3. Allow an already started handler to finish within its configured request and
+   completion budgets. If the process must exit, preserve lease-safe recovery;
+   do not record guessed success/failure or delete leases.
+4. Stop local recovery/outbox loops through their configured stop futures after
+   allowing bounded in-progress operations. Keep healthy replicas running those
+   loops, or arrange application startup to resume them.
+5. Set the hosting termination grace period to cover configured request timeout
+   and completion margin. The library does not install Kubernetes resources,
+   signal handlers, or a universal shutdown endpoint.
+
+## PostgreSQL outage and backup restore
+
+The application/platform owns backups, database failover, restore tooling, and
+credential rotation. No restore API or automated disaster-recovery procedure is
+implemented by the scheduler.
+
+1. During outage, stop starting new work when authoritative PostgreSQL checks are
+   unavailable. Redis/L1 state cannot authorize fallback execution. Application
+   external calls already started may have uncertain results.
+2. Restore into an isolated database and isolate former writers and publishers
+   before switching applications. Restoring older state may lose completion and
+   publication records while external effects remain real; database fencing
+   alone cannot fence an older, separate database still accepting writers.
+3. Reconcile the restored point with application/provider records and establish
+   the recovery point's expected data loss and external-execution uncertainty.
+   The library does not promise exactly once execution or exactly once delivery.
+4. Run bounded read-only queue, partition, and global checks on the restored
+   database. Use authorized audited repairs only for exact, in-policy recounts;
+   they correct counters/heads, not missing business records or external effects.
+5. Resume coordinator, recovery, worker, and publisher roles in the application's
+   controlled rollout. Observe lease takeover, backlog, retries, and downstream
+   deduplication. Reinspect after recovery commits before restoring full traffic.
+
+Related: [0026](../0026-postgres-coordinator-lease.md),
+[0046](../0046-sequential-partition-runner.md),
+[0047](../0047-continuous-recovery-runner.md), and
+[0054](../0054-shutdown-after-claim.md).

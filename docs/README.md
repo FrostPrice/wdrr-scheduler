@@ -91,7 +91,11 @@ unused number when created. Numbers are never reused or changed.
 
 | 0078 | [Global capacity reconciliation and repair over HTTP](0078-global-capacity-reconciliation-http.md) | Implemented slice | Separately authorized global bounded checks and audited repair |
 
-| 0079 | [Bounded partition eligibility diagnostics](0079-bounded-partition-eligibility-diagnostics.md) | Accepted contract | Aggregate blockers, sampled readiness age, HTTP, and recovery guidance |
+| 0079 | [Bounded partition eligibility diagnostics](0079-bounded-partition-eligibility-diagnostics.md) | Implemented slice | Aggregate blockers, sampled readiness age, HTTP, and recovery guidance |
+
+Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
+worker recovery, saturation, provider outage, bounded repair, delivery backlog,
+backup restore, and graceful termination.
 
 Read the active design and relevant decisions before implementation. The
 archive does not override active documents. `README.md` at the repository root

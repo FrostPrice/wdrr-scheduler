@@ -218,3 +218,15 @@ It recounts under the singleton writer lock and audits authenticated actors and
 actual changes. Repeats are no-ops; incomplete/over-policy counts return 409.
 This administrative lock can delay admissions and terminal transitions across
 partitions. Queue/partition counters and policies remain unchanged.
+
+`partition_eligibility_router` adds only
+`GET /v1/partitions/{namespace}/{tenant}/{provider}/eligibility?limit=100` under
+independent exact-partition `InspectEligibility` authorization. Supply a
+`PartitionEligibilityInspectionRepository`; earlier constructors gain no ports
+or routes. `PartitionEligibility` is its matching OpenAPI profile.
+The 1–1000 budget bounds classified queues in one snapshot. Lookahead detects
+incompleteness but is not counted; simultaneous blocker counts may overlap.
+`oldest_eligible_ready_at`/`oldest_eligible_ready_age_us` describe sampled eligible
+heads and time since persisted readiness, not continuously eligible duration.
+Incomplete counts and oldest readiness are not partition totals/minima.
+See [operator runbooks](../../docs/operations/README.md) for diagnosis/recovery.

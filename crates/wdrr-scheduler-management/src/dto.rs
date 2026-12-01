@@ -787,3 +787,30 @@ pub(crate) struct GlobalCapacityRepairResult {
     #[schema(required = true, pattern = "^(0|[1-9][0-9]*)$")]
     pub corrected: Option<String>,
 }
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EligibilityBlockCount {
+    pub blocker: QueueDispatchBlock,
+    #[schema(minimum = 1, maximum = 1000)]
+    pub count: u16,
+}
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PartitionEligibility {
+    pub observed_at: String,
+    #[schema(minimum = 1, maximum = 1000)]
+    pub sample_limit: u16,
+    #[schema(minimum = 0, maximum = 1000)]
+    pub sampled_count: u16,
+    pub complete: bool,
+    #[schema(minimum = 0, maximum = 1000)]
+    pub eligible_count: u16,
+    /// Counts overlap; incomplete samples are not partition totals.
+    pub blockers: Vec<EligibilityBlockCount>,
+    #[schema(required = true, format = "date-time")]
+    pub oldest_eligible_ready_at: Option<String>,
+    /// Time since persisted readiness, not continuously eligible time.
+    #[schema(required = true, pattern = "^(0|[1-9][0-9]*)$")]
+    pub oldest_eligible_ready_age_us: Option<String>,
+}

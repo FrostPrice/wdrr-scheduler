@@ -1,6 +1,6 @@
 # 0079 — Bounded partition eligibility diagnostics and recovery guidance
 
-Status: Accepted Milestone 5 contract; implementation pending.
+Status: Implemented Milestone 5 bounded diagnostics and recovery-guidance slice.
 Builds on [0064](0064-queue-dispatch-diagnostics.md),
 [0069](0069-partition-operational-diagnostics.md), and
 [0078](0078-global-capacity-reconciliation-http.md).
@@ -84,3 +84,16 @@ Operators get bounded aggregate diagnostics and a supported recovery workflow in
 one branch. A sample is not reconciliation or a completed-drain certificate.
 Unbounded global eligibility totals, metrics export, automatic repair, policy
 mutation, dashboards, Redis projections, and deployment automation remain open.
+
+## Implementation evidence
+
+Core exports the object-safe port and bounded limit; the PostgreSQL adapter
+shares point-dispatch validation and classification without changing scheduling
+writes. The HTTP extension keeps independent authorization and validates adapter
+sample/age consistency. Rust tests cover public composition, query bounds,
+complete/partial/null age semantics, scope and authorization, all shared-rate
+scopes, retries/leases/drain, corrupt sampled/lookahead heads, and read-only state
+preservation. Sparse/dense PostgreSQL 17 plans with long terminal history retain
+bounded active-index candidates, indexed FIFO heads, and lateral rate probes.
+The operator runbooks distinguish supported transitions from application-owned
+hosting, signal handling, provider reconciliation, and backup/restore work.

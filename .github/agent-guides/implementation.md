@@ -272,3 +272,11 @@ Repairs accept reason/budget only and recount under the singleton capacity lock,
 which also excludes admissions and terminal transitions across partitions.
 Audit authenticated actors and actual corrections atomically; no-ops and refused
 counts add no audit. Preserve all queue/partition state and policy limits.
+
+Bounded partition eligibility (0079) reuses the point queue diagnostic decoder
+and blocker classification. Limit candidates before FIFO-head/shared-rate probes
+in one statement; use bounded lateral lookups and the existing active inspection
+index. Decode/classify only the requested prefix, not lookahead. The standalone
+HTTP constructor requires independent exact-partition InspectEligibility access.
+Readiness age is elapsed time since persisted ready_at, not continuous eligible
+time. Keep incomplete samples explicit and preserve existing constructor ports.

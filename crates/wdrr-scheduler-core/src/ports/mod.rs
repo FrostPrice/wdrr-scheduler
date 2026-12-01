@@ -22,6 +22,7 @@ mod leased_cancellation_recovery;
 mod leased_expiry;
 mod outbox;
 mod outbox_backlog;
+mod partition_eligibility;
 mod partition_health;
 mod policy_control;
 mod provider_concurrency;
@@ -181,3 +182,8 @@ pub use scoped_job_inspection::{
 
 pub use cancellation::{ScopedCancellationCommand, ScopedCancellationRepository};
 pub use expiry::{ScopedJobExpiryCommand, ScopedJobExpiryRepository};
+
+pub use partition_eligibility::{
+    EligibilityBlockCount, EligibilityLimit, EligibilityLimitError, PartitionEligibility,
+    PartitionEligibilityInspectionRepository,
+};

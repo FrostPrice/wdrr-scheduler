@@ -1549,3 +1549,30 @@ fn applications_supply_scoped_lifecycle_adapters_and_terminal_events() {
         Ok(JobExpiryOutcome::NotFound)
     );
 }
+
+#[test]
+fn application_can_inspect_bounded_partition_eligibility() {
+    use wdrr_scheduler_core::{
+        EligibilityLimit, PartitionEligibility, PartitionEligibilityInspectionRepository,
+    };
+    struct Inspection;
+    impl PartitionEligibilityInspectionRepository for Inspection {
+        fn partition_eligibility<'a>(
+            &'a self,
+            _: &'a PartitionKey,
+            _: EligibilityLimit,
+        ) -> InspectionFuture<'a, Option<PartitionEligibility>> {
+            Box::pin(async { Ok(None) })
+        }
+    }
+    let inspection: &dyn PartitionEligibilityInspectionRepository = &Inspection;
+    let key = PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new("provider").unwrap(),
+    );
+    assert_eq!(
+        poll_ready(inspection.partition_eligibility(&key, EligibilityLimit::new(100).unwrap())),
+        Ok(None)
+    );
+}

@@ -429,3 +429,12 @@ global audit, concurrent no-ops, audit rollback, policy refusal, read-only
 connections, and recount after waiting on the singleton writer lock. The live
 collection uses independent capacity check/repair credentials and verifies
 access isolation, bounded incomplete matches, actual corrections, and no-ops.
+
+Eligibility diagnostics (0079) add management `eligibility_http` and ignored
+`eligibility_postgres` tests, plus core public-port/limit checks. Verify partial,
+complete, empty and missing partitions; simultaneous blockers; all shared-rate
+scopes; due retries, leases, held/paused/draining gates; sampled readiness age;
+corrupt sampled/lookahead metadata; authorization before parsing; read-only
+connections and unchanged durable state. The same PostgreSQL test captures
+sparse/dense plans with long terminal history; record candidate bounds, indexed
+head probes, and buffers without treating fixture timing as production evidence.

@@ -44,3 +44,6 @@ pub use capacity::{
     CapacityAuthorizer, CapacityOperation, capacity_reconciliation_router,
     capacity_reconciliation_router_with_repairs,
 };
+
+mod eligibility;
+pub use eligibility::partition_eligibility_router;

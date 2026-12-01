@@ -208,6 +208,9 @@ shards and allocate provider capacity between them. It preserves exact WDRR
 inside each shard but offers a bounded, documented approximation across shards.
 The scheduler must never silently change this guarantee.
 
+See the [operator runbooks](docs/operations/README.md) for supported diagnosis,
+bounded repair, lease recovery, delivery backlog, restore, and shutdown workflows.
+
 See the [ordered documentation index](docs/README.md) for the active design,
 architecture decisions, implementation plan, and history.
 

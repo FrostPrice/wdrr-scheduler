@@ -85,7 +85,13 @@ over-policy counts are refused. Other job mutations, metrics export, and broader
 tooling remain planned.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the eleven router constructors.
+checks; optional documentation profiles match the twelve router constructors.
+Bounded partition eligibility diagnostics now classify an active ring prefix
+with shared queue blocker rules, independent exact-partition HTTP permission,
+and one statement snapshot. Lookahead is not classified; incomplete counts and
+oldest readiness describe only the sample. Readiness age is not continuously
+eligible time. Operator runbooks cover supported diagnosis/recovery and
+application-owned hosting/restore boundaries.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

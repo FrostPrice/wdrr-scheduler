@@ -174,3 +174,12 @@ Repairs accept reason/budget only and recount under the singleton capacity lock,
 which also excludes admissions and terminal transitions across partitions.
 Audit authenticated actors and actual corrections atomically; no-ops and refused
 counts add no audit. Preserve all queue/partition state and policy limits.
+
+- Aggregate eligibility diagnostics (0079) classify a bounded active ring prefix
+  in one database snapshot and reuse point-queue blockers. Limit candidates
+  before bounded stored-head/shared-rate lookups. Exclude the completeness
+  lookahead from decoding/counts; it cannot invalidate a valid prefix. Counts
+  across blockers may overlap. No observed blockers grants no execution or
+  coordinator authority. Oldest readiness/age describe only sampled eligible
+  heads and time since persisted readiness; never imply continuous eligibility,
+  exact totals from incomplete samples, reconciliation, or completed drain.

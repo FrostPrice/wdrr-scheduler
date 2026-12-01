@@ -16,6 +16,7 @@ pub(crate) const MAX_BODY_BYTES: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManagementApiProfile {
     PartitionInspection,
+    PartitionEligibility,
     PartitionManagement,
     PartitionInspectionWithJobs,
     PartitionManagementWithJobs,
@@ -70,6 +71,7 @@ pub fn openapi() -> OpenApi {
     api.merge(openapi_for(
         ManagementApiProfile::CapacityReconciliationWithRepairs,
     ));
+    api.merge(openapi_for(ManagementApiProfile::PartitionEligibility));
     api.info.description = Some("All optional partition/job, scoped reconciliation/repair, global capacity check/repair, and global outbox operations. Applications explicitly compose routers and provide separate global authorization; partition permissions do not grant global access. Snapshot observations never authorize execution or publication.".into());
     api
 }
@@ -77,7 +79,9 @@ pub fn openapi() -> OpenApi {
 /// Generate documentation for the capabilities enabled by a router constructor.
 /// Applications may set their own servers or expose this through a docs route.
 pub fn openapi_for(profile: ManagementApiProfile) -> OpenApi {
-    let mut api = if matches!(
+    let mut api = if profile == ManagementApiProfile::PartitionEligibility {
+        crate::eligibility::routes().into_openapi()
+    } else if matches!(
         profile,
         ManagementApiProfile::CapacityReconciliation
             | ManagementApiProfile::CapacityReconciliationWithRepairs

@@ -737,10 +737,19 @@ add no audit; incomplete and over-policy counts are refused. Only global pending
 capacity changes, preserving all other scheduling state. The full generated API
 now has 23 operations and eleven profiles; existing profiles retain their routes.
 
-[0079](0079-bounded-partition-eligibility-diagnostics.md) defines the next related
-operations package on the open branch: bounded aggregate queue eligibility and
-readiness-age observations, separately enabled HTTP inspection, and operator
-recovery runbooks. Implementation and verification remain pending.
+[0079](0079-bounded-partition-eligibility-diagnostics.md) adds a bounded aggregate
+eligibility port, one-statement PostgreSQL adapter, and standalone opt-in HTTP
+router with independent exact-partition `InspectEligibility` authorization.
+An ordered prefix of positive-pending queues is classified using the same
+validation/blockers as point queue diagnostics. One lookahead detects incomplete
+samples but is not decoded or counted. Counts may overlap across blockers.
+Oldest sampled eligible readiness and age describe persisted readiness, not
+continuous eligibility; incomplete samples establish neither totals nor a global
+oldest head. Existing constructors retain their dependencies and capabilities.
+The full API now has 24 operations and twelve profiles. The
+[operations runbooks](operations/README.md) document supported diagnosis and
+recovery, including application-owned hosting and restore boundaries. Metrics,
+automated recovery tooling, and unbounded aggregate totals remain open.
 
 ## Capacity and validation
 
