@@ -98,3 +98,10 @@ cardinality and alias safety, metadata/series, authorization, all-or-error failu
 empty ages, partial samples, multiple targets, atomic concurrency/saturation, and
 real PostgreSQL fault/recovery scenarios. Read-only scrapes preserve all durable
 state. The operator runbook documents interpretation, wiring, and drill commands.
+
+The real Axum/PostgreSQL collection passes 121 requests and 533 assertions,
+including the authenticated text scrape and JSON error/refusal paths. The shared
+runner retains existing JSON schema checks and validates Prometheus metadata,
+unique finite series, fixed aliases, partial outbox completeness, held queue
+observations, and local counter meaning. Local collection lint and both generated
+artifact drift checks pass.

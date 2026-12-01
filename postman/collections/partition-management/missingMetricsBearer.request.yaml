@@ -1,0 +1,5 @@
+$kind: http-request
+order: 133000
+method: GET
+url: "{{baseUrl}}/metrics"
+auth: {"type": "noauth"}

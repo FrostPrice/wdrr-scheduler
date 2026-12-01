@@ -63,6 +63,7 @@ def generate(destination):
     operation_order.update({"checkPartitionConsistency":69000,"checkQueueConsistency":70000,"repairQueue":75000,"repairPartitionCounters":76000})
     operation_order.update({"checkGlobalCapacity":110000,"repairGlobalCapacity":115000})
     operation_order.update({"inspectPartitionEligibility":123000})
+    operation_order.update({"scrapeOperationalMetrics":129000})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -73,7 +74,9 @@ def generate(destination):
     for index, (path, methods) in enumerate(spec["paths"].items(), 1):
         for method, operation in methods.items():
             name = operation["operationId"]
-            names[name] = operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].split("/")[-1]
+            success_content = operation["responses"]["200"]["content"]
+            names[name] = ("PrometheusText" if "text/plain" in success_content else
+                           success_content["application/json"]["schema"]["$ref"].split("/")[-1])
             url = "{{baseUrl}}" + path
             for param in ["namespace", "tenant", "provider", "effective_user", "job_id"]:
                 url = url.replace("{" + param + "}", "{{" + ({"effective_user": "effectiveUser", "job_id": "jobId"}.get(param, param)) + "}}")
@@ -94,6 +97,8 @@ def generate(destination):
             if name in ("listUnpublishedDeliveries", "inspectOutboxHealth"):
                 url += "?limit=1"
                 auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
+            elif name == "scrapeOperationalMetrics":
+                auth = {"type":"bearer","credentials":[{"key":"token","value":"{{metricsToken}}"}]}
             elif name in ("checkGlobalCapacity", "repairGlobalCapacity"):
                 token = "capacityReaderToken" if name == "checkGlobalCapacity" else "capacityOperatorToken"
                 auth = {"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]}
@@ -253,15 +258,30 @@ def generate(destination):
         writer(name,order,"GET",eligibility_url+suffix,auth=capacity_auth(token))
         statuses[name]=status
         if status==200:names[name]="PartitionEligibility"
+    for name, order, token, suffix, status in [
+        ("partitionCannotScrapeMetrics",130000,"readerToken","?limit=bad",403),
+        ("outboxCannotScrapeMetrics",131000,"globalReaderToken","",403),
+        ("metricsRejectQueryOverride",132000,"metricsToken","?limit=1000",400),
+    ]:
+        writer(name,order,"GET","{{baseUrl}}/metrics"+suffix,auth=capacity_auth(token))
+        statuses[name]=status
+    writer("missingMetricsBearer",133000,"GET","{{baseUrl}}/metrics",auth={"type":"noauth"})
+    statuses["missingMetricsBearer"]=401
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
     code += '''const expected = statuses[pm.info.requestName] || 200;
 pm.test("contract status", () => pm.response.to.have.status(expected));
-pm.test("response is non-cacheable JSON", () => {
+const textSuccess=expected === 200 && contracts[pm.info.requestName] === "PrometheusText";
+pm.test("response is non-cacheable with documented content type", () => {
   pm.expect(pm.response.headers.get("Cache-Control")).to.eql("no-store");
-  pm.expect(pm.response.headers.get("Content-Type")).to.include("application/json");
+  pm.expect(pm.response.headers.get("Content-Type")).to.include(textSuccess ? "text/plain; version=0.0.4" : "application/json");
 });
 pm.test("response conforms to OpenAPI schema", () => {
+  if (textSuccess) {
+    pm.expect(pm.response.text()).to.be.a("string");
+    pm.expect(pm.response.text().endsWith("\\n")).to.eql(true);
+    return;
+  }
   const type = expected === 200 ? contracts[pm.info.requestName] : "Error";
   pm.response.to.have.jsonSchema({$ref: "#/definitions/" + type, definitions});
 });
@@ -388,7 +408,9 @@ pm.test("no payloads or mutation tokens", () => {
       inspect(value[key]);
     });
   }
-  inspect(pm.response.json());
+  if (textSuccess) {
+    forbidden.forEach(name => pm.expect(pm.response.text()).not.to.include(name));
+  } else inspect(pm.response.json());
 });
 '''
     code += r'''if (["checkGlobalCapacity", "incompleteCapacityCheck", "recheckCapacity"].includes(pm.info.requestName)) pm.test("global counter observation is explicitly bounded", () => {
@@ -422,7 +444,30 @@ if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repea
   }
 });
 '''
-    variables = [{"key": k, "value": v} for k, v in {"capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
+    code += r'''if (textSuccess) pm.test("metrics preserve partial samples and fixed labels", () => {
+  const lines=pm.response.text().trim().split("\n");
+  const types=new Set(), helps=new Set(), samples={};
+  lines.forEach(line => {
+    if (line.startsWith("# HELP ")) {const name=line.split(" ")[2];pm.expect(helps.has(name)).to.eql(false);helps.add(name);return;}
+    if (line.startsWith("# TYPE ")) {const name=line.split(" ")[2];pm.expect(types.has(name)).to.eql(false);types.add(name);return;}
+    const space=line.lastIndexOf(" "), name=line.slice(0,space), val=line.slice(space+1);
+    const family=name.split("{")[0];
+    pm.expect(types.has(family)).to.eql(true);pm.expect(helps.has(family)).to.eql(true);
+    pm.expect(Number.isFinite(Number(val))).to.eql(true);pm.expect(Object.prototype.hasOwnProperty.call(samples,name)).to.eql(false);
+    samples[name]=val;
+  });
+  pm.expect(samples['wdrr_partition_leased_jobs{target="provider_a"}']).to.eql("0");
+  pm.expect(samples['wdrr_eligibility_sample_complete{target="provider_a"}']).to.eql("1");
+  pm.expect(samples['wdrr_eligibility_eligible_queues{target="provider_a"}']).to.eql("0");
+  pm.expect(samples['wdrr_eligibility_blocked_queues{target="provider_a",reason="queue_held"}']).to.eql("1");
+  pm.expect(samples.wdrr_outbox_sample_complete).to.eql("0");
+  pm.expect(samples.wdrr_outbox_claimed_deliveries).to.eql("1");
+  pm.expect(samples.wdrr_outbox_ready_deliveries).to.eql("0");
+  pm.expect(samples['wdrr_recovery_observed_transitions_total{category="handoff"}']).to.eql("0");
+  pm.expect(pm.response.text()).not.to.include('target="user"');
+});
+'''
+    variables = [{"key": k, "value": v} for k, v in {"metricsToken":"", "capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
     lines = ["$kind: collection", "description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.", "variables: " + encode(variables), 'auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}', "scripts:", "  - type: http:afterResponse", "    language: text/javascript", "    code: |"]
     lines += ["      " + line for line in code.splitlines()]
     (destination / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")

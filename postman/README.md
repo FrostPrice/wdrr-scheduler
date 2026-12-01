@@ -54,7 +54,7 @@ repeat requests. Assertions verify readiness changes once, lifecycle/lease state
 stays unchanged, stale versions return 409, and read-only credentials cannot
 perform the override. Each script run starts a fresh fixture for this flow.
 
-Verified locally with Postman CLI 1.75.0: 116 HTTP requests and 511 assertions passed
+Verified locally with Postman CLI 1.75.0: 121 HTTP requests and 533 assertions passed
 against the real Axum/PostgreSQL fixture. Syntax and collection lint passed with
 no issues. This CLI version has no `postman status` command; governance lint
 requires login, so these checks use local syntax/schema validation and live HTTP
@@ -108,3 +108,12 @@ verifies complete blocker counts and null eligible age. Duplicate/unknown/invali
 query values and global-only credentials are refused. The collection checks the
 new schema while PostgreSQL tests verify shared-rate scopes, corrupt lookahead,
 read-only behavior, and bounded sparse/dense query plans.
+
+The fixture also installs the separately authorized metrics router. Supply its
+independent `metricsToken`; existing reader/outbox tokens are denied, and no
+scrape query override is accepted. The generated runner now handles text 0.0.4
+success responses as well as existing JSON schemas/errors. Assertions validate
+HELP/TYPE metadata, unique finite samples, fixed aliases, explicit incomplete
+outbox state, held-queue eligibility, and zero local recovery observations in
+this fixture. The separate recovery_drills tests wire the same local counters to
+real recovery runners and verify transitions, failures, and timeouts.

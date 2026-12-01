@@ -1,0 +1,5 @@
+$kind: http-request
+order: 129000
+method: GET
+url: "{{baseUrl}}/metrics"
+auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{metricsToken}}"}]}

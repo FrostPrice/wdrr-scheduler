@@ -29,6 +29,7 @@ def main():
             "--env-var", "outboxHealthToken=synthetic-outbox-health",
             "--env-var", "capacityReaderToken=synthetic-capacity-reader",
             "--env-var", "capacityOperatorToken=synthetic-capacity-operator",
+            "--env-var", "metricsToken=synthetic-metrics",
             "--no-report-events",
             "--timeout", "60000",
             "--timeout-request", "10000",
