@@ -875,6 +875,22 @@ also passed. Known pre-commit interruption and post-commit replay through fresh
 connections do not simulate an actual lost commit acknowledgement or database
 failover; those deployment acceptance cases remain open.
 
+The committed-response-loss extension now adds a fifth resilience drill. A
+test-only success-completion adapter commits through PostgreSQL, sends its
+receipt only to the fault controller, and returns Unavailable to the worker.
+Durable success, cleared lease, exact counters and one outbox intent must coexist
+with that worker error. Two matching replays through fresh connections return
+the stored delivery/version, without handler replay or recovery work/audit.
+All five resilience drills and twelve durable-dispatch checks passed on
+PostgreSQL 17.11; resilience totals were 71 completed jobs, 72 authorized attempts,
+71 terminal outbox intents and one started retry audit. Workspace all-target
+Clippy, formatting, doctest checks, changed Markdown links and implementation
+hooks also passed. ClaimWorker and completion-port Rustdoc now clarify existing
+commit uncertainty rather than implying every storage error preserves a lease.
+Runtime behavior/signatures are unchanged. The response suppression models the
+repository-port boundary, not an actual PostgreSQL acknowledgement loss, network
+partition or database failover; deployment-specific acceptance remains open.
+
 Exit criteria: chaos tests show safe failover with no duplicate or lost logical
 job across replica churn, and SLOs hold at expected peak load.
 
