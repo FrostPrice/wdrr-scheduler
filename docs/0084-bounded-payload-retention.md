@@ -124,3 +124,23 @@ The [implemented comparison and captured profiles](../crates/wdrr-scheduler-post
 exercise real adapters with small and larger synthetic loads. Their invariant
 checks and numeric observations do not close representative-workload, latency
 SLO, long-running vacuum/storage or deployment acceptance.
+
+## Extended realism, contention and restart validation
+
+Keep this extension test-only and bounded. No production policy, schema, HTTP or
+repository behavior changes are selected.
+
+- [ ] Add deterministic low/high/mixed-entropy content, repeated trials with
+      alternating off/on order, configurable producer pacing and a bounded
+      post-cleanup observation interval for dead-tuple/autovacuum statistics.
+- [ ] Observe actual SQLx acquisition events separately from total operation
+      latency. Report bounded PostgreSQL lock-wait sampling independently, with
+      missed-sample and lower-bound limitations; verify the instrumentation using
+      deliberately held pool capacity and a database row lock.
+- [ ] Interrupt an in-flight maintenance transaction after its content update and
+      before audit, while real admission/cancellation/publication make progress.
+      Verify rollback, restart with fresh cursors, and prove final convergence,
+      intact delivery intent and no duplicate audit.
+- [ ] Capture repeated entropy profiles and a longer observation run. Document
+      statistics lag, sampling overhead, shared-host variability and the absence
+      of production SLO or physical-erasure conclusions.
