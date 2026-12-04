@@ -726,3 +726,25 @@ async fn drained_queues_reactivate_with_fresh_credit_and_continuing_fifo() -> Re
     }).await??;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn concurrent_admission_preserves_fifo_and_capacity_with_active_workers() -> Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(120),
+        overlapping_workers::concurrent_admission(),
+    )
+    .await??;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn same_queue_admission_and_final_completion_preserve_head_and_progress() -> Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(120),
+        overlapping_workers::same_queue_completion(),
+    )
+    .await??;
+    Ok(())
+}

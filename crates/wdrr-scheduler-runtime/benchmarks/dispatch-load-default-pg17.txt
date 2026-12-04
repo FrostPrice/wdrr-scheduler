@@ -1,0 +1,16 @@
+durable_dispatch postgres="17.11"
+dispatch_load profile=sparse registered=128 active_users=2 jobs=256 producers=2 workers=4 pool_max=4 handler_ms=25 pace_ms=1 workload_us=10043567 peak_handlers=2 handler_entries_during_production=248 continuations=259 unavailable=605
+dispatch_load profile=sparse observation=sampled_state samples=1355 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=19 lock_wait_rows=591 max_lock_waiters=3 max_observed_lock_age_us=101912 invariant_failures=0 truncated=false
+dispatch_load profile=sparse operation=admission samples=256 p50_us=5183 p95_us=25518 p99_us=71335 max_us=107695
+dispatch_load profile=sparse operation=dispatch_opportunity samples=1120 p50_us=6596 p95_us=18647 p99_us=38450 max_us=108668
+dispatch_load profile=sparse operation=worker_execution samples=256 p50_us=39019 p95_us=60875 p99_us=82878 max_us=121727
+dispatch_load profile=sparse operation=observer_query samples=1355 p50_us=1526 p95_us=2121 p99_us=2534 max_us=54531
+durable_dispatch postgres="17.11"
+dispatch_load profile=dense registered=128 active_users=16 jobs=256 producers=2 workers=4 pool_max=4 handler_ms=25 pace_ms=1 workload_us=5719334 peak_handlers=4 handler_entries_during_production=243 continuations=30 unavailable=614
+dispatch_load profile=dense observation=sampled_state samples=794 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=18 lock_wait_rows=321 max_lock_waiters=3 max_observed_lock_age_us=33716 invariant_failures=0 truncated=false
+dispatch_load profile=dense operation=admission samples=256 p50_us=3770 p95_us=14838 p99_us=48256 max_us=79878
+dispatch_load profile=dense operation=dispatch_opportunity samples=900 p50_us=4668 p95_us=10327 p99_us=18555 max_us=74550
+dispatch_load profile=dense operation=worker_execution samples=256 p50_us=35779 p95_us=48917 p99_us=57941 max_us=67257
+dispatch_load profile=dense operation=observer_query samples=794 p50_us=1251 p95_us=1835 p99_us=2932 max_us=46381
+dispatch_load observation=calibration pool_busy=1 pool_idle=0 lock_wait_detected=true invariant_failures=0
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.60s

@@ -112,3 +112,61 @@ synthetic populations do not represent deployment traffic or sustained load.
       terminal outbox totals without fixture scheduling-state writes.
 - [x] Record bounded reproduction and verification evidence. This controlled
       sequential refill is not concurrent admission or sustained-load acceptance.
+
+## Concurrent admission and worker execution
+
+- [x] Admit successors behind a leased head, a new user, and work for a drained
+      user while real channel-gated ClaimWorker futures remain active.
+- [x] Race these admissions with a released worker's durable completion; verify
+      FIFO sequences, no leased-head overtaking, and progress for other users.
+- [x] Check capacity, exact queue/partition/global counters, empty credit reset,
+      and one successful attempt/outbox intent per admitted job under scan
+      budgets one and four, with bounded duration and no fixture state writes.
+- [x] Record reproduction and regression evidence. Controlled overlap does not
+      establish sustained throughput, continuously eligible fairness or SLOs.
+
+## Same-queue final completion and admission
+
+- [x] Exercise admission before final completion, after final completion, and
+      concurrently with final completion of the same user FIFO.
+- [x] Repeat the boundary with real gated workers while another user stays
+      leased, under scan budgets one and four; assert continued sequence/head,
+      retained weight, exact counters and once-only success/outbox history.
+- [x] Record bounded reproduction and regression evidence. Ordered controls
+      cover both boundary states; concurrent polling does not force lock order.
+
+## Bounded sustained producer/worker validation
+
+- [x] Add a finite configurable workload with independent producers, one durable
+      dispatch lane and bounded overlapping ClaimWorker futures on this branch.
+- [x] Compare sparse and dense active subsets within the same registered-user
+      cardinality, using fresh disposable databases and deterministic mixed costs.
+- [x] Sample exact committed queue/partition/global invariants during work;
+      verify FIFO handler entry, capacity and complete once-only terminal history.
+- [x] Report operation latency, sampled PostgreSQL lock waits and client pool
+      occupancy with explicit timing, sampling and workload limits.
+- [x] Capture default and larger profiles, rerun relevant regressions, and record
+      milestone evidence. Synthetic finite demand does not close production SLOs,
+      fairness bounds, deployment failover, I/O or autovacuum acceptance.
+
+## Repeated load comparisons
+
+- [x] Bound configurable trial count and alternate sparse/dense order between
+      trials, retaining a fresh database and full invariant checks per profile.
+- [x] Label every workload distribution and observation with trial and position;
+      preserve individual distributions rather than pooling percentile samples.
+- [x] Verify schedule/order and trial bounds without environment mutation; capture
+      repeated baseline and constrained pool/worker/handler configurations.
+- [x] Record reproducible commands, regressions and measurement limits. Repeated
+      finite synthetic trials do not establish statistical or production SLOs.
+
+## Larger registered populations with fixed demand
+
+- [x] Add bounded registered-queue configuration, retaining the same active-user
+      mapping and workload size for comparisons across inactive populations.
+- [x] Verify inactive queue snapshots remain unchanged, setup history/sequence
+      accounting is exact, and all existing workload invariants still hold.
+- [x] Capture repeated 128- and 1,024-queue populations with identical workload
+      settings and alternating profile order; label cardinality in observations.
+- [x] Record setup/observer overhead and measurement limits. Population growth
+      alone does not isolate production index performance or establish SLOs.

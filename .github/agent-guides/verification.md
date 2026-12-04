@@ -503,7 +503,7 @@ Captures document these limits and do not close deployment/production acceptance
 
 
 Decision 0085 adds runtime `durable_dispatch_postgres`: two unit checks
-and eight ignored PostgreSQL integration scenarios. Use the existing
+and ten ignored PostgreSQL integration scenarios. Use the existing
 fixture with per-test database isolation. Run the full binary with ignored tests
 included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
 funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
@@ -530,3 +530,49 @@ users and compares each wave with a fresh oracle. Refill must use new job IDs an
 continue durable FIFO sequences without rewriting scheduling state or resetting
 weights. Verify drained credit, stored weights, counters, cumulative outbox totals
 and identical traces across scan budgets; this is sequential refill coverage.
+
+The concurrent-admission scenario holds real started ClaimWorker handlers while
+three admission futures and a released worker completion run together. Verify
+leased-head successors, new-user arrival, drained-user refill, continued FIFO
+sequences, other-user progress, exact queue/partition/global counters, bounded
+reservations and one attempt/outbox intent per job across scan budgets one and
+four. Leased-only bounded scans may return Continue without capacity refusal.
+Do not assume a transaction acquisition order or compare changing eligibility
+with the sequential oracle. Controlled overlap does not establish sustained load.
+
+The same-queue completion scenario repeats admission-before-completion,
+completion-before-admission, and concurrent polling for the last job in one FIFO
+while another user remains leased. Check the intermediate empty state in the
+completion-first control, exact successor head/allocator sequences and weight,
+continued worker progress, counters and one attempt/outbox per job under budgets
+one and four. Ordered controls cover both boundary states; concurrent polling
+does not establish both lock acquisition orders.
+
+The ignored runtime `dispatch_load_postgres` workload refuses existing databases
+and compares sparse/dense active subsets in fresh containers. Run its unit input
+check, held-lock/pool-occupancy calibration, and default bounded workload. See
+[profile commands and measurement limits](../../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
+for larger explicit runs. Require actual producer/handler overlap, FIFO ordinal
+entry, bounded handlers/reservations, exact sampled committed counters/heads,
+final job identity/sequence/payload and one success/outbox intent per job. Sampled
+pool occupancy is not acquisition latency; lock rows/ages are neither complete
+wait counts nor exact total waits. Drop outstanding JoinSets on failure/timeout.
+Finite arrivals and draining do not establish a steady state or production SLO.
+
+Repeated dispatch load trials default to two, accept 1–4 and alternate
+sparse/dense order with a fresh database per profile/trial. Verify trial bounds
+and schedule without environment mutation, then run the complete default suite
+and the documented constrained pool/worker/handler configuration. Every workload
+observation/distribution must identify trial, position and profile. Preserve
+individual quantiles and invariant checks rather than averaging percentiles;
+combined configuration changes cannot isolate individual parameter effects.
+Legacy captures retain their original single-trial inputs and meaning.
+
+Registered dispatch-load populations accept 32–2,048 queues (default 128),
+independently of the active subsets and job inputs. Verify bounds and that the
+maximum active population fits, then capture repeated 128/1,024 configurations.
+Check complete inactive-row snapshots before/after, exact seed/job/outbox counts,
+continued workload sequence two and all existing invariants. Profile labels must
+include registered cardinality; setup timing is separate. Larger observer scans
+and retained seed history confound index/latency attribution, so do not present
+these captures as proofs of asymptotic traversal bounds or production SLOs.

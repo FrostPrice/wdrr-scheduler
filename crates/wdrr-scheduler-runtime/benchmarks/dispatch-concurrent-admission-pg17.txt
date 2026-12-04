@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests/durable_dispatch_postgres.rs (target/debug/deps/durable_dispatch_postgres-7f5660d5b006b424)
+
+running 1 test
+durable_dispatch postgres="17.11"
+durable_dispatch scenario=concurrent_admission budget=1 claims=9 peak_handlers=3 admissions_during_started_lease=6 new_user=true empty_queue_reactivated=true completion_race=true fifo_preserved=true outbox=9
+durable_dispatch scenario=concurrent_admission budget=4 claims=9 peak_handlers=3 admissions_during_started_lease=6 new_user=true empty_queue_reactivated=true completion_race=true fifo_preserved=true outbox=9
+test concurrent_admission_preserves_fifo_and_capacity_with_active_workers ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 2.13s
