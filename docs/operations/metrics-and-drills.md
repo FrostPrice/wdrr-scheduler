@@ -133,3 +133,9 @@ add worker loss, coordinator takeover and one scoped writer connection
 interruption alongside admissions and ClaimWorker execution. They verify durable
 recovery/accounting without adding metrics APIs or replacing application-owned
 database failover, uncertain-commit and provider-idempotency rehearsals.
+
+A completion-specific drill also interrupts the writer after a handler success
+and verifies same-attempt completion/replay through fresh connections. Its
+control lock makes the failure pre-commit; it is not an ambiguous-commit or
+database-failover rehearsal. Applications retain known success results and
+completion identity rather than invoking providers again to resolve storage errors.

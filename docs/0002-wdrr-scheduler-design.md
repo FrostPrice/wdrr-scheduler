@@ -839,7 +839,11 @@ connection terminated before admission commit. They verify natural lease-safe
 retry, stale authority refusal, current-token completion and exact FIFO/counters/
 outbox history while admissions and ClaimWorker futures progress. These are
 library fixtures, not database failover, ambiguous-commit or provider cancellation
-proofs; deployment resilience acceptance remains separate.
+proofs; deployment resilience acceptance remains separate. A completion-specific
+fixture also verifies a known pre-commit connection loss preserves the started
+lease, then original-attempt completion/replays through fresh connections retain
+one delivery/version without another handler call. It does not simulate a lost
+commit acknowledgement.
 
 ## Capacity and validation
 

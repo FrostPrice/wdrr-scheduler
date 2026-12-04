@@ -577,7 +577,7 @@ include registered cardinality; setup timing is separate. Larger observer scans
 and retained seed history confound index/latency attribution, so do not present
 these captures as proofs of asymptotic traversal bounds or production SLOs.
 
-Decision 0086 adds three ignored runtime `concurrent_resilience_postgres` drills.
+Decision 0086 adds four ignored runtime `concurrent_resilience_postgres` drills.
 Refuse existing databases; use disposable fixtures for started-worker abort with
 natural lease expiry, scoped coordinator expiry/takeover, and termination of only
 the dedicated named waiting writer backend. Verify actual overlapping handler
@@ -590,3 +590,13 @@ Run the existing durable dispatch binary for shared-path regressions; see the
 [fixture commands and limits](../../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md).
 Connection termination before commit does not prove database failover or
 ambiguous-commit recovery; worker future cancellation does not cancel providers.
+
+The fourth 0086 resilience drill targets successful completion through a separate
+named pool after a real handler returns. Terminate the waiting backend while a
+control lock prevents terminal commit, require worker Success(Unavailable), and
+check retained lease/token/head/attempt plus zero outbox intents. Reconnect and
+complete with the original attempt/event, close the pool, then race two fresh
+connection replays and require the same delivery/version with no handler replay
+or additional reservation release. Run all four drills and the merged durable
+dispatch suite for helper/integration regressions. Known pre-commit interruption
+and fresh post-commit replay do not prove an actual lost commit acknowledgement.

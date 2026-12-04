@@ -28,3 +28,10 @@ async fn interrupted_admission_reconnects_without_duplicate_accounting() -> Resu
     tokio::time::timeout(Duration::from_secs(60), resilience::run("connection-loss")).await??;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable Docker PostgreSQL"]
+async fn interrupted_success_completion_reconnects_and_replays_once() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), resilience::run("completion-loss")).await??;
+    Ok(())
+}

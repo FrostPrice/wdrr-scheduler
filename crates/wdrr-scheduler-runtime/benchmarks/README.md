@@ -275,7 +275,8 @@ or fairness acceptance.
 ## Concurrent resilience drills
 
 The [resilience fixture notes](concurrent_resilience.md) describe bounded worker
-future loss, coordinator takeover and scoped writer connection termination while
+future loss, coordinator takeover and scoped admission/completion writer
+connection termination while
 admissions and real ClaimWorker futures run. Numeric captures verify fencing,
 lease-safe retry and durable accounting; they do not measure throughput or prove
 deployment failover/ambiguous-commit safety.

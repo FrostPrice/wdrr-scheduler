@@ -100,16 +100,28 @@ fn spawn(
     handler: Arc<Handler>,
     timing: ExecutionTiming,
 ) -> tokio::task::AbortHandle {
+    spawn_with_completion(workers, pool, pool, claim, handler, timing)
+}
+fn spawn_with_completion(
+    workers: &mut Workers,
+    pool: &PgPool,
+    completion_pool: &PgPool,
+    claim: Box<ClaimedJob>,
+    handler: Arc<Handler>,
+    timing: ExecutionTiming,
+) -> tokio::task::AbortHandle {
     let pool = pool.clone();
+    let completion_pool = completion_pool.clone();
     workers.spawn(async move {
         let start = PostgresAttemptStartRepository::new(pool.clone());
         let decline = PostgresDeclineRepository::new(pool.clone());
         let terminal = PostgresTerminalCompletionRepository::new(pool.clone());
+        let success = PostgresSuccessCompletionRepository::new(completion_pool);
         let retry = PostgresRetryRepository::new(pool);
         ClaimWorker {
             start: &start,
             decline: &decline,
-            success: &terminal,
+            success: &success,
             failure: &terminal,
             cancellation: &terminal,
             retry: &retry,
@@ -251,7 +263,26 @@ pub async fn run(scenario: &str) -> Result<()> {
         gate: Some(gate.clone()),
     });
     let mut victim_workers = Workers::new();
-    let abort = spawn(&mut victim_workers, &h.pool, victim, victim_handler, timing);
+    let completion_pool = if scenario == "completion-loss" {
+        PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                (*h.pool.connect_options())
+                    .clone()
+                    .application_name("resilience_interrupted_completion"),
+            )
+            .await?
+    } else {
+        h.pool.clone()
+    };
+    let abort = spawn_with_completion(
+        &mut victim_workers,
+        &h.pool,
+        &completion_pool,
+        victim,
+        victim_handler,
+        timing,
+    );
     let original = received.await?;
     let old_lease = h
         .coordinator
@@ -421,6 +452,10 @@ pub async fn run(scenario: &str) -> Result<()> {
                 gate.notify_one();
                 succeeded(victim_workers.join_next().await.unwrap()??);
             }
+            "completion-loss" => {
+                completion_fault(&h, &original, &completion_pool, &gate, &mut victim_workers)
+                    .await?;
+            }
             "connection-loss" => {
                 connection_fault(&h, &partition).await?;
                 gate.notify_one();
@@ -536,23 +571,10 @@ async fn connection_fault(h: &Harness, partition: &PartitionKey) -> Result<()> {
         .bind(partition.provider.as_str())
         .execute(&mut *blocker)
         .await?;
-    let failure = async {
-        loop {
-            let pid: Option<i32> = sqlx::query_scalar("SELECT a.pid FROM pg_stat_activity a WHERE a.application_name='resilience_interrupted_writer' AND a.datid=(SELECT oid FROM pg_database WHERE datname=current_database()) AND EXISTS(SELECT FROM pg_locks l WHERE l.pid=a.pid AND NOT l.granted) LIMIT 1").fetch_optional(&control).await?;
-            if let Some(pid) = pid {
-                assert!(
-                    sqlx::query_scalar::<_, bool>("SELECT pg_terminate_backend($1)")
-                        .bind(pid)
-                        .fetch_one(&control)
-                        .await?
-                );
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-        Ok::<(), Box<dyn std::error::Error>>(())
-    };
-    let (result, terminated) = tokio::join!(admission.admit(&input), failure);
+    let (result, terminated) = tokio::join!(
+        admission.admit(&input),
+        terminate_waiting(&control, "resilience_interrupted_writer")
+    );
     terminated?;
     assert!(matches!(result, Err(AdmissionError::Unavailable { .. })));
     blocker.rollback().await?;
@@ -569,5 +591,114 @@ async fn connection_fault(h: &Harness, partition: &PartitionKey) -> Result<()> {
     .await?;
     assert_eq!(sequence, 2);
     pool.close().await;
+    Ok(())
+}
+
+async fn terminate_waiting(control: &PgPool, application: &str) -> Result<()> {
+    loop {
+        let pid: Option<i32> = sqlx::query_scalar(
+            "SELECT a.pid FROM pg_stat_activity a WHERE a.application_name=$1 AND a.datid=(SELECT oid FROM pg_database WHERE datname=current_database()) AND EXISTS(SELECT FROM pg_locks l WHERE l.pid=a.pid AND NOT l.granted) LIMIT 1",
+        ).bind(application).fetch_optional(control).await?;
+        if let Some(pid) = pid {
+            assert!(
+                sqlx::query_scalar::<_, bool>("SELECT pg_terminate_backend($1)")
+                    .bind(pid)
+                    .fetch_one(control)
+                    .await?
+            );
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+}
+
+async fn completion_fault(
+    h: &Harness,
+    original: &StartedAttempt,
+    completion_pool: &PgPool,
+    gate: &Notify,
+    workers: &mut Workers,
+) -> Result<()> {
+    let control = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(
+            (*h.pool.connect_options())
+                .clone()
+                .application_name("resilience_completion_controller"),
+        )
+        .await?;
+    let mut blocker = control.begin().await?;
+    sqlx::query("SELECT FROM scheduler_capacity WHERE singleton=true FOR UPDATE")
+        .execute(&mut *blocker)
+        .await?;
+    gate.notify_one();
+    terminate_waiting(&control, "resilience_interrupted_completion").await?;
+    let result = workers.join_next().await.expect("victim worker")?;
+    assert!(matches!(
+        result,
+        Err(ClaimExecutionError::Success(
+            SuccessCompletionError::Unavailable
+        ))
+    ));
+    let retained: (String,Option<String>,i32,i64,Option<i64>,i64) = sqlx::query_as(
+        "SELECT j.state,j.lease_token,j.previous_attempts,(SELECT count(*) FROM scheduler_outbox o WHERE o.job_id=j.job_id),q.head_sequence,q.pending_count FROM scheduler_jobs j JOIN scheduler_user_queues q USING(namespace,tenant,provider,effective_user) WHERE j.job_id=$1",
+    ).bind(original.claim().job.id.as_str()).fetch_one(&control).await?;
+    assert_eq!(
+        retained,
+        (
+            "leased".into(),
+            Some(original.claim().lease_token.as_str().to_owned()),
+            1,
+            0,
+            Some(1),
+            2
+        )
+    );
+    blocker.rollback().await?;
+    let event = SuccessEvent {
+        event_type: EventType::new("job.succeeded")?,
+        payload_version: NonZeroU16::new(1).unwrap(),
+        body: vec![1],
+    };
+    let repository = PostgresSuccessCompletionRepository::new(completion_pool.clone());
+    let SuccessCompletionOutcome::Completed {
+        delivery_id,
+        transition_version,
+    } = repository
+        .complete_success(original, &event, OutboxLimits::new(16)?)
+        .await?
+    else {
+        panic!("interrupted completion must commit once after reconnect");
+    };
+    // Discard the completing pool: subsequent outcomes must come from durable state.
+    completion_pool.close().await;
+    let replay_pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(
+            (*h.pool.connect_options())
+                .clone()
+                .application_name("resilience_completion_replay"),
+        )
+        .await?;
+    let replay = PostgresSuccessCompletionRepository::new(replay_pool.clone());
+    let (a, b) = tokio::join!(
+        replay.complete_success(original, &event, OutboxLimits::new(16)?),
+        replay.complete_success(original, &event, OutboxLimits::new(16)?),
+    );
+    let expected = SuccessCompletionOutcome::AlreadyCompleted {
+        delivery_id,
+        transition_version,
+    };
+    assert_eq!(a?, expected);
+    assert_eq!(b?, expected);
+    let stored: (String,i32,i64) = sqlx::query_as(
+        "SELECT j.state,j.previous_attempts,count(o.delivery_id) FROM scheduler_jobs j LEFT JOIN scheduler_outbox o USING(job_id) WHERE j.job_id=$1 GROUP BY j.state,j.previous_attempts",
+    ).bind(original.claim().job.id.as_str()).fetch_one(&control).await?;
+    assert_eq!(stored, ("succeeded".into(), 1, 1));
+    println!(
+        "concurrent_resilience observation=completion_reconnect unavailable_observed=true lease_retained=true handler_replays=0 terminal_replays=2 stable_delivery_version=true outbox=1"
+    );
+    replay_pool.close().await;
+    control.close().await;
     Ok(())
 }

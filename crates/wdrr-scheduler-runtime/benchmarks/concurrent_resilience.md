@@ -1,6 +1,6 @@
 # Concurrent resilience fixtures
 
-Decision [0086](../../../docs/0086-concurrent-resilience-drills.md) adds three
+Decision [0086](../../../docs/0086-concurrent-resilience-drills.md) adds four
 ignored integration drills to `concurrent_resilience_postgres`. Each refuses
 WDRR_TEST_DATABASE_URL and owns a disposable PostgreSQL 17 container. Each whole
 drill, including setup, has a 60-second timeout. Run:
@@ -11,7 +11,7 @@ env -u WDRR_TEST_DATABASE_URL \
   -- --ignored --nocapture --test-threads=3
 ```
 
-The [capture](concurrent-resilience-pg17.txt) records numeric fixture results,
+The [initial three-drill capture](concurrent-resilience-pg17.txt) records numeric fixture results,
 without local compiler paths or backend identifiers. These are correctness
 observations, not throughput benchmarks or deployment chaos evidence.
 
@@ -76,9 +76,53 @@ admissions using stable IDs. Events remain unpublished: publication transport an
 consumer idempotency are outside these drills. Larger sustained-load fault
 profiles and deployment-specific restore/chaos acceptance remain separate work.
 
-The PostgreSQL 17.11 capture completed all three drills with 43 successful jobs,
+The initial PostgreSQL 17.11 capture completed three drills with 43 successful jobs,
 44 authorized attempts and 43 terminal outbox intents. The worker-loss drill
 produced exactly one started retry audit; the other drills produced none. All
 ten existing durable-dispatch checks also passed against isolated PostgreSQL
 fixtures. Workspace all-target Clippy, formatting and changed documentation links
 passed. Hosted CI and deployment acceptance remain separate evidence.
+
+## Interrupted successful completion and reconnect
+
+The fourth drill uses a dedicated success-completion pool for the gated victim.
+The initial attempt starts normally through the application writer pool. After
+another user's handler enters, a separate two-connection control pool holds the
+global capacity row lock. Releasing the victim's gate lets its handler return
+success; the real completion transaction then blocks before it can change state.
+The controller terminates only the waiting backend named
+`resilience_interrupted_completion` in this fixture database. The worker must
+return `ClaimExecutionError::Success(Unavailable)`.
+
+Before releasing the lock, a read through the separate control pool verifies the
+original job is still leased with its token, one attempt, no outbox intent, and
+FIFO head one with pending count two. The controller releases the lock and
+retries completion with the original StartedAttempt and event through the
+reconnected pool. It must return Completed once. That pool is then closed, and
+two matching completion requests race through a new two-connection pool. Both
+must return AlreadyCompleted with the original delivery ID and transition
+version. The job must remain succeeded with one attempt and one outbox intent.
+Other users continue their normal admission and worker paths; the final recount
+requires fourteen jobs, fourteen attempts and fourteen terminal outbox intents,
+with no started-retry audit and no additional handler call.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test concurrent_resilience_postgres \
+  interrupted_success_completion -- --ignored --nocapture
+```
+
+The [completion reconnect capture](concurrent-completion-reconnect-pg17.txt)
+records the result. Holding the lock deliberately makes the interrupted request
+pre-commit. Closing the pool after receiving Completed tests durable replay
+through fresh connections; it does not inject an acknowledgement lost after
+commit. Application ownership of retaining a known success result and replaying
+its completion remains explicit. PostgreSQL failover, actual ambiguous commits
+and provider effects are separate acceptance scenarios.
+
+After integrating the merged 0085 validation work, all four resilience drills
+and all twelve durable-dispatch checks passed on PostgreSQL 17.11. The four
+resilience fixtures completed 57 jobs with 58 authorized attempts and 57 terminal
+outbox intents, including exactly one started retry audit. Workspace all-target
+Clippy, formatting and changed Markdown links also passed. These remain fixture
+results rather than deployment failover or actual lost-acknowledgement evidence.
