@@ -301,6 +301,18 @@ repeated workload passed, plus workspace all-target Clippy, formatting, changed
 Markdown links and implementation hooks. Combined configuration changes do not
 isolate individual parameter effects; repeated finite trials do not establish
 statistical significance, steady-state capacity or production SLO acceptance.
+The registered-population extension makes empty-queue cardinality independently
+configurable from 32 through 2,048 (default 128), preserving active demand and
+job inputs. Complete inactive queue row snapshots must remain identical after
+the workload, while job/seed/outbox and FIFO sequence accounting stays exact.
+Setup timing and registered population accompany each capture. Repeated 128- and
+1,024-queue configurations completed 2,048 workload jobs across eight fresh
+PostgreSQL 17.11 profiles, with 5,677 passing invariant samples and 4,536 unchanged
+inactive queue row comparisons. The four-check default suite, larger population
+workload, workspace all-target Clippy, formatting, changed Markdown links and
+implementation hooks passed. Larger observer scans and terminal seed history
+remain explicit confounders; these captures do not isolate index lookup cost,
+prove asymptotic traversal bounds or establish deployment-scale SLOs.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
