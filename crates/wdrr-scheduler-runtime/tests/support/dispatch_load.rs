@@ -36,6 +36,7 @@ pub struct Profile {
     handler_ms: u64,
     pace_ms: u64,
     pub timeout: Duration,
+    pub trials: usize,
 }
 impl Profile {
     fn value(value: &str, minimum: usize, maximum: usize) -> TaskResult<usize> {
@@ -56,6 +57,7 @@ impl Profile {
             }
         }
         Ok(Self {
+            trials: read("WDRR_DISPATCH_LOAD_TRIALS", 2, 1, 4)?,
             jobs_per_producer: read("WDRR_DISPATCH_LOAD_JOBS_PER_PRODUCER", 128, 8, 512)?,
             producers: read("WDRR_DISPATCH_LOAD_PRODUCERS", 2, 1, 4)?,
             workers: read("WDRR_DISPATCH_LOAD_WORKERS", 4, 2, 8)?,
@@ -98,6 +100,31 @@ fn input(
     }
 }
 
+pub fn trial_order(trial: usize) -> [bool; 2] {
+    if trial.is_multiple_of(2) {
+        [false, true]
+    } else {
+        [true, false]
+    }
+}
+
+pub fn validate_trial_schedule() {
+    for invalid in ["0", "5", "bad"] {
+        assert!(Profile::value(invalid, 1, 4).is_err());
+    }
+    for trials in 1..=4 {
+        assert_eq!(Profile::value(&trials.to_string(), 1, 4).unwrap(), trials);
+        let orders: Vec<_> = (0..trials).map(trial_order).collect();
+        for (index, order) in orders.iter().enumerate() {
+            assert_ne!(order[0], order[1]);
+            if index > 0 {
+                assert_ne!(order, &orders[index - 1]);
+            }
+        }
+        assert_eq!(orders[0], [false, true]);
+    }
+}
+
 pub fn validate_inputs() {
     for value in ["0", "513", "bad"] {
         assert!(Profile::value(value, 8, 512).is_err());
@@ -133,12 +160,12 @@ pub fn validate_inputs() {
     }
 }
 
-fn distribution(label: &str, name: &str, values: &mut [u128]) {
+fn distribution(context: &str, name: &str, values: &mut [u128]) {
     assert!(!values.is_empty(), "required observation {name}");
     values.sort_unstable();
     let percentile = |p: usize| values[(values.len() * p).div_ceil(100) - 1];
     println!(
-        "dispatch_load profile={label} operation={name} samples={} p50_us={} p95_us={} p99_us={} max_us={}",
+        "dispatch_load {context} operation={name} samples={} p50_us={} p95_us={} p99_us={} max_us={}",
         values.len(),
         percentile(50),
         percentile(95),
@@ -290,9 +317,10 @@ async fn observe(
     }
 }
 
-pub async fn run(p: Profile, dense: bool) -> Result<()> {
+pub async fn run(p: Profile, dense: bool, trial: usize, position: usize) -> Result<()> {
     let h = Harness::new().await?;
     let label = if dense { "dense" } else { "sparse" };
+    let context = format!("trial={trial} position={position} profile={label}");
     let queues = if dense { 8 } else { 1 };
     let partition = key(label);
     let owner = CoordinatorId::new("load-owner")?;
@@ -547,7 +575,7 @@ pub async fn run(p: Profile, dense: bool) -> Result<()> {
             "producer/handler overlap required"
         );
         println!(
-            "dispatch_load profile={label} registered={REGISTERED} active_users={} jobs={} producers={} workers={} pool_max={} handler_ms={} pace_ms={} workload_us={} peak_handlers={} handler_entries_during_production={} continuations={continuations} unavailable={unavailable}",
+            "dispatch_load {context} registered={REGISTERED} active_users={} jobs={} producers={} workers={} pool_max={} handler_ms={} pace_ms={} workload_us={} peak_handlers={} handler_entries_during_production={} continuations={continuations} unavailable={unavailable}",
             queues * p.producers,
             p.jobs(),
             p.producers,
@@ -561,7 +589,7 @@ pub async fn run(p: Profile, dense: bool) -> Result<()> {
         );
     }
     println!(
-        "dispatch_load profile={label} observation=sampled_state samples={} interval_ms=5 pool_max_busy={} pool_zero_idle_samples={} lock_wait_rows={} max_lock_waiters={} max_observed_lock_age_us={} invariant_failures=0 truncated=false",
+        "dispatch_load {context} observation=sampled_state samples={} interval_ms=5 pool_max_busy={} pool_zero_idle_samples={} lock_wait_rows={} max_lock_waiters={} max_observed_lock_age_us={} invariant_failures=0 truncated=false",
         observations.samples,
         observations.max_busy,
         observations.zero_idle,
@@ -569,10 +597,10 @@ pub async fn run(p: Profile, dense: bool) -> Result<()> {
         observations.max_waiters,
         observations.max_wait_age_us
     );
-    distribution(label, "admission", &mut admissions);
-    distribution(label, "dispatch_opportunity", &mut dispatch_times);
-    distribution(label, "worker_execution", &mut executions);
-    distribution(label, "observer_query", &mut observations.query_us);
+    distribution(&context, "admission", &mut admissions);
+    distribution(&context, "dispatch_opportunity", &mut dispatch_times);
+    distribution(&context, "worker_execution", &mut executions);
+    distribution(&context, "observer_query", &mut observations.query_us);
     pool.close().await;
     observer.close().await;
     Ok(())

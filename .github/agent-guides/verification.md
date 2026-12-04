@@ -558,3 +558,12 @@ final job identity/sequence/payload and one success/outbox intent per job. Sampl
 pool occupancy is not acquisition latency; lock rows/ages are neither complete
 wait counts nor exact total waits. Drop outstanding JoinSets on failure/timeout.
 Finite arrivals and draining do not establish a steady state or production SLO.
+
+Repeated dispatch load trials default to two, accept 1–4 and alternate
+sparse/dense order with a fresh database per profile/trial. Verify trial bounds
+and schedule without environment mutation, then run the complete default suite
+and the documented constrained pool/worker/handler configuration. Every workload
+observation/distribution must identify trial, position and profile. Preserve
+individual quantiles and invariant checks rather than averaging percentiles;
+combined configuration changes cannot isolate individual parameter effects.
+Legacy captures retain their original single-trial inputs and meaning.

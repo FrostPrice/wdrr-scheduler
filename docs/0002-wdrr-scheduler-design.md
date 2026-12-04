@@ -298,7 +298,9 @@ concurrent polling, preserving the next head and progress. A separate bounded
 producer/worker workload compares sparse/dense active subsets, sampled committed
 invariants, operation latency, pool occupancy and lock observations; its
 [startup and measurement limits](../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
-remain distinct from production acceptance. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+remain distinct from production acceptance. Configurable repeated trials now
+alternate sparse/dense order in fresh databases and label each trial separately;
+percentiles remain individual observations rather than pooled statistics. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separates whole claim search from individual dispatch opportunities. It selects
 no production SLO or new runtime scheduling behavior.
 

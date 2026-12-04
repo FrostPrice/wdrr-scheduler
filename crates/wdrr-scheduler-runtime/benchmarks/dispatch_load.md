@@ -2,8 +2,9 @@
 
 The ignored `dispatch_load_postgres` suite runs finite synthetic demand against
 fresh PostgreSQL 17 containers. Existing `WDRR_TEST_DATABASE_URL` values are
-refused. Each sparse/dense profile gets a separate database; no application data
-is reset. No production worker-pool API is introduced. The Tokio current-thread test
+refused. Each sparse/dense profile in each trial gets a separate database; no
+application data is reset. No production worker-pool API is introduced. The Tokio
+current-thread test
 runtime drives concurrent asynchronous tasks; this does not benchmark CPU-parallel
 handler execution.
 
@@ -15,6 +16,7 @@ env -u WDRR_TEST_DATABASE_URL \
 
 | Variable suffix (prefix `WDRR_DISPATCH_LOAD_`) | Default | Range |
 | --- | --- | --- |
+| TRIALS | 2 | 1–4 |
 | JOBS_PER_PRODUCER | 128 | 8–512 |
 | PRODUCERS | 2 | 1–4 |
 | WORKERS | 4 | 2–8 |
@@ -22,6 +24,12 @@ env -u WDRR_TEST_DATABASE_URL \
 | HANDLER_MS | 25 | 1–100 |
 | PACE_MS | 1 | 0–100 |
 | TIMEOUT_SECONDS | 120 | 1–600 per profile, including setup/checks |
+
+Trial zero runs sparse then dense; trial one runs dense then sparse, and
+subsequent trials alternate likewise. Both trial and position are zero-based.
+At most eight profiles run per invocation, each with its own timeout and sample
+caps. No distributions are pooled across trials. `TRIALS=1` reproduces the former
+single-trial workload schedule.
 
 Each database has 128 registered queues. Setup admits and successfully completes
 one job per user through normal durable ports, leaving empty queues with weights
@@ -87,9 +95,10 @@ changing scheduler state.
 These profiles are finite arrivals followed by draining, not a fixed-duration
 steady state. Sparse runs intentionally limit eligible parallelism below worker
 capacity; compare inputs and sample counts before interpreting latency. Captures
-are single trials in sparse-then-dense order on a shared development host, without
-statistical or production SLO claims. No exact oracle trace is asserted while
-eligibility changes. Numeric fairness bounds, provider slot utilization, I/O,
+include legacy single trials in sparse-then-dense order and newer repeated
+trials with alternating order, all on a shared development host. Repetition
+reduces fixed-order bias but is not a statistical or production SLO claim. No
+exact oracle trace is asserted while eligibility changes. Numeric fairness bounds, provider slot utilization, I/O,
 autovacuum, representative populations, deployment failover and approved SLOs
 remain separate acceptance work.
 
@@ -97,6 +106,7 @@ A larger profile is:
 
 ```sh
 env -u WDRR_TEST_DATABASE_URL \
+  WDRR_DISPATCH_LOAD_TRIALS=1 \
   WDRR_DISPATCH_LOAD_JOBS_PER_PRODUCER=512 \
   WDRR_DISPATCH_LOAD_PRODUCERS=4 \
   WDRR_DISPATCH_LOAD_WORKERS=8 \
@@ -107,7 +117,7 @@ env -u WDRR_TEST_DATABASE_URL \
   bounded_producers -- --ignored --nocapture
 ```
 
-Captures: [default suite](dispatch-load-default-pg17.txt),
+Legacy single-trial captures: [default suite](dispatch-load-default-pg17.txt),
 [larger workload](dispatch-load-larger-pg17.txt).
 
 The PostgreSQL 17.11 captures completed 256 jobs per default profile and 2,048
@@ -116,3 +126,43 @@ two/four overlapping handlers; larger sparse/dense runs reached four/six. Across
 all four measured profiles, 4,608 workload jobs completed and 15,411 committed
 state samples passed. These counts exclude 128 setup jobs per database. Captures
 retain numeric observations and test summaries, omitting local compiler paths.
+
+## Repeated baseline and constrained configurations
+
+The default command above now runs two trials (four fresh databases). Every
+workload, distribution and sampled-state line includes `trial`, `position` and
+`profile`; calibration is a separate observation outside the profile trials.
+Settings remain constant across the two trials. Compare each trial's sample
+counts and quantiles separately; averaging p95 values does not yield an aggregate
+p95. Database setup is repeated each time and remains outside workload timing.
+
+A second configuration keeps identical job counts, arrival pacing, weights and
+costs, but reduces the pool to one connection and worker slots to two, with a
+50-millisecond handler delay:
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  WDRR_DISPATCH_LOAD_TRIALS=2 \
+  WDRR_DISPATCH_LOAD_POOL=1 \
+  WDRR_DISPATCH_LOAD_WORKERS=2 \
+  WDRR_DISPATCH_LOAD_HANDLER_MS=50 \
+  cargo test -p wdrr-scheduler-runtime --test dispatch_load_postgres \
+  bounded_producers -- --ignored --nocapture
+```
+
+Repeated captures: [baseline suite](dispatch-load-repeated-default-pg17.txt),
+[constrained configuration](dispatch-load-repeated-constrained-pg17.txt).
+These configurations change pool, worker and handler settings together; their
+comparison cannot isolate the causal effect of any one setting. Configuration
+runs are sequential (baseline then constrained), without randomized ordering,
+confidence intervals or claims of deployment capacity. Longer populations,
+steady-state demand, isolated parameter sweeps and failover remain separate work.
+
+The repeated PostgreSQL 17.11 captures completed 1,024 jobs per configuration
+across four fresh databases each, with 10,097 invariant samples in total and no
+failures. Both captures retain all six numeric lines per profile (workload,
+sampled state and four operation distributions) with the verified order
+`0/0/sparse`, `0/1/dense`, `1/0/dense`, `1/1/sparse`. The baseline full suite also
+passed the input/schedule checks and held-lock calibration; the constrained run
+executes the repeated workload only. Individual samples remain available in the
+captures without an aggregate performance conclusion.

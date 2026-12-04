@@ -151,11 +151,11 @@ synthetic populations do not represent deployment traffic or sustained load.
 
 ## Repeated load comparisons
 
-- [ ] Bound configurable trial count and alternate sparse/dense order between
+- [x] Bound configurable trial count and alternate sparse/dense order between
       trials, retaining a fresh database and full invariant checks per profile.
-- [ ] Label every workload distribution and observation with trial and position;
+- [x] Label every workload distribution and observation with trial and position;
       preserve individual distributions rather than pooling percentile samples.
-- [ ] Verify schedule/order and trial bounds without environment mutation; capture
+- [x] Verify schedule/order and trial bounds without environment mutation; capture
       repeated baseline and constrained pool/worker/handler configurations.
-- [ ] Record reproducible commands, regressions and measurement limits. Repeated
+- [x] Record reproducible commands, regressions and measurement limits. Repeated
       finite synthetic trials do not establish statistical or production SLOs.

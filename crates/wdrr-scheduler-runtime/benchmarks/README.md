@@ -265,5 +265,7 @@ The [load fixture](dispatch_load.md) extends controlled boundary cases with fini
 concurrent producers, a durable dispatch lane, bounded delayed ClaimWorker
 futures, sparse/dense active populations and sampled committed invariants. It
 records operation latency, pool occupancy and PostgreSQL lock observations with
-calibration and explicit sampling limits. Default and larger captures remain
-synthetic evidence rather than production throughput or fairness acceptance.
+calibration and explicit sampling limits. Repeated trials alternate sparse/dense
+order and retain separate distributions; baseline and constrained configurations
+extend the legacy default/larger captures. All remain synthetic evidence rather
+than production throughput or fairness acceptance.
