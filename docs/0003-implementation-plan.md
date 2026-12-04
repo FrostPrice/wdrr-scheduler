@@ -374,6 +374,38 @@ direct lock/pool wait attribution, long-running vacuum/storage behavior and
 deployment acceptance remain open. The default small comparison joins the ignored
 PostgreSQL suite; larger bounded profiles are explicit commands.
 
+The [extended retention validation](../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md#extended-validation-captures)
+now adds deterministic low/high/mixed entropy, repeated trials with alternating
+off/on order, configurable producer pacing and bounded post-cleanup observation.
+Test-only SQLx tracing records actual pool acquisition events separately from
+end-to-end operation latency. A dedicated bounded observer reports sampled
+PostgreSQL lock-wait ages by role, with lower-bound and truncation semantics;
+calibration distinguishes a held pool connection from a held database row lock.
+Acquisition includes connection creation/validation, not only queueing, and sampled
+waits cannot be attributed exactly to individual statements.
+
+A gated in-flight maintenance pass is interrupted after updating content but
+before audit while admission/cancellation/publication make progress. A row-lock
+probe confirms rollback, then a new adapter starts with fresh cursors while
+foreground work resumes. Final convergence preserves protected state and delivery
+intent with once-only audit. This tests dropped-future/task restart, not OS-process
+termination, coordinator failover or database failover.
+
+All four extended harness checks passed, as did the nine existing retention safety
+tests, workspace all-target Clippy/compilation, formatting and changed Markdown
+links. Two alternating low-entropy trials (64 new/128 history) and two high-entropy
+trials (256 new/1,024 history) passed every invariant. A paced mixed-entropy run
+(128 new/1,024 history) observed each mode for 65 seconds after cleanup. Autovacuum
+counters rose from 0 to 4 in both modes; estimated dead tuples fell from 1,640 to
+6 without maintenance and from 3,904 to 50 with maintenance. The enabled run retained
+16,400 protected content bytes; allocated relation size remained 8,617,984 bytes.
+These estimates and allocations establish neither complete-vacuum/erase guarantees
+nor production SLOs. Raw synthetic captures retain trial and observation boundaries.
+Only development dependencies were added for numeric event collection; production
+crate dependencies, runtime ports, policies, schema and HTTP behavior are unchanged.
+Representative sustained deployment churn, exact per-query wait attribution,
+production vacuum capacity, failover/restore drills and approved SLOs remain open.
+
 ## Milestone 5 — operations and administration
 
 The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
