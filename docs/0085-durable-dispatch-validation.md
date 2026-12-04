@@ -148,3 +148,14 @@ synthetic populations do not represent deployment traffic or sustained load.
 - [x] Capture default and larger profiles, rerun relevant regressions, and record
       milestone evidence. Synthetic finite demand does not close production SLOs,
       fairness bounds, deployment failover, I/O or autovacuum acceptance.
+
+## Repeated load comparisons
+
+- [ ] Bound configurable trial count and alternate sparse/dense order between
+      trials, retaining a fresh database and full invariant checks per profile.
+- [ ] Label every workload distribution and observation with trial and position;
+      preserve individual distributions rather than pooling percentile samples.
+- [ ] Verify schedule/order and trial bounds without environment mutation; capture
+      repeated baseline and constrained pool/worker/handler configurations.
+- [ ] Record reproducible commands, regressions and measurement limits. Repeated
+      finite synthetic trials do not establish statistical or production SLOs.
