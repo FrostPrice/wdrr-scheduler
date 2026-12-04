@@ -1,6 +1,6 @@
 # Concurrent resilience fixtures
 
-Decision [0086](../../../docs/0086-concurrent-resilience-drills.md) adds four
+Decision [0086](../../../docs/0086-concurrent-resilience-drills.md) adds five
 ignored integration drills to `concurrent_resilience_postgres`. Each refuses
 WDRR_TEST_DATABASE_URL and owns a disposable PostgreSQL 17 container. Each whole
 drill, including setup, has a 60-second timeout. Run:
@@ -126,3 +126,45 @@ resilience fixtures completed 57 jobs with 58 authorized attempts and 57 termina
 outbox intents, including exactly one started retry audit. Workspace all-target
 Clippy, formatting and changed Markdown links also passed. These remain fixture
 results rather than deployment failover or actual lost-acknowledgement evidence.
+
+## Committed success with an unavailable response
+
+The fifth drill wraps the real PostgreSQL success-completion repository in a
+small test-only SuccessCompletionRepository adapter. The inner transaction must
+return Completed; the adapter sends its delivery/version receipt only to the
+fault controller, then returns Unavailable to ClaimWorker. The worker receives
+Success(Unavailable), just as it did in the pre-commit interruption drill, while
+the job is already succeeded with a cleared lease, one attempt, and one terminal
+outbox intent. Counter recounts must agree with active jobs during foreground
+admission and worker activity.
+
+The fault controller closes the original completion pool and races two matching
+completion requests through fresh connections using the original attempt/event.
+Both must return AlreadyCompleted with the withheld receipt's delivery/version.
+Started lease recovery must find no work, and the final recount requires fourteen
+successful jobs, fourteen attempts, fourteen terminal outbox intents and no retry
+audit. Handler-entry assertions prohibit executing the original job again.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test concurrent_resilience_postgres \
+  committed_completion_with_suppressed -- --ignored --nocapture
+```
+
+The [committed response-loss capture](concurrent-committed-response-loss-pg17.txt)
+records the result. The controller's out-of-band receipt establishes which side
+of the commit boundary was injected; it is not information delivered to the
+worker. This models ambiguous completion errors at the repository-port boundary,
+without dropping PostgreSQL protocol traffic or claiming real network/failover
+coverage. Together the two completion drills show why Unavailable alone cannot
+establish whether a lease remains active. Applications resolve durable state or
+repeat an idempotent completion, without replaying the handler just to resolve
+that storage outcome. ClaimWorker/completion-port Rustdoc now states this
+existing uncertainty explicitly; runtime behavior and signatures are unchanged.
+
+All five resilience drills and twelve durable-dispatch checks passed on
+PostgreSQL 17.11 after this extension. The resilience runs completed 71 jobs with
+72 authorized attempts, 71 terminal outbox intents and one started retry audit.
+Workspace all-target Clippy, formatting, doctest checks and changed Markdown
+links also passed. Response suppression is confined to the test adapter; the
+production changes only clarify Rustdoc and add no runtime behavior or API change.

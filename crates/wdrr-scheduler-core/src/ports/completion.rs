@@ -62,6 +62,10 @@ pub type SuccessCompletionFuture<'a> = Pin<
 /// the FIFO head, and writes the outbox event in one PostgreSQL transaction.
 /// A confirmed success may win over a concurrent cancellation request; the
 /// request remains in audit history.
+///
+/// Storage unavailability can leave the commit outcome uncertain. Repeating a
+/// matching completion resolves an already-recorded success using its stored
+/// delivery/version, without another terminal transition or handler call.
 pub trait SuccessCompletionRepository: Send + Sync {
     fn complete_success<'a>(
         &'a self,

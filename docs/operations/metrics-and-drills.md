@@ -139,3 +139,9 @@ and verifies same-attempt completion/replay through fresh connections. Its
 control lock makes the failure pre-commit; it is not an ambiguous-commit or
 database-failover rehearsal. Applications retain known success results and
 completion identity rather than invoking providers again to resolve storage errors.
+
+The committed-response-loss drill additionally returns Unavailable to the worker
+after a real terminal commit, using a test-only completion-port adapter. This
+illustrates that the same storage error can leave a leased job or an already
+succeeded job. Resolve durable state or repeat the retained completion identity;
+repository-port response suppression does not replace wire-level failover drills.

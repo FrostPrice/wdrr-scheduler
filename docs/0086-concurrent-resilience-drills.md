@@ -55,12 +55,12 @@ Related: [0080](0080-operational-metrics-and-recovery-drills.md),
 
 ## Committed completion with a suppressed response
 
-- [ ] Wrap the real success-completion port in a test-only adapter that commits,
+- [x] Wrap the real success-completion port in a test-only adapter that commits,
       records its receipt for the controller and returns Unavailable to the worker.
-- [ ] Verify the same worker error as pre-commit loss can accompany a succeeded
+- [x] Verify the same worker error as pre-commit loss can accompany a succeeded
       job with cleared lease, one attempt/outbox intent and released reservations.
-- [ ] Retry through fresh connections with the original attempt/event; require
+- [x] Retry through fresh connections with the original attempt/event; require
       matching delivery/version, no handler replay and no recovery transition.
-- [ ] Run existing drills/dispatch regressions, capture results and state the
+- [x] Run existing drills/dispatch regressions, capture results and state the
       boundary: response suppression models ambiguity at the repository port,
       not an actual PostgreSQL protocol acknowledgement loss or failover.

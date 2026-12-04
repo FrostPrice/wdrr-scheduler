@@ -35,3 +35,14 @@ async fn interrupted_success_completion_reconnects_and_replays_once() -> Result<
     tokio::time::timeout(Duration::from_secs(60), resilience::run("completion-loss")).await??;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable Docker PostgreSQL"]
+async fn committed_completion_with_suppressed_response_replays_without_handler() -> Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        resilience::run("completion-ack-loss"),
+    )
+    .await??;
+    Ok(())
+}

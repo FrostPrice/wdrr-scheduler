@@ -843,7 +843,12 @@ proofs; deployment resilience acceptance remains separate. A completion-specific
 fixture also verifies a known pre-commit connection loss preserves the started
 lease, then original-attempt completion/replays through fresh connections retain
 one delivery/version without another handler call. It does not simulate a lost
-commit acknowledgement.
+commit acknowledgement. A separate test-only completion-port wrapper suppresses
+its result after the real PostgreSQL transaction commits, returning Unavailable
+to the worker. Fresh-connection retries recover the stored delivery/version
+without another handler invocation or reservation release. These paired fixtures
+model both sides of storage uncertainty at the port boundary; they do not inject
+an actual PostgreSQL protocol acknowledgement loss or database failover.
 
 ## Capacity and validation
 
