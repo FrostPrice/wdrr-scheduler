@@ -217,7 +217,7 @@ and race tenant-user attempt authorization across two provider partitions. The
 coordinator race permits documented partition-lock deferrals before bounded
 progress by the recorded owner; it does not assume an immediate claim.
 
-All eight checks passed, including six real PostgreSQL scenarios. The default
+All nine checks passed, including seven real PostgreSQL scenarios. The default
 matrix completed 168 jobs and the larger 48-job-per-queue matrix completed 672,
 matching the oracle after each completion. Seeded unequal FIFO coverage added
 eight cases with 145 completions (seed 24301) and sixteen cases with 293
@@ -232,7 +232,13 @@ separate whole claim search (including Continue results) from successful dispatc
 calls and durable start/completion timings. Workflow time includes invariant
 queries. Controlled overlapping handlers verify lifecycle behavior without
 measuring provider network calls or production worker-pool throughput.
-These finite small-ring observations do not close representative-load, numeric
+The larger-ring extension additionally completed 220 jobs across 8- and 32-user
+populations under scan budgets one and four. Both budgets produced identical
+claim traces matching the independent oracle, including 11 and 39 completions
+after all short queues drained. The full nine-check dispatch suite, workspace
+all-target Clippy, formatting and changed Markdown links passed for this
+extension; the new capture records PostgreSQL 17.11 synthetic observations.
+These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
 was required. Hosted CI remains separate from the local verification record.
