@@ -201,3 +201,33 @@ job/outbox counts match. Full traces agree across scan budgets. The
 [PostgreSQL capture](dispatch-reactivation-pg17.txt) records each drained wave.
 This validates sequential refill, without concurrent admission, new-user churn,
 sustained throughput or deployment fairness claims.
+
+## Concurrent admission with active workers
+
+A bounded channel-gated scenario runs with scan budgets one and four. It first
+drains one user through ClaimWorker, then holds two started handlers. Three
+admission futures append two jobs behind a leased head, introduce a new user,
+and refill the drained user while a released worker completes concurrently.
+The test does not require a particular transaction lock acquisition order.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  concurrent_admission -- --ignored --nocapture
+```
+
+Both new and reactivated users start while the original leased head stays gated,
+reaching three simultaneous handlers. Reversed completion order and subsequent
+claims verify per-user FIFO, continued durable sequences, exact queue/partition/
+global counters, bounded reservations, and final empty credit reset. Every one
+of nine jobs per budget must succeed in one attempt with one outbox intent.
+Sixteen saturated dispatch opportunities must return no additional claim; with
+all heads leased, bounded scans can return Continue rather than a capacity
+refusal. The entire scenario has a 120-second guard.
+
+The [PostgreSQL capture](dispatch-concurrent-admission-pg17.txt) records eighteen
+completions. Channels prove handler/admission overlap and concurrent futures
+exercise admission/completion serialization, without forcing both lock acquisition
+orders. No exact weighted trace is asserted as eligibility changes. This is
+controlled lifecycle validation, without sustained producers, throughput/latency
+measurements, production fairness bounds, or deployment acceptance.

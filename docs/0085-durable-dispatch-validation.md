@@ -115,12 +115,12 @@ synthetic populations do not represent deployment traffic or sustained load.
 
 ## Concurrent admission and worker execution
 
-- [ ] Admit successors behind a leased head, a new user, and work for a drained
+- [x] Admit successors behind a leased head, a new user, and work for a drained
       user while real channel-gated ClaimWorker futures remain active.
-- [ ] Race these admissions with a released worker's durable completion; verify
+- [x] Race these admissions with a released worker's durable completion; verify
       FIFO sequences, no leased-head overtaking, and progress for other users.
-- [ ] Check capacity, exact queue/partition/global counters, empty credit reset,
+- [x] Check capacity, exact queue/partition/global counters, empty credit reset,
       and one successful attempt/outbox intent per admitted job under scan
       budgets one and four, with bounded duration and no fixture state writes.
-- [ ] Record reproduction and regression evidence. Controlled overlap does not
+- [x] Record reproduction and regression evidence. Controlled overlap does not
       establish sustained throughput, continuously eligible fairness or SLOs.

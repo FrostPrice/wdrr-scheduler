@@ -289,7 +289,10 @@ user-rate authorization. Seeded unequal FIFO scenarios reuse the oracle; real
 channel-gated ClaimWorker futures verify capacity, FIFO and progress with
 out-of-order completion. Larger 8- and 32-user draining rings also compare
 exact claim traces across scan budgets. Repeated drain/refill waves check
-empty-queue reactivation, continuing FIFO sequences and persisted weights. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+empty-queue reactivation, continuing FIFO sequences and persisted weights.
+Concurrent admissions and gated workers also validate appends behind a leased
+head, new-user arrival and drained-user refill during completion, preserving
+FIFO and exact counters across scan budgets. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separates whole claim search from individual dispatch opportunities. It selects
 no production SLO or new runtime scheduling behavior.
 
