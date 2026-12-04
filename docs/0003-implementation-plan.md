@@ -860,6 +860,21 @@ chaos, database failover, ambiguous-commit or provider cancellation proofs.
 Application idempotency and deployment-specific acceptance remain required;
 Milestone 6 exit criteria remain open.
 
+The completion-reconnect extension now adds a fourth concurrent resilience drill.
+A dedicated worker success-completion connection is terminated while a control
+lock prevents commit. The worker reports Success(Unavailable), preserving the
+started lease/token, FIFO head and one attempt with no terminal outbox intent.
+Original-attempt completion succeeds after reconnect; two replays through fresh
+connections return the same delivery/version without another handler call or
+additional terminal transition. Main was integrated after the 0085 validation
+branch merged. All four resilience drills and twelve merged durable-dispatch
+checks passed on PostgreSQL 17.11, with 57 completed resilience jobs, 58 authorized
+attempts, 57 terminal outbox intents and one started retry audit. Workspace
+all-target Clippy, formatting, changed Markdown links and implementation hooks
+also passed. Known pre-commit interruption and post-commit replay through fresh
+connections do not simulate an actual lost commit acknowledgement or database
+failover; those deployment acceptance cases remain open.
+
 Exit criteria: chaos tests show safe failover with no duplicate or lost logical
 job across replica churn, and SLOs hold at expected peak load.
 
