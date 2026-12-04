@@ -217,7 +217,7 @@ and race tenant-user attempt authorization across two provider partitions. The
 coordinator race permits documented partition-lock deferrals before bounded
 progress by the recorded owner; it does not assume an immediate claim.
 
-All nine checks passed, including seven real PostgreSQL scenarios. The default
+All ten checks passed, including eight real PostgreSQL scenarios. The default
 matrix completed 168 jobs and the larger 48-job-per-queue matrix completed 672,
 matching the oracle after each completion. Seeded unequal FIFO coverage added
 eight cases with 145 completions (seed 24301) and sixteen cases with 293
@@ -238,6 +238,13 @@ claim traces matching the independent oracle, including 11 and 39 completions
 after all short queues drained. The full nine-check dispatch suite, workspace
 all-target Clippy, formatting and changed Markdown links passed for this
 extension; the new capture records PostgreSQL 17.11 synthetic observations.
+The reactivation extension completed 72 jobs across three drain/refill waves per
+scan budget. New admission for existing users preserved weights without policy
+rewrites, continued FIFO sequences and reset empty credit, while each wave matched
+the independent oracle and cumulative terminal/outbox counts. Full claim traces
+agreed across budgets one and four. All ten dispatch checks, workspace all-target
+Clippy, formatting and changed Markdown links passed for this extension. Its
+PostgreSQL 17.11 capture covers sequential refill, not concurrent admission.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
