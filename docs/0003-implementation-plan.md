@@ -266,6 +266,29 @@ Clippy, formatting, changed Markdown links and implementation commit hooks.
 Ordered controls exercise both boundary states; concurrent polling does not force
 both transaction lock acquisition orders. The capture adds correctness evidence,
 without sustained-load or production fairness conclusions.
+The bounded producer/worker load extension adds independent paced producers,
+one durable dispatch lane and bounded delayed ClaimWorker futures, with eight
+outstanding jobs per producer and an explicit first-handler startup handshake.
+Each fresh database has 128 registered empty queues; sparse/dense populations
+exercise different eligible parallelism with deterministic mixed costs. A
+read-only one-statement observer checks committed queue heads/counts, partition
+reservations and global capacity while work runs. Final checks verify every
+job identity/payload/sequence and one success/outbox intent per job. Numeric
+observations include admission/dispatch/worker latency, sampled lock rows/ages
+and pool occupancy, with a held-lock calibration. The
+[load notes](../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
+state bounds, commands, timing and sampling limitations. This remains finite
+backpressured demand followed by draining, rather than steady-state or production
+throughput acceptance; no runtime API, schema, HTTP or dependency changes result.
+Default and larger PostgreSQL 17.11 captures completed 4,608 workload jobs across
+four fresh profiles, with 15,411 sampled state checks and no invariant failures.
+The default sparse/dense profiles reached two/four overlapping handlers; the
+larger profiles completed 2,048 jobs each and reached four/six. All three load
+suite checks (input bounds/FIFO inputs, default workload, lock/pool calibration)
+and the twelve existing dispatch regression checks passed, as did workspace
+all-target Clippy, formatting, changed Markdown links and implementation hooks.
+The larger workload also passed separately; capture samples are single trials,
+not statistical evidence or a substitute for deployment-specific acceptance.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
