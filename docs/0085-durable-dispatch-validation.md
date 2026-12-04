@@ -124,3 +124,13 @@ synthetic populations do not represent deployment traffic or sustained load.
       budgets one and four, with bounded duration and no fixture state writes.
 - [x] Record reproduction and regression evidence. Controlled overlap does not
       establish sustained throughput, continuously eligible fairness or SLOs.
+
+## Same-queue final completion and admission
+
+- [ ] Exercise admission before final completion, after final completion, and
+      concurrently with final completion of the same user FIFO.
+- [ ] Repeat the boundary with real gated workers while another user stays
+      leased, under scan budgets one and four; assert continued sequence/head,
+      retained weight, exact counters and once-only success/outbox history.
+- [ ] Record bounded reproduction and regression evidence. Ordered controls
+      cover both boundary states; concurrent polling does not force lock order.
