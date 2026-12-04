@@ -197,13 +197,39 @@ lease and expiry adapters. Wake hints remain open.
 - Handle deadlock retries with bounded jitter; use PostgreSQL server time for
   all ordering and expiry decisions.
 - Add a deterministic reference model and property tests for WDRR share, FIFO,
-  rate, and deficit invariants. The pure credit engine and small-ring tests
-  cover a subset; durable FIFO, rate, and failure properties remain open.
+  rate, and deficit invariants. The pure engine, small-ring tests and selected
+  durable comparisons in [0085](0085-durable-dispatch-validation.md) cover parts
+  of this contract; broader randomized/failure/load properties remain open.
 
 Exit criteria: concurrent multi-replica tests show one active coordinator per
 partition, no duplicate leases, exact strict-mode behavior, and no
 concurrency violation. Actual start-rate enforcement is a Milestone 4 worker
 exit criterion.
+
+The [durable dispatch validation package](0085-durable-dispatch-validation.md)
+now compares committed PostgreSQL job order, FIFO heads, deficit/funded visits and
+queue/partition/global counters with an independent arithmetic oracle. It covers
+weighted, over-quantum and mixed per-queue costs across scan budgets one and four,
+with hand-checked prefixes anchoring the oracle. Integrated cases preserve earned
+credit behind held/retry/leased heads, refuse capacity without speculative debit,
+check competing coordinators and takeover while a current-token job completes,
+and race tenant-user attempt authorization across two provider partitions. The
+coordinator race permits documented partition-lock deferrals before bounded
+progress by the recorded owner; it does not assume an immediate claim.
+
+All five new checks passed, including four real PostgreSQL scenarios. The default
+matrix completed 168 jobs and the larger 48-job-per-queue matrix completed 672,
+matching the oracle after each completion. Nineteen relevant existing pure WDRR,
+ring, claim, attempt-start, dispatch and partition-runner checks passed, along
+with workspace all-target Clippy/compilation, formatting and changed Markdown
+links. The [PostgreSQL 17.11 captures](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+separate whole claim search (including Continue results) from successful dispatch
+calls and durable start/completion timings. Workflow time includes invariant
+queries; no provider network calls or concurrent handler pool are measured.
+These finite small-ring observations do not close representative-load, numeric
+fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
+schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
+was required. Hosted CI remains separate from the local verification record.
 
 ## Milestone 4 — worker lifecycle and reliability
 

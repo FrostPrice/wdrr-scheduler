@@ -48,7 +48,7 @@ exactly-once external execution, new scheduler mode or worker-pool API is added.
 - [x] Provider spacing and cross-provider shared user-rate authorization remain
       atomic; failed starts retain normal decline/refund behavior.
 - [x] Bounded synthetic baseline, reproducible commands and measurement limits.
-- [ ] Relevant regression checks and separately recorded milestone evidence.
+- [x] Relevant regression checks and separately recorded milestone evidence.
 
 ## Consequences
 
