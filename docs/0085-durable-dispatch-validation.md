@@ -89,3 +89,16 @@ production behavior is introduced.
 - [x] Capture generated and controlled-worker results, rerun relevant regressions,
       and document eligibility and measurement limits. Gates model controlled
       handler behavior; they do not measure production provider throughput.
+
+## Larger rings and draining populations
+
+Extend the test-only oracle comparison to 8- and 32-user rings with unequal FIFO
+lengths and costs. Compare identical input across scan budgets one and four as
+queues drain, preserving exact claims, credit, FIFO and counters. These bounded
+synthetic populations do not represent deployment traffic or sustained load.
+
+- [ ] Bound oracle visits and dispatch continuations using queue cardinality and
+      the existing maximum head cost, rather than a three-user constant.
+- [ ] Verify both populations against the independent model and compare claim
+      traces across budgets, including progress after short queues drain.
+- [ ] Record reproduction commands, PostgreSQL observations and regression checks.
