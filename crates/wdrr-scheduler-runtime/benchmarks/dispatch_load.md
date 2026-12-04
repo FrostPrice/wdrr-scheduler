@@ -16,6 +16,7 @@ env -u WDRR_TEST_DATABASE_URL \
 
 | Variable suffix (prefix `WDRR_DISPATCH_LOAD_`) | Default | Range |
 | --- | --- | --- |
+| REGISTERED | 128 | 32–2,048 |
 | TRIALS | 2 | 1–4 |
 | JOBS_PER_PRODUCER | 128 | 8–512 |
 | PRODUCERS | 2 | 1–4 |
@@ -31,7 +32,8 @@ At most eight profiles run per invocation, each with its own timeout and sample
 caps. No distributions are pooled across trials. `TRIALS=1` reproduces the former
 single-trial workload schedule.
 
-Each database has 128 registered queues. Setup admits and successfully completes
+Each database has REGISTERED queues (128 by default). The minimum of 32 fits
+the maximum supported active subset (four producers times eight users). Setup admits and successfully completes
 one job per user through normal durable ports, leaving empty queues with weights
 cycling 1–3. Setup is outside workload measurements. Sparse demand uses one user
 per producer; dense demand uses eight. Each producer owns its FIFOs, so job IDs,
@@ -59,7 +61,8 @@ samples committed queue heads/counts, partition pending/lease/unstarted counts,
 global pending count and capacity in one statement while writers run. The final
 check verifies every workload job ID, payload, user and durable sequence, all
 terminal jobs/outbox intents, drained counters and reset credit. Observer samples bracket the workload and can include startup/final states.
-The observer reads all fixture rows, bounded by 128 setup jobs plus at most 2,048 new jobs;
+The observer reads all fixture rows, bounded by 2,048 setup jobs plus at most
+2,048 new jobs;
 it is test instrumentation rather than a proposed production diagnostic query.
 Timeout/error drops JoinSets, aborting outstanding task futures. Containers own
 all durable state for cleanup. Dispatch and observer samples each cap at 100,000;
@@ -73,6 +76,9 @@ claim and reports all outcomes, including continuations and unavailable polls.
 Worker execution covers start, configured handler delay and terminal completion;
 it excludes preceding dispatch and includes runtime scheduling overhead. Times
 include client pool acquisition, SQL and lock waits, without per-query attribution.
+`setup_us` includes container startup, migration, provisioning, seed admission/
+completion and the first inactive-row snapshot, ending before writer/observer
+pool construction. It is separate from workload and final verification time.
 The workload interval starts before releasing the producer barrier and ends after
 all producers and workers return; observer shutdown and final verification follow.
 The observer's own query duration is reported separately. Its concurrent work
@@ -166,3 +172,49 @@ sampled state and four operation distributions) with the verified order
 passed the input/schedule checks and held-lock calibration; the constrained run
 executes the repeated workload only. Individual samples remain available in the
 captures without an aggregate performance conclusion.
+
+## Registered population with fixed active demand
+
+The registered-population comparison repeats the default workload at 128 and
+1,024 queues. Producers, job counts, active-user mapping, weights, costs, pacing,
+worker/pool limits and handler delays stay identical. All numeric profile lines
+now include `registered`, and each workload line reports `setup_us` and
+`inactive_queues_checked`. The fixture compares complete JSON row snapshots of
+all inactive queues before and after each workload. The expected inactive count
+is REGISTERED minus the active subset. Workload jobs must still start at durable
+sequence two, following exactly one terminal seed job per registered user.
+
+Run the default command for the 128-queue capture, then:
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  WDRR_DISPATCH_LOAD_REGISTERED=1024 \
+  WDRR_DISPATCH_LOAD_TRIALS=2 \
+  WDRR_DISPATCH_LOAD_TIMEOUT_SECONDS=180 \
+  cargo test -p wdrr-scheduler-runtime --test dispatch_load_postgres \
+  bounded_producers -- --ignored --nocapture
+```
+
+Captures: [128 queues](dispatch-load-population-128-pg17.txt),
+[1,024 queues](dispatch-load-population-1024-pg17.txt).
+Each capture has two alternating-order trials and four fresh databases. The
+active subsets remain two users for sparse and sixteen for dense demand, with
+256 workload jobs per database. The population configurations run sequentially,
+128 first; their ordering is not randomized or alternated across configurations.
+
+Setup scales with registered queues because it uses normal durable transitions.
+The larger population also retains more terminal seed history. The observer
+reads the entire fixture and therefore does more work per sample as population
+grows; its sample count and query duration must accompany latency comparisons.
+Snapshots are outside workload timing. These comparisons validate finite workload
+correctness and untouched inactive metadata; they do not isolate ring-index
+lookup cost from observer, history, cache or planner effects, prove asymptotic
+traversal bounds, or establish deployment-scale performance/SLOs.
+
+The population captures completed 2,048 workload jobs across eight fresh profiles
+on PostgreSQL 17.11. All 5,677 sampled invariant checks passed, and all 4,536
+inactive queue row comparisons matched their pre-workload snapshots. The full
+128-queue suite passed four checks; the 1,024-queue command passed its repeated
+workload check. Captures retain unchanged workload settings and verified profile
+order, without combining trial percentiles or attributing latency differences
+to the ring index alone.

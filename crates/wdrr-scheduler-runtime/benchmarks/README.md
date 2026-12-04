@@ -267,5 +267,7 @@ futures, sparse/dense active populations and sampled committed invariants. It
 records operation latency, pool occupancy and PostgreSQL lock observations with
 calibration and explicit sampling limits. Repeated trials alternate sparse/dense
 order and retain separate distributions; baseline and constrained configurations
-extend the legacy default/larger captures. All remain synthetic evidence rather
-than production throughput or fairness acceptance.
+extend the legacy default/larger captures. Registered-population comparisons
+keep active demand fixed, check full inactive queue snapshots and report setup
+time separately. All remain synthetic evidence rather than production throughput
+or fairness acceptance.

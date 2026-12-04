@@ -162,11 +162,11 @@ synthetic populations do not represent deployment traffic or sustained load.
 
 ## Larger registered populations with fixed demand
 
-- [ ] Add bounded registered-queue configuration, retaining the same active-user
+- [x] Add bounded registered-queue configuration, retaining the same active-user
       mapping and workload size for comparisons across inactive populations.
-- [ ] Verify inactive queue snapshots remain unchanged, setup history/sequence
+- [x] Verify inactive queue snapshots remain unchanged, setup history/sequence
       accounting is exact, and all existing workload invariants still hold.
-- [ ] Capture repeated 128- and 1,024-queue populations with identical workload
+- [x] Capture repeated 128- and 1,024-queue populations with identical workload
       settings and alternating profile order; label cardinality in observations.
-- [ ] Record setup/observer overhead and measurement limits. Population growth
+- [x] Record setup/observer overhead and measurement limits. Population growth
       alone does not isolate production index performance or establish SLOs.

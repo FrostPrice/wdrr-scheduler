@@ -24,11 +24,13 @@ type TaskResult<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 pub fn erase_error(error: Box<dyn std::error::Error + Send + Sync>) -> Box<dyn std::error::Error> {
     error
 }
-const REGISTERED: usize = 128;
+const MIN_REGISTERED: usize = 32;
+const MAX_REGISTERED: usize = 2048;
 const SAMPLE_CAP: usize = 100_000;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
+    registered: usize,
     jobs_per_producer: usize,
     producers: usize,
     workers: usize,
@@ -57,6 +59,12 @@ impl Profile {
             }
         }
         Ok(Self {
+            registered: read(
+                "WDRR_DISPATCH_LOAD_REGISTERED",
+                128,
+                MIN_REGISTERED,
+                MAX_REGISTERED,
+            )?,
             trials: read("WDRR_DISPATCH_LOAD_TRIALS", 2, 1, 4)?,
             jobs_per_producer: read("WDRR_DISPATCH_LOAD_JOBS_PER_PRODUCER", 128, 8, 512)?,
             producers: read("WDRR_DISPATCH_LOAD_PRODUCERS", 2, 1, 4)?,
@@ -126,6 +134,12 @@ pub fn validate_trial_schedule() {
 }
 
 pub fn validate_inputs() {
+    for invalid in ["0", "31", "2049", "bad"] {
+        assert!(Profile::value(invalid, MIN_REGISTERED, MAX_REGISTERED).is_err());
+    }
+    for valid in ["32", "128", "1024", "2048"] {
+        assert!(Profile::value(valid, MIN_REGISTERED, MAX_REGISTERED).is_ok());
+    }
     for value in ["0", "513", "bad"] {
         assert!(Profile::value(value, 8, 512).is_err());
     }
@@ -157,6 +171,10 @@ pub fn validate_inputs() {
             }
         }
         assert_eq!(previous.len(), queues * 4);
+        assert!(
+            previous.len() <= MIN_REGISTERED,
+            "supported active users must fit"
+        );
     }
 }
 
@@ -317,26 +335,42 @@ async fn observe(
     }
 }
 
+async fn inactive_snapshot(pool: &PgPool, active_users: usize) -> Result<Vec<String>> {
+    let active: Vec<_> = (0..active_users)
+        .map(|lane| user(lane).to_string())
+        .collect();
+    Ok(sqlx::query_scalar(
+        "SELECT to_jsonb(q)::text FROM scheduler_user_queues q WHERE effective_user <> ALL($1) ORDER BY effective_user",
+    ).bind(&active).fetch_all(pool).await?)
+}
+
 pub async fn run(p: Profile, dense: bool, trial: usize, position: usize) -> Result<()> {
+    let setup_started = Instant::now();
     let h = Harness::new().await?;
     let label = if dense { "dense" } else { "sparse" };
-    let context = format!("trial={trial} position={position} profile={label}");
+    let context = format!(
+        "trial={trial} position={position} profile={label} registered={}",
+        p.registered
+    );
     let queues = if dense { 8 } else { 1 };
     let partition = key(label);
     let owner = CoordinatorId::new("load-owner")?;
     h.provision(&partition, p.workers as u32, "provider", 1, 1)
         .await?;
     // Create registered but empty queues through ordinary durable transitions.
-    for lane in 0..REGISTERED {
+    for lane in 0..p.registered {
         h.admit_queue(&partition, lane, 1 + (lane % 3) as u32, &[1])
             .await?;
     }
     let setup = h.dispatch(&partition, &owner, 4, p.workers as u32);
-    for _ in 0..REGISTERED {
+    for _ in 0..p.registered {
         let claim = h.next(&setup).await?;
         h.complete(&*h.started(&claim).await?).await?;
     }
     h.counters(&partition).await?;
+    let inactive_before = inactive_snapshot(&h.pool, queues * p.producers).await?;
+    assert_eq!(inactive_before.len(), p.registered - queues * p.producers);
+    let setup_elapsed = setup_started.elapsed();
     let pool = PgPoolOptions::new()
         .max_connections(p.pool)
         .connect_with(
@@ -561,7 +595,12 @@ pub async fn run(p: Profile, dense: bool, trial: usize, position: usize) -> Resu
         );
     }
     assert!(expected_jobs.is_empty());
-    let expected = (REGISTERED + p.jobs()) as i64;
+    assert_eq!(
+        inactive_snapshot(&h.pool, queues * p.producers).await?,
+        inactive_before,
+        "inactive queue metadata must remain unchanged during workload"
+    );
+    let expected = (p.registered + p.jobs()) as i64;
     assert_eq!(totals, (expected, expected, expected));
     for (_, deficit, funded, pending, head) in h.credits(&partition).await? {
         assert_eq!((deficit, funded, pending, head), (0, false, 0, None));
@@ -575,7 +614,7 @@ pub async fn run(p: Profile, dense: bool, trial: usize, position: usize) -> Resu
             "producer/handler overlap required"
         );
         println!(
-            "dispatch_load {context} registered={REGISTERED} active_users={} jobs={} producers={} workers={} pool_max={} handler_ms={} pace_ms={} workload_us={} peak_handlers={} handler_entries_during_production={} continuations={continuations} unavailable={unavailable}",
+            "dispatch_load {context} active_users={} jobs={} producers={} workers={} pool_max={} handler_ms={} pace_ms={} setup_us={} inactive_queues_checked={} workload_us={} peak_handlers={} handler_entries_during_production={} continuations={continuations} unavailable={unavailable}",
             queues * p.producers,
             p.jobs(),
             p.producers,
@@ -583,6 +622,8 @@ pub async fn run(p: Profile, dense: bool, trial: usize, position: usize) -> Resu
             p.pool,
             p.handler_ms,
             p.pace_ms,
+            setup_elapsed.as_micros(),
+            inactive_before.len(),
             elapsed.as_micros(),
             state.maximum,
             state.during_production

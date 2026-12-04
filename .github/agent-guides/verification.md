@@ -567,3 +567,12 @@ observation/distribution must identify trial, position and profile. Preserve
 individual quantiles and invariant checks rather than averaging percentiles;
 combined configuration changes cannot isolate individual parameter effects.
 Legacy captures retain their original single-trial inputs and meaning.
+
+Registered dispatch-load populations accept 32–2,048 queues (default 128),
+independently of the active subsets and job inputs. Verify bounds and that the
+maximum active population fits, then capture repeated 128/1,024 configurations.
+Check complete inactive-row snapshots before/after, exact seed/job/outbox counts,
+continued workload sequence two and all existing invariants. Profile labels must
+include registered cardinality; setup timing is separate. Larger observer scans
+and retained seed history confound index/latency attribution, so do not present
+these captures as proofs of asymptotic traversal bounds or production SLOs.
