@@ -304,5 +304,18 @@ optional, while restoring retention/cleanup as required planned work. Do not
 implement quarantine as a prerequisite for storage maintenance. Before cleanup,
 define application-supplied retention windows, bounded batches, eligible data,
 audit/history handling, and idempotency/publication/reconciliation safety.
-Cleanup remains unimplemented; existing queue hold/release, cancellation,
-business expiry, audit/outbox, and lease/deletion safety remain required.
+Decision 0084 implements bounded payload scrubbing below; existing queue
+hold/release, cancellation, business expiry, audit/outbox, and lease/deletion
+safety remain required.
+
+
+Decision 0084 implements global opt-in content retention through the core
+RetentionRepository, PostgresRetentionRepository, and RetentionRunner. Keep
+candidate selection bounded before blocker checks; follow independent timestamp/ID
+cursors past skipped rows and restart sweeps. Preserve terminal/publication age
+anchors and atomic actor/reason/window/size audits. Retain identity/lifecycle,
+delivery metadata and audit indefinitely; do not infer permission for physical
+deletion or audit pruning. New admission readers must compare scrubbed content
+with SHA-256 while retaining exact other immutable comparisons; older readers
+safely reject scrubbed retries and must be upgraded before maintenance is enabled.
+No management HTTP or generated API artifacts change for this capability.

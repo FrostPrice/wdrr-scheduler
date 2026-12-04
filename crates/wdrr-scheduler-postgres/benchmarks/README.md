@@ -196,3 +196,20 @@ cargo test -p wdrr-scheduler-management --test eligibility_postgres sparse_dense
 
 These single-session fixture observations verify access shape; they do not
 establish production latency, cold-cache behavior, lock contention, or SLOs.
+
+[Retention candidate plans](retention_plans.md) record deep timestamp/ID
+continuation over synthetic terminal and published history with the generic
+prepared-query planner. Reproduce through the dedicated retention integration
+test; these bounded-query checks do not establish production maintenance SLOs.
+
+[Concurrent retention workload comparison](retention_load.md) runs configurable
+synthetic off/on profiles with real admission, cancellation, publication and
+maintenance adapters. It checks state/history/idempotency safety and reports
+operation latency, content, relation-size and WAL observations. It does not
+establish representative production latency or vacuum/erasure acceptance.
+
+The same retention harness now includes deterministic entropy profiles, repeated
+alternating trials, a longer paced/settling capture, actual acquisition timing,
+bounded database-wait observations and a restart-under-load drill. Its calibration
+checks keep pool acquisition distinct from sampled SQL lock waits; see the load
+notes for the remaining measurement and deployment limits.

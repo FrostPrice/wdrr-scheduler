@@ -98,6 +98,8 @@ define_identifier!(PayloadReferenceId);
 define_identifier!(ErrorCode);
 define_identifier!(DeliveryId);
 define_identifier!(EventType);
+// Opaque keyset ID shared by terminal-job and published-delivery maintenance.
+define_identifier!(RetentionRecordId);
 
 /// The strict WDRR fairness domain. No replica or worker identity belongs in it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

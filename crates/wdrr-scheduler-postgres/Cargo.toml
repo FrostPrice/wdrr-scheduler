@@ -12,3 +12,5 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 [dev-dependencies]
 testcontainers-modules = { version = "0.11.6", default-features = false, features = ["postgres"] }
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+log = "0.4.34"
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }

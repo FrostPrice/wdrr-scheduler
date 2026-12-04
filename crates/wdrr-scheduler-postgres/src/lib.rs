@@ -72,3 +72,6 @@ pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
 
 pub use unstarted_capacity::PostgresUnstartedCapacityRepository;
+
+mod retention;
+pub use retention::PostgresRetentionRepository;

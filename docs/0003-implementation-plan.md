@@ -4,8 +4,12 @@ Status: Active roadmap. Superseded by: none.
 
 Current scope: [0083](0083-required-retention-optional-quarantine.md) keeps job
 quarantine/sideline and successor release optional, only if needed. Retention
-policy and safe bounded cleanup/scrubbing are required planned work, currently
-unimplemented. Supported cancellation, business-deadline expiry, queue hold/release,
+is required; [0084](0084-bounded-payload-retention.md) now implements
+opt-in bounded terminal-payload and published-body scrubbing with separate
+application-configured windows. Identity/lifecycle/delivery metadata and audit
+remain indefinitely. Physical row deletion/archival are outside this capability;
+representative maintenance load/storage validation remains a cutover requirement.
+Supported cancellation, business-deadline expiry, queue hold/release,
 idempotency, outbox, and lease/deletion safety remain required.
 
 Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
@@ -251,8 +255,9 @@ above policy limits and incomplete samples are refused. The
 queue pending count and FIFO head together after a bounded exact recount under
 partition and queue locks. It handles empty queues, preserves credit on
 counter-only corrections, and audits before/after values atomically. Broader
-reconciliation remains open. Quarantine/release remains optional; retention and
-safe payload/history cleanup are required planned work under 0083.
+reconciliation remains open. Quarantine/release remains optional; retention now
+has the bounded payload-scrubbing capability in
+[0084](0084-bounded-payload-retention.md), retaining identity/history and audit.
 The [worker retry adapter](0042-worker-retry.md) releases a live started lease
 after a retryable result while preserving the FIFO head.
 The [single-claim runtime worker](0044-claimed-job-execution.md) performs
@@ -269,7 +274,8 @@ They record caller actor and reason and share the existing atomic expiry
 transaction. Per-job retries return the original delivery; scoped passes
 commit each candidate independently and can resume after partial progress.
 Leased jobs still require lease-safe recovery. Quarantine/release remains optional;
-retention and safe payload/history cleanup are required planned work under 0083.
+retention now has bounded payload scrubbing under 0084, with retained
+identity/history and audit.
 The [application cancellation adapter](0040-application-cancellation-request.md)
 terminalizes unleased and unstarted leased jobs and marks started leases for
 safe later recovery.
@@ -311,6 +317,94 @@ Due retry resumption is now corrected through the normal fenced preparation
 and claim path, as described in [0063](0063-due-retry-resumption.md). A due
 `retry_wait` head no longer needs manual promotion to pending; future retries
 remain blocked and new attempt start retains its normal rate/token checks.
+
+The [bounded payload retention capability](0084-bounded-payload-retention.md)
+now provides an opt-in global core port, audited PostgreSQL passes and a stoppable
+runtime. Separate application-configured windows scrub eligible terminal job
+payloads/references and published event bodies. Job identity, immutable/lifecycle
+metadata, delivery history and audit remain indefinitely; admission compares
+SHA-256 content digests after scrubbing and exact other immutable fields. The
+migration records terminal time for existing lifecycle writers and conservatively
+anchors existing terminal jobs at migration time. Indexed timestamp/ID prefixes
+limit examined candidates before blocker checks; independent cursors continue
+past locked/unpublished work and restart sweeps. Cleanup preserves active/leased
+work, unpublished intent, FIFO, counters, credit, rates and stable repeat lifecycle
+results. Each scrub and actor/reason/window/size audit commit atomically; dropped
+or failed passes can be replayed safely. The runtime alternates enabled classes,
+always delays between passes, and bounds shutdown through a configured timeout.
+The [retention runbook](operations/retention.md) documents wiring, upgrade order,
+indefinite metadata retention, external-object/backup boundaries and load checks.
+
+Fifteen added tests cover core contracts, nine real PostgreSQL maintenance/schema
+scenarios, and runtime orchestration. A 20,000-job/20,000-event synthetic history
+confirms deep generic-plan pages use timestamp/ID index bounds and return only the
+requested three candidates. Across the workspace run and complete runtime rerun,
+all 362 distinct tests passed with no ignored tests left unexecuted. The first
+workspace run passed 352 tests before the existing outbox retry runner test
+observed claim generation 3 instead of its expected 2 (publication succeeded).
+The unchanged test passed in the complete runtime rerun, which passed all 26
+tests. This transient timing failure remains recorded rather than described as
+an uninterrupted green run. Workspace compilation, Clippy, formatting, doctests,
+generated OpenAPI/collection drift checks and changed Markdown links passed.
+Contract, PostgreSQL and runtime commits passed their applicable commit hooks.
+No HTTP contracts changed, so a separate live HTTP workflow commit was unnecessary.
+Hosted CI and representative maintenance-under-load, storage/vacuum and deployment
+restore/erasure validation remain separate. This implements payload scrubbing;
+physical row deletion, metadata archival and audit pruning are not supplied.
+Other milestone exit criteria remain open; quarantine remains optional.
+
+The same retention branch now adds a [configurable concurrent off/on harness](../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md)
+using independent fresh PostgreSQL containers. Real admission, immediate identical
+admission retries, cancellation and outbox publication run alongside bounded
+maintenance with a separate connection pool. Protected snapshots and final checks
+verify active/leased work, unpublished/live-claim delivery content, earned credit,
+shared/provider rates, exact FIFO/counters, retained history, stable repeat results
+and once-only audit. Returned removed bytes reconcile with queried content changes.
+Operation distributions separate concurrent passes from final cleanup; captures
+also report cluster WAL and scheduler relation sizes with explicit limitations.
+
+Both the 64-new/128-history and 512-new/2,048-history synthetic profiles passed
+on PostgreSQL 17.11. Enabled profiles scrubbed 385 and 5,121 records respectively,
+with matching audits and content accounting. Nine existing retention safety tests,
+all-target compilation through workspace Clippy, formatting and changed Markdown
+links passed. No production code, schema or HTTP contracts changed. These are
+single fixed-order trials with compressible synthetic content, not production
+latency thresholds or causal performance comparisons. Representative profiles,
+direct lock/pool wait attribution, long-running vacuum/storage behavior and
+deployment acceptance remain open. The default small comparison joins the ignored
+PostgreSQL suite; larger bounded profiles are explicit commands.
+
+The [extended retention validation](../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md#extended-validation-captures)
+now adds deterministic low/high/mixed entropy, repeated trials with alternating
+off/on order, configurable producer pacing and bounded post-cleanup observation.
+Test-only SQLx tracing records actual pool acquisition events separately from
+end-to-end operation latency. A dedicated bounded observer reports sampled
+PostgreSQL lock-wait ages by role, with lower-bound and truncation semantics;
+calibration distinguishes a held pool connection from a held database row lock.
+Acquisition includes connection creation/validation, not only queueing, and sampled
+waits cannot be attributed exactly to individual statements.
+
+A gated in-flight maintenance pass is interrupted after updating content but
+before audit while admission/cancellation/publication make progress. A row-lock
+probe confirms rollback, then a new adapter starts with fresh cursors while
+foreground work resumes. Final convergence preserves protected state and delivery
+intent with once-only audit. This tests dropped-future/task restart, not OS-process
+termination, coordinator failover or database failover.
+
+All four extended harness checks passed, as did the nine existing retention safety
+tests, workspace all-target Clippy/compilation, formatting and changed Markdown
+links. Two alternating low-entropy trials (64 new/128 history) and two high-entropy
+trials (256 new/1,024 history) passed every invariant. A paced mixed-entropy run
+(128 new/1,024 history) observed each mode for 65 seconds after cleanup. Autovacuum
+counters rose from 0 to 4 in both modes; estimated dead tuples fell from 1,640 to
+6 without maintenance and from 3,904 to 50 with maintenance. The enabled run retained
+16,400 protected content bytes; allocated relation size remained 8,617,984 bytes.
+These estimates and allocations establish neither complete-vacuum/erase guarantees
+nor production SLOs. Raw synthetic captures retain trial and observation boundaries.
+Only development dependencies were added for numeric event collection; production
+crate dependencies, runtime ports, policies, schema and HTTP behavior are unchanged.
+Representative sustained deployment churn, exact per-query wait attribution,
+production vacuum capacity, failover/restore drills and approved SLOs remain open.
 
 ## Milestone 5 — operations and administration
 
@@ -677,8 +771,10 @@ quarantine/sideline and idempotent successor-at-tail release are unimplemented
 optional enhancements to consider only when needed. Their absence does not block
 current milestone acceptance, release, production readiness, or load validation.
 
-Retention/cleanup is separate required planned work in Milestone 4 and does not
-depend on quarantine. Existing queue hold/release, cancellation, expiry, audit,
+Retention/cleanup is separate required maintenance in Milestone 4 and does not
+depend on quarantine. Decision 0084 now implements bounded payload scrubbing
+with retained metadata and audit; representative load validation remains open.
+Existing queue hold/release, cancellation, expiry, audit,
 outbox, idempotency, and lease-safety guarantees remain required.
 
 ## Milestone 8 — optional partitioned high-throughput mode

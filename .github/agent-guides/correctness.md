@@ -114,7 +114,7 @@ Milestone 0 and record the decision before coding around it.
 
 - Applications may request supported idempotent cancellation and expiry.
   Job-sideline quarantine/release is optional under 0083. Retention/cleanup is
-  required planned work and must preserve active/leased jobs, unpublished events,
+  required; bounded payload scrubbing is implemented under 0084 and must preserve active/leased jobs, unpublished events,
   and required idempotency, audit, and reconciliation records.
   The scheduler also enforces persisted deadlines when application automation
   is delayed or absent.
@@ -201,3 +201,13 @@ counts add no audit. Preserve all queue/partition state and policy limits.
   separate handler_timeout bounds the whole asynchronous handler future; its
   exhaustion provides no result and preserves the started lease for recovery.
   It does not prove external cancellation or preempt non-yielding blocking code.
+
+
+- Retention (0084) changes only terminal payload/published body content and its
+  audit. Limit candidates before blocker probes or locks. Cleanup locks only the
+  target job/delivery and never acquires scheduling writer locks afterward.
+  Recheck eligibility after locking; preserve unpublished intent and active/leased
+  work. Keep original content digests and exact other immutable admission fields,
+  identity/delivery history, and audit indefinitely. Repeated lifecycle commands
+  must retain their original delivery identity. Future physical cleanup requires
+  a separate design; scrubbing is not proof of filesystem/backup erasure.

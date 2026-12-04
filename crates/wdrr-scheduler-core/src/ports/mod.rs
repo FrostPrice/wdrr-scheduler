@@ -190,3 +190,9 @@ pub use partition_eligibility::{
 };
 
 pub use recovery_observation::{RecoveryCategory, RecoveryObservation, RecoveryObserver};
+
+mod retention;
+pub use retention::{
+    RetentionBatch, RetentionClass, RetentionCommand, RetentionConfigError, RetentionCursor,
+    RetentionError, RetentionFuture, RetentionLimit, RetentionRepository, RetentionWindow,
+};

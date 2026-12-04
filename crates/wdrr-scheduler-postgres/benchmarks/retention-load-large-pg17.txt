@@ -1,0 +1,16 @@
+retention_load enabled=false phase=concurrent operation=admission samples=512 p50_us=9988 p95_us=31445 p99_us=61990 max_us=71162
+retention_load enabled=false phase=concurrent operation=admission_retry samples=512 p50_us=1430 p95_us=4722 p99_us=14352 max_us=42246
+retention_load enabled=false phase=concurrent operation=cancellation samples=512 p50_us=12160 p95_us=31081 p99_us=45834 max_us=93561
+retention_load enabled=false phase=concurrent operation=publication samples=512 p50_us=3699 p95_us=12948 p99_us=24156 max_us=65624
+retention_load enabled=false phase=concurrent examined=0 scrubbed=0 skipped=0 removed_bytes=0
+retention_load enabled=false phase=drain examined=0 scrubbed=0 skipped=0 removed_bytes=0
+retention_load enabled=false postgres="17.11" jobs=512 history=2048 producers=4 payload_bytes=4096 batch=32 writer_pool_max=4 maintenance_pool_max=2 foreground_us=3967740 cluster_wal_bytes=2459112 content_before_bytes=16797712 content_after_bytes=19945945 relations_before_bytes=2826240 relations_after_bytes=3940352
+retention_load enabled=true phase=concurrent operation=admission samples=512 p50_us=11550 p95_us=20692 p99_us=30212 max_us=91206
+retention_load enabled=true phase=concurrent operation=admission_retry samples=512 p50_us=1665 p95_us=4318 p99_us=6149 max_us=19794
+retention_load enabled=true phase=concurrent operation=cancellation samples=512 p50_us=13459 p95_us=21934 p99_us=26792 max_us=36747
+retention_load enabled=true phase=concurrent operation=publication samples=512 p50_us=3926 p95_us=10471 p99_us=13653 max_us=21922
+retention_load enabled=true phase=concurrent operation=maintenance samples=100 p50_us=35825 p95_us=42464 p99_us=48265 max_us=83954
+retention_load enabled=true phase=concurrent examined=3200 scrubbed=3200 skipped=0 removed_bytes=13107200
+retention_load enabled=true phase=drain operation=maintenance samples=62 p50_us=35594 p95_us=56097 p99_us=290137 max_us=290137
+retention_load enabled=true phase=drain examined=1923 scrubbed=1921 skipped=2 removed_bytes=6822345
+retention_load enabled=true postgres="17.11" jobs=512 history=2048 producers=4 payload_bytes=4096 batch=32 writer_pool_max=4 maintenance_pool_max=2 foreground_us=3783816 cluster_wal_bytes=7009704 content_before_bytes=16797712 content_after_bytes=16400 relations_before_bytes=2826240 relations_after_bytes=6144000

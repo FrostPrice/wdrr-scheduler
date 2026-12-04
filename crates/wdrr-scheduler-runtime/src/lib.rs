@@ -13,3 +13,6 @@ pub use partition_runner::{
 };
 pub use recovery_runner::{RecoveryInputs, RecoveryRunError, RecoveryRunSettings, RecoveryRunner};
 pub use worker::{ClaimExecutionError, ClaimExecutionOutcome, ClaimWorker, WorkerDecisions};
+
+mod retention;
+pub use retention::{RetentionRunError, RetentionRunSettings, RetentionRunner};

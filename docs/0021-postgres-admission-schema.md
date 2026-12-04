@@ -1,6 +1,7 @@
 # 0021 — PostgreSQL admission schema and transaction
 
 Status: Accepted Milestone 2 implementation slice. Superseded by: none.
+Payload comparison after scrubbing amended by [0084](0084-bounded-payload-retention.md).
 
 ## Context
 

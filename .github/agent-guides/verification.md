@@ -460,8 +460,43 @@ workspace targets compile with the renamed accessor/error variant. HTTP contract
 and live workflows are unchanged; no extra live workflow commit is needed.
 
 Under 0083, quarantine/successor release remains optional, but retention/cleanup
-is required planned work. Its implementation must verify bounded batches,
+is required; 0084 implements bounded payload scrubbing. Verify bounded batches,
 eligibility/windows, and protection of active/leased jobs, unpublished events,
 idempotency horizons, and audit/reconciliation/history relationships. Retain
 verification of supported cancellation/expiry, queue hold/release, fencing, and
 outbox. A docs-only scope correction needs link/diff checks, not Rust test reruns.
+
+
+Decision 0084 adds core retention public-contract tests, PostgreSQL
+`retention_postgres` tests (run with ignored tests enabled), and runtime
+`retention_runner` tests. Verify migration upgrade/backfill/replay/catalog shape,
+independent windows, bounded locked/unpublished prefixes and keyset precision,
+all supported terminal states, active/leased/sidelined protection, live publication
+claims, unchanged scheduling/history metadata, admission conflicts/retries after
+inline/reference scrubbing, repeat lifecycle results, concurrent once-only audits,
+audit-failure rollback, dropped-pass rollback/replay, runtime cursor alternation,
+timeout replay and shutdown. Run existing admission, lifecycle, publication,
+inspection and recovery tests for shared-schema regressions. HTTP contracts are
+unchanged; generated artifact drift checks suffice without new live workflows.
+
+
+The ignored PostgreSQL `retention_load_postgres` comparison runs fresh containers
+for maintenance-off/on profiles with concurrent producers, cancellation,
+admission retries and publication. It refuses WDRR_TEST_DATABASE_URL rather than
+reset an existing database. Follow the bounded profile inputs and measurement
+limits in [the load notes](../../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md).
+The small profile belongs in ordinary ignored-suite verification; larger profiles
+are explicit load commands. Validate invariant/audit/content accounting and
+protected state, and retain raw synthetic observations. Do not infer production
+SLOs, exact per-query wait attribution, vacuum capacity or physical erasure from them.
+
+
+Extended retention load validation defaults to two trials with alternating mode
+order, configurable deterministic entropy and optional pacing/settling. Test-only
+SQLx tracing records actual acquisition latency; a separate bounded PostgreSQL
+observer samples waits without query/payload capture. Run the instrumentation
+calibration and dropped-pass restart tests in the same test binary. Preserve
+lower-bound/missed-sample/truncation semantics and identify acquisition setup time
+separately from claims about pure pool queueing. The longer command observes
+lagging dead-tuple/autovacuum statistics without forcing VACUUM or changing policy.
+Captures document these limits and do not close deployment/production acceptance.

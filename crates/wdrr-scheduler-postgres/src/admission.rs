@@ -2,6 +2,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use wdrr_scheduler_core::{
@@ -69,6 +70,13 @@ fn input_matches(row: &sqlx::postgres::PgRow, job: &NewJob) -> bool {
     };
     let stored_bytes: Option<Vec<u8>> = row.get("payload_bytes");
     let stored_reference: Option<String> = row.get("payload_reference");
+    let digest: Option<Vec<u8>> = row.get("payload_digest");
+    let content_matches = if let Some(digest) = digest {
+        let content = bytes.unwrap_or_else(|| reference.expect("payload content").as_bytes());
+        Sha256::digest(content).as_slice() == digest.as_slice()
+    } else {
+        stored_bytes.as_deref() == bytes && stored_reference.as_deref() == reference
+    };
     let stored_expiry: DateTime<Utc> = row.get("expires_at");
     let requested_expiry = database_timestamp(job.expires_at);
     row.get::<String, _>("namespace") == job.partition.namespace.as_str()
@@ -81,8 +89,7 @@ fn input_matches(row: &sqlx::postgres::PgRow, job: &NewJob) -> bool {
         && row.get::<i32, _>("cost") == job.cost.get() as i32
         && row.get::<String, _>("payload_kind") == kind
         && row.get::<i32, _>("payload_version") == version
-        && stored_bytes.as_deref() == bytes
-        && stored_reference.as_deref() == reference
+        && content_matches
         && requested_expiry.is_some_and(|expiry| stored_expiry == expiry)
 }
 
@@ -93,7 +100,7 @@ async fn existing(
     let row = sqlx::query(
         "SELECT namespace, tenant, provider, effective_user, original_user, \
          application_reference, cost, payload_kind, payload_version, payload_bytes, \
-         payload_reference, expires_at FROM scheduler_jobs WHERE job_id = $1",
+         payload_reference, payload_digest, expires_at FROM scheduler_jobs WHERE job_id = $1",
     )
     .bind(job.id.as_str())
     .fetch_optional(&mut **tx)

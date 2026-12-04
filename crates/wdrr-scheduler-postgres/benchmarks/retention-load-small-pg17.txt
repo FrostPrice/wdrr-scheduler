@@ -1,0 +1,16 @@
+retention_load enabled=false phase=concurrent operation=admission samples=64 p50_us=5225 p95_us=12722 p99_us=48795 max_us=48795
+retention_load enabled=false phase=concurrent operation=admission_retry samples=64 p50_us=354 p95_us=523 p99_us=643 max_us=643
+retention_load enabled=false phase=concurrent operation=cancellation samples=64 p50_us=6117 p95_us=9957 p99_us=14391 max_us=14391
+retention_load enabled=false phase=concurrent operation=publication samples=64 p50_us=2022 p95_us=2695 p99_us=9399 max_us=9399
+retention_load enabled=false phase=concurrent examined=0 scrubbed=0 skipped=0 removed_bytes=0
+retention_load enabled=false phase=drain examined=0 scrubbed=0 skipped=0 removed_bytes=0
+retention_load enabled=false postgres="17.11" jobs=64 history=128 producers=2 payload_bytes=1024 batch=8 writer_pool_max=4 maintenance_pool_max=2 foreground_us=446708 cluster_wal_bytes=379616 content_before_bytes=267280 content_after_bytes=365867 relations_before_bytes=1089536 relations_after_bytes=1531904
+retention_load enabled=true phase=concurrent operation=admission samples=64 p50_us=5429 p95_us=24583 p99_us=48541 max_us=48541
+retention_load enabled=true phase=concurrent operation=admission_retry samples=64 p50_us=416 p95_us=578 p99_us=881 max_us=881
+retention_load enabled=true phase=concurrent operation=cancellation samples=64 p50_us=6568 p95_us=12065 p99_us=20986 max_us=20986
+retention_load enabled=true phase=concurrent operation=publication samples=64 p50_us=2002 p95_us=2727 p99_us=4451 max_us=4451
+retention_load enabled=true phase=concurrent operation=maintenance samples=37 p50_us=9632 p95_us=24217 p99_us=55814 max_us=55814
+retention_load enabled=true phase=concurrent examined=296 scrubbed=294 skipped=2 removed_bytes=289886
+retention_load enabled=true phase=drain operation=maintenance samples=13 p50_us=7498 p95_us=32353 p99_us=32353 max_us=32353
+retention_load enabled=true phase=drain examined=93 scrubbed=91 skipped=2 removed_bytes=71869
+retention_load enabled=true postgres="17.11" jobs=64 history=128 producers=2 payload_bytes=1024 batch=8 writer_pool_max=4 maintenance_pool_max=2 foreground_us=491470 cluster_wal_bytes=714648 content_before_bytes=267280 content_after_bytes=4112 relations_before_bytes=1089536 relations_after_bytes=1679360
