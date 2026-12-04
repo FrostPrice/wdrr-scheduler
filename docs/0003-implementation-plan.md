@@ -245,6 +245,16 @@ the independent oracle and cumulative terminal/outbox counts. Full claim traces
 agreed across budgets one and four. All ten dispatch checks, workspace all-target
 Clippy, formatting and changed Markdown links passed for this extension. Its
 PostgreSQL 17.11 capture covers sequential refill, not concurrent admission.
+The concurrent-admission extension completed eighteen jobs across scan budgets
+one and four, including leased-head appends, a new user and drained-user refill
+while real handlers remained active and admissions raced a worker completion.
+Both arriving users progressed before the original leased head was released.
+Assertions verified continued FIFO sequences, one leased head per user, exact
+queue/partition/global counters, three-handler capacity, empty credit reset and
+one successful attempt/outbox intent per job. All eleven dispatch checks passed
+on PostgreSQL 17.11, plus workspace all-target Clippy, formatting and changed
+Markdown links. The standalone capture records controlled overlap; it does not
+force both transaction lock orders or establish sustained-load performance.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
