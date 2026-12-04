@@ -280,6 +280,11 @@ create-only retry behavior. Authenticated policy changes remain separate work.
 
 ## WDRR claim policy
 
+[0085](0085-durable-dispatch-validation.md) defines an in-progress test-only
+package comparing durable claims with an independent finite-FIFO oracle and
+checking integrated blockers, fencing and rates. It selects no production SLO
+or new runtime scheduling behavior.
+
 Each queue has a bounded positive weight and quantum, and each job has a
 bounded positive cost. Quantum is a policy function of weight and a base
 quantum. The [initial core contract](0005-core-contracts.md) uses

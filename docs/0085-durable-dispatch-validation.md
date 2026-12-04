@@ -1,0 +1,62 @@
+# 0085 — Durable WDRR dispatch validation
+
+Status: Accepted validation scope; implementation in progress.
+
+## Context
+
+The core reference ring proves queue-local credit policy, while existing durable
+checks cover individual transactions and small dispatch workflows. The roadmap
+still calls for durable WDRR/FIFO/rate/failure evidence and measured dispatch
+behavior before production cutover. Retention validation under 0084 is merged.
+
+## Decision
+
+Add a test-only PostgreSQL/runtime validation package on its own capability branch.
+Use real admission, audited queue controls, coordinator acquisition, preparation,
+claim, attempt-start, retry, decline and success completion adapters. Compare
+committed claims and persisted credit with a small independent arithmetic oracle
+for finite FIFO queues under sequential immediate completion. Cover scan budgets
+one and four, unequal weights, costs above quantum and mixed per-queue costs.
+The oracle must not call WdrCredit or production selection helpers. Hand-checked
+weighted prefixes keep the oracle accountable to the accepted policy.
+
+Separate scenarios exercise held/future-retry/leased head isolation, capacity
+refusal without speculative debit, competing coordinators and takeover while a
+job lease remains valid, provider start-rate gating, and a shared tenant-user
+start-rate race across two provider partitions. Fixtures may expire a coordinator
+lease explicitly for deterministic takeover; normal lifecycle writes use ports.
+
+Record bounded numeric dispatch/start/completion distributions and full synthetic
+workflow duration. Dispatch includes coordinator/preparation/claim transactions,
+continuations are counted separately, and claims alone never count as provider
+starts. These are database attempt authorizations, not network-start timings or
+external execution. No inferred production SLO, fairness outside eligible demand,
+exactly-once external execution, new scheduler mode or worker-pool API is added.
+
+## Acceptance checklist
+
+- [ ] Independent finite-FIFO oracle with hand-checked weighted/cost prefixes.
+- [ ] Durable claim order, FIFO heads, deficit/funded state and counters agree
+      with the oracle across cost/weight and bounded-scan cases.
+- [ ] Held, future retry and leased users do not hide eligible work or earn
+      missed credit; rejected capacity does not debit a candidate.
+- [ ] Competing coordinators cannot both claim; takeover fences old scheduling
+      authority while existing current-token job completion remains valid.
+- [ ] Provider spacing and cross-provider shared user-rate authorization remain
+      atomic; failed starts retain normal decline/refund behavior.
+- [ ] Bounded synthetic baseline, reproducible commands and measurement limits.
+- [ ] Relevant regression checks and separately recorded milestone evidence.
+
+## Consequences
+
+This closes a specified validation slice, not every Milestone 3/7 exit criterion.
+Long-running representative load, concurrent handler/worker throughput, numeric
+fairness/service-level bounds and deployment failover acceptance remain separate.
+Production contracts, schema, HTTP behavior and crate dependencies are unchanged
+unless validation demonstrates a discrepancy requiring an explicit scoped fix.
+
+Related: [0020](0020-pure-wdrr-decision-engine.md),
+[0013](0013-work-conserving-provider-flow.md),
+[0014](0014-provider-rate-and-concurrency.md),
+[0045](0045-partition-dispatch-step.md),
+[roadmap](0003-implementation-plan.md).
