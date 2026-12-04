@@ -255,6 +255,17 @@ one successful attempt/outbox intent per job. All eleven dispatch checks passed
 on PostgreSQL 17.11, plus workspace all-target Clippy, formatting and changed
 Markdown links. The standalone capture records controlled overlap; it does not
 force both transaction lock orders or establish sustained-load performance.
+The same-queue boundary extension completed thirty jobs in six fresh partitions,
+repeating three successor admissions per schedule with admission-first,
+completion-first and concurrent polling under scan budgets one and four. Another
+user remained leased while each successor reached its handler. Checks verified
+intermediate empty credit reset, retained weight, continued head/allocator
+sequences, exact counters and one successful attempt/outbox intent per job.
+All twelve dispatch checks passed on PostgreSQL 17.11, plus workspace all-target
+Clippy, formatting, changed Markdown links and implementation commit hooks.
+Ordered controls exercise both boundary states; concurrent polling does not force
+both transaction lock acquisition orders. The capture adds correctness evidence,
+without sustained-load or production fairness conclusions.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
