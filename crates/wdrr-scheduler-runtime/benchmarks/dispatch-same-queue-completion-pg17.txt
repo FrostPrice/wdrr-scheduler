@@ -1,0 +1,15 @@
+   Compiling wdrr-scheduler-runtime v0.1.0 (/home/mateusbarbosa/Documents/repos/wdrr-scheduler/crates/wdrr-scheduler-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.60s
+     Running tests/durable_dispatch_postgres.rs (target/debug/deps/durable_dispatch_postgres-7f5660d5b006b424)
+
+running 1 test
+durable_dispatch postgres="17.11"
+durable_dispatch scenario=same_queue_completion budget=1 order=admit-first boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5
+durable_dispatch scenario=same_queue_completion budget=1 order=complete-first boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5
+durable_dispatch scenario=same_queue_completion budget=1 order=concurrent boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5
+durable_dispatch scenario=same_queue_completion budget=4 order=admit-first boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5
+durable_dispatch scenario=same_queue_completion budget=4 order=complete-first boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5
+durable_dispatch scenario=same_queue_completion budget=4 order=concurrent boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5
+test same_queue_admission_and_final_completion_preserve_head_and_progress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 2.39s

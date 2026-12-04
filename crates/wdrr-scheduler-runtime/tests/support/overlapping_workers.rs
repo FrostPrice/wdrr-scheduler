@@ -578,3 +578,144 @@ pub async fn concurrent_admission() -> Result<()> {
     }
     Ok(())
 }
+
+pub async fn same_queue_completion() -> Result<()> {
+    let h = Harness::new().await?;
+    for budget in [1, 4] {
+        for order in ["admit-first", "complete-first", "concurrent"] {
+            let partition = key(&format!("same-queue-{budget}-{order}"));
+            let owner = CoordinatorId::new(format!("same-queue-owner-{budget}-{order}"))?;
+            h.provision(&partition, 3, "provider", 1, 1).await?;
+            h.admit_queue(&partition, 0, 3, &[1]).await?;
+            h.admit_queue(&partition, 1, 1, &[1]).await?;
+            let timing = ExecutionTiming::new(
+                Duration::from_secs(30),
+                Duration::from_secs(60),
+                Duration::from_secs(120),
+            )?;
+            let mut dispatch = h.dispatch(&partition, &owner, budget, 3);
+            dispatch.timing = timing;
+            dispatch.handoff = HandoffLimits::new(
+                3,
+                Duration::from_secs(5),
+                Duration::from_millis(1),
+                ProviderLimits::new(Duration::from_micros(1), 3)?,
+                timing,
+            )?;
+            let activity = Arc::new(Activity::default());
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut tasks = Tasks::new();
+            let mut gates = vec![None, None];
+            for lane in [0, 1] {
+                let claim = h
+                    .next_for(&dispatch, &WorkerId::new(format!("boundary-{lane}"))?)
+                    .await?;
+                let expected = JobId::new(job_id(&partition, lane, 0))?;
+                assert_eq!(claim.job.id, expected);
+                gates[lane] = Some(spawn(
+                    &mut tasks,
+                    &h.pool,
+                    claim,
+                    timing,
+                    tx.clone(),
+                    activity.clone(),
+                    lane,
+                ));
+                entered(&mut rx, &mut tasks, lane, &expected).await?;
+            }
+            snapshot(&h, &partition, &activity, 2, 2).await?;
+            for sequence in 0..3 {
+                let current = JobId::new(job_id(&partition, 0, sequence))?;
+                match order {
+                    "admit-first" => {
+                        h.admit_queue_from(&partition, 0, &[1], sequence + 1)
+                            .await?;
+                        snapshot(&h, &partition, &activity, 3, 2).await?;
+                        complete_one(&mut tasks, &mut gates, 0, &current).await?;
+                    }
+                    "complete-first" => {
+                        complete_one(&mut tasks, &mut gates, 0, &current).await?;
+                        snapshot(&h, &partition, &activity, 1, 1).await?;
+                        let empty: (i64, Option<i64>, i64, bool) = sqlx::query_as(
+                            "SELECT pending_count,head_sequence,deficit,visit_funded FROM scheduler_user_queues WHERE provider=$1 AND effective_user=$2",
+                        ).bind(partition.provider.as_str()).bind(user(0).as_str()).fetch_one(&h.pool).await?;
+                        assert_eq!(empty, (0, None, 0, false));
+                        h.admit_queue_from(&partition, 0, &[1], sequence + 1)
+                            .await?;
+                    }
+                    "concurrent" => {
+                        let (admission, completion) = tokio::join!(
+                            h.admit_queue_from(&partition, 0, &[1], sequence + 1),
+                            complete_one(&mut tasks, &mut gates, 0, &current),
+                        );
+                        admission?;
+                        completion?;
+                    }
+                    _ => unreachable!(),
+                }
+                snapshot(&h, &partition, &activity, 2, 1).await?;
+                let queue: (i64, Option<i64>, i64, i32) = sqlx::query_as(
+                    "SELECT pending_count,head_sequence,next_sequence,weight FROM scheduler_user_queues WHERE provider=$1 AND effective_user=$2",
+                ).bind(partition.provider.as_str()).bind(user(0).as_str()).fetch_one(&h.pool).await?;
+                assert_eq!(
+                    queue,
+                    (1, Some(sequence as i64 + 2), sequence as i64 + 3, 3)
+                );
+                let claim = h
+                    .next_for(&dispatch, &WorkerId::new("boundary-successor")?)
+                    .await?;
+                let expected = JobId::new(job_id(&partition, 0, sequence + 1))?;
+                assert_eq!(claim.job.id, expected);
+                gates[0] = Some(spawn(
+                    &mut tasks,
+                    &h.pool,
+                    claim,
+                    timing,
+                    tx.clone(),
+                    activity.clone(),
+                    0,
+                ));
+                entered(&mut rx, &mut tasks, 0, &expected).await?;
+                snapshot(&h, &partition, &activity, 2, 2).await?;
+            }
+            complete_one(
+                &mut tasks,
+                &mut gates,
+                0,
+                &JobId::new(job_id(&partition, 0, 3))?,
+            )
+            .await?;
+            complete_one(
+                &mut tasks,
+                &mut gates,
+                1,
+                &JobId::new(job_id(&partition, 1, 0))?,
+            )
+            .await?;
+            snapshot(&h, &partition, &activity, 0, 0).await?;
+            assert!(tasks.is_empty());
+            assert_eq!(activity.calls.load(Ordering::SeqCst), 5);
+            assert_eq!(activity.maximum.load(Ordering::SeqCst), 2);
+            for (_, deficit, funded, pending, head) in h.credits(&partition).await? {
+                assert_eq!((deficit, funded, pending, head), (0, false, 0, None));
+            }
+            let jobs: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT job_id,user_sequence FROM scheduler_jobs WHERE provider=$1 AND effective_user=$2 ORDER BY user_sequence",
+            ).bind(partition.provider.as_str()).bind(user(0).as_str()).fetch_all(&h.pool).await?;
+            assert_eq!(
+                jobs,
+                (0..4)
+                    .map(|sequence| (job_id(&partition, 0, sequence), sequence as i64 + 1))
+                    .collect::<Vec<_>>()
+            );
+            let terminal: (i64, i64, i64) = sqlx::query_as(
+                "SELECT count(*) FILTER (WHERE j.state='succeeded' AND j.previous_attempts=1),count(o.delivery_id),count(DISTINCT o.job_id) FROM scheduler_jobs j LEFT JOIN scheduler_outbox o USING(job_id) WHERE j.provider=$1",
+            ).bind(partition.provider.as_str()).fetch_one(&h.pool).await?;
+            assert_eq!(terminal, (5, 5, 5));
+            println!(
+                "durable_dispatch scenario=same_queue_completion budget={budget} order={order} boundaries=3 claims=5 peak_handlers=2 fifo_preserved=true weight_preserved=true outbox=5"
+            );
+        }
+    }
+    Ok(())
+}

@@ -292,7 +292,9 @@ exact claim traces across scan budgets. Repeated drain/refill waves check
 empty-queue reactivation, continuing FIFO sequences and persisted weights.
 Concurrent admissions and gated workers also validate appends behind a leased
 head, new-user arrival and drained-user refill during completion, preserving
-FIFO and exact counters across scan budgets. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+FIFO and exact counters across scan budgets. Same-queue final completion and
+successor admission are also checked in both ordered boundary controls and
+concurrent polling, preserving the next head and progress. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separates whole claim search from individual dispatch opportunities. It selects
 no production SLO or new runtime scheduling behavior.
 

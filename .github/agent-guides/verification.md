@@ -503,7 +503,7 @@ Captures document these limits and do not close deployment/production acceptance
 
 
 Decision 0085 adds runtime `durable_dispatch_postgres`: two unit checks
-and nine ignored PostgreSQL integration scenarios. Use the existing
+and ten ignored PostgreSQL integration scenarios. Use the existing
 fixture with per-test database isolation. Run the full binary with ignored tests
 included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
 funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
@@ -539,3 +539,11 @@ reservations and one attempt/outbox intent per job across scan budgets one and
 four. Leased-only bounded scans may return Continue without capacity refusal.
 Do not assume a transaction acquisition order or compare changing eligibility
 with the sequential oracle. Controlled overlap does not establish sustained load.
+
+The same-queue completion scenario repeats admission-before-completion,
+completion-before-admission, and concurrent polling for the last job in one FIFO
+while another user remains leased. Check the intermediate empty state in the
+completion-first control, exact successor head/allocator sequences and weight,
+continued worker progress, counters and one attempt/outbox per job under budgets
+one and four. Ordered controls cover both boundary states; concurrent polling
+does not establish both lock acquisition orders.

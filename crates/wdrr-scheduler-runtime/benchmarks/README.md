@@ -231,3 +231,30 @@ exercise admission/completion serialization, without forcing both lock acquisiti
 orders. No exact weighted trace is asserted as eligibility changes. This is
 controlled lifecycle validation, without sustained producers, throughput/latency
 measurements, production fairness bounds, or deployment acceptance.
+
+## Same-queue final completion and admission
+
+The same-queue scenario repeats three successor admissions per partition under
+three schedules: admission before final completion, completion before admission,
+and concurrent polling of admission and real ClaimWorker completion. Ordered
+controls explicitly cover both boundary states; the concurrent case does not
+force either transaction to acquire the writer locks first. An unrelated user's
+started handler remains gated throughout all three boundaries.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  same_queue_admission -- --ignored --nocapture
+```
+
+Scan budgets one and four each run all three schedules, completing thirty jobs
+in six fresh partitions. Every successor must be the next durable FIFO head and
+actually enter its handler before the next boundary. Assertions check allocated
+sequences, retained weight three, exact queue/partition/global counters, one lease
+per user, empty credit reset and one successful attempt/outbox intent per job.
+The completion-first control also checks the intervening empty queue. The whole
+test has a 120-second guard.
+
+The [PostgreSQL capture](dispatch-same-queue-completion-pg17.txt) records these
+bounded synthetic results. This exercises correctness at the empty-queue boundary,
+without measuring sustained throughput or establishing production fairness/SLOs.
