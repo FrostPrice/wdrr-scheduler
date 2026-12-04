@@ -488,4 +488,15 @@ limits in [the load notes](../../crates/wdrr-scheduler-postgres/benchmarks/reten
 The small profile belongs in ordinary ignored-suite verification; larger profiles
 are explicit load commands. Validate invariant/audit/content accounting and
 protected state, and retain raw synthetic observations. Do not infer production
-SLOs, lock/pool wait attribution, vacuum behavior or physical erasure from them.
+SLOs, exact per-query wait attribution, vacuum capacity or physical erasure from them.
+
+
+Extended retention load validation defaults to two trials with alternating mode
+order, configurable deterministic entropy and optional pacing/settling. Test-only
+SQLx tracing records actual acquisition latency; a separate bounded PostgreSQL
+observer samples waits without query/payload capture. Run the instrumentation
+calibration and dropped-pass restart tests in the same test binary. Preserve
+lower-bound/missed-sample/truncation semantics and identify acquisition setup time
+separately from claims about pure pool queueing. The longer command observes
+lagging dead-tuple/autovacuum statistics without forcing VACUUM or changing policy.
+Captures document these limits and do not close deployment/production acceptance.

@@ -1,0 +1,34 @@
+retention_load trial=0 enabled=false observation=table_stats phase=before_work estimated_live=0 estimated_dead=0 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false entropy=Mixed restart=false pace_ms=10 observe_seconds=65
+retention_load trial=0 enabled=false observation=table_stats phase=after_cleanup estimated_live=2157 estimated_dead=203 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2157 estimated_dead=203 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=1640 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=6 vacuum_count=0 autovacuum_count=4
+retention_load trial=0 enabled=false observation=table_stats phase=settling estimated_live=2454 estimated_dead=6 vacuum_count=0 autovacuum_count=4
+retention_load trial=0 enabled=false postgres="17.11" jobs=128 history=1024 producers=4 payload_bytes=4096 batch=32 writer_pool_max=4 maintenance_pool_max=2 foreground_us=972252 cluster_wal_workload_bytes=1121760 cluster_wal_settling_bytes=672496 cluster_wal_bytes=1794256 content_before_bytes=8409104 content_after_bytes=9196121 relations_before_bytes=7348224 relations_after_bytes=8208384
+retention_load trial=0 enabled=true observation=table_stats phase=before_work estimated_live=0 estimated_dead=0 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true entropy=Mixed restart=false pace_ms=10 observe_seconds=65
+retention_load trial=0 enabled=true observation=table_stats phase=after_cleanup estimated_live=4386 estimated_dead=2582 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4386 estimated_dead=2582 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=3904 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=50 vacuum_count=0 autovacuum_count=4
+retention_load trial=0 enabled=true observation=table_stats phase=settling estimated_live=4759 estimated_dead=50 vacuum_count=0 autovacuum_count=4
+retention_load trial=0 enabled=true postgres="17.11" jobs=128 history=1024 producers=4 payload_bytes=4096 batch=32 writer_pool_max=4 maintenance_pool_max=2 foreground_us=1078511 cluster_wal_workload_bytes=3452288 cluster_wal_settling_bytes=814968 cluster_wal_bytes=4267256 content_before_bytes=8409104 content_after_bytes=16400 relations_before_bytes=7348224 relations_after_bytes=8617984

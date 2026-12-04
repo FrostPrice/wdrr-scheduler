@@ -108,3 +108,12 @@ publication with maintenance off/on in independent disposable containers. The
 small profile is part of the ignored PostgreSQL suite; bounded larger profiles
 are opt-in. Read its configuration, measurement boundaries and remaining
 representative-workload/SLO/storage-validation gaps before interpreting results.
+
+
+The comparison now supports repeated alternating trials, low/high/mixed content
+entropy, producer pacing and a bounded post-cleanup statistics interval. Actual
+SQLx acquisition events are separate from sampled database waits; neither supplies
+exact per-query database time. A deterministic interruption drill checks rollback
+and restart with fresh cursors while admission/cancellation/publication progress.
+See the linked load notes for commands, captures, observer limits and the distinction
+between task restart and OS-process/database failover testing.

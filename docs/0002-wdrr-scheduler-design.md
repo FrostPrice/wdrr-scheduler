@@ -512,6 +512,12 @@ report operation latency, scrub accounting, WAL and relation size with protected
 state/history/idempotency checks. These observations under
 [0084](0084-bounded-payload-retention.md) do not select production SLOs or replace
 representative maintenance-under-load cutover acceptance.
+The test-only extension adds deterministic entropy modes, alternating repeated
+trials, paced/settling runs, actual SQLx acquisition observations, bounded sampled
+PostgreSQL lock ages and a dropped-future restart under concurrent writes.
+Dead-tuple/vacuum statistics are lagging estimates; sampled waits are lower bounds
+on observed episodes, not exact per-query or global totals. Production ports,
+policy defaults and dependency boundaries are unchanged.
 
 Individual-job quarantine/sideline and successor release remain optional future
 enhancements. If selected, sideline would remove a job from active FIFO/quota

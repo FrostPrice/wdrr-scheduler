@@ -2555,10 +2555,12 @@ name = "wdrr-scheduler-postgres"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "log",
  "sha2",
  "sqlx",
  "testcontainers-modules",
  "tokio",
+ "tracing",
  "wdrr-scheduler-core",
 ]
 

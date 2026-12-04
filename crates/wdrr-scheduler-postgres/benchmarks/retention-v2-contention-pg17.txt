@@ -1,0 +1,3 @@
+retention_load trial=0 enabled=false observation=db_lock role=retention_load_writer samples=3 episodes=1 sampled_wait_lower_bound_us=895 max_observed_age_us=895 max_waiters_all_roles=1 truncated=false
+retention_load trial=0 enabled=false observation=db_lock role=retention_load_maintenance samples=3 episodes=0 sampled_wait_lower_bound_us=0 max_observed_age_us=0 max_waiters_all_roles=1 truncated=false
+retention_load trial=0 enabled=false operation=lock_observer_query samples=3 p50_us=566 p95_us=3512 p99_us=3512 max_us=3512

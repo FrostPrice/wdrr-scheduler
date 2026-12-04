@@ -1,16 +1,21 @@
 //! Synthetic off/on comparison. These observations are not production SLOs.
 mod support {
     pub mod postgres;
+    pub mod retention_observations;
 }
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::PgPool;
 use std::{
     error::Error,
     io,
     num::NonZeroU16,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant, SystemTime},
 };
 use support::postgres::PostgresFixture;
+use support::retention_observations::{self as observations, Acquisitions};
 use tokio::{
     sync::{Barrier, watch},
     task::JoinSet,
@@ -29,9 +34,27 @@ struct Profile {
     payload: usize,
     batch: u16,
     timeout: Duration,
+    entropy: Entropy,
+    trials: usize,
+    pace_ms: u64,
+    observe_seconds: u64,
 }
 impl Profile {
     fn from_env() -> LoadResult<Self> {
+        fn optional_value(name: &str, max: usize) -> LoadResult<usize> {
+            match std::env::var(name) {
+                Err(std::env::VarError::NotPresent) => Ok(0),
+                Ok(s) => {
+                    let v = s.parse::<usize>()?;
+                    if v > max {
+                        Err(io::Error::other(format!("{name} exceeds {max}")).into())
+                    } else {
+                        Ok(v)
+                    }
+                }
+                Err(e) => Err(e.into()),
+            }
+        }
         fn value(name: &str, default: usize, max: usize) -> LoadResult<usize> {
             let value = match std::env::var(name) {
                 Ok(s) => s.parse()?,
@@ -49,10 +72,25 @@ impl Profile {
             producers: value("WDRR_RETENTION_LOAD_PRODUCERS", 2, 16)?,
             payload: value("WDRR_RETENTION_LOAD_PAYLOAD_BYTES", 1024, 65_536)?,
             batch: value("WDRR_RETENTION_LOAD_BATCH", 8, 100)? as u16,
+            entropy: match std::env::var("WDRR_RETENTION_LOAD_ENTROPY").as_deref() {
+                Ok("low") | Err(std::env::VarError::NotPresent) => Entropy::Low,
+                Ok("high") => Entropy::High,
+                Ok("mixed") => Entropy::Mixed,
+                _ => return Err(io::Error::other("entropy must be low, high or mixed").into()),
+            },
+            trials: value("WDRR_RETENTION_LOAD_TRIALS", 2, 20)?,
+            pace_ms: optional_value("WDRR_RETENTION_LOAD_PACE_MS", 1000)? as u64,
+            observe_seconds: optional_value("WDRR_RETENTION_LOAD_OBSERVE_SECONDS", 300)? as u64,
             timeout: Duration::from_secs(
                 value("WDRR_RETENTION_LOAD_TIMEOUT_SECONDS", 120, 3600)? as u64
             ),
         };
+        if p.observe_seconds >= p.timeout.as_secs() {
+            return Err(io::Error::other(
+                "observation interval must be shorter than profile timeout",
+            )
+            .into());
+        }
         if p.producers > p.jobs
             || (p.history + p.jobs + 5) * (2 * p.payload + 32) > 64 * 1024 * 1024
         {
@@ -64,6 +102,41 @@ impl Profile {
         Ok(p)
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entropy {
+    Low,
+    High,
+    Mixed,
+}
+fn content(p: Profile, seed: u64) -> Vec<u8> {
+    let mut state = seed.wrapping_add(1);
+    (0..p.payload)
+        .map(|index| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            match p.entropy {
+                Entropy::Low => seed as u8,
+                Entropy::High => state as u8,
+                Entropy::Mixed => {
+                    if index % 128 < 64 {
+                        seed as u8
+                    } else {
+                        state as u8
+                    }
+                }
+            }
+        })
+        .collect()
+}
+fn order(trial: usize) -> [bool; 2] {
+    if trial.is_multiple_of(2) {
+        [false, true]
+    } else {
+        [true, false]
+    }
+}
+
 fn partition() -> PartitionKey {
     PartitionKey::new(
         NamespaceId::new("sample").unwrap(),
@@ -82,7 +155,7 @@ fn job(index: usize, p: Profile, expires_at: SystemTime) -> NewJob {
         payload: if index.is_multiple_of(2) {
             JobPayload::Inline {
                 version: NonZeroU16::new(1).unwrap(),
-                bytes: vec![7; p.payload],
+                bytes: content(p, index as u64 + 7),
             }
         } else {
             JobPayload::Reference {
@@ -104,7 +177,7 @@ fn event(p: Profile) -> CancellationEvent {
     CancellationEvent {
         event_type: EventType::new("job.cancelled").unwrap(),
         payload_version: NonZeroU16::new(1).unwrap(),
-        body: vec![9; p.payload],
+        body: content(p, 9),
     }
 }
 fn retention(
@@ -133,6 +206,7 @@ struct Measurements {
     scrubbed: u64,
     skipped: u64,
     removed_bytes: u64,
+    acquisitions: Acquisitions,
 }
 impl Measurements {
     fn record_batch(&mut self, elapsed: u128, b: RetentionBatch) {
@@ -152,8 +226,19 @@ impl Measurements {
         self.scrubbed += other.scrubbed;
         self.skipped += other.skipped;
         self.removed_bytes += other.removed_bytes;
+        for (name, mut values) in other.acquisitions.take() {
+            self.acquisitions.append(name, &mut values);
+        }
     }
-    fn report(&mut self, enabled: bool, phase: &str) {
+    fn report(&mut self, enabled: bool, phase: &str, trial: usize) {
+        for (name, mut values) in self.acquisitions.take() {
+            observations::distribution(
+                &format!(
+                    "retention_load trial={trial} enabled={enabled} phase={phase} operation={name}_pool_acquisition"
+                ),
+                &mut values,
+            );
+        }
         for (name, values) in [
             ("admission", &mut self.admission),
             ("admission_retry", &mut self.admission_retry),
@@ -167,7 +252,7 @@ impl Measurements {
             values.sort_unstable();
             let percentile = |percent: usize| values[(values.len() * percent).div_ceil(100) - 1];
             println!(
-                "retention_load enabled={enabled} phase={phase} operation={name} samples={} p50_us={} p95_us={} p99_us={} max_us={}",
+                "retention_load trial={trial} enabled={enabled} phase={phase} operation={name} samples={} p50_us={} p95_us={} p99_us={} max_us={}",
                 values.len(),
                 percentile(50),
                 percentile(95),
@@ -176,7 +261,7 @@ impl Measurements {
             );
         }
         println!(
-            "retention_load enabled={enabled} phase={phase} examined={} scrubbed={} skipped={} removed_bytes={}",
+            "retention_load trial={trial} enabled={enabled} phase={phase} examined={} scrubbed={} skipped={} removed_bytes={}",
             self.examined, self.scrubbed, self.skipped, self.removed_bytes
         );
     }
@@ -192,10 +277,10 @@ async fn seed(pool: &PgPool, p: Profile) -> LoadResult<()> {
     sqlx::query("INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,weight,next_sequence) VALUES ('sample','tenant','provider','history',1,$1)")
         .bind((p.history+1) as i64).execute(pool).await?;
     sqlx::query("INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,state,transition_version,admitted_at,ready_at,expires_at) SELECT 'history-'||n,'sample','tenant','provider','history',n,'history-request',1,'inline',1,$2,'expired',1,clock_timestamp()-interval '3 days',clock_timestamp()-interval '3 days',clock_timestamp()-interval '2 days' FROM generate_series(1,$1::bigint) n")
-        .bind(p.history as i64).bind(vec![7u8;p.payload]).execute(pool).await?;
+        .bind(p.history as i64).bind(content(p,7)).execute(pool).await?;
     sqlx::query("UPDATE scheduler_jobs SET terminal_at=clock_timestamp()-interval '1 day' WHERE effective_user='history'").execute(pool).await?;
     sqlx::query("INSERT INTO scheduler_outbox(delivery_id,job_id,transition_version,event_type,payload_version,body,created_at,published_at) SELECT job_id,job_id,1,'job.expired',1,$1,terminal_at+interval '1 second',terminal_at+interval '2 seconds' FROM scheduler_jobs WHERE effective_user='history'")
-        .bind(vec![9u8;p.payload]).execute(pool).await?;
+        .bind(content(p,9)).execute(pool).await?;
     // Use real admission and terminal transitions for sentinels; SQL only models
     // paused publication and a valid unstarted lease, outside measured workload.
     let admission = PostgresAdmissionRepository::new(pool.clone());
@@ -244,16 +329,96 @@ async fn seed(pool: &PgPool, p: Profile) -> LoadResult<()> {
 }
 
 struct Publisher {
-    bytes: usize,
+    body: Vec<u8>,
 }
 impl OutboxPublisher for Publisher {
     fn publish<'a>(&'a self, envelope: &'a OutboxEnvelope) -> PublishFuture<'a> {
         Box::pin(async move {
-            assert_eq!(envelope.body, vec![9; self.bytes]);
+            assert_eq!(envelope.body, self.body);
             Ok(())
         })
     }
 }
+struct RestartGate {
+    blocker: sqlx::Transaction<'static, sqlx::Postgres>,
+    observer: PgPool,
+    admitted: Arc<AtomicUsize>,
+    published: Arc<AtomicUsize>,
+    resume: watch::Sender<bool>,
+}
+impl RestartGate {
+    async fn new(
+        observer: &PgPool,
+        admitted: Arc<AtomicUsize>,
+        published: Arc<AtomicUsize>,
+        resume: watch::Sender<bool>,
+    ) -> LoadResult<Self> {
+        let mut blocker = observer.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(884004)")
+            .execute(&mut *blocker)
+            .await?;
+        sqlx::raw_sql("CREATE FUNCTION load_restart_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='job-payload-scrubbed' AND NEW.actor='load-maintenance' THEN PERFORM pg_advisory_xact_lock(884004); END IF; RETURN NEW; END $$; CREATE TRIGGER load_restart_gate BEFORE INSERT ON scheduler_audit FOR EACH ROW EXECUTE FUNCTION load_restart_gate();").execute(observer).await?;
+        Ok(Self {
+            blocker,
+            observer: observer.clone(),
+            admitted,
+            published,
+            resume,
+        })
+    }
+    async fn interrupt(
+        self,
+        repository: &PostgresRetentionRepository,
+        p: Profile,
+        acquisitions: &Acquisitions,
+    ) -> LoadResult<()> {
+        let request = retention(RetentionClass::TerminalJobPayload, p, None);
+        let mut interrupted =
+            Box::pin(acquisitions.measure("interrupted_maintenance", repository.scrub(&request)));
+        let wait = async {
+            loop {
+                let gated:bool=sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND objid=884004 AND NOT granted)").fetch_one(&self.observer).await?;
+                if gated
+                    && self.admitted.load(Ordering::Relaxed) > 0
+                    && self.published.load(Ordering::Relaxed) > 0
+                {
+                    return Ok::<(), sqlx::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::select! {
+            result=&mut interrupted=>return Err(io::Error::other(format!("interrupted pass unexpectedly returned: {result:?}")).into()),
+            result=tokio::time::timeout(Duration::from_secs(20),wait)=>result??,
+        }
+        drop(interrupted);
+        self.blocker.rollback().await?;
+        // A row-lock probe waits for SQLx rollback cleanup after the future drop.
+        let mut verification = self.observer.begin().await?;
+        sqlx::query("SELECT job_id FROM scheduler_jobs WHERE effective_user='history' ORDER BY terminal_at,job_id LIMIT 1 FOR UPDATE").execute(&mut *verification).await?;
+        let markers: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM scheduler_jobs WHERE payload_scrubbed_at IS NOT NULL",
+        )
+        .fetch_one(&mut *verification)
+        .await?;
+        let audits:i64=sqlx::query_scalar("SELECT count(*) FROM scheduler_audit WHERE action IN ('job-payload-scrubbed','outbox-body-scrubbed')").fetch_one(&mut *verification).await?;
+        assert_eq!((markers, audits), (0, 0));
+        verification.rollback().await?;
+        sqlx::raw_sql(
+            "DROP TRIGGER load_restart_gate ON scheduler_audit; DROP FUNCTION load_restart_gate();",
+        )
+        .execute(&self.observer)
+        .await?;
+        println!(
+            "retention_restart interrupted_pass_rolled_back=true fresh_cursors=true admissions_before_restart={} publications_before_restart={}",
+            self.admitted.load(Ordering::Relaxed),
+            self.published.load(Ordering::Relaxed)
+        );
+        self.resume.send_replace(true);
+        Ok(())
+    }
+}
+
 enum Completed {
     Producer(Measurements),
     Publisher(Measurements),
@@ -265,13 +430,33 @@ async fn foreground_and_maintenance(
     p: Profile,
     enabled: bool,
     expiry: SystemTime,
+    observer_pool: &PgPool,
+    restart: bool,
 ) -> LoadResult<Measurements> {
+    let admitted = Arc::new(AtomicUsize::new(0));
+    let published = Arc::new(AtomicUsize::new(0));
+    let (resume_tx, resume_rx) = watch::channel(!restart);
+    let gate = if restart {
+        Some(
+            RestartGate::new(
+                observer_pool,
+                admitted.clone(),
+                published.clone(),
+                resume_tx,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let barrier = Arc::new(Barrier::new(p.producers + 3));
     let (stop_tx, mut stop_rx) = watch::channel(false);
     let mut tasks = JoinSet::<LoadResult<Completed>>::new();
     for lane in 0..p.producers {
         let pool = pool.clone();
         let barrier = barrier.clone();
+        let admitted = admitted.clone();
+        let mut resume = resume_rx.clone();
         tasks.spawn(async move {
             let admission = PostgresAdmissionRepository::new(pool.clone());
             let cancellation = PostgresCancellationRepository::new(pool);
@@ -280,45 +465,73 @@ async fn foreground_and_maintenance(
             for index in (lane..p.jobs).step_by(p.producers) {
                 let input = job(index, p, expiry);
                 let started = Instant::now();
-                assert_eq!(admission.admit(&input).await?, AdmissionOutcome::Accepted);
+                assert_eq!(
+                    m.acquisitions
+                        .measure("admission", admission.admit(&input))
+                        .await?,
+                    AdmissionOutcome::Accepted
+                );
                 m.admission.push(started.elapsed().as_micros());
                 let started = Instant::now();
                 assert!(matches!(
-                    cancellation
-                        .cancel(
-                            &command(input.id.clone()),
-                            &event(p),
-                            OutboxLimits::new(p.payload)?
+                    m.acquisitions
+                        .measure(
+                            "cancellation",
+                            cancellation.cancel(
+                                &command(input.id.clone()),
+                                &event(p),
+                                OutboxLimits::new(p.payload)?
+                            )
                         )
                         .await?,
                     CancellationOutcome::Cancelled { .. }
                 ));
                 m.cancellation.push(started.elapsed().as_micros());
+                admitted.fetch_add(1, Ordering::Relaxed);
+                if restart && index == lane {
+                    while !*resume.borrow() {
+                        resume.changed().await?;
+                    }
+                }
+
                 let started = Instant::now();
                 assert_eq!(
-                    admission.admit(&input).await?,
+                    m.acquisitions
+                        .measure("admission_retry", admission.admit(&input))
+                        .await?,
                     AdmissionOutcome::AlreadyPresent
                 );
                 m.admission_retry.push(started.elapsed().as_micros());
+                if p.pace_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(p.pace_ms)).await;
+                }
             }
             Ok(Completed::Producer(m))
         });
     }
     let publish_barrier = barrier.clone();
     let publish_pool = pool.clone();
+    let published = published.clone();
     tasks.spawn(async move {
         let dispatcher = PostgresOutboxDispatcher::new(publish_pool);
-        let publisher = Publisher { bytes: p.payload };
+        let publisher = Publisher {
+            body: content(p, 9),
+        };
         let mut m = Measurements::default();
         publish_barrier.wait().await;
         while m.publication.len() < p.jobs {
             let started = Instant::now();
-            match dispatcher
-                .dispatch_one(&publisher, Duration::from_secs(30))
+            match m
+                .acquisitions
+                .measure(
+                    "publication",
+                    dispatcher.dispatch_one(&publisher, Duration::from_secs(30)),
+                )
                 .await?
             {
                 OutboxDispatchOutcome::Published { .. } => {
-                    m.publication.push(started.elapsed().as_micros())
+                    m.publication.push(started.elapsed().as_micros());
+                    published.fetch_add(1, Ordering::Relaxed);
                 }
                 OutboxDispatchOutcome::Idle => tokio::time::sleep(Duration::from_millis(1)).await,
                 other => {
@@ -334,15 +547,20 @@ async fn foreground_and_maintenance(
     let maintenance_barrier = barrier.clone();
     let maintenance_pool = maintenance_pool.clone();
     tasks.spawn(async move {
-        let repository=PostgresRetentionRepository::new(maintenance_pool);
+        let mut repository=PostgresRetentionRepository::new(maintenance_pool.clone());
         let mut m=Measurements::default();let mut cursors=[None,None];let mut next=0;
         maintenance_barrier.wait().await;
         if enabled {
+            if let Some(gate)=gate {
+                gate.interrupt(&repository,p,&m.acquisitions).await?;
+                // New adapter and empty cursors model restarting the maintenance task.
+                repository=PostgresRetentionRepository::new(maintenance_pool);
+            }
             loop {
                 if *stop_rx.borrow() {break;}
                 let index=next;next=1-next;
                 let class=if index==0 {RetentionClass::TerminalJobPayload} else {RetentionClass::PublishedOutboxBody};
-                let started=Instant::now();let batch=repository.scrub(&retention(class,p,cursors[index].take())).await?;
+                let started=Instant::now();let batch=m.acquisitions.measure("maintenance",repository.scrub(&retention(class,p,cursors[index].take()))).await?;
                 assert!(batch.examined<=p.batch);assert_eq!(batch.examined,batch.scrubbed+batch.skipped);
                 cursors[index]=batch.next.clone();m.record_batch(started.elapsed().as_micros(),batch);
                 tokio::select! {_=tokio::time::sleep(Duration::from_millis(1))=>{},_ = stop_rx.changed()=>{}}
@@ -394,7 +612,10 @@ async fn drain(pool: &PgPool, p: Profile) -> LoadResult<Measurements> {
         let maximum = (p.history + p.jobs + 5).div_ceil(usize::from(p.batch)) + 1;
         for pass in 0..maximum {
             let started = Instant::now();
-            let batch = repository.scrub(&retention(class, p, after)).await?;
+            let batch = m
+                .acquisitions
+                .measure("maintenance", repository.scrub(&retention(class, p, after)))
+                .await?;
             assert!(batch.examined <= p.batch);
             after = batch.next.clone();
             m.record_batch(started.elapsed().as_micros(), batch);
@@ -560,15 +781,20 @@ async fn content_bytes(pool: &PgPool) -> LoadResult<i64> {
 async fn relation_bytes(pool: &PgPool) -> LoadResult<i64> {
     Ok(sqlx::query_scalar("SELECT sum(pg_total_relation_size(oid))::bigint FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname LIKE 'scheduler_%' AND relkind='r'").fetch_one(pool).await?)
 }
-async fn run_profile(p: Profile, enabled: bool) -> Result<(), Box<dyn Error>> {
+async fn run_profile(
+    p: Profile,
+    enabled: bool,
+    trial: usize,
+    restart: bool,
+) -> Result<(), Box<dyn Error>> {
+    require_fresh()?;
     let fixture = PostgresFixture::start().await?;
     let pool = &fixture.pool;
     migrate_postgres(pool).await?;
     seed(pool, p).await.map_err(|e| e as Box<dyn Error>)?;
-    let maintenance_pool = PgPoolOptions::new()
-        .max_connections(2)
-        .connect_with((*pool.connect_options()).clone())
-        .await?;
+    let writer_pool = observations::pool(pool, 4, "retention_load_writer").await?;
+    let maintenance_pool = observations::pool(pool, 2, "retention_load_maintenance").await?;
+    let observer_pool = observations::pool(pool, 3, "retention_load_observer").await?;
     let run = async {
         let version: String = sqlx::query_scalar("SHOW server_version")
             .fetch_one(pool)
@@ -579,18 +805,42 @@ async fn run_profile(p: Profile, enabled: bool) -> Result<(), Box<dyn Error>> {
         let wal_start: String = sqlx::query_scalar("SELECT pg_current_wal_lsn()::text")
             .fetch_one(pool)
             .await?;
+        let (observer_stop, observer_rx) = watch::channel(false);
+        let observer = tokio::spawn(observations::monitor(observer_pool.clone(), observer_rx));
+        observations::table_stats(&observer_pool, "before_work", enabled, trial).await?;
+        println!(
+            "retention_load trial={trial} enabled={enabled} entropy={:?} restart={restart} pace_ms={} observe_seconds={}",
+            p.entropy, p.pace_ms, p.observe_seconds
+        );
         let expiry = SystemTime::now() + Duration::from_secs(7200);
         let started = Instant::now();
-        let mut concurrent =
-            foreground_and_maintenance(pool, &maintenance_pool, p, enabled, expiry).await?;
+        let mut concurrent = foreground_and_maintenance(
+            &writer_pool,
+            &maintenance_pool,
+            p,
+            enabled,
+            expiry,
+            &observer_pool,
+            restart,
+        )
+        .await?;
         let foreground_us = started.elapsed().as_micros();
-        concurrent.report(enabled, "concurrent");
+        concurrent.report(enabled, "concurrent", trial);
         let mut cleanup = if enabled {
             drain(&maintenance_pool, p).await?
         } else {
             Measurements::default()
         };
-        cleanup.report(enabled, "drain");
+        cleanup.report(enabled, "drain", trial);
+        observer_stop.send_replace(true);
+        let mut lock_samples = observer.await??;
+        lock_samples.report(enabled, trial);
+        let wal_work: i64 =
+            sqlx::query_scalar("SELECT pg_wal_lsn_diff(pg_current_wal_lsn(),$1::pg_lsn)::bigint")
+                .bind(&wal_start)
+                .fetch_one(pool)
+                .await?;
+        observations::observe_tables(&observer_pool, p.observe_seconds, enabled, trial).await?;
         let wal_bytes: i64 =
             sqlx::query_scalar("SELECT pg_wal_lsn_diff(pg_current_wal_lsn(),$1::pg_lsn)::bigint")
                 .bind(wal_start)
@@ -627,12 +877,19 @@ async fn run_profile(p: Profile, enabled: bool) -> Result<(), Box<dyn Error>> {
             "idempotent replay changed protected state"
         );
         println!(
-            "retention_load enabled={enabled} postgres={version:?} jobs={} history={} producers={} payload_bytes={} batch={} writer_pool_max=4 maintenance_pool_max=2 foreground_us={foreground_us} cluster_wal_bytes={wal_bytes} content_before_bytes={content_before} content_after_bytes={content_after} relations_before_bytes={relation_before} relations_after_bytes={relation_after}",
-            p.jobs, p.history, p.producers, p.payload, p.batch
+            "retention_load trial={trial} enabled={enabled} postgres={version:?} jobs={} history={} producers={} payload_bytes={} batch={} writer_pool_max=4 maintenance_pool_max=2 foreground_us={foreground_us} cluster_wal_workload_bytes={wal_work} cluster_wal_settling_bytes={} cluster_wal_bytes={wal_bytes} content_before_bytes={content_before} content_after_bytes={content_after} relations_before_bytes={relation_before} relations_after_bytes={relation_after}",
+            p.jobs,
+            p.history,
+            p.producers,
+            p.payload,
+            p.batch,
+            wal_bytes - wal_work
         );
         Ok::<(), LoadError>(())
     };
     let result = tokio::time::timeout(p.timeout, run).await?;
+    writer_pool.close().await;
+    observer_pool.close().await;
     maintenance_pool.close().await;
     result.map_err(|e| e as Box<dyn Error>)
 }
@@ -642,15 +899,118 @@ async fn run_profile(p: Profile, enabled: bool) -> Result<(), Box<dyn Error>> {
 async fn concurrent_retention_preserves_work_and_reports_off_on_comparison()
 -> Result<(), Box<dyn Error>> {
     let p = Profile::from_env().map_err(|e| e as Box<dyn Error>)?;
-    // Each profile gets its own fresh fixture. An external database must be empty
-    // for each profile; reject that mode rather than deleting user data to reset it.
+    for trial in 0..p.trials {
+        for enabled in order(trial) {
+            run_profile(p, enabled, trial, false).await?;
+        }
+    }
+    Ok(())
+}
+
+fn require_fresh() -> Result<(), Box<dyn Error>> {
     if std::env::var_os("WDRR_TEST_DATABASE_URL").is_some() {
         return Err(io::Error::other(
-            "off/on comparison requires independent fresh containers; unset WDRR_TEST_DATABASE_URL",
+            "load validation requires fresh containers; unset WDRR_TEST_DATABASE_URL",
         )
         .into());
     }
-    run_profile(p, false).await?;
-    run_profile(p, true).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires fresh PostgreSQL containers; interruption during concurrent writes"]
+async fn maintenance_restart_converges_during_foreground_writes() -> Result<(), Box<dyn Error>> {
+    let p = Profile {
+        jobs: 16,
+        history: 16,
+        producers: 2,
+        payload: 1024,
+        batch: 2,
+        timeout: Duration::from_secs(120),
+        entropy: Entropy::High,
+        trials: 1,
+        pace_ms: 1,
+        observe_seconds: 0,
+    };
+    run_profile(p, true, 0, true).await
+}
+
+#[test]
+fn entropy_is_deterministic_and_trial_order_alternates() {
+    let mut p = Profile {
+        jobs: 16,
+        history: 16,
+        producers: 2,
+        payload: 4096,
+        batch: 2,
+        timeout: Duration::from_secs(120),
+        entropy: Entropy::Low,
+        trials: 2,
+        pace_ms: 0,
+        observe_seconds: 0,
+    };
+    assert!(content(p, 7).iter().all(|&b| b == 7));
+    p.entropy = Entropy::High;
+    assert_eq!(content(p, 7), content(p, 7));
+    assert_ne!(content(p, 7), content(p, 8));
+    let distinct = content(p, 7)
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(distinct.len() > 240);
+    p.entropy = Entropy::Mixed;
+    let mixed = content(p, 7);
+    assert!(mixed[..64].iter().all(|&b| b == 7));
+    assert!(mixed[64..128].iter().any(|&b| b != 7));
+    assert_eq!(order(0), [false, true]);
+    assert_eq!(order(1), [true, false]);
+    assert_eq!(order(2), [false, true]);
+}
+
+#[tokio::test]
+#[ignore = "requires fresh PostgreSQL containers; validates observation paths"]
+async fn pool_acquisition_and_database_lock_waits_are_observed_separately()
+-> Result<(), Box<dyn Error>> {
+    require_fresh()?;
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    sqlx::query("INSERT INTO scheduler_capacity(max_pending) VALUES (10)")
+        .execute(&fixture.pool)
+        .await?;
+    let writer = observations::pool(&fixture.pool, 1, "retention_load_writer").await?;
+    let acquisitions = Acquisitions::default();
+    let held = writer.acquire().await?;
+    let mut queued = Box::pin(acquisitions.measure("held_pool", writer.acquire()));
+    tokio::select! {biased;_=&mut queued=>panic!("held single-connection pool must queue"),_=tokio::task::yield_now()=>{}}
+    let mut samples = observations::LockSamples::default();
+    samples.sample(&fixture.pool).await?;
+    assert_eq!(samples.observed_wait_rows, 0);
+    drop(held);
+    drop(queued.await?);
+    let acquired = acquisitions.take();
+    assert_eq!(acquired["held_pool"].len(), 1);
+    let mut blocker = fixture.pool.begin().await?;
+    sqlx::query("SELECT singleton FROM scheduler_capacity FOR UPDATE")
+        .execute(&mut *blocker)
+        .await?;
+    let mut blocked = Box::pin(acquisitions.measure(
+        "held_row",
+        sqlx::query("SELECT singleton FROM scheduler_capacity FOR UPDATE").execute(&writer),
+    ));
+    let observe = async {
+        loop {
+            samples.sample(&fixture.pool).await?;
+            if samples.observed_wait_rows > 0 {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {result=&mut blocked=>panic!("held row lock must block: {result:?}"), result=tokio::time::timeout(Duration::from_secs(10),observe)=>result??,}
+    blocker.rollback().await?;
+    blocked.await?;
+    assert_eq!(acquisitions.take()["held_row"].len(), 1);
+    assert!(samples.observed_wait_rows > 0);
+    samples.report(false, 0);
+    writer.close().await;
     Ok(())
 }

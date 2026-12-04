@@ -1,0 +1,23 @@
+retention_load trial=0 enabled=true observation=table_stats phase=before_work estimated_live=0 estimated_dead=0 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true entropy=High restart=true pace_ms=1 observe_seconds=0
+retention_restart interrupted_pass_rolled_back=true fresh_cursors=true admissions_before_restart=2 publications_before_restart=1
+retention_load trial=0 enabled=true phase=concurrent operation=admission_pool_acquisition samples=16 p50_us=146 p95_us=44992 p99_us=44992 max_us=44992
+retention_load trial=0 enabled=true phase=concurrent operation=admission_retry_pool_acquisition samples=16 p50_us=160 p95_us=250 p99_us=250 max_us=250
+retention_load trial=0 enabled=true phase=concurrent operation=cancellation_pool_acquisition samples=32 p50_us=147 p95_us=708 p99_us=24766 max_us=24766
+retention_load trial=0 enabled=true phase=concurrent operation=interrupted_maintenance_pool_acquisition samples=1 p50_us=286 p95_us=286 p99_us=286 max_us=286
+retention_load trial=0 enabled=true phase=concurrent operation=maintenance_pool_acquisition samples=23 p50_us=112 p95_us=242 p99_us=1584 max_us=1584
+retention_load trial=0 enabled=true phase=concurrent operation=publication_pool_acquisition samples=92 p50_us=140 p95_us=272 p99_us=43981 max_us=43981
+retention_load trial=0 enabled=true phase=concurrent operation=admission samples=16 p50_us=5962 p95_us=86235 p99_us=86235 max_us=86235
+retention_load trial=0 enabled=true phase=concurrent operation=admission_retry samples=16 p50_us=586 p95_us=1013 p99_us=1013 max_us=1013
+retention_load trial=0 enabled=true phase=concurrent operation=cancellation samples=16 p50_us=9610 p95_us=45536 p99_us=45536 max_us=45536
+retention_load trial=0 enabled=true phase=concurrent operation=publication samples=16 p50_us=2282 p95_us=3515 p99_us=3515 max_us=3515
+retention_load trial=0 enabled=true phase=concurrent operation=maintenance samples=23 p50_us=3876 p95_us=6521 p99_us=6824 max_us=6824
+retention_load trial=0 enabled=true phase=concurrent examined=46 scrubbed=44 skipped=2 removed_bytes=42008
+retention_load trial=0 enabled=true phase=drain operation=maintenance_pool_acquisition samples=13 p50_us=90 p95_us=23454 p99_us=23454 max_us=23454
+retention_load trial=0 enabled=true phase=drain operation=maintenance samples=13 p50_us=3702 p95_us=36586 p99_us=36586 max_us=36586
+retention_load trial=0 enabled=true phase=drain examined=23 scrubbed=21 skipped=2 removed_bytes=16427
+retention_load trial=0 enabled=true observation=db_lock role=retention_load_writer samples=43 episodes=10 sampled_wait_lower_bound_us=28751 max_observed_age_us=10281 max_waiters_all_roles=2 truncated=false
+retention_load trial=0 enabled=true observation=db_lock role=retention_load_maintenance samples=43 episodes=1 sampled_wait_lower_bound_us=49526 max_observed_age_us=49526 max_waiters_all_roles=2 truncated=false
+retention_load trial=0 enabled=true operation=lock_observer_query samples=43 p50_us=574 p95_us=4543 p99_us=57640 max_us=57640
+retention_load trial=0 enabled=true observation=table_stats phase=after_cleanup estimated_live=0 estimated_dead=0 vacuum_count=0 autovacuum_count=0
+retention_load trial=0 enabled=true postgres="17.11" jobs=16 history=16 producers=2 payload_bytes=1024 batch=2 writer_pool_max=4 maintenance_pool_max=2 foreground_us=256450 cluster_wal_workload_bytes=162912 cluster_wal_settling_bytes=0 cluster_wal_bytes=162912 content_before_bytes=37904 content_after_bytes=4112 relations_before_bytes=614400 relations_after_bytes=761856
