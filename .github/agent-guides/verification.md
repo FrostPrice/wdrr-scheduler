@@ -500,3 +500,17 @@ lower-bound/missed-sample/truncation semantics and identify acquisition setup ti
 separately from claims about pure pool queueing. The longer command observes
 lagging dead-tuple/autovacuum statistics without forcing VACUUM or changing policy.
 Captures document these limits and do not close deployment/production acceptance.
+
+
+Decision 0085 adds runtime `durable_dispatch_postgres`: one independent-oracle
+unit check and four ignored PostgreSQL integration scenarios. Use the existing
+fixture with per-test database isolation. Run the full binary with ignored tests
+included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
+funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
+coordinator contention/takeover, provider spacing and shared tenant-user starts
+across providers. A contention race may defer its current owner; assert safety
+before bounded progress rather than assuming an immediate claim. Capture commands
+and timing boundaries are in [the runtime baseline](../../crates/wdrr-scheduler-runtime/benchmarks/README.md).
+Do not call claim authorizations network starts or infer production fairness/SLOs
+from finite small rings. Rerun existing WDRR reference, ring, claim, attempt-start,
+dispatch and partition-runner tests when changing this integrated path.

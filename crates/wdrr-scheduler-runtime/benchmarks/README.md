@@ -1,0 +1,113 @@
+# Durable dispatch validation and synthetic baseline
+
+Decision [0085](../../../docs/0085-durable-dispatch-validation.md) validates
+committed claims and durable state using real PostgreSQL adapters plus an
+independent finite-FIFO arithmetic oracle. It adds no production scheduler mode,
+worker-pool API or service-level default.
+
+Run all five checks with fresh PostgreSQL fixtures:
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  -- --include-ignored --nocapture --test-threads=1
+```
+
+The fixture starts PostgreSQL 17 containers and records the actual server version.
+For a dedicated external `WDRR_TEST_DATABASE_URL`, run each database test against
+its own fresh database; no test deletes existing tables to reset state. The
+ordinary ignored suite can run these tests with existing fixture isolation.
+
+## Model comparison
+
+| Case | Queue weights | Repeating per-queue cost patterns |
+| --- | --- | --- |
+| 0 | 2, 1 | [1], [1] |
+| 1 | 1, 1 | [3], [1] |
+| 2 | 3, 2, 1 | [1, 3], [2, 1], [4, 1] |
+
+Each case runs scan budgets one and four with a fresh partition. Base quantum is
+one and deficit cap is twelve. The oracle uses ordinary arithmetic and finite
+cost FIFOs; it calls neither WdrCredit nor SQL selection helpers. Hand-checked
+weighted and over-cost prefixes separately validate its initial behavior.
+Admission creates each queue/FIFO, and the audited weight adapter configures it.
+Each claim commits attempt start and successful completion before the next claim.
+
+Every job ID, cost and per-user sequence must match the oracle. After each
+completion, queue identity, pending count, head, deficit and funded phase must
+match the model. Stored partition/global counters are independently compared with
+active jobs. Terminal job and outbox counts must match, and an exhausted fixture
+must return NoActiveQueue. A scan-budget exhaustion must continue, not report idle.
+
+The default is 12 jobs per queue (168 completed jobs across the matrix). Set
+`WDRR_DISPATCH_VALIDATION_JOBS_PER_QUEUE` to 4–128; a 120-second guard bounds the
+whole matrix including setup and assertions. The larger captured profile uses 48
+jobs per queue (672 completions):
+
+```sh
+env -u WDRR_TEST_DATABASE_URL WDRR_DISPATCH_VALIDATION_JOBS_PER_QUEUE=48 \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  durable_weighted_claims_match_oracle_across_costs_and_scan_budgets \
+  -- --ignored --nocapture
+```
+
+These finite queues eventually drain, so whole-run job totals do not establish
+long-run weighted share. The exact prefix/model comparison applies to the current
+eligible backlog, and cost units must not be confused with equal job counts.
+
+## Integrated blockers, authority and rates
+
+A separate test creates a future retry through real attempt start/retry and uses
+an audited queue hold. Held, retrying and leased heads cannot hide a ready user.
+Blocked passes preserve existing queue state without minting missed credit. After
+hold release, a leased head retains two earned deficit units while ending its
+visit; the future retry keeps one. A saturated provider refuses another candidate
+without debiting or repeatedly funding its prepared credit. Declining an unstarted
+lease releases capacity, after which the prepared ready candidate progresses.
+
+Two distinct coordinators race through actual dispatch. At most one claim may be
+returned/stored; a losing acquisition can briefly make its peer's preparation or
+claim return PartitionUnavailable. Bounded retry by the recorded owner supplies
+progress. This test does not demand an immediate winner under partition locks.
+An explicit coordinator-expiry fixture step then enables takeover. Old scheduling
+authority is rejected while an existing started job completes under its current
+job token. Releasing capacity does not bypass the durable provider start slot.
+
+The cross-provider test claims one job in each of two provider partitions, then
+races attempt-start authorization for the same tenant-scoped user. Exactly one
+start marker may commit. The losing claim has no attempt/provider-slot charge and
+uses normal prestart decline/refund; the winner completes. Shared-rate row,
+remaining FIFO state and all counters must agree. No real provider calls occur.
+
+## Measurement boundaries
+
+`durable_dispatch` lines contain synthetic numeric observations and the actual
+PostgreSQL version. Quantiles use nearest rank. Distinguish:
+
+- `dispatch_opportunity`: every coordinator/preparation/claim call, including
+  Continue results.
+- `claimed_opportunity`: only the successful call, excluding preceding
+  continuation calls.
+- `claim_search`: all calls needed for the next committed claim, including
+  continuations and token generation.
+- `attempt_start` and `completion`: their actual durable adapter calls.
+- `workflow_us`: the whole dispatch/start/completion loop, including per-claim
+  oracle and database invariant checks, excluding admission/weight setup and final
+  empty/outbox checks.
+
+One ready worker ID is reused sequentially; user/provider intervals in the model
+matrix are one microsecond and concurrency/unstarted ceilings are two. These are
+fixture settings, not production defaults. The integrated rate scenarios instead
+use an hour-long slot so correctness does not depend on short sleeps. Counter
+recounts are verification queries, not part of the scheduling hot path.
+
+The [default capture](dispatch-default-pg17.txt) and
+[larger capture](dispatch-larger-pg17.txt) were produced on a shared development
+host using PostgreSQL 17.11, default container configuration and warm-up through
+fixture setup. Cases run in fixed order in one database, not isolated performance
+trials. Small-ring latency includes pool/transaction work and instrumentation;
+individual database lock waits are not attributed. Captures do not establish
+production throughput, provider-start slot utilization, continuous eligibility,
+concurrent handler scaling, fairness bounds for blocked users, or exactly-once
+external execution. Representative sparse/dense populations, sustained workloads,
+approved SLOs and deployment failover remain Milestone 7 acceptance work.

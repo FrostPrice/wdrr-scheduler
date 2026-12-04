@@ -103,7 +103,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0084 | [Bounded payload retention](0084-bounded-payload-retention.md) | Implemented slice | Opt-in bounded terminal/published payload scrubbing with retained idempotency and history |
 
-| 0085 | [Durable WDRR dispatch validation](0085-durable-dispatch-validation.md) | Accepted validation scope; implementation in progress | Independent oracle, durable FIFO/credit, blockers, fencing, rates and synthetic dispatch measurements |
+| 0085 | [Durable WDRR dispatch validation](0085-durable-dispatch-validation.md) | Implemented validation slice | Independent oracle, durable FIFO/credit, blockers, fencing, rates and synthetic dispatch measurements |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,

@@ -1,6 +1,6 @@
 # 0085 — Durable WDRR dispatch validation
 
-Status: Accepted validation scope; implementation in progress.
+Status: Implemented test-only validation slice.
 
 ## Context
 
@@ -25,6 +25,9 @@ refusal without speculative debit, competing coordinators and takeover while a
 job lease remains valid, provider start-rate gating, and a shared tenant-user
 start-rate race across two provider partitions. Fixtures may expire a coordinator
 lease explicitly for deterministic takeover; normal lifecycle writes use ports.
+Competing acquisitions may briefly cause preparation/claim lock refusals. The
+race checks at most one returned/stored claim, then bounded progress by the
+recorded owner; it does not require an immediate claim under lock contention.
 
 Record bounded numeric dispatch/start/completion distributions and full synthetic
 workflow duration. Dispatch includes coordinator/preparation/claim transactions,
@@ -35,16 +38,16 @@ exactly-once external execution, new scheduler mode or worker-pool API is added.
 
 ## Acceptance checklist
 
-- [ ] Independent finite-FIFO oracle with hand-checked weighted/cost prefixes.
-- [ ] Durable claim order, FIFO heads, deficit/funded state and counters agree
+- [x] Independent finite-FIFO oracle with hand-checked weighted/cost prefixes.
+- [x] Durable claim order, FIFO heads, deficit/funded state and counters agree
       with the oracle across cost/weight and bounded-scan cases.
-- [ ] Held, future retry and leased users do not hide eligible work or earn
+- [x] Held, future retry and leased users do not hide eligible work or earn
       missed credit; rejected capacity does not debit a candidate.
-- [ ] Competing coordinators cannot both claim; takeover fences old scheduling
+- [x] Competing coordinators cannot both claim; takeover fences old scheduling
       authority while existing current-token job completion remains valid.
-- [ ] Provider spacing and cross-provider shared user-rate authorization remain
+- [x] Provider spacing and cross-provider shared user-rate authorization remain
       atomic; failed starts retain normal decline/refund behavior.
-- [ ] Bounded synthetic baseline, reproducible commands and measurement limits.
+- [x] Bounded synthetic baseline, reproducible commands and measurement limits.
 - [ ] Relevant regression checks and separately recorded milestone evidence.
 
 ## Consequences
@@ -60,3 +63,9 @@ Related: [0020](0020-pure-wdrr-decision-engine.md),
 [0014](0014-provider-rate-and-concurrency.md),
 [0045](0045-partition-dispatch-step.md),
 [roadmap](0003-implementation-plan.md).
+
+
+Reproduce the default and larger profiles using the
+[baseline commands, captures and limits](../crates/wdrr-scheduler-runtime/benchmarks/README.md).
+They exercise tiny deterministic rings and do not close representative-load or
+concurrent-worker production acceptance.
