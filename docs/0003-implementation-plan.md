@@ -289,6 +289,18 @@ and the twelve existing dispatch regression checks passed, as did workspace
 all-target Clippy, formatting, changed Markdown links and implementation hooks.
 The larger workload also passed separately; capture samples are single trials,
 not statistical evidence or a substitute for deployment-specific acceptance.
+The repeated-load extension now defaults to two trials (bounded to one through
+four), alternating sparse/dense order and retaining fresh databases and full
+checks for every profile. Each numeric distribution/observation identifies its
+trial, position and profile; individual quantiles are retained without pooling.
+A unit check verifies trial bounds and schedule without environment mutation.
+Repeated baseline and constrained pool/worker/handler captures completed 2,048
+jobs across eight fresh profiles on PostgreSQL 17.11, with 10,097 invariant
+samples and no failures. The four-check default suite and separate constrained
+repeated workload passed, plus workspace all-target Clippy, formatting, changed
+Markdown links and implementation hooks. Combined configuration changes do not
+isolate individual parameter effects; repeated finite trials do not establish
+statistical significance, steady-state capacity or production SLO acceptance.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
