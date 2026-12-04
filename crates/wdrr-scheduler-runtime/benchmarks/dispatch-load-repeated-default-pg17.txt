@@ -1,0 +1,31 @@
+durable_dispatch postgres="17.11"
+dispatch_load trial=0 position=0 profile=sparse registered=128 active_users=2 jobs=256 producers=2 workers=4 pool_max=4 handler_ms=25 pace_ms=1 workload_us=8850782 peak_handlers=2 handler_entries_during_production=248 continuations=313 unavailable=591
+dispatch_load trial=0 position=0 profile=sparse observation=sampled_state samples=1223 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=7 lock_wait_rows=451 max_lock_waiters=3 max_observed_lock_age_us=56285 invariant_failures=0 truncated=false
+dispatch_load trial=0 position=0 profile=sparse operation=admission samples=256 p50_us=4023 p95_us=13723 p99_us=58597 max_us=91520
+dispatch_load trial=0 position=0 profile=sparse operation=dispatch_opportunity samples=1160 p50_us=6007 p95_us=13699 p99_us=32240 max_us=96635
+dispatch_load trial=0 position=0 profile=sparse operation=worker_execution samples=256 p50_us=37107 p95_us=54622 p99_us=86114 max_us=160780
+dispatch_load trial=0 position=0 profile=sparse operation=observer_query samples=1223 p50_us=1256 p95_us=1931 p99_us=2501 max_us=77025
+durable_dispatch postgres="17.11"
+dispatch_load trial=0 position=1 profile=dense registered=128 active_users=16 jobs=256 producers=2 workers=4 pool_max=4 handler_ms=25 pace_ms=1 workload_us=7237643 peak_handlers=4 handler_entries_during_production=242 continuations=31 unavailable=611
+dispatch_load trial=0 position=1 profile=dense observation=sampled_state samples=989 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=32 lock_wait_rows=507 max_lock_waiters=3 max_observed_lock_age_us=15874 invariant_failures=0 truncated=false
+dispatch_load trial=0 position=1 profile=dense operation=admission samples=256 p50_us=5972 p95_us=26493 p99_us=41816 max_us=81915
+dispatch_load trial=0 position=1 profile=dense operation=dispatch_opportunity samples=898 p50_us=5827 p95_us=18791 p99_us=28743 max_us=75118
+dispatch_load trial=0 position=1 profile=dense operation=worker_execution samples=256 p50_us=37484 p95_us=58081 p99_us=67899 max_us=76216
+dispatch_load trial=0 position=1 profile=dense operation=observer_query samples=989 p50_us=1302 p95_us=1940 p99_us=2436 max_us=55657
+durable_dispatch postgres="17.11"
+dispatch_load trial=1 position=0 profile=dense registered=128 active_users=16 jobs=256 producers=2 workers=4 pool_max=4 handler_ms=25 pace_ms=1 workload_us=8184241 peak_handlers=3 handler_entries_during_production=240 continuations=32 unavailable=622
+dispatch_load trial=1 position=0 profile=dense observation=sampled_state samples=1114 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=39 lock_wait_rows=630 max_lock_waiters=3 max_observed_lock_age_us=33092 invariant_failures=0 truncated=false
+dispatch_load trial=1 position=0 profile=dense operation=admission samples=256 p50_us=4631 p95_us=37995 p99_us=65492 max_us=81285
+dispatch_load trial=1 position=0 profile=dense operation=dispatch_opportunity samples=910 p50_us=5890 p95_us=23166 p99_us=33608 max_us=117563
+dispatch_load trial=1 position=0 profile=dense operation=worker_execution samples=256 p50_us=37286 p95_us=67373 p99_us=78753 max_us=86664
+dispatch_load trial=1 position=0 profile=dense operation=observer_query samples=1114 p50_us=1407 p95_us=1910 p99_us=2408 max_us=56293
+durable_dispatch postgres="17.11"
+dispatch_load trial=1 position=1 profile=sparse registered=128 active_users=2 jobs=256 producers=2 workers=4 pool_max=4 handler_ms=25 pace_ms=1 workload_us=10468283 peak_handlers=2 handler_entries_during_production=248 continuations=326 unavailable=606
+dispatch_load trial=1 position=1 profile=sparse observation=sampled_state samples=1451 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=14 lock_wait_rows=678 max_lock_waiters=2 max_observed_lock_age_us=139856 invariant_failures=0 truncated=false
+dispatch_load trial=1 position=1 profile=sparse operation=admission samples=256 p50_us=3884 p95_us=30803 p99_us=139777 max_us=276476
+dispatch_load trial=1 position=1 profile=sparse operation=dispatch_opportunity samples=1188 p50_us=6009 p95_us=21703 p99_us=36210 max_us=249258
+dispatch_load trial=1 position=1 profile=sparse operation=worker_execution samples=256 p50_us=39108 p95_us=61149 p99_us=87901 max_us=171048
+dispatch_load trial=1 position=1 profile=sparse operation=observer_query samples=1451 p50_us=1242 p95_us=1793 p99_us=2395 max_us=53859
+durable_dispatch postgres="17.11"
+dispatch_load observation=calibration pool_busy=1 pool_idle=0 lock_wait_detected=true invariant_failures=0
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 58.74s

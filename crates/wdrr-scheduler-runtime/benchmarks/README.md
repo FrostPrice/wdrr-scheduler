@@ -202,6 +202,76 @@ job/outbox counts match. Full traces agree across scan budgets. The
 This validates sequential refill, without concurrent admission, new-user churn,
 sustained throughput or deployment fairness claims.
 
+## Concurrent admission with active workers
+
+A bounded channel-gated scenario runs with scan budgets one and four. It first
+drains one user through ClaimWorker, then holds two started handlers. Three
+admission futures append two jobs behind a leased head, introduce a new user,
+and refill the drained user while a released worker completes concurrently.
+The test does not require a particular transaction lock acquisition order.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  concurrent_admission -- --ignored --nocapture
+```
+
+Both new and reactivated users start while the original leased head stays gated,
+reaching three simultaneous handlers. Reversed completion order and subsequent
+claims verify per-user FIFO, continued durable sequences, exact queue/partition/
+global counters, bounded reservations, and final empty credit reset. Every one
+of nine jobs per budget must succeed in one attempt with one outbox intent.
+Sixteen saturated dispatch opportunities must return no additional claim; with
+all heads leased, bounded scans can return Continue rather than a capacity
+refusal. The entire scenario has a 120-second guard.
+
+The [PostgreSQL capture](dispatch-concurrent-admission-pg17.txt) records eighteen
+completions. Channels prove handler/admission overlap and concurrent futures
+exercise admission/completion serialization, without forcing both lock acquisition
+orders. No exact weighted trace is asserted as eligibility changes. This is
+controlled lifecycle validation, without sustained producers, throughput/latency
+measurements, production fairness bounds, or deployment acceptance.
+
+## Same-queue final completion and admission
+
+The same-queue scenario repeats three successor admissions per partition under
+three schedules: admission before final completion, completion before admission,
+and concurrent polling of admission and real ClaimWorker completion. Ordered
+controls explicitly cover both boundary states; the concurrent case does not
+force either transaction to acquire the writer locks first. An unrelated user's
+started handler remains gated throughout all three boundaries.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  same_queue_admission -- --ignored --nocapture
+```
+
+Scan budgets one and four each run all three schedules, completing thirty jobs
+in six fresh partitions. Every successor must be the next durable FIFO head and
+actually enter its handler before the next boundary. Assertions check allocated
+sequences, retained weight three, exact queue/partition/global counters, one lease
+per user, empty credit reset and one successful attempt/outbox intent per job.
+The completion-first control also checks the intervening empty queue. The whole
+test has a 120-second guard.
+
+The [PostgreSQL capture](dispatch-same-queue-completion-pg17.txt) records these
+bounded synthetic results. This exercises correctness at the empty-queue boundary,
+without measuring sustained throughput or establishing production fairness/SLOs.
+
+## Bounded producer/worker workload
+
+The [load fixture](dispatch_load.md) extends controlled boundary cases with finite
+concurrent producers, a durable dispatch lane, bounded delayed ClaimWorker
+futures, sparse/dense active populations and sampled committed invariants. It
+records operation latency, pool occupancy and PostgreSQL lock observations with
+calibration and explicit sampling limits. Repeated trials alternate sparse/dense
+order and retain separate distributions; baseline and constrained configurations
+extend the legacy default/larger captures. Registered-population comparisons
+keep active demand fixed, check full inactive queue snapshots and report setup
+time separately. All remain synthetic evidence rather than production throughput
+or fairness acceptance.
+
 ## Concurrent resilience drills
 
 The [resilience fixture notes](concurrent_resilience.md) describe bounded worker

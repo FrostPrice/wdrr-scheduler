@@ -245,6 +245,74 @@ the independent oracle and cumulative terminal/outbox counts. Full claim traces
 agreed across budgets one and four. All ten dispatch checks, workspace all-target
 Clippy, formatting and changed Markdown links passed for this extension. Its
 PostgreSQL 17.11 capture covers sequential refill, not concurrent admission.
+The concurrent-admission extension completed eighteen jobs across scan budgets
+one and four, including leased-head appends, a new user and drained-user refill
+while real handlers remained active and admissions raced a worker completion.
+Both arriving users progressed before the original leased head was released.
+Assertions verified continued FIFO sequences, one leased head per user, exact
+queue/partition/global counters, three-handler capacity, empty credit reset and
+one successful attempt/outbox intent per job. All eleven dispatch checks passed
+on PostgreSQL 17.11, plus workspace all-target Clippy, formatting and changed
+Markdown links. The standalone capture records controlled overlap; it does not
+force both transaction lock orders or establish sustained-load performance.
+The same-queue boundary extension completed thirty jobs in six fresh partitions,
+repeating three successor admissions per schedule with admission-first,
+completion-first and concurrent polling under scan budgets one and four. Another
+user remained leased while each successor reached its handler. Checks verified
+intermediate empty credit reset, retained weight, continued head/allocator
+sequences, exact counters and one successful attempt/outbox intent per job.
+All twelve dispatch checks passed on PostgreSQL 17.11, plus workspace all-target
+Clippy, formatting, changed Markdown links and implementation commit hooks.
+Ordered controls exercise both boundary states; concurrent polling does not force
+both transaction lock acquisition orders. The capture adds correctness evidence,
+without sustained-load or production fairness conclusions.
+The bounded producer/worker load extension adds independent paced producers,
+one durable dispatch lane and bounded delayed ClaimWorker futures, with eight
+outstanding jobs per producer and an explicit first-handler startup handshake.
+Each fresh database has 128 registered empty queues; sparse/dense populations
+exercise different eligible parallelism with deterministic mixed costs. A
+read-only one-statement observer checks committed queue heads/counts, partition
+reservations and global capacity while work runs. Final checks verify every
+job identity/payload/sequence and one success/outbox intent per job. Numeric
+observations include admission/dispatch/worker latency, sampled lock rows/ages
+and pool occupancy, with a held-lock calibration. The
+[load notes](../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
+state bounds, commands, timing and sampling limitations. This remains finite
+backpressured demand followed by draining, rather than steady-state or production
+throughput acceptance; no runtime API, schema, HTTP or dependency changes result.
+Default and larger PostgreSQL 17.11 captures completed 4,608 workload jobs across
+four fresh profiles, with 15,411 sampled state checks and no invariant failures.
+The default sparse/dense profiles reached two/four overlapping handlers; the
+larger profiles completed 2,048 jobs each and reached four/six. All three load
+suite checks (input bounds/FIFO inputs, default workload, lock/pool calibration)
+and the twelve existing dispatch regression checks passed, as did workspace
+all-target Clippy, formatting, changed Markdown links and implementation hooks.
+The larger workload also passed separately; capture samples are single trials,
+not statistical evidence or a substitute for deployment-specific acceptance.
+The repeated-load extension now defaults to two trials (bounded to one through
+four), alternating sparse/dense order and retaining fresh databases and full
+checks for every profile. Each numeric distribution/observation identifies its
+trial, position and profile; individual quantiles are retained without pooling.
+A unit check verifies trial bounds and schedule without environment mutation.
+Repeated baseline and constrained pool/worker/handler captures completed 2,048
+jobs across eight fresh profiles on PostgreSQL 17.11, with 10,097 invariant
+samples and no failures. The four-check default suite and separate constrained
+repeated workload passed, plus workspace all-target Clippy, formatting, changed
+Markdown links and implementation hooks. Combined configuration changes do not
+isolate individual parameter effects; repeated finite trials do not establish
+statistical significance, steady-state capacity or production SLO acceptance.
+The registered-population extension makes empty-queue cardinality independently
+configurable from 32 through 2,048 (default 128), preserving active demand and
+job inputs. Complete inactive queue row snapshots must remain identical after
+the workload, while job/seed/outbox and FIFO sequence accounting stays exact.
+Setup timing and registered population accompany each capture. Repeated 128- and
+1,024-queue configurations completed 2,048 workload jobs across eight fresh
+PostgreSQL 17.11 profiles, with 5,677 passing invariant samples and 4,536 unchanged
+inactive queue row comparisons. The four-check default suite, larger population
+workload, workspace all-target Clippy, formatting, changed Markdown links and
+implementation hooks passed. Larger observer scans and terminal seed history
+remain explicit confounders; these captures do not isolate index lookup cost,
+prove asymptotic traversal bounds or establish deployment-scale SLOs.
 These finite bounded-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
