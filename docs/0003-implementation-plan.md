@@ -217,15 +217,21 @@ and race tenant-user attempt authorization across two provider partitions. The
 coordinator race permits documented partition-lock deferrals before bounded
 progress by the recorded owner; it does not assume an immediate claim.
 
-All five new checks passed, including four real PostgreSQL scenarios. The default
+All eight checks passed, including six real PostgreSQL scenarios. The default
 matrix completed 168 jobs and the larger 48-job-per-queue matrix completed 672,
-matching the oracle after each completion. Nineteen relevant existing pure WDRR,
-ring, claim, attempt-start, dispatch and partition-runner checks passed, along
-with workspace all-target Clippy/compilation, formatting and changed Markdown
+matching the oracle after each completion. Seeded unequal FIFO coverage added
+eight cases with 145 completions (seed 24301) and sixteen cases with 293
+completions (seed 98765), across scan budgets 1–4. Two channel-gated real
+ClaimWorker scenarios each completed seven jobs, reaching three simultaneous
+handlers and deliberately reordering completion while preserving FIFO, counters,
+capacity and another ready user’s progress. Thirty-two relevant existing pure
+WDRR, ring, claim, attempt-start, ClaimWorker, dispatch and partition-runner checks
+passed, along with workspace all-target Clippy/compilation, formatting and changed Markdown
 links. The [PostgreSQL 17.11 captures](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separate whole claim search (including Continue results) from successful dispatch
 calls and durable start/completion timings. Workflow time includes invariant
-queries; no provider network calls or concurrent handler pool are measured.
+queries. Controlled overlapping handlers verify lifecycle behavior without
+measuring provider network calls or production worker-pool throughput.
 These finite small-ring observations do not close representative-load, numeric
 fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
 schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
