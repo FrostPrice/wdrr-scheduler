@@ -137,14 +137,14 @@ synthetic populations do not represent deployment traffic or sustained load.
 
 ## Bounded sustained producer/worker validation
 
-- [ ] Add a finite configurable workload with independent producers, one durable
+- [x] Add a finite configurable workload with independent producers, one durable
       dispatch lane and bounded overlapping ClaimWorker futures on this branch.
-- [ ] Compare sparse and dense active subsets within the same registered-user
+- [x] Compare sparse and dense active subsets within the same registered-user
       cardinality, using fresh disposable databases and deterministic mixed costs.
-- [ ] Sample exact committed queue/partition/global invariants during work;
+- [x] Sample exact committed queue/partition/global invariants during work;
       verify FIFO handler entry, capacity and complete once-only terminal history.
-- [ ] Report operation latency, sampled PostgreSQL lock waits and client pool
+- [x] Report operation latency, sampled PostgreSQL lock waits and client pool
       occupancy with explicit timing, sampling and workload limits.
-- [ ] Capture default and larger profiles, rerun relevant regressions, and record
+- [x] Capture default and larger profiles, rerun relevant regressions, and record
       milestone evidence. Synthetic finite demand does not close production SLOs,
       fairness bounds, deployment failover, I/O or autovacuum acceptance.

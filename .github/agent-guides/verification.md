@@ -547,3 +547,14 @@ completion-first control, exact successor head/allocator sequences and weight,
 continued worker progress, counters and one attempt/outbox per job under budgets
 one and four. Ordered controls cover both boundary states; concurrent polling
 does not establish both lock acquisition orders.
+
+The ignored runtime `dispatch_load_postgres` workload refuses existing databases
+and compares sparse/dense active subsets in fresh containers. Run its unit input
+check, held-lock/pool-occupancy calibration, and default bounded workload. See
+[profile commands and measurement limits](../../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
+for larger explicit runs. Require actual producer/handler overlap, FIFO ordinal
+entry, bounded handlers/reservations, exact sampled committed counters/heads,
+final job identity/sequence/payload and one success/outbox intent per job. Sampled
+pool occupancy is not acquisition latency; lock rows/ages are neither complete
+wait counts nor exact total waits. Drop outstanding JoinSets on failure/timeout.
+Finite arrivals and draining do not establish a steady state or production SLO.

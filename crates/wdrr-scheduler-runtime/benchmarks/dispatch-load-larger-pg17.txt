@@ -1,0 +1,15 @@
+durable_dispatch postgres="17.11"
+dispatch_load profile=sparse registered=128 active_users=4 jobs=2048 producers=4 workers=8 pool_max=4 handler_ms=50 pace_ms=1 workload_us=54139663 peak_handlers=4 handler_entries_during_production=2039 continuations=1861 unavailable=4794
+dispatch_load profile=sparse observation=sampled_state samples=7577 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=144 lock_wait_rows=2620 max_lock_waiters=3 max_observed_lock_age_us=58827 invariant_failures=0 truncated=false
+dispatch_load profile=sparse operation=admission samples=2048 p50_us=3683 p95_us=10609 p99_us=34482 max_us=105106
+dispatch_load profile=sparse operation=dispatch_opportunity samples=8703 p50_us=5475 p95_us=9269 p99_us=14182 max_us=83934
+dispatch_load profile=sparse operation=worker_execution samples=2048 p50_us=61187 p95_us=68175 p99_us=97116 max_us=154145
+dispatch_load profile=sparse operation=observer_query samples=7577 p50_us=1321 p95_us=1837 p99_us=2081 max_us=68468
+durable_dispatch postgres="17.11"
+dispatch_load profile=dense registered=128 active_users=32 jobs=2048 producers=4 workers=8 pool_max=4 handler_ms=50 pace_ms=1 workload_us=41301465 peak_handlers=6 handler_entries_during_production=2023 continuations=164 unavailable=4851
+dispatch_load profile=dense observation=sampled_state samples=5685 interval_ms=5 pool_max_busy=4 pool_zero_idle_samples=132 lock_wait_rows=2279 max_lock_waiters=3 max_observed_lock_age_us=73731 invariant_failures=0 truncated=false
+dispatch_load profile=dense operation=admission samples=2048 p50_us=3668 p95_us=8338 p99_us=17778 max_us=125426
+dispatch_load profile=dense operation=dispatch_opportunity samples=7063 p50_us=4576 p95_us=8276 p99_us=11573 max_us=141587
+dispatch_load profile=dense operation=worker_execution samples=2048 p50_us=60816 p95_us=65624 p99_us=81395 max_us=155603
+dispatch_load profile=dense operation=observer_query samples=5685 p50_us=1457 p95_us=2061 p99_us=2488 max_us=76492
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 103.93s

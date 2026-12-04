@@ -258,3 +258,12 @@ test has a 120-second guard.
 The [PostgreSQL capture](dispatch-same-queue-completion-pg17.txt) records these
 bounded synthetic results. This exercises correctness at the empty-queue boundary,
 without measuring sustained throughput or establishing production fairness/SLOs.
+
+## Bounded producer/worker workload
+
+The [load fixture](dispatch_load.md) extends controlled boundary cases with finite
+concurrent producers, a durable dispatch lane, bounded delayed ClaimWorker
+futures, sparse/dense active populations and sampled committed invariants. It
+records operation latency, pool occupancy and PostgreSQL lock observations with
+calibration and explicit sampling limits. Default and larger captures remain
+synthetic evidence rather than production throughput or fairness acceptance.

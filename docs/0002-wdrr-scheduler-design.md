@@ -294,7 +294,11 @@ Concurrent admissions and gated workers also validate appends behind a leased
 head, new-user arrival and drained-user refill during completion, preserving
 FIFO and exact counters across scan budgets. Same-queue final completion and
 successor admission are also checked in both ordered boundary controls and
-concurrent polling, preserving the next head and progress. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+concurrent polling, preserving the next head and progress. A separate bounded
+producer/worker workload compares sparse/dense active subsets, sampled committed
+invariants, operation latency, pool occupancy and lock observations; its
+[startup and measurement limits](../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
+remain distinct from production acceptance. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separates whole claim search from individual dispatch opportunities. It selects
 no production SLO or new runtime scheduling behavior.
 
