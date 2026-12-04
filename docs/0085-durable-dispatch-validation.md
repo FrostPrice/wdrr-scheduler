@@ -102,3 +102,13 @@ synthetic populations do not represent deployment traffic or sustained load.
 - [x] Verify both populations against the independent model and compare claim
       traces across budgets, including progress after short queues drain.
 - [x] Record reproduction commands, PostgreSQL observations and regression checks.
+
+## Empty-queue reactivation
+
+- [ ] Drain and refill the same users through real admission, using new job IDs
+      and continuing durable FIFO sequence numbers.
+- [ ] Compare each fresh wave with the independent oracle across scan budgets
+      one and four; check empty credit reset, persisted weights, counters and
+      terminal outbox totals without fixture scheduling-state writes.
+- [ ] Record bounded reproduction and verification evidence. This controlled
+      sequential refill is not concurrent admission or sustained-load acceptance.
