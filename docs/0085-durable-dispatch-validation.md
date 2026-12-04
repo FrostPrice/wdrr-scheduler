@@ -76,16 +76,16 @@ Extend this same capability branch with bounded deterministic generated inputs
 and actual overlapping ClaimWorker futures. No bundled worker-pool API or
 production behavior is introduced.
 
-- [ ] Reuse the independent oracle comparison for generated unequal queue lengths,
+- [x] Reuse the independent oracle comparison for generated unequal queue lengths,
       weights and per-job costs with reproducible seeds and scan budgets 1–4.
-- [ ] Bound case count, queue cardinality, FIFO length and execution duration;
+- [x] Bound case count, queue cardinality, FIFO length and execution duration;
       record seeds and inputs needed to reproduce failures.
-- [ ] Run real ClaimWorker/start/completion paths with channel-gated handlers,
+- [x] Run real ClaimWorker/start/completion paths with channel-gated handlers,
       distinct worker identities, multiple active reservations and deliberately
       out-of-order completion.
-- [ ] Verify one leased head per user, no FIFO overtaking, bounded capacity,
+- [x] Verify one leased head per user, no FIFO overtaking, bounded capacity,
       progress for another ready user while earlier handlers remain gated, exact
       counters and one terminal outbox intent per successful job.
-- [ ] Capture generated and controlled-worker results, rerun relevant regressions,
+- [x] Capture generated and controlled-worker results, rerun relevant regressions,
       and document eligibility and measurement limits. Gates model controlled
       handler behavior; they do not measure production provider throughput.

@@ -192,9 +192,19 @@ impl Harness {
         Ok(())
     }
     pub async fn next(&self, dispatch: &PartitionDispatch<'_>) -> Result<Box<ClaimedJob>> {
+        self.next_for(dispatch, &self.worker).await
+    }
+    pub async fn next_for(
+        &self,
+        dispatch: &PartitionDispatch<'_>,
+        worker: &WorkerId,
+    ) -> Result<Box<ClaimedJob>> {
         for _ in 0..32 {
-            match dispatch.dispatch_once(&self.worker, &self.token()).await? {
-                wdrr_scheduler_runtime::DispatchOutcome::Claimed(claim) => return Ok(claim),
+            match dispatch.dispatch_once(worker, &self.token()).await? {
+                wdrr_scheduler_runtime::DispatchOutcome::Claimed(claim) => {
+                    assert_eq!(&claim.worker, worker);
+                    return Ok(claim);
+                }
                 wdrr_scheduler_runtime::DispatchOutcome::Continue => {}
                 other => panic!("eligible fixture failed to progress: {other:?}"),
             }

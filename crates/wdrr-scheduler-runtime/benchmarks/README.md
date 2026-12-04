@@ -5,7 +5,7 @@ committed claims and durable state using real PostgreSQL adapters plus an
 independent finite-FIFO arithmetic oracle. It adds no production scheduler mode,
 worker-pool API or service-level default.
 
-Run all five checks with fresh PostgreSQL fixtures:
+Run all eight checks with fresh PostgreSQL fixtures:
 
 ```sh
 env -u WDRR_TEST_DATABASE_URL \
@@ -111,3 +111,45 @@ production throughput, provider-start slot utilization, continuous eligibility,
 concurrent handler scaling, fairness bounds for blocked users, or exactly-once
 external execution. Representative sparse/dense populations, sustained workloads,
 approved SLOs and deployment failover remain Milestone 7 acceptance work.
+
+## Seeded inputs and overlapping workers
+
+Generated cases reuse the same independent oracle and durable assertions with
+unequal FIFO lengths. Each has two or three queues, weights 1–3, costs 1–4 and
+4–12 jobs per queue. A deterministic xorshift generator prints the root seed,
+case seed, weights and complete cost FIFOs before execution. Scan budgets cycle
+through 1–4. This is bounded generated coverage, without automatic shrinking.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL WDRR_DISPATCH_GENERATED_CASES=16 \
+  WDRR_DISPATCH_GENERATED_SEED=98765 \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  generated_durable_cases -- --ignored --nocapture
+```
+
+The default is eight cases and seed 24301; case count accepts 1–32 and seed accepts
+a positive u64. A 180-second guard includes setup. The [default capture](dispatch-generated-pg17.txt)
+records 145 completions; the [second-seed capture](dispatch-generated-larger-pg17.txt)
+records 16 cases and 293 completions. Reproduce failures using the printed root
+seed and a count that includes the failing case.
+
+The overlapping-worker test runs real ClaimWorker futures with distinct worker
+identities and channel-gated synthetic handlers. Two completion permutations each
+complete seven jobs across four users, reaching three simultaneous handlers.
+While two earlier handlers remain gated, another ready user starts and completes.
+Assertions cover one lease per user, FIFO heads, capacity refusal, exact counters,
+attempt counts and one terminal outbox intent per job.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  overlapping_workers -- --ignored --nocapture
+```
+
+The [worker capture](dispatch-overlapping-workers-pg17.txt) records both controlled
+completion orders. Fixture budgets are handler 30 seconds, lease 60 seconds,
+maximum lease 120 seconds and handoff 5 seconds; the whole test is bounded by
+120 seconds. Channels control handler readiness without sleeps or provider calls.
+Leased users change eligibility, so this schedule does not assert the sequential
+oracle's weighted prefix. These checks validate overlapping lifecycle behavior;
+they establish no production worker-pool API, throughput or fairness SLO.

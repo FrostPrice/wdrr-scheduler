@@ -1,4 +1,6 @@
 //! Durable integration against an independent finite-FIFO arithmetic oracle.
+#[path = "support/overlapping_workers.rs"]
+mod overlapping_workers;
 #[path = "../../wdrr-scheduler-postgres/tests/support/postgres.rs"]
 mod postgres;
 #[path = "support/dispatch_validation.rs"]
@@ -128,6 +130,11 @@ async fn durable_weighted_claims_match_oracle_across_costs_and_scan_budgets() ->
     Ok(())
 }
 
+struct CaseSummary {
+    trace: Vec<usize>,
+    continuations: usize,
+}
+
 async fn validate_matrix(count: usize) -> Result<()> {
     let h = Harness::new().await?;
     let profiles = [
@@ -138,102 +145,133 @@ async fn validate_matrix(count: usize) -> Result<()> {
     for (case, (weights, patterns)) in profiles.iter().enumerate() {
         for budget in [1, 4] {
             let partition = key(&format!("case-{case}-budget-{budget}"));
-            let owner = CoordinatorId::new(format!("owner-{case}-{budget}"))?;
-            h.provision(&partition, 2, "provider", 1, 1).await?;
             let costs: Vec<Vec<u32>> = patterns
                 .iter()
                 .map(|pattern| (0..count).map(|i| pattern[i % pattern.len()]).collect())
                 .collect();
-            for (index, costs) in costs.iter().enumerate() {
-                h.admit_queue(&partition, index, weights[index], costs)
-                    .await?;
-            }
-            let dispatch = h.dispatch(&partition, &owner, budget, 2);
-            let mut oracle = Oracle::new(weights, &costs);
-            let mut attempts = vec![];
-            let mut claims = vec![];
-            let mut searches = vec![];
-            let mut starts = vec![];
-            let mut completions = vec![];
-            let mut continuations = 0;
-            let mut trace = vec![];
-            let workflow = Instant::now();
-            while let Some((index, sequence, cost)) = oracle.next() {
-                let search = Instant::now();
-                let mut selected = None;
-                for _ in 0..32 {
-                    let started = Instant::now();
-                    let outcome = dispatch.dispatch_once(&h.worker, &h.token()).await?;
-                    let elapsed = started.elapsed().as_micros();
-                    attempts.push(elapsed);
-                    match outcome {
-                        DispatchOutcome::Claimed(c) => {
-                            claims.push(elapsed);
-                            selected = Some(c);
-                            break;
-                        }
-                        DispatchOutcome::Continue => continuations += 1,
-                        other => panic!("ready oracle fixture returned {other:?}"),
-                    }
-                }
-                let claim = selected.expect("bounded dispatcher must progress");
-                searches.push(search.elapsed().as_micros());
-                assert_eq!(claim.job.id.as_str(), job_id(&partition, index, sequence));
-                assert_eq!(claim.job.cost.get(), cost);
-                assert_eq!(claim.previous_attempts, 0);
-                trace.push(index);
-                let started = Instant::now();
-                let attempt = h.started(&claim).await?;
-                starts.push(started.elapsed().as_micros());
-                let started = Instant::now();
-                h.complete(&attempt).await?;
-                completions.push(started.elapsed().as_micros());
-                let queues = h.credits(&partition).await?;
-                assert_eq!(queues.len(), oracle.queues.len());
-                for (queue_index, (actual, expected)) in
-                    queues.iter().zip(&oracle.queues).enumerate()
-                {
-                    assert_eq!(actual.0.as_str(), user(queue_index).as_str());
-                    assert_eq!(
-                        actual.1 as u64, expected.deficit,
-                        "deficit mismatch case={case} budget={budget}"
-                    );
-                    assert_eq!(actual.2, expected.funded, "funded visit mismatch");
-                    assert_eq!(actual.3 as usize, expected.costs.len());
-                    assert_eq!(
-                        actual.4,
-                        (!expected.costs.is_empty()).then_some(expected.served as i64 + 1)
-                    );
-                }
-                h.counters(&partition).await?;
-            }
-            let elapsed = workflow.elapsed().as_micros();
-            assert_eq!(trace.len(), weights.len() * count);
+            let summary = validate_case(&h, &partition, case, budget, weights, &costs).await?;
             if case == 0 {
-                assert_eq!(&trace[..6], &[0, 0, 1, 0, 0, 1]);
+                assert_eq!(&summary.trace[..6], &[0, 0, 1, 0, 0, 1]);
             }
             if case == 1 && budget == 1 {
-                assert!(continuations > 0);
+                assert!(summary.continuations > 0);
             }
-            assert_eq!(
-                dispatch.dispatch_once(&h.worker, &h.token()).await?,
-                DispatchOutcome::NoActiveQueue
-            );
-            let terminal:(i64,i64)=sqlx::query_as("SELECT count(*) FILTER (WHERE j.state='succeeded'),count(o.delivery_id) FROM scheduler_jobs j LEFT JOIN scheduler_outbox o USING(job_id) WHERE j.provider=$1").bind(partition.provider.as_str()).fetch_one(&h.pool).await?;
-            assert_eq!(terminal, (trace.len() as i64, trace.len() as i64));
-            report(case, budget, "dispatch_opportunity", &mut attempts);
-            report(case, budget, "claimed_opportunity", &mut claims);
-            report(case, budget, "claim_search", &mut searches);
-            report(case, budget, "attempt_start", &mut starts);
-            report(case, budget, "completion", &mut completions);
-            println!(
-                "durable_dispatch case={case} budget={budget} queues={} jobs_per_queue={count} claims={} continuations={continuations} workflow_us={elapsed} rate_us=1 max_in_flight=2",
-                weights.len(),
-                trace.len()
-            );
         }
     }
     Ok(())
+}
+
+async fn validate_case(
+    h: &Harness,
+    partition: &PartitionKey,
+    case: usize,
+    budget: u16,
+    weights: &[u32],
+    costs: &[Vec<u32>],
+) -> Result<CaseSummary> {
+    assert!((1..=3).contains(&weights.len()) && weights.len() == costs.len());
+    assert!(weights.iter().all(|w| (1..=3).contains(w)));
+    assert!(
+        costs
+            .iter()
+            .all(|q| (1..=128).contains(&q.len()) && q.iter().all(|c| (1..=4).contains(c)))
+    );
+    let owner = CoordinatorId::new(format!("owner-{}", partition.provider))?;
+    h.provision(partition, 2, "provider", 1, 1).await?;
+    for (index, costs) in costs.iter().enumerate() {
+        h.admit_queue(partition, index, weights[index], costs)
+            .await?;
+    }
+    let dispatch = h.dispatch(partition, &owner, budget, 2);
+    let mut oracle = Oracle::new(weights, costs);
+    let mut attempts = vec![];
+    let mut claims = vec![];
+    let mut searches = vec![];
+    let mut starts = vec![];
+    let mut completions = vec![];
+    let mut continuations = 0;
+    let mut trace = vec![];
+    let workflow = Instant::now();
+    while let Some((index, sequence, cost)) = oracle.next() {
+        let search = Instant::now();
+        let mut selected = None;
+        for _ in 0..32 {
+            let started = Instant::now();
+            let outcome = dispatch.dispatch_once(&h.worker, &h.token()).await?;
+            let elapsed = started.elapsed().as_micros();
+            attempts.push(elapsed);
+            match outcome {
+                DispatchOutcome::Claimed(c) => {
+                    claims.push(elapsed);
+                    selected = Some(c);
+                    break;
+                }
+                DispatchOutcome::Continue => continuations += 1,
+                other => panic!("ready oracle fixture returned {other:?}"),
+            }
+        }
+        let claim = selected.expect("bounded dispatcher must progress");
+        searches.push(search.elapsed().as_micros());
+        assert_eq!(claim.job.id.as_str(), job_id(partition, index, sequence));
+        assert_eq!(claim.job.cost.get(), cost);
+        assert_eq!(claim.previous_attempts, 0);
+        trace.push(index);
+        let started = Instant::now();
+        let attempt = h.started(&claim).await?;
+        starts.push(started.elapsed().as_micros());
+        let started = Instant::now();
+        h.complete(&attempt).await?;
+        completions.push(started.elapsed().as_micros());
+        let queues = h.credits(partition).await?;
+        assert_eq!(queues.len(), oracle.queues.len());
+        for (queue_index, (actual, expected)) in queues.iter().zip(&oracle.queues).enumerate() {
+            assert_eq!(actual.0.as_str(), user(queue_index).as_str());
+            assert_eq!(
+                actual.1 as u64, expected.deficit,
+                "deficit mismatch case={case} budget={budget}"
+            );
+            assert_eq!(actual.2, expected.funded, "funded visit mismatch");
+            assert_eq!(actual.3 as usize, expected.costs.len());
+            assert_eq!(
+                actual.4,
+                (!expected.costs.is_empty()).then_some(expected.served as i64 + 1)
+            );
+        }
+        h.counters(partition).await?;
+    }
+    let elapsed = workflow.elapsed().as_micros();
+    assert_eq!(trace.len(), costs.iter().map(Vec::len).sum::<usize>());
+    assert_eq!(
+        dispatch.dispatch_once(&h.worker, &h.token()).await?,
+        DispatchOutcome::NoActiveQueue
+    );
+    let terminal:(i64,i64)=sqlx::query_as("SELECT count(*) FILTER (WHERE j.state='succeeded'),count(o.delivery_id) FROM scheduler_jobs j LEFT JOIN scheduler_outbox o USING(job_id) WHERE j.provider=$1").bind(partition.provider.as_str()).fetch_one(&h.pool).await?;
+    assert_eq!(terminal, (trace.len() as i64, trace.len() as i64));
+
+    report(case, budget, "dispatch_opportunity", &mut attempts);
+    report(case, budget, "claimed_opportunity", &mut claims);
+    report(case, budget, "claim_search", &mut searches);
+    report(case, budget, "attempt_start", &mut starts);
+    report(case, budget, "completion", &mut completions);
+    let lengths: Vec<_> = costs.iter().map(Vec::len).collect();
+    if lengths.iter().all(|&n| n == lengths[0]) {
+        println!(
+            "durable_dispatch case={case} budget={budget} queues={} jobs_per_queue={} claims={} continuations={continuations} workflow_us={elapsed} rate_us=1 max_in_flight=2",
+            weights.len(),
+            lengths[0],
+            trace.len()
+        );
+    } else {
+        println!(
+            "durable_dispatch case={case} budget={budget} queues={} queue_lengths={lengths:?} claims={} continuations={continuations} workflow_us={elapsed} rate_us=1 max_in_flight=2",
+            weights.len(),
+            trace.len()
+        );
+    }
+    Ok(CaseSummary {
+        trace,
+        continuations,
+    })
 }
 
 #[tokio::test]
@@ -487,5 +525,104 @@ async fn shared_tenant_user_rate_authorizes_only_one_cross_provider_start() -> R
     println!(
         "durable_dispatch scenario=shared_user_rate authorized_starts=1 loser_declined=true loser_provider_uncharged=true"
     );
+    Ok(())
+}
+
+struct Generator(u64);
+impl Generator {
+    fn draw(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+}
+fn generated_case(seed: u64) -> (Vec<u32>, Vec<Vec<u32>>) {
+    assert_ne!(seed, 0);
+    let mut g = Generator(seed);
+    let count = 2 + (g.draw() % 2) as usize;
+    let mut weights = Vec::with_capacity(count);
+    let mut costs = Vec::with_capacity(count);
+    for _ in 0..count {
+        weights.push(1 + (g.draw() % 3) as u32);
+        let len = 4 + (g.draw() % 9) as usize;
+        costs.push((0..len).map(|_| 1 + (g.draw() % 4) as u32).collect());
+    }
+    (weights, costs)
+}
+#[test]
+fn generated_inputs_are_reproducible_bounded_and_cover_weights_costs_and_lengths() {
+    use std::collections::BTreeSet;
+    let mut weights_seen = BTreeSet::new();
+    let mut costs_seen = BTreeSet::new();
+    let mut sizes = BTreeSet::new();
+    let mut lengths = BTreeSet::new();
+    let mut g = Generator(24301);
+    for _ in 0..64 {
+        let seed = g.draw();
+        let (weights, costs) = generated_case(seed);
+        assert_eq!(generated_case(seed), (weights.clone(), costs.clone()));
+        assert!((2..=3).contains(&weights.len()));
+        assert_eq!(weights.len(), costs.len());
+        sizes.insert(weights.len());
+        for weight in weights {
+            assert!((1..=3).contains(&weight));
+            weights_seen.insert(weight);
+        }
+        for queue in costs {
+            assert!((4..=12).contains(&queue.len()));
+            lengths.insert(queue.len());
+            for cost in queue {
+                assert!((1..=4).contains(&cost));
+                costs_seen.insert(cost);
+            }
+        }
+    }
+    assert_eq!(weights_seen, BTreeSet::from([1, 2, 3]));
+    assert_eq!(costs_seen, BTreeSet::from([1, 2, 3, 4]));
+    assert_eq!(sizes, BTreeSet::from([2, 3]));
+    assert!(lengths.len() > 1);
+}
+#[tokio::test]
+#[ignore = "requires Docker or a dedicated fresh PostgreSQL test database"]
+async fn generated_durable_cases_match_the_independent_oracle() -> Result<()> {
+    let cases = match std::env::var("WDRR_DISPATCH_GENERATED_CASES") {
+        Ok(s) => s.parse::<usize>()?,
+        Err(std::env::VarError::NotPresent) => 8,
+        Err(e) => return Err(e.into()),
+    };
+    let seed = match std::env::var("WDRR_DISPATCH_GENERATED_SEED") {
+        Ok(s) => s.parse::<std::num::NonZeroU64>()?.get(),
+        Err(std::env::VarError::NotPresent) => 24301,
+        Err(e) => return Err(e.into()),
+    };
+    if !(1..=32).contains(&cases) {
+        return Err(std::io::Error::other("generated cases must be in 1..=32").into());
+    }
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let h = Harness::new().await?;
+        let mut g = Generator(seed);
+        let mut claims = 0;
+        for case in 0..cases {
+            let case_seed = g.draw();
+            let (weights, costs) = generated_case(case_seed);
+            let budget = 1 + (case % 4) as u16;
+            println!("durable_dispatch scenario=generated seed={seed} case_seed={case_seed} case={case} budget={budget} weights={weights:?} costs={costs:?}");
+            let summary = validate_case(
+                &h, &key(&format!("generated-{case}")), case, budget, &weights, &costs,
+            ).await?;
+            claims += summary.trace.len();
+        }
+        println!("durable_dispatch scenario=generated_complete seed={seed} cases={cases} claims={claims} oracle_match=true");
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }).await??;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or a dedicated fresh PostgreSQL test database"]
+async fn overlapping_workers_preserve_fifo_capacity_and_progress_with_reordered_completions()
+-> Result<()> {
+    tokio::time::timeout(Duration::from_secs(120), overlapping_workers::run()).await??;
     Ok(())
 }

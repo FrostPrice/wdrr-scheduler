@@ -285,7 +285,9 @@ create-only retry behavior. Authenticated policy changes remain separate work.
 of durable claims with an independent finite-FIFO oracle, checking job order,
 heads, credit, funded visits and counters. Integrated cases cover blockers,
 coordinator contention/takeover, provider capacity/rate and cross-provider shared
-user-rate authorization. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+user-rate authorization. Seeded unequal FIFO scenarios reuse the oracle; real
+channel-gated ClaimWorker futures verify capacity, FIFO and progress with
+out-of-order completion. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separates whole claim search from individual dispatch opportunities. It selects
 no production SLO or new runtime scheduling behavior.
 
