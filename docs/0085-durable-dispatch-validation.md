@@ -97,8 +97,8 @@ lengths and costs. Compare identical input across scan budgets one and four as
 queues drain, preserving exact claims, credit, FIFO and counters. These bounded
 synthetic populations do not represent deployment traffic or sustained load.
 
-- [ ] Bound oracle visits and dispatch continuations using queue cardinality and
+- [x] Bound oracle visits and dispatch continuations using queue cardinality and
       the existing maximum head cost, rather than a three-user constant.
-- [ ] Verify both populations against the independent model and compare claim
+- [x] Verify both populations against the independent model and compare claim
       traces across budgets, including progress after short queues drain.
-- [ ] Record reproduction commands, PostgreSQL observations and regression checks.
+- [x] Record reproduction commands, PostgreSQL observations and regression checks.

@@ -46,7 +46,8 @@ impl Oracle {
         if self.queues.iter().all(|q| q.costs.is_empty()) {
             return None;
         }
-        for _ in 0..32 {
+        // At cost <= 4 and weight >= 1, four full visits fund any head.
+        for _ in 0..self.queues.len() * 8 {
             let index = self.cursor;
             let count = self.queues.len();
             let q = &mut self.queues[index];
@@ -83,7 +84,7 @@ impl Oracle {
             }
             return Some((index, sequence, cost));
         }
-        panic!("oracle did not progress within bounded small-ring visits")
+        panic!("oracle did not progress within bounded ring visits")
     }
 }
 fn report(case: usize, budget: u16, name: &str, values: &mut [u128]) {
@@ -169,7 +170,7 @@ async fn validate_case(
     weights: &[u32],
     costs: &[Vec<u32>],
 ) -> Result<CaseSummary> {
-    assert!((1..=3).contains(&weights.len()) && weights.len() == costs.len());
+    assert!((1..=32).contains(&weights.len()) && weights.len() == costs.len());
     assert!(weights.iter().all(|w| (1..=3).contains(w)));
     assert!(
         costs
@@ -195,7 +196,7 @@ async fn validate_case(
     while let Some((index, sequence, cost)) = oracle.next() {
         let search = Instant::now();
         let mut selected = None;
-        for _ in 0..32 {
+        for _ in 0..weights.len() * 8 {
             let started = Instant::now();
             let outcome = dispatch.dispatch_once(&h.worker, &h.token()).await?;
             let elapsed = started.elapsed().as_micros();
@@ -624,5 +625,40 @@ async fn generated_durable_cases_match_the_independent_oracle() -> Result<()> {
 async fn overlapping_workers_preserve_fifo_capacity_and_progress_with_reordered_completions()
 -> Result<()> {
     tokio::time::timeout(Duration::from_secs(120), overlapping_workers::run()).await??;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or a dedicated fresh PostgreSQL test database"]
+async fn larger_draining_rings_match_oracle_and_preserve_order_across_scan_budgets() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let h = Harness::new().await?;
+        for count in [8usize, 32] {
+            let weights: Vec<_> = (0..count).map(|i| 1 + (i % 3) as u32).collect();
+            // Most users drain immediately; every fourth user retains a longer tail.
+            let costs: Vec<Vec<u32>> = (0..count)
+                .map(|i| {
+                    let len = if i % 4 == 0 { 8 } else { 1 };
+                    (0..len).map(|j| 1 + ((i + j) % 4) as u32).collect()
+                })
+                .collect();
+            let mut expected_trace = None;
+            for budget in [1, 4] {
+                let partition = key(&format!("draining-{count}-{budget}"));
+                let summary = validate_case(&h, &partition, count, budget, &weights, &costs).await?;
+                let compared_budget = expected_trace.is_some();
+                if let Some(expected) = &expected_trace {
+                    assert_eq!(&summary.trace, expected, "scan budget changed claim order");
+                } else {
+                    expected_trace = Some(summary.trace.clone());
+                }
+                let last_short = summary.trace.iter().rposition(|i| i % 4 != 0).unwrap();
+                assert!(summary.trace[last_short + 1..].len() >= count);
+                assert!(summary.trace[last_short + 1..].iter().all(|i| i % 4 == 0));
+                println!("durable_dispatch scenario=draining_ring queues={count} budget={budget} claims={} sparse_tail_claims={} oracle_match=true compared_budget={compared_budget}", summary.trace.len(), summary.trace.len() - last_short - 1);
+            }
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }).await??;
     Ok(())
 }

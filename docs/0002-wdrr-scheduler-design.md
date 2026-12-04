@@ -287,7 +287,8 @@ heads, credit, funded visits and counters. Integrated cases cover blockers,
 coordinator contention/takeover, provider capacity/rate and cross-provider shared
 user-rate authorization. Seeded unequal FIFO scenarios reuse the oracle; real
 channel-gated ClaimWorker futures verify capacity, FIFO and progress with
-out-of-order completion. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+out-of-order completion. Larger 8- and 32-user draining rings also compare
+exact claim traces across scan budgets. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
 separates whole claim search from individual dispatch opportunities. It selects
 no production SLO or new runtime scheduling behavior.
 

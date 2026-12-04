@@ -5,7 +5,7 @@ committed claims and durable state using real PostgreSQL adapters plus an
 independent finite-FIFO arithmetic oracle. It adds no production scheduler mode,
 worker-pool API or service-level default.
 
-Run all eight checks with fresh PostgreSQL fixtures:
+Run all nine checks with fresh PostgreSQL fixtures:
 
 ```sh
 env -u WDRR_TEST_DATABASE_URL \
@@ -153,3 +153,28 @@ maximum lease 120 seconds and handoff 5 seconds; the whole test is bounded by
 Leased users change eligibility, so this schedule does not assert the sequential
 oracle's weighted prefix. These checks validate overlapping lifecycle behavior;
 they establish no production worker-pool API, throughput or fairness SLO.
+
+## Larger draining rings
+
+A bounded scenario compares 8- and 32-user rings against the independent oracle
+under scan budgets one and four. Weights cycle 1–3 and costs cycle 1–4. Three
+quarters of users have one job; the rest have eight jobs. Both budgets must
+produce identical claim traces, with exact FIFO, credit and counters after every
+completion. The oracle and dispatch search bounds scale with queue cardinality;
+maximum head cost four and minimum weight one bound funding rounds.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  larger_draining -- --ignored --nocapture
+```
+
+The whole scenario has a 180-second guard and 220 completions across four fresh
+partitions. After all one-job users drain, the 8-user profile still completes 11
+jobs and the 32-user profile completes 39 jobs. This verifies progress through
+sparser eligible demand as the original population drains. The
+[capture](dispatch-draining-rings-pg17.txt) reports synthetic observations;
+`compared_budget=false` marks the baseline trace and `true` marks a successful
+comparison against it. No new admission arrives during the scenario, and these
+small bounded populations do not establish sustained load, deployment-scale
+sparse traversal, production throughput or fairness SLOs.
