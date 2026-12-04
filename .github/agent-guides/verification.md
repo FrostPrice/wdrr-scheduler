@@ -500,3 +500,33 @@ lower-bound/missed-sample/truncation semantics and identify acquisition setup ti
 separately from claims about pure pool queueing. The longer command observes
 lagging dead-tuple/autovacuum statistics without forcing VACUUM or changing policy.
 Captures document these limits and do not close deployment/production acceptance.
+
+
+Decision 0085 adds runtime `durable_dispatch_postgres`: two unit checks
+and eight ignored PostgreSQL integration scenarios. Use the existing
+fixture with per-test database isolation. Run the full binary with ignored tests
+included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
+funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
+coordinator contention/takeover, provider spacing and shared tenant-user starts
+across providers. A contention race may defer its current owner; assert safety
+before bounded progress rather than assuming an immediate claim. Capture commands
+and timing boundaries are in [the runtime baseline](../../crates/wdrr-scheduler-runtime/benchmarks/README.md).
+Do not call claim authorizations network starts or infer production fairness/SLOs
+from finite small rings. Rerun existing WDRR reference, ring, claim, attempt-start,
+dispatch, ClaimWorker and partition-runner tests when changing this integrated path.
+Seeded cases print reproducible inputs and compare unequal FIFOs with the oracle.
+Channel-gated real ClaimWorker futures verify bounded overlapping handlers and
+out-of-order completion; their changing eligibility does not imply the sequential
+oracle prefix or production throughput.
+
+The larger draining-ring scenario compares 8 and 32 users across scan budgets
+one and four, retaining work after most users drain. Exact oracle and cross-budget
+trace assertions cover FIFO, credit and counters. Keep search bounds proportional
+to bounded queue cardinality; observations remain synthetic rather than sustained
+load or production fairness evidence.
+
+The empty-queue reactivation scenario admits three successive waves for the same
+users and compares each wave with a fresh oracle. Refill must use new job IDs and
+continue durable FIFO sequences without rewriting scheduling state or resetting
+weights. Verify drained credit, stored weights, counters, cumulative outbox totals
+and identical traces across scan budgets; this is sequential refill coverage.

@@ -228,3 +228,10 @@ separate application-configured windows and a stoppable runtime. Identity,
 lifecycle/delivery metadata and audit remain indefinitely; no default TTL or
 physical row deletion is supplied. Admission retries use SHA-256 content comparison
 after payload scrubbing. Upgrade admission readers before enabling maintenance.
+
+
+[Durable dispatch validation](crates/wdrr-scheduler-runtime/benchmarks/README.md)
+now compares PostgreSQL weighted claims, FIFO and credit with an independent
+finite-ring oracle and exercises integrated blockers, fencing, capacity and
+shared start rates. Synthetic timing captures document their measurement limits;
+representative workload and production SLO acceptance remain open.

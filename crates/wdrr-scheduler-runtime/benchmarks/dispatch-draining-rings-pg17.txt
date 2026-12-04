@@ -1,0 +1,29 @@
+durable_dispatch postgres="17.11"
+durable_dispatch case=8 budget=1 operation=dispatch_opportunity samples=42 p50_us=5779 p95_us=8110 p99_us=13440 max_us=13440
+durable_dispatch case=8 budget=1 operation=claimed_opportunity samples=22 p50_us=6893 p95_us=9089 p99_us=13440 max_us=13440
+durable_dispatch case=8 budget=1 operation=claim_search samples=22 p50_us=10176 p95_us=17280 p99_us=23118 max_us=23118
+durable_dispatch case=8 budget=1 operation=attempt_start samples=22 p50_us=2763 p95_us=3845 p99_us=6275 max_us=6275
+durable_dispatch case=8 budget=1 operation=completion samples=22 p50_us=3459 p95_us=5186 p99_us=7647 max_us=7647
+durable_dispatch case=8 budget=1 queues=8 queue_lengths=[8, 1, 1, 1, 8, 1, 1, 1] claims=22 continuations=20 workflow_us=416000 rate_us=1 max_in_flight=2
+durable_dispatch scenario=draining_ring queues=8 budget=1 claims=22 sparse_tail_claims=11 oracle_match=true compared_budget=false
+durable_dispatch case=8 budget=4 operation=dispatch_opportunity samples=23 p50_us=6557 p95_us=8507 p99_us=9167 max_us=9167
+durable_dispatch case=8 budget=4 operation=claimed_opportunity samples=22 p50_us=6557 p95_us=8507 p99_us=9167 max_us=9167
+durable_dispatch case=8 budget=4 operation=claim_search samples=22 p50_us=6608 p95_us=9169 p99_us=12536 max_us=12536
+durable_dispatch case=8 budget=4 operation=attempt_start samples=22 p50_us=2744 p95_us=3071 p99_us=3853 max_us=3853
+durable_dispatch case=8 budget=4 operation=completion samples=22 p50_us=3401 p95_us=4082 p99_us=4260 max_us=4260
+durable_dispatch case=8 budget=4 queues=8 queue_lengths=[8, 1, 1, 1, 8, 1, 1, 1] claims=22 continuations=1 workflow_us=317428 rate_us=1 max_in_flight=2
+durable_dispatch scenario=draining_ring queues=8 budget=4 claims=22 sparse_tail_claims=11 oracle_match=true compared_budget=true
+durable_dispatch case=32 budget=1 operation=dispatch_opportunity samples=156 p50_us=5530 p95_us=6762 p99_us=7201 max_us=7492
+durable_dispatch case=32 budget=1 operation=claimed_opportunity samples=88 p50_us=6040 p95_us=6899 p99_us=7492 max_us=7492
+durable_dispatch case=32 budget=1 operation=claim_search samples=88 p50_us=6515 p95_us=16121 p99_us=36731 max_us=36731
+durable_dispatch case=32 budget=1 operation=attempt_start samples=88 p50_us=2621 p95_us=3144 p99_us=3450 max_us=3450
+durable_dispatch case=32 budget=1 operation=completion samples=88 p50_us=3519 p95_us=4443 p99_us=4833 max_us=4833
+durable_dispatch case=32 budget=1 queues=32 queue_lengths=[8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1] claims=88 continuations=68 workflow_us=1435840 rate_us=1 max_in_flight=2
+durable_dispatch scenario=draining_ring queues=32 budget=1 claims=88 sparse_tail_claims=39 oracle_match=true compared_budget=false
+durable_dispatch case=32 budget=4 operation=dispatch_opportunity samples=93 p50_us=7327 p95_us=27457 p99_us=73320 max_us=73320
+durable_dispatch case=32 budget=4 operation=claimed_opportunity samples=88 p50_us=7327 p95_us=27457 p99_us=73320 max_us=73320
+durable_dispatch case=32 budget=4 operation=claim_search samples=88 p50_us=7331 p95_us=31538 p99_us=73322 max_us=73322
+durable_dispatch case=32 budget=4 operation=attempt_start samples=88 p50_us=2958 p95_us=10417 p99_us=34501 max_us=34501
+durable_dispatch case=32 budget=4 operation=completion samples=88 p50_us=3797 p95_us=10442 p99_us=34394 max_us=34394
+durable_dispatch case=32 budget=4 queues=32 queue_lengths=[8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1, 8, 1, 1, 1] claims=88 continuations=5 workflow_us=1936193 rate_us=1 max_in_flight=2
+durable_dispatch scenario=draining_ring queues=32 budget=4 claims=88 sparse_tail_claims=39 oracle_match=true compared_budget=true

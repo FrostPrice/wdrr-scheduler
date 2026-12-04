@@ -1,0 +1,114 @@
+durable_dispatch postgres="17.11"
+durable_dispatch scenario=generated seed=98765 case_seed=106311501238670 case=0 budget=1 weights=[3, 1, 3] costs=[[2, 4, 1, 2, 3, 4, 3, 3, 2, 2], [1, 1, 2, 1, 1, 1, 1, 2, 1, 4], [2, 1, 1, 1, 3, 1, 3, 2, 1, 1]]
+durable_dispatch case=0 budget=1 operation=dispatch_opportunity samples=36 p50_us=6370 p95_us=10338 p99_us=15081 max_us=15081
+durable_dispatch case=0 budget=1 operation=claimed_opportunity samples=30 p50_us=6511 p95_us=10338 p99_us=15081 max_us=15081
+durable_dispatch case=0 budget=1 operation=claim_search samples=30 p50_us=6562 p95_us=15083 p99_us=19169 max_us=19169
+durable_dispatch case=0 budget=1 operation=attempt_start samples=30 p50_us=2881 p95_us=3675 p99_us=5615 max_us=5615
+durable_dispatch case=0 budget=1 operation=completion samples=30 p50_us=3638 p95_us=5039 p99_us=8414 max_us=8414
+durable_dispatch case=0 budget=1 queues=3 jobs_per_queue=10 claims=30 continuations=6 workflow_us=482866 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=12715083087434578605 case=1 budget=2 weights=[1, 2] costs=[[4, 1, 2, 3, 4, 3, 3, 2, 2, 3, 1], [2, 1, 1, 1, 1, 2]]
+durable_dispatch case=1 budget=2 operation=dispatch_opportunity samples=22 p50_us=7192 p95_us=12789 p99_us=30951 max_us=30951
+durable_dispatch case=1 budget=2 operation=claimed_opportunity samples=17 p50_us=8158 p95_us=30951 p99_us=30951 max_us=30951
+durable_dispatch case=1 budget=2 operation=claim_search samples=17 p50_us=8611 p95_us=37203 p99_us=37203 max_us=37203
+durable_dispatch case=1 budget=2 operation=attempt_start samples=17 p50_us=3251 p95_us=5291 p99_us=5291 max_us=5291
+durable_dispatch case=1 budget=2 operation=completion samples=17 p50_us=4454 p95_us=7491 p99_us=7491 max_us=7491
+durable_dispatch case=1 budget=2 queues=2 queue_lengths=[11, 6] claims=17 continuations=5 workflow_us=342616 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=5926038516086491928 case=2 budget=3 weights=[2, 1] costs=[[1, 2, 3, 4, 3, 3, 2, 2, 3, 1, 1, 1], [1, 1, 1, 2, 1, 4, 2, 1, 2]]
+durable_dispatch case=2 budget=3 operation=dispatch_opportunity samples=21 p50_us=6916 p95_us=8486 p99_us=8901 max_us=8901
+durable_dispatch case=2 budget=3 operation=claimed_opportunity samples=21 p50_us=6916 p95_us=8486 p99_us=8901 max_us=8901
+durable_dispatch case=2 budget=3 operation=claim_search samples=21 p50_us=6916 p95_us=8487 p99_us=8902 max_us=8902
+durable_dispatch case=2 budget=3 operation=attempt_start samples=21 p50_us=2871 p95_us=3539 p99_us=3602 max_us=3602
+durable_dispatch case=2 budget=3 operation=completion samples=21 p50_us=3873 p95_us=4152 p99_us=4184 max_us=4184
+durable_dispatch case=2 budget=3 queues=2 queue_lengths=[12, 9] claims=21 continuations=0 workflow_us=306466 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=14708698610539344270 case=3 budget=4 weights=[3, 3, 2] costs=[[2, 3, 4, 3, 3, 2, 2, 3, 1, 1], [1, 1, 1, 1], [4, 2, 1, 2, 1, 1]]
+durable_dispatch case=3 budget=4 operation=dispatch_opportunity samples=20 p50_us=6540 p95_us=7366 p99_us=8828 max_us=8828
+durable_dispatch case=3 budget=4 operation=claimed_opportunity samples=20 p50_us=6540 p95_us=7366 p99_us=8828 max_us=8828
+durable_dispatch case=3 budget=4 operation=claim_search samples=20 p50_us=6541 p95_us=7368 p99_us=8830 max_us=8830
+durable_dispatch case=3 budget=4 operation=attempt_start samples=20 p50_us=3008 p95_us=3315 p99_us=4440 max_us=4440
+durable_dispatch case=3 budget=4 operation=completion samples=20 p50_us=3780 p95_us=4617 p99_us=4639 max_us=4639
+durable_dispatch case=3 budget=4 queues=3 queue_lengths=[10, 4, 6] claims=20 continuations=0 workflow_us=294379 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=6190171874574985069 case=4 budget=1 weights=[1, 2, 3] costs=[[3, 4, 3, 3, 2, 2, 3, 1], [2, 1, 1, 1, 1, 2], [2, 1, 2, 1]]
+durable_dispatch case=4 budget=1 operation=dispatch_opportunity samples=31 p50_us=5630 p95_us=7308 p99_us=9089 max_us=9089
+durable_dispatch case=4 budget=1 operation=claimed_opportunity samples=18 p50_us=6381 p95_us=9089 p99_us=9089 max_us=9089
+durable_dispatch case=4 budget=1 operation=claim_search samples=18 p50_us=8734 p95_us=14433 p99_us=14433 max_us=14433
+durable_dispatch case=4 budget=1 operation=attempt_start samples=18 p50_us=2986 p95_us=3792 p99_us=3792 max_us=3792
+durable_dispatch case=4 budget=1 operation=completion samples=18 p50_us=3597 p95_us=4294 p99_us=4294 max_us=4294
+durable_dispatch case=4 budget=1 queues=3 queue_lengths=[8, 6, 4] claims=18 continuations=13 workflow_us=303742 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=15949430551026389987 case=5 budget=2 weights=[2, 3] costs=[[4, 3, 3, 2, 2, 3, 1, 1, 1, 2], [1, 1, 2, 1]]
+durable_dispatch case=5 budget=2 operation=dispatch_opportunity samples=14 p50_us=6720 p95_us=8127 p99_us=8127 max_us=8127
+durable_dispatch case=5 budget=2 operation=claimed_opportunity samples=14 p50_us=6720 p95_us=8127 p99_us=8127 max_us=8127
+durable_dispatch case=5 budget=2 operation=claim_search samples=14 p50_us=6722 p95_us=8128 p99_us=8128 max_us=8128
+durable_dispatch case=5 budget=2 operation=attempt_start samples=14 p50_us=2849 p95_us=3608 p99_us=3608 max_us=3608
+durable_dispatch case=5 budget=2 operation=completion samples=14 p50_us=3676 p95_us=4305 p99_us=4305 max_us=4305
+durable_dispatch case=5 budget=2 queues=2 queue_lengths=[10, 4] claims=14 continuations=0 workflow_us=201232 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=17514187508047882884 case=6 budget=3 weights=[1, 3, 2] costs=[[3, 3, 2, 2, 3, 1, 1], [1, 1, 1, 1], [4, 2, 1, 2, 1, 1]]
+durable_dispatch case=6 budget=3 operation=dispatch_opportunity samples=17 p50_us=7059 p95_us=9470 p99_us=9470 max_us=9470
+durable_dispatch case=6 budget=3 operation=claimed_opportunity samples=17 p50_us=7059 p95_us=9470 p99_us=9470 max_us=9470
+durable_dispatch case=6 budget=3 operation=claim_search samples=17 p50_us=7060 p95_us=9471 p99_us=9471 max_us=9471
+durable_dispatch case=6 budget=3 operation=attempt_start samples=17 p50_us=2992 p95_us=3897 p99_us=3897 max_us=3897
+durable_dispatch case=6 budget=3 operation=completion samples=17 p50_us=3701 p95_us=4399 p99_us=4399 max_us=4399
+durable_dispatch case=6 budget=3 queues=3 queue_lengths=[7, 4, 6] claims=17 continuations=0 workflow_us=257305 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=2797142714852476369 case=7 budget=4 weights=[1, 3] costs=[[3, 2, 2, 3, 1, 1, 1, 2], [1, 1, 2, 1]]
+durable_dispatch case=7 budget=4 operation=dispatch_opportunity samples=12 p50_us=8115 p95_us=10907 p99_us=10907 max_us=10907
+durable_dispatch case=7 budget=4 operation=claimed_opportunity samples=12 p50_us=8115 p95_us=10907 p99_us=10907 max_us=10907
+durable_dispatch case=7 budget=4 operation=claim_search samples=12 p50_us=8117 p95_us=10909 p99_us=10909 max_us=10909
+durable_dispatch case=7 budget=4 operation=attempt_start samples=12 p50_us=3275 p95_us=4155 p99_us=4155 max_us=4155
+durable_dispatch case=7 budget=4 operation=completion samples=12 p50_us=4012 p95_us=4832 p99_us=4832 max_us=4832
+durable_dispatch case=7 budget=4 queues=2 queue_lengths=[8, 4] claims=12 continuations=0 workflow_us=201552 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=4097536144488817818 case=8 budget=1 weights=[2, 3, 2] costs=[[2, 2, 3, 1, 1], [1, 1, 1, 1], [4, 2, 1, 2, 1, 1]]
+durable_dispatch case=8 budget=1 operation=dispatch_opportunity samples=17 p50_us=6606 p95_us=11570 p99_us=11570 max_us=11570
+durable_dispatch case=8 budget=1 operation=claimed_opportunity samples=15 p50_us=6718 p95_us=11570 p99_us=11570 max_us=11570
+durable_dispatch case=8 budget=1 operation=claim_search samples=15 p50_us=6916 p95_us=11574 p99_us=11574 max_us=11574
+durable_dispatch case=8 budget=1 operation=attempt_start samples=15 p50_us=2995 p95_us=5845 p99_us=5845 max_us=5845
+durable_dispatch case=8 budget=1 operation=completion samples=15 p50_us=4207 p95_us=7080 p99_us=7080 max_us=7080
+durable_dispatch case=8 budget=1 queues=3 queue_lengths=[5, 4, 6] claims=15 continuations=2 workflow_us=244273 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=10946037829367311059 case=9 budget=2 weights=[2, 1] costs=[[2, 3, 1, 1, 1, 2, 1, 1, 1], [1, 4, 2, 1, 2]]
+durable_dispatch case=9 budget=2 operation=dispatch_opportunity samples=15 p50_us=7194 p95_us=9377 p99_us=9377 max_us=9377
+durable_dispatch case=9 budget=2 operation=claimed_opportunity samples=14 p50_us=7194 p95_us=9377 p99_us=9377 max_us=9377
+durable_dispatch case=9 budget=2 operation=claim_search samples=14 p50_us=7262 p95_us=11896 p99_us=11896 max_us=11896
+durable_dispatch case=9 budget=2 operation=attempt_start samples=14 p50_us=3156 p95_us=4083 p99_us=4083 max_us=4083
+durable_dispatch case=9 budget=2 operation=completion samples=14 p50_us=3901 p95_us=4468 p99_us=4468 max_us=4468
+durable_dispatch case=9 budget=2 queues=2 queue_lengths=[9, 5] claims=14 continuations=1 workflow_us=221068 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=10449708195402949702 case=10 budget=3 weights=[3, 1] costs=[[3, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1], [1, 2, 1, 1, 1, 3, 1, 3, 2, 1, 1, 4]]
+durable_dispatch case=10 budget=3 operation=dispatch_opportunity samples=24 p50_us=7357 p95_us=11675 p99_us=15612 max_us=15612
+durable_dispatch case=10 budget=3 operation=claimed_opportunity samples=23 p50_us=7549 p95_us=11675 p99_us=15612 max_us=15612
+durable_dispatch case=10 budget=3 operation=claim_search samples=23 p50_us=7854 p95_us=13049 p99_us=15614 max_us=15614
+durable_dispatch case=10 budget=3 operation=attempt_start samples=23 p50_us=3427 p95_us=5115 p99_us=14334 max_us=14334
+durable_dispatch case=10 budget=3 operation=completion samples=23 p50_us=3945 p95_us=6470 p99_us=8420 max_us=8420
+durable_dispatch case=10 budget=3 queues=2 queue_lengths=[11, 12] claims=23 continuations=1 workflow_us=443831 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=16909101313367999374 case=11 budget=4 weights=[2, 3, 1] costs=[[1, 1, 1, 2], [1, 1, 2, 1], [1, 2, 1, 1, 1, 3, 1, 3, 2, 1, 1, 4]]
+durable_dispatch case=11 budget=4 operation=dispatch_opportunity samples=20 p50_us=6967 p95_us=9240 p99_us=9306 max_us=9306
+durable_dispatch case=11 budget=4 operation=claimed_opportunity samples=20 p50_us=6967 p95_us=9240 p99_us=9306 max_us=9306
+durable_dispatch case=11 budget=4 operation=claim_search samples=20 p50_us=6968 p95_us=9241 p99_us=9307 max_us=9307
+durable_dispatch case=11 budget=4 operation=attempt_start samples=20 p50_us=3156 p95_us=4063 p99_us=4453 max_us=4453
+durable_dispatch case=11 budget=4 operation=completion samples=20 p50_us=3997 p95_us=4927 p99_us=5728 max_us=5728
+durable_dispatch case=11 budget=4 queues=3 queue_lengths=[4, 4, 12] claims=20 continuations=0 workflow_us=315173 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=10596944139235616777 case=12 budget=1 weights=[1, 3, 1] costs=[[1, 1, 2, 1, 1, 1, 1, 2, 1, 4], [2, 1, 1, 1, 3, 1, 3, 2, 1, 1], [3, 3, 2, 3, 4, 3, 3, 4, 4, 1, 2, 3]]
+durable_dispatch case=12 budget=1 operation=dispatch_opportunity samples=60 p50_us=6275 p95_us=8360 p99_us=9977 max_us=9977
+durable_dispatch case=12 budget=1 operation=claimed_opportunity samples=32 p50_us=7381 p95_us=9689 p99_us=9977 max_us=9977
+durable_dispatch case=12 budget=1 operation=claim_search samples=32 p50_us=8402 p95_us=20783 p99_us=31689 max_us=31689
+durable_dispatch case=12 budget=1 operation=attempt_start samples=32 p50_us=3212 p95_us=5137 p99_us=7162 max_us=7162
+durable_dispatch case=12 budget=1 operation=completion samples=32 p50_us=4090 p95_us=5729 p99_us=6837 max_us=6837
+durable_dispatch case=12 budget=1 queues=3 queue_lengths=[10, 10, 12] claims=32 continuations=28 workflow_us=641477 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=16920596261699411353 case=13 budget=2 weights=[1, 1] costs=[[1, 2, 1, 1, 1, 1, 2, 1], [1, 2, 1, 1, 1, 3, 1, 3, 2, 1, 1, 4]]
+durable_dispatch case=13 budget=2 operation=dispatch_opportunity samples=24 p50_us=6355 p95_us=7750 p99_us=7915 max_us=7915
+durable_dispatch case=13 budget=2 operation=claimed_opportunity samples=20 p50_us=6578 p95_us=7750 p99_us=7915 max_us=7915
+durable_dispatch case=13 budget=2 operation=claim_search samples=20 p50_us=6621 p95_us=12325 p99_us=12406 max_us=12406
+durable_dispatch case=13 budget=2 operation=attempt_start samples=20 p50_us=2927 p95_us=3800 p99_us=3934 max_us=3934
+durable_dispatch case=13 budget=2 operation=completion samples=20 p50_us=3848 p95_us=5044 p99_us=5301 max_us=5301
+durable_dispatch case=13 budget=2 queues=2 queue_lengths=[8, 12] claims=20 continuations=4 workflow_us=316701 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=515826702958055778 case=14 budget=3 weights=[2, 3] costs=[[2, 1, 1, 1, 1, 2], [2, 1, 2, 1]]
+durable_dispatch case=14 budget=3 operation=dispatch_opportunity samples=10 p50_us=6361 p95_us=6807 p99_us=6807 max_us=6807
+durable_dispatch case=14 budget=3 operation=claimed_opportunity samples=10 p50_us=6361 p95_us=6807 p99_us=6807 max_us=6807
+durable_dispatch case=14 budget=3 operation=claim_search samples=10 p50_us=6362 p95_us=6807 p99_us=6807 max_us=6807
+durable_dispatch case=14 budget=3 operation=attempt_start samples=10 p50_us=2846 p95_us=3348 p99_us=3348 max_us=3348
+durable_dispatch case=14 budget=3 operation=completion samples=10 p50_us=3480 p95_us=3892 p99_us=3892 max_us=3892
+durable_dispatch case=14 budget=3 queues=2 queue_lengths=[6, 4] claims=10 continuations=0 workflow_us=137306 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated seed=98765 case_seed=11515869713438030400 case=15 budget=4 weights=[3, 2] costs=[[1, 1, 1, 1], [4, 2, 1, 2, 1, 1]]
+durable_dispatch case=15 budget=4 operation=dispatch_opportunity samples=10 p50_us=6415 p95_us=8066 p99_us=8066 max_us=8066
+durable_dispatch case=15 budget=4 operation=claimed_opportunity samples=10 p50_us=6415 p95_us=8066 p99_us=8066 max_us=8066
+durable_dispatch case=15 budget=4 operation=claim_search samples=10 p50_us=6416 p95_us=8068 p99_us=8068 max_us=8068
+durable_dispatch case=15 budget=4 operation=attempt_start samples=10 p50_us=2823 p95_us=3101 p99_us=3101 max_us=3101
+durable_dispatch case=15 budget=4 operation=completion samples=10 p50_us=3547 p95_us=4132 p99_us=4132 max_us=4132
+durable_dispatch case=15 budget=4 queues=2 queue_lengths=[4, 6] claims=10 continuations=0 workflow_us=140875 rate_us=1 max_in_flight=2
+durable_dispatch scenario=generated_complete seed=98765 cases=16 claims=293 oracle_match=true

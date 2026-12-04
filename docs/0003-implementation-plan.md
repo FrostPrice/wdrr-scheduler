@@ -197,13 +197,58 @@ lease and expiry adapters. Wake hints remain open.
 - Handle deadlock retries with bounded jitter; use PostgreSQL server time for
   all ordering and expiry decisions.
 - Add a deterministic reference model and property tests for WDRR share, FIFO,
-  rate, and deficit invariants. The pure credit engine and small-ring tests
-  cover a subset; durable FIFO, rate, and failure properties remain open.
+  rate, and deficit invariants. The pure engine, small-ring tests and selected
+  durable comparisons in [0085](0085-durable-dispatch-validation.md) cover parts
+  of this contract; broader randomized/failure/load properties remain open.
 
 Exit criteria: concurrent multi-replica tests show one active coordinator per
 partition, no duplicate leases, exact strict-mode behavior, and no
 concurrency violation. Actual start-rate enforcement is a Milestone 4 worker
 exit criterion.
+
+The [durable dispatch validation package](0085-durable-dispatch-validation.md)
+now compares committed PostgreSQL job order, FIFO heads, deficit/funded visits and
+queue/partition/global counters with an independent arithmetic oracle. It covers
+weighted, over-quantum and mixed per-queue costs across scan budgets one and four,
+with hand-checked prefixes anchoring the oracle. Integrated cases preserve earned
+credit behind held/retry/leased heads, refuse capacity without speculative debit,
+check competing coordinators and takeover while a current-token job completes,
+and race tenant-user attempt authorization across two provider partitions. The
+coordinator race permits documented partition-lock deferrals before bounded
+progress by the recorded owner; it does not assume an immediate claim.
+
+All ten checks passed, including eight real PostgreSQL scenarios. The default
+matrix completed 168 jobs and the larger 48-job-per-queue matrix completed 672,
+matching the oracle after each completion. Seeded unequal FIFO coverage added
+eight cases with 145 completions (seed 24301) and sixteen cases with 293
+completions (seed 98765), across scan budgets 1–4. Two channel-gated real
+ClaimWorker scenarios each completed seven jobs, reaching three simultaneous
+handlers and deliberately reordering completion while preserving FIFO, counters,
+capacity and another ready user’s progress. Thirty-two relevant existing pure
+WDRR, ring, claim, attempt-start, ClaimWorker, dispatch and partition-runner checks
+passed, along with workspace all-target Clippy/compilation, formatting and changed Markdown
+links. The [PostgreSQL 17.11 captures](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+separate whole claim search (including Continue results) from successful dispatch
+calls and durable start/completion timings. Workflow time includes invariant
+queries. Controlled overlapping handlers verify lifecycle behavior without
+measuring provider network calls or production worker-pool throughput.
+The larger-ring extension additionally completed 220 jobs across 8- and 32-user
+populations under scan budgets one and four. Both budgets produced identical
+claim traces matching the independent oracle, including 11 and 39 completions
+after all short queues drained. The full nine-check dispatch suite, workspace
+all-target Clippy, formatting and changed Markdown links passed for this
+extension; the new capture records PostgreSQL 17.11 synthetic observations.
+The reactivation extension completed 72 jobs across three drain/refill waves per
+scan budget. New admission for existing users preserved weights without policy
+rewrites, continued FIFO sequences and reset empty credit, while each wave matched
+the independent oracle and cumulative terminal/outbox counts. Full claim traces
+agreed across budgets one and four. All ten dispatch checks, workspace all-target
+Clippy, formatting and changed Markdown links passed for this extension. Its
+PostgreSQL 17.11 capture covers sequential refill, not concurrent admission.
+These finite bounded-ring observations do not close representative-load, numeric
+fairness/SLO, provider-slot utilization or deployment acceptance. Production code,
+schema, dependencies and HTTP contracts are unchanged; no live API workflow layer
+was required. Hosted CI remains separate from the local verification record.
 
 ## Milestone 4 — worker lifecycle and reliability
 

@@ -1,0 +1,3 @@
+durable_dispatch postgres="17.11"
+durable_dispatch scenario=overlapping_workers round=0 first_wave_claim_users=[0,1,2,3] completion_prefix=[2, 3, 1, 0] claims=7 peak_handlers=3 capacity_ceiling=3 fifo_preserved=true outbox=7
+durable_dispatch scenario=overlapping_workers round=1 first_wave_claim_users=[0,1,2,3] completion_prefix=[1, 3, 2, 0] claims=7 peak_handlers=3 capacity_ceiling=3 fifo_preserved=true outbox=7

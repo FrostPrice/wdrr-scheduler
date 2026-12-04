@@ -49,8 +49,9 @@ runs saving the cache and pull requests restoring it. Every test still runs
 with the same fixture isolation.
 The [first admission slice](0021-postgres-admission-schema.md) tests the
 migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
-fencing, capacity, rate revalidation, and concurrent contenders. No load test
-exists yet.
+fencing, capacity, rate revalidation, and concurrent contenders. Bounded synthetic
+retention and durable-dispatch comparisons now exist; representative workload
+and cutover validation remain open.
 
 The repository is a four-package Cargo workspace. The optional management crate
 isolates HTTP/JSON dependencies and application authorization; see
@@ -279,6 +280,18 @@ now creates the singleton limit with a global audit entry and the same
 create-only retry behavior. Authenticated policy changes remain separate work.
 
 ## WDRR claim policy
+
+[0085](0085-durable-dispatch-validation.md) now implements a test-only comparison
+of durable claims with an independent finite-FIFO oracle, checking job order,
+heads, credit, funded visits and counters. Integrated cases cover blockers,
+coordinator contention/takeover, provider capacity/rate and cross-provider shared
+user-rate authorization. Seeded unequal FIFO scenarios reuse the oracle; real
+channel-gated ClaimWorker futures verify capacity, FIFO and progress with
+out-of-order completion. Larger 8- and 32-user draining rings also compare
+exact claim traces across scan budgets. Repeated drain/refill waves check
+empty-queue reactivation, continuing FIFO sequences and persisted weights. The [synthetic baseline](../crates/wdrr-scheduler-runtime/benchmarks/README.md)
+separates whole claim search from individual dispatch opportunities. It selects
+no production SLO or new runtime scheduling behavior.
 
 Each queue has a bounded positive weight and quantum, and each job has a
 bounded positive cost. Quantum is a policy function of weight and a base

@@ -103,6 +103,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0084 | [Bounded payload retention](0084-bounded-payload-retention.md) | Implemented slice | Opt-in bounded terminal/published payload scrubbing with retained idempotency and history |
 
+| 0085 | [Durable WDRR dispatch validation](0085-durable-dispatch-validation.md) | Implemented validation slice | Independent oracle, durable FIFO/credit, blockers, fencing, rates and synthetic dispatch measurements |
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.
@@ -113,7 +115,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0085-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0086-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
