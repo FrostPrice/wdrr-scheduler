@@ -89,8 +89,32 @@ impl Harness {
         weight: u32,
         costs: &[u32],
     ) -> Result<()> {
+        self.admit_queue_from(key, index, costs, 0).await?;
+        let outcome = PostgresQueueWeightRepository::new(self.pool.clone())
+            .set_weight(&QueueWeightCommand {
+                partition: key.clone(),
+                effective_user: user(index),
+                actor: ActorId::new("validation")?,
+                reason: ErrorCode::new("test-weight")?,
+                weight: Weight::new(weight)?,
+            })
+            .await?;
+        assert!(matches!(
+            outcome,
+            QueueWeightOutcome::Changed { .. } | QueueWeightOutcome::AlreadyInRequestedState
+        ));
+        Ok(())
+    }
+    pub async fn admit_queue_from(
+        &self,
+        key: &PartitionKey,
+        index: usize,
+        costs: &[u32],
+        offset: usize,
+    ) -> Result<()> {
         let admission = PostgresAdmissionRepository::new(self.pool.clone());
         for (sequence, cost) in costs.iter().enumerate() {
+            let sequence = sequence + offset;
             let input = NewJob {
                 id: JobId::new(job_id(key, index, sequence))?,
                 partition: key.clone(),
@@ -106,19 +130,6 @@ impl Harness {
             };
             assert_eq!(admission.admit(&input).await?, AdmissionOutcome::Accepted);
         }
-        let outcome = PostgresQueueWeightRepository::new(self.pool.clone())
-            .set_weight(&QueueWeightCommand {
-                partition: key.clone(),
-                effective_user: user(index),
-                actor: ActorId::new("validation")?,
-                reason: ErrorCode::new("test-weight")?,
-                weight: Weight::new(weight)?,
-            })
-            .await?;
-        assert!(matches!(
-            outcome,
-            QueueWeightOutcome::Changed { .. } | QueueWeightOutcome::AlreadyInRequestedState
-        ));
         Ok(())
     }
     pub fn dispatch<'a>(

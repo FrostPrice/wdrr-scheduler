@@ -105,10 +105,10 @@ synthetic populations do not represent deployment traffic or sustained load.
 
 ## Empty-queue reactivation
 
-- [ ] Drain and refill the same users through real admission, using new job IDs
+- [x] Drain and refill the same users through real admission, using new job IDs
       and continuing durable FIFO sequence numbers.
-- [ ] Compare each fresh wave with the independent oracle across scan budgets
+- [x] Compare each fresh wave with the independent oracle across scan budgets
       one and four; check empty credit reset, persisted weights, counters and
       terminal outbox totals without fixture scheduling-state writes.
-- [ ] Record bounded reproduction and verification evidence. This controlled
+- [x] Record bounded reproduction and verification evidence. This controlled
       sequential refill is not concurrent admission or sustained-load acceptance.

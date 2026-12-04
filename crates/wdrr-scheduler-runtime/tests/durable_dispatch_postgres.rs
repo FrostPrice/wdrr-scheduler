@@ -662,3 +662,67 @@ async fn larger_draining_rings_match_oracle_and_preserve_order_across_scan_budge
     }).await??;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or a dedicated fresh PostgreSQL test database"]
+async fn drained_queues_reactivate_with_fresh_credit_and_continuing_fifo() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(120), async {
+        let h = Harness::new().await?;
+        let weights = [3, 2, 1];
+        let costs = vec![vec![1, 3, 2, 1], vec![2, 1, 4, 1], vec![4, 1, 2, 3]];
+        let mut baseline = None;
+        for budget in [1, 4] {
+            let partition = key(&format!("reactivation-{budget}"));
+            let owner = CoordinatorId::new(format!("reactivation-owner-{budget}"))?;
+            h.provision(&partition, 2, "provider", 1, 1).await?;
+            let dispatch = h.dispatch(&partition, &owner, budget, 2);
+            let mut trace = vec![];
+            for wave in 0..3 {
+                for (i, fifo) in costs.iter().enumerate() {
+                    if wave == 0 {
+                        h.admit_queue(&partition, i, weights[i], fifo).await?;
+                    } else {
+                        h.admit_queue_from(&partition, i, fifo, wave * 4).await?;
+                    }
+                }
+                let mut oracle = Oracle::new(&weights, &costs);
+                while let Some((i, sequence, cost)) = oracle.next() {
+                    let claim = h.next(&dispatch).await?;
+                    assert_eq!(claim.job.id.as_str(), job_id(&partition, i, wave * 4 + sequence));
+                    assert_eq!(claim.job.cost.get(), cost);
+                    trace.push(i);
+                    let attempt = h.started(&claim).await?;
+                    h.complete(&attempt).await?;
+                    let queues = h.credits(&partition).await?;
+                    assert_eq!(queues.len(), oracle.queues.len());
+                    for (index, (actual, expected)) in queues.iter().zip(&oracle.queues).enumerate() {
+                        assert_eq!(actual.0.as_str(), user(index).as_str());
+                        assert_eq!(actual.1 as u64, expected.deficit);
+                        assert_eq!(actual.2, expected.funded);
+                        assert_eq!(actual.3 as usize, expected.costs.len());
+                        assert_eq!(actual.4, (!expected.costs.is_empty()).then_some((wave * 4 + expected.served + 1) as i64));
+                    }
+                    h.counters(&partition).await?;
+                }
+                assert_eq!(dispatch.dispatch_once(&h.worker, &h.token()).await?, DispatchOutcome::NoActiveQueue);
+                let queues = h.credits(&partition).await?;
+                assert_eq!(queues.len(), 3);
+                assert!(queues.iter().all(|q| (q.1, q.2, q.3, q.4) == (0, false, 0, None)));
+                let stored: Vec<i32> = sqlx::query_scalar("SELECT weight FROM scheduler_user_queues WHERE provider=$1 ORDER BY ring_position")
+                    .bind(partition.provider.as_str()).fetch_all(&h.pool).await?;
+                assert_eq!(stored, vec![3, 2, 1]);
+                let counts: (i64, i64) = sqlx::query_as("SELECT count(*) FILTER (WHERE j.state='succeeded'),count(o.delivery_id) FROM scheduler_jobs j LEFT JOIN scheduler_outbox o USING(job_id) WHERE j.provider=$1")
+                    .bind(partition.provider.as_str()).fetch_one(&h.pool).await?;
+                assert_eq!(counts, (((wave + 1) * 12) as i64, ((wave + 1) * 12) as i64));
+                println!("durable_dispatch scenario=reactivation budget={budget} wave={wave} cumulative_claims={} empty_credit_reset=true fifo_continues=true weights_preserved=true", (wave + 1) * 12);
+            }
+            if let Some(expected) = &baseline {
+                assert_eq!(&trace, expected);
+            } else {
+                baseline = Some(trace);
+            }
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }).await??;
+    Ok(())
+}

@@ -503,7 +503,7 @@ Captures document these limits and do not close deployment/production acceptance
 
 
 Decision 0085 adds runtime `durable_dispatch_postgres`: two unit checks
-and seven ignored PostgreSQL integration scenarios. Use the existing
+and eight ignored PostgreSQL integration scenarios. Use the existing
 fixture with per-test database isolation. Run the full binary with ignored tests
 included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
 funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
@@ -524,3 +524,9 @@ one and four, retaining work after most users drain. Exact oracle and cross-budg
 trace assertions cover FIFO, credit and counters. Keep search bounds proportional
 to bounded queue cardinality; observations remain synthetic rather than sustained
 load or production fairness evidence.
+
+The empty-queue reactivation scenario admits three successive waves for the same
+users and compares each wave with a fresh oracle. Refill must use new job IDs and
+continue durable FIFO sequences without rewriting scheduling state or resetting
+weights. Verify drained credit, stored weights, counters, cumulative outbox totals
+and identical traces across scan budgets; this is sequential refill coverage.

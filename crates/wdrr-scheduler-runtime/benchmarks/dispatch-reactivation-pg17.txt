@@ -1,0 +1,7 @@
+durable_dispatch postgres="17.11"
+durable_dispatch scenario=reactivation budget=1 wave=0 cumulative_claims=12 empty_credit_reset=true fifo_continues=true weights_preserved=true
+durable_dispatch scenario=reactivation budget=1 wave=1 cumulative_claims=24 empty_credit_reset=true fifo_continues=true weights_preserved=true
+durable_dispatch scenario=reactivation budget=1 wave=2 cumulative_claims=36 empty_credit_reset=true fifo_continues=true weights_preserved=true
+durable_dispatch scenario=reactivation budget=4 wave=0 cumulative_claims=12 empty_credit_reset=true fifo_continues=true weights_preserved=true
+durable_dispatch scenario=reactivation budget=4 wave=1 cumulative_claims=24 empty_credit_reset=true fifo_continues=true weights_preserved=true
+durable_dispatch scenario=reactivation budget=4 wave=2 cumulative_claims=36 empty_credit_reset=true fifo_continues=true weights_preserved=true

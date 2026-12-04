@@ -5,7 +5,7 @@ committed claims and durable state using real PostgreSQL adapters plus an
 independent finite-FIFO arithmetic oracle. It adds no production scheduler mode,
 worker-pool API or service-level default.
 
-Run all nine checks with fresh PostgreSQL fixtures:
+Run all ten checks with fresh PostgreSQL fixtures:
 
 ```sh
 env -u WDRR_TEST_DATABASE_URL \
@@ -178,3 +178,26 @@ sparser eligible demand as the original population drains. The
 comparison against it. No new admission arrives during the scenario, and these
 small bounded populations do not establish sustained load, deployment-scale
 sparse traversal, production throughput or fairness SLOs.
+
+## Empty-queue reactivation
+
+A controlled refill scenario drains and reactivates the same three users through
+real admission for three waves, under scan budgets one and four. Each wave has
+four jobs per user with mixed costs and weights 3, 2, 1. New job IDs preserve
+admission idempotency while durable FIFO sequences continue across waves.
+Only the first wave configures weights; later waves perform admission alone.
+
+```sh
+env -u WDRR_TEST_DATABASE_URL \
+  cargo test -p wdrr-scheduler-runtime --test durable_dispatch_postgres \
+  drained_queues -- --ignored --nocapture
+```
+
+The 120-second bounded scenario completes 72 jobs across two partitions. Each
+wave matches a fresh independent oracle for job identity, cost, head sequence,
+credit and funded phase after each completion. Recounts verify counters, drained
+queues retain their weights with zero credit and no head, and cumulative terminal
+job/outbox counts match. Full traces agree across scan budgets. The
+[PostgreSQL capture](dispatch-reactivation-pg17.txt) records each drained wave.
+This validates sequential refill, without concurrent admission, new-user churn,
+sustained throughput or deployment fairness claims.
