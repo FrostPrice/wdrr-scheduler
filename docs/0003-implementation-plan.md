@@ -775,6 +775,23 @@ APIs and dashboards, without raw job deletion or Redis-key maintenance.
 - Ensure scheduler PostgreSQL has isolated resource budgets from application
   write models and read-model projections.
 
+The [concurrent resilience package](0086-concurrent-resilience-drills.md) now
+implements three bounded disposable PostgreSQL/runtime drills alongside real
+admission and ClaimWorker activity. Lost started workers retain their lease until
+natural database-time expiry, race once-only retry recovery, reject the old token
+and resume FIFO safely. Coordinator takeover rejects old preparation/claim
+fences while current-token workers finish. A named waiting admission backend is
+terminated before commit, then identical admission reconnects and repeats without
+quota/sequence growth. Forty-three jobs complete with forty-four authorized
+attempts, forty-three terminal outbox intents and exactly one started retry audit.
+The three drills and ten existing durable-dispatch checks passed on PostgreSQL
+17.11, plus workspace all-target Clippy, formatting, changed Markdown links and
+implementation hooks. [Fixture notes and capture](../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md)
+state the fault boundaries. These are finite library fixtures, not deployment
+chaos, database failover, ambiguous-commit or provider cancellation proofs.
+Application idempotency and deployment-specific acceptance remain required;
+Milestone 6 exit criteria remain open.
+
 Exit criteria: chaos tests show safe failover with no duplicate or lost logical
 job across replica churn, and SLOs hold at expected peak load.
 
