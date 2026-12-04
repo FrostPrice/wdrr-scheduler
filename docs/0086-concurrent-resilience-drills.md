@@ -1,6 +1,6 @@
 # 0086 — Concurrent resilience drills
 
-Status: Planned test-only validation package.
+Status: Implemented test-only validation package.
 
 ## Context and decision
 
@@ -10,16 +10,16 @@ separate capability branch from main, without changing production contracts.
 
 ## Acceptance checklist
 
-- [ ] Abort a handler future after committed attempt start while other workers
+- [x] Abort a handler future after committed attempt start while other workers
       and admissions progress; retain its lease until database-time expiry,
       recover once to retry-wait, reject the old token and finish FIFO safely.
-- [ ] Hand a live partition to a new coordinator during concurrent work; reject
+- [x] Hand a live partition to a new coordinator during concurrent work; reject
       old preparation/claim authority while a current-token worker still finishes.
-- [ ] Terminate only a named test writer backend during a blocked admission,
+- [x] Terminate only a named test writer backend during a blocked admission,
       reconnect and retry identical input without quota, sequence or event growth.
-- [ ] Recount queue/partition/global state and terminal/outbox history, verify
+- [x] Recount queue/partition/global state and terminal/outbox history, verify
       bounded capacity, per-user FIFO and once-only retry recovery under load.
-- [ ] Capture commands/results and relevant regressions, and record limitations.
+- [x] Capture commands/results and relevant regressions, and record limitations.
 
 ## Fault boundaries and consequences
 

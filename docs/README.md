@@ -105,7 +105,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0085 | [Durable WDRR dispatch validation](0085-durable-dispatch-validation.md) | Implemented validation slice | Independent oracle, durable FIFO/credit, blockers, fencing, rates and synthetic dispatch measurements |
 
-| 0086 | [Concurrent resilience drills](0086-concurrent-resilience-drills.md) | Planned validation | Concurrent worker loss, coordinator takeover and scoped writer connection interruption |
+| 0086 | [Concurrent resilience drills](0086-concurrent-resilience-drills.md) | Implemented validation | Concurrent worker loss, coordinator takeover and scoped writer connection interruption |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,

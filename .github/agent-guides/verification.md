@@ -530,3 +530,17 @@ users and compares each wave with a fresh oracle. Refill must use new job IDs an
 continue durable FIFO sequences without rewriting scheduling state or resetting
 weights. Verify drained credit, stored weights, counters, cumulative outbox totals
 and identical traces across scan budgets; this is sequential refill coverage.
+
+Decision 0086 adds three ignored runtime `concurrent_resilience_postgres` drills.
+Refuse existing databases; use disposable fixtures for started-worker abort with
+natural lease expiry, scoped coordinator expiry/takeover, and termination of only
+the dedicated named waiting writer backend. Verify actual overlapping handler
+entry, current-token completion after takeover, stale scheduling/job authority,
+once-only retry recovery/audit, same-input admission reconnect/repeat, exact FIFO
+sequences, counters and terminal outbox totals. Control queries use a separate
+pool to avoid waiting behind injected foreground locks. Test dispatch barriers
+make token-check order deterministic; they are not production recovery authority.
+Run the existing durable dispatch binary for shared-path regressions; see the
+[fixture commands and limits](../../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md).
+Connection termination before commit does not prove database failover or
+ambiguous-commit recovery; worker future cancellation does not cancel providers.

@@ -819,6 +819,14 @@ Rust accessor/validation variant now use handler naming. Argument order, durable
 budgets, timing arithmetic, HTTP contracts, and runtime semantics remain unchanged.
 Application timeout classification and outer handler exhaustion have separate tests.
 
+[0086](0086-concurrent-resilience-drills.md) adds bounded concurrent resilience
+fixtures for lost started workers, coordinator takeover and one named writer
+connection terminated before admission commit. They verify natural lease-safe
+retry, stale authority refusal, current-token completion and exact FIFO/counters/
+outbox history while admissions and ClaimWorker futures progress. These are
+library fixtures, not database failover, ambiguous-commit or provider cancellation
+proofs; deployment resilience acceptance remains separate.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total

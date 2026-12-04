@@ -201,3 +201,11 @@ job/outbox counts match. Full traces agree across scan budgets. The
 [PostgreSQL capture](dispatch-reactivation-pg17.txt) records each drained wave.
 This validates sequential refill, without concurrent admission, new-user churn,
 sustained throughput or deployment fairness claims.
+
+## Concurrent resilience drills
+
+The [resilience fixture notes](concurrent_resilience.md) describe bounded worker
+future loss, coordinator takeover and scoped writer connection termination while
+admissions and real ClaimWorker futures run. Numeric captures verify fencing,
+lease-safe retry and durable accounting; they do not measure throughput or prove
+deployment failover/ambiguous-commit safety.

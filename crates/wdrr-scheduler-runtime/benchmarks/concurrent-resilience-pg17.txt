@@ -1,0 +1,7 @@
+durable_dispatch postgres="17.11"
+durable_dispatch postgres="17.11"
+durable_dispatch postgres="17.11"
+concurrent_resilience scenario=takeover jobs=14 capacity=3 fifo_preserved=true counters_exact=true terminal_outbox_once=true started_retry_audits=0
+concurrent_resilience scenario=connection-loss jobs=15 capacity=3 fifo_preserved=true counters_exact=true terminal_outbox_once=true started_retry_audits=0
+concurrent_resilience scenario=worker-loss jobs=14 capacity=3 fifo_preserved=true counters_exact=true terminal_outbox_once=true started_retry_audits=1
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.54s

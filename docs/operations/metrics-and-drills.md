@@ -127,3 +127,9 @@ and shutdown behavior. They do not exercise network partitions, Kubernetes
 failover, HPA, production backup restore, or downstream provider side effects.
 Use the [hosting/recovery runbook](recover-workers.md) to plan application-owned
 operational rehearsals and reconcile uncertain external results.
+
+The separate [concurrent resilience fixtures](../../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md)
+add worker loss, coordinator takeover and one scoped writer connection
+interruption alongside admissions and ClaimWorker execution. They verify durable
+recovery/accounting without adding metrics APIs or replacing application-owned
+database failover, uncertain-commit and provider-idempotency rehearsals.
