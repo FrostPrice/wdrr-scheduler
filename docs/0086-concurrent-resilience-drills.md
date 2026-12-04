@@ -39,3 +39,16 @@ Related: [0080](0080-operational-metrics-and-recovery-drills.md),
 [0026](0026-postgres-coordinator-lease.md),
 [0028](0028-fenced-postgres-claim.md),
 [roadmap](0003-implementation-plan.md).
+
+## Interrupted successful completion and reconnect
+
+- [ ] Give a real worker a dedicated success-completion pool; terminate only its
+      named backend while a control lock blocks completion before any commit.
+- [ ] Verify the worker reports completion Unavailable after its success result,
+      retaining the started lease, FIFO head and unpublished terminal intent count.
+- [ ] Reconnect and complete using the original StartedAttempt/event, then close
+      that pool and race matching replays through fresh connections. Require the
+      same delivery/version and no handler replay, quota release or event growth.
+- [ ] Run foreground admission/worker regressions, capture results and document
+      limits. Known pre-commit interruption plus post-commit replay does not prove
+      an actual lost-commit-acknowledgement or database failover scenario.
