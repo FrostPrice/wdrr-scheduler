@@ -1488,3 +1488,25 @@ formatting and workflow/documentation checks passed. No full ignored/load suite
 or hosted CI run is claimed. M5.05 remains partial until runnable exporter examples
 and collector/dashboard artifacts are implemented and validated; reporting,
 hosting, control-scope reconciliation and final main acceptance remain open.
+
+
+The [0106 telemetry package](0106-runtime-telemetry-and-dashboards.md) now completes
+its runnable application (`c0b629c`), pinned Collector/Prometheus/Grafana reference
+and validator (`8e601d0`), and operating/independent CI job (`16db712`). The example
+owns stdout/OTLP metrics/traces, bounded example settings and teardown without
+installing library globals. SDK/exporter/TLS/bridge dependencies remain dev-only.
+The exact CI pipeline command passed locally: actual stdout count/traces,
+unavailable-exporter failure, real OTLP count 3 and expected buckets/resources,
+three Collector traces, two provisioned dashboards, nineteen valid expressions
+and Grafana datasource access. Scoped cleanup removed the disposable project.
+Management panels remain empty until an application supplies its authenticated
+scrape; empty reference queries are not populated production-state evidence.
+
+Eight SDK checks and tracing privacy capture, workspace all-target/all-feature
+check and Clippy, eight workspace doctests, default/dependency audits, format,
+static assets, workflow parsing and changed documentation links passed. M5.05
+reference implementation is present; application resource/auth/alert choices,
+workload-derived buckets, overhead and actual deployment acceptance remain open.
+No hosted CI or load workload is claimed. Reporting/history, reusable hosting,
+broader control-scope reconciliation, remaining functional gaps and final exact-
+commit whole-project verification remain required under the original main goal.

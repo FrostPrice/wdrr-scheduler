@@ -314,3 +314,16 @@ boundaries and operating guidance passed locally. M0.08/M5.07 and the generic cl
 implementation are present. Broader controls, telemetry/reporting, deployment,
 functional gaps, final exact-commit validation and external acceptance remain
 tracked in the inventory; no goal completion or deferred load acceptance is implied.
+
+
+The [0106 telemetry package](0106-runtime-telemetry-and-dashboards.md) now provides
+fixed-operation runtime histograms, actual SDK/span privacy/drop/timeout checks,
+runnable application-owned stdout/OTLP metrics/traces and pinned Collector/
+Prometheus/Grafana references. The finite real pipeline verifies count/buckets/
+resource mapping, three traces, two dashboards, nineteen expressions and the live
+datasource, with sanitized exporter failure and scoped cleanup. M5.05 reusable
+implementation is present. Application-authorized management scrapes and production
+resource/alert/overhead acceptance are not inferred from the synthetic reference.
+Reporting/history, hosting/control-scope reconciliation and final functional/
+external acceptance remain in the inventory; the main goal stays open and load
+workloads remain deferred under 0094.

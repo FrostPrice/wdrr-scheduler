@@ -122,11 +122,11 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M5.02 | Deployment validation of bounded eligibility/readiness | Application gate: bounded sampled reports/tests and query plans exist; representative eligibility/readiness workload acceptance absent. |
 | M5.03 | Head/depth/weight/deficit/blockers/quota/position diagnostics | Present bounded snapshots/pages through inspection/dispatch/eligibility adapters and management tests. Readouts are not execution authority or unbounded totals. |
 | M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Present for the listed provider/queue/lifecycle and bounded repair controls, including 0102 exact shared user-rate updates and independent live HTTP workflows. Terminal replay/bulk retry are not silently assumed required or delivered. |
-| M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Partial: bounded Prometheus diagnostics, optional tracing and 0106 runtime span-lifetime histograms now exist. Explicit buckets, six fixed operations, scoped SDK/privacy/error/drop tests and selected functional regressions are implemented. Runnable application stdout/OTLP examples and collector/dashboard artifacts/validation remain pending. |
+| M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Present reference implementation: bounded management Prometheus diagnostics, optional tracing and 0106 fixed-operation runtime histograms with explicit buckets and SDK/privacy/error/drop coverage. Application-owned stdout/OTLP metrics/traces example and pinned Collector/Prometheus/Grafana reference are wire-validated for counts, buckets/resources, three traces, two provisioned dashboards and nineteen queries. Actual deployment resources/authentication, workload-derived buckets/alerts and overhead remain application/deferred-load gates. |
 | M5.06 | Reporting store or read-replica audit/history delivery | Missing: durable audit exists, but no reporting export/projection adapter or bounded audited-history read workflow is implemented. |
 | M5.07 | Recoverable Redis configuration/hint/read projections | Present: 0104 optional bounded L1/Redis policy, candidate, management and wake projections with provenance, expiry, version floors, source fallback and exact-key refresh. Real PostgreSQL/Redis fixtures check state preservation and claim/start revalidation; continuous runners retain polling under far-future advice/loss. Deployment sizing/load remains separate. |
 | M5.08 | Application failover/outage/restore/shutdown drills | Partial: generic runbooks and finite library fixtures exist; application deployment rehearsals remain required. |
-| M5.exit | Supported diagnosis/remediation APIs and dashboards | Partial: API workflows exist; remaining controls, dashboards and deployment exercises prevent closure. |
+| M5.exit | Supported diagnosis/remediation APIs and dashboards | Partial: API workflows and validated runtime/management dashboard references exist (0106). Broader control-scope reconciliation and application-authenticated deployments/exercises remain open; the synthetic demo does not establish production dashboard acceptance. |
 
 ## Milestone 6: deployment and resilience
 
@@ -165,8 +165,9 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 3. Wake hints (0103), bounded L1/Redis projections/recovery (0104), and the
    elapsed-clock boundary (0105) are implemented. Preserve exact cache identity,
    source errors, normal polling and current PostgreSQL claim/start authority.
-4. Complete operational telemetry/exporter examples, histograms, dashboards and
-   bounded audit/reporting workflows with independent permissions where exposed.
+4. Telemetry/histogram/exporter/dashboard reference deliverables are implemented
+   in 0106. Complete bounded audit/history and reporting workflows with independent
+   permissions where exposed, preserving retained audit and source durability.
 5. Add reusable hosting/deployment/pool/PgBouncer/identity/shutdown examples and
    validation tooling, then complete functional failure/race coverage where gaps
    remain. Record exact fixture limits. Load execution/extensions are deferred

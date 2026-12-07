@@ -46,9 +46,10 @@ their sample-completeness and returned-result semantics.
 ## Consequences
 
 Tracing becomes an application-composable integration point without changing
-PostgreSQL scheduling authority, HTTP contracts or durable state. Histograms,
-OpenTelemetry exporter wiring, deployment dashboards and representative overhead
-validation remain separate required work in the overall completion checklist.
+PostgreSQL scheduling authority, HTTP contracts or durable state. Runtime
+histograms and exporter/dashboard references are implemented separately under
+0106; representative overhead and actual deployment acceptance remain external
+work in the overall completion checklist.
 
 
 Decision [0106](0106-runtime-telemetry-and-dashboards.md) now adds three fixed

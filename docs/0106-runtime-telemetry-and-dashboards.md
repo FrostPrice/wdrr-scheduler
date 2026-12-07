@@ -1,6 +1,6 @@
 # 0106 — Application-owned runtime telemetry and dashboards
 
-Status: Accepted; implementation in progress.
+Status: Implemented reference integration; application deployment/overhead acceptance remains separate.
 
 ## Context
 
@@ -59,9 +59,9 @@ alert thresholds or claim production acceptance.
 - [x] Public runtime/SDK tests cover actual operation spans, errors/cancellation,
   boundaries, unrelated spans/fields, non-overlapping subscriber contexts and
   deterministic histogram counts/buckets without a global installation.
-- [ ] Runnable stdout/OTLP application examples and collector/dashboard artifacts
+- [x] Runnable stdout/OTLP application examples and collector/dashboard artifacts
   with validation, explicit ownership and no invented deployment SLOs.
-- [ ] Default/all-feature dependency, CI, docs/operations and milestone evidence.
+- [x] Default/all-feature dependency, CI, docs/operations and milestone evidence.
 
 ## Consequences
 
@@ -99,6 +99,44 @@ shutdown leaving the claim unacknowledged. This is not a full ignored-suite run.
 
 Workspace all-target/all-feature check and Clippy, three runtime doctests,
 formatting, production dependency audit, workflow YAML and changed Markdown links
-passed. Hosted CI is not claimed. Stdout/OTLP examples, collector/Prometheus/
-Grafana artifacts and their validation remain required before closing M5.05/0106.
-The broader main goal and deferred load/deployment acceptance remain open.
+passed. Hosted CI is not claimed. The exporter/dashboard artifacts were pending at
+that library checkpoint; their final implementation evidence follows below. The
+broader main goal and deferred load/deployment acceptance remain open.
+
+
+## Exporter and dashboard completion evidence
+
+The runnable application (`c0b629c`) owns stdout or OTLP/HTTP metrics and traces,
+explicit synthetic resources/buckets, transport timeout/retry/queue settings,
+scoped subscriber and full flush/shutdown attempts. Exporter/TLS/SDK/bridge
+packages remain dev-only; independent default runtime compile and metadata audit
+confirm no production dependency drift and core remains dependency-free.
+
+The pinned Collector/Prometheus/Grafana reference and validator (`8e601d0`) provide
+two provisioned dashboards and nineteen PromQL targets. The exact CI command,
+`python3 scripts/check-telemetry.py --docker`, passed locally. It verified three
+actual dispatch traces and cumulative histogram count 3 on stdout, sanitized
+unavailable-exporter failure, Collector configuration, Prometheus configuration/
+exposition, real OTLP count/buckets/resource labels, three Collector debug traces,
+both Grafana dashboards, every query and Grafana's live Prometheus datasource.
+The default scrape preserves resource job/instance as exported_job/exported_instance;
+validation checks their values. Numeric buckets account for Prometheus canonical
+float spelling. The initial Grafana migration uses a bounded 120-second readiness
+guard, not an application startup target. The unique project's containers/data
+were removed after validation.
+
+The management reference deliberately has no application target; its valid empty
+queries do not establish populated management panels, application authentication,
+production deployment or observation completeness. Applications configure their
+own authorized scrape. Dashboard semantics preserve per-exporter durable gauges,
+sample completeness and reset-aware local counters without alert/SLO thresholds.
+
+Operating/CI guidance (`16db712`) adds an independent reference validation job.
+Eight SDK checks, existing tracing privacy capture, workspace all-target/all-feature
+check and Clippy, eight workspace doctests, formatting, static reference checks,
+workflow parsing, dependency audit and documentation links passed locally. No
+hosted workflow run, dedicated load workload, representative exporter overhead,
+production alert selection or deployment acceptance is claimed. M5.05's reusable
+implementation/reference deliverables are now present. Reporting/history,
+hosting/control-scope reconciliation, final whole-project functional checks and
+external gates remain in the main inventory.
