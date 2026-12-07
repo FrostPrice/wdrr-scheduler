@@ -283,3 +283,12 @@ final package checks. Operations document settings, query budgets and fallback.
 M3.05 implementation is present. Redis/cache rebuild, other main implementation
 requirements, final whole-project verification and user-deferred load/deployment
 acceptance remain open.
+
+
+The [0104 cache projection package](0104-recoverable-cache-projections.md) now has
+an optional core-only member, exact typed source families and bounded provisional
+candidate views. Six consumer tests, workspace checks/Clippy, three doctests and
+dependency inspection passed. The fifth member isolates future client/serialization
+work without changing existing runtime, HTTP or durable behavior. Physical cache
+storage, expiry, codec, Redis fallback and rebuild remain open; this does not close
+M0.08/M5.07 or the broader main checklist. Load execution remains deferred.

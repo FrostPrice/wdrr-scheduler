@@ -49,7 +49,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M0.05 | Handoff/cap/margin numeric ranges and stalled-worker progress | Partial: `HandoffLimits`, decline/reaper/renewal tests and worker-loss drills exist. Deployment timing and concurrency-one acceptance remain. |
 | M0.06 | Independent provider rate/concurrency changes | Present: decisions 0065/0067/0068, policy ports, PostgreSQL audited updates and management controls. Final suite remains required. |
 | M0.07 | Dedicated PostgreSQL, pools, backups and test database strategy | Partial: disposable fixture and explicit test URL exist; runbooks assign hosting/restore to applications. Deployment provisioning, pool budgets and restore evidence absent. |
-| M0.08 | Cache boundaries and fallback/rebuild | Partial: active design requires non-authoritative L1/L2 and polling fallback. No cache projection/rebuild adapter or integration tests exist. |
+| M0.08 | Cache boundaries and fallback/rebuild | Partial: 0104 now defines the optional core-only projection member, exact typed source families and bounded candidate views. L1/L2 storage, expiry, fallback/rebuild and cache integration tests remain pending. |
 | M0.09 | Application lifecycle commands/events | Partial: scoped cancellation/expiry, retry wake and application event callbacks exist. The broad phrase “remaining job and policy controls” needs a concrete accepted scope, with exact shared user-rate scope and independent HTTP workflows now implemented in 0102. |
 | M0.10 | Retention windows/bounds/history/deduplication | Present library contract: 0084, independent explicit windows, bounded scrubbing, retained identity/digests/audit. Application window selection and representative storage acceptance remain gates. |
 | M0.11 | Throughput, latency, failover, queue-age, recovery and slot SLOs | Application gate: synthetic captures are available; no approved representative workload/SLO profile is supplied in the repository. |
@@ -123,7 +123,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Present for the listed provider/queue/lifecycle and bounded repair controls, including 0102 exact shared user-rate updates and independent live HTTP workflows. Terminal replay/bulk retry are not silently assumed required or delivered. |
 | M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Partial: bounded Prometheus gauges/counters and optional async tracing exist. No application exporter example, runtime latency histograms or dashboard artifacts exist. |
 | M5.06 | Reporting store or read-replica audit/history delivery | Missing: durable audit exists, but no reporting export/projection adapter or bounded audited-history read workflow is implemented. |
-| M5.07 | Recoverable Redis configuration/hint/read projections | Missing: no Redis adapter/projection/rebuild implementation. PostgreSQL-only operation exists; that does not satisfy the named projection requirement. |
+| M5.07 | Recoverable Redis configuration/hint/read projections | Partial: 0104 typed projection/source composition and consumer tests exist in the optional cache member. No L1/Redis storage, expiry, codec, loss fallback or rebuild implementation yet; the named cache requirement remains open. |
 | M5.08 | Application failover/outage/restore/shutdown drills | Partial: generic runbooks and finite library fixtures exist; application deployment rehearsals remain required. |
 | M5.exit | Supported diagnosis/remediation APIs and dashboards | Partial: API workflows exist; remaining controls, dashboards and deployment exercises prevent closure. |
 
@@ -161,9 +161,9 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 2. Shared user-rate controls (0102) are implemented through library and independent
    HTTP/live workflows. Enumerate any additional required job controls before
    claiming the broader control scope complete.
-3. Wake hints (0103) are implemented through runner/pool timing and polling
-   fallback. Implement bounded cache projection/rebuild while preserving strict
-   cursor order, periodic PostgreSQL scans and claim revalidation.
+3. Wake hints (0103) are implemented. Continue 0104 from its typed source/key
+   foundation through bounded L1/Redis storage, expiry, fallback and rebuild,
+   preserving strict cursor order, periodic PostgreSQL scans and revalidation.
 4. Complete operational telemetry/exporter examples, histograms, dashboards and
    bounded audit/reporting workflows with independent permissions where exposed.
 5. Add reusable hosting/deployment/pool/PgBouncer/identity/shutdown examples and

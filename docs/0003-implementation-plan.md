@@ -1358,3 +1358,25 @@ artifact changed. M3.05 implementation is present; final whole-project exact-
 commit checks, Redis projections/rebuild, other inventory requirements and
 external acceptance remain open. Dedicated load execution stays deferred under
 0094; clock-controlled fixtures are functional tests, not deployment latency SLOs.
+
+
+The [0104 recoverable cache package](0104-recoverable-cache-projections.md) now
+introduces the optional fifth member `wdrr-scheduler-cache`. It currently depends
+only on core; no existing crate depends back on it. Public keys/values cover the
+four versioned policy controls, partition health, exact active-queue pages and
+bounded wake advice. Repository composition dispatches exact scopes/cursors/budgets
+to existing read ports, preserves absence/errors and refuses malformed results.
+Provisional candidate views retain page observation/continuation, include only
+locally ready unheld pending/retry heads, and remain distinct from `PreparedHead`.
+They cannot skip strict PostgreSQL traversal or supply scheduling authority.
+
+Six public consumer tests passed for all source families/shared scopes, exact
+bounds, missing/failure/malformed responses, wide policy versions, candidate
+selection and page preservation. Workspace all-target/all-feature check and
+Clippy, three doctests, formatting and hooks passed. Normal dependency trees show
+cache → core only and no normal dependencies for core. CI adds an independent
+cache-library compile gate; hosted execution is not claimed. L1 storage, clock/
+expiry, bounded codec, Redis, loss fallback, refresh/rebuild and actual cache/PG
+integration remain pending. This is a source foundation, not a working Redis or
+L1 cache. M0.08/M5.07 and broader main acceptance stay partial. Dedicated load
+execution remains deferred under 0094.
