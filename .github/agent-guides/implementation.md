@@ -376,3 +376,9 @@ Claim `with_transaction_retry` (0091) retries only the original fenced request
 and revalidates all gates. Keep the named unique-token constraint as the public
 nonretryable DuplicateLeaseToken error, preserving raw SQLSTATE for other query
 failures until classification. This loop creates no attempt marker or rate charge.
+
+
+Attempt-start `with_transaction_retry` (0092) retains the original claim and
+rechecks gates under normal locks after each known abort. Roll back marker,
+attempt count, provider anchor/slot and shared-user slot together. Never convert
+AlreadyStarted or an unavailable result into a fresh handler authorization.

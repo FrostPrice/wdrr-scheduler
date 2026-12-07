@@ -1,6 +1,6 @@
 # 0092 — Worker handoff transaction-conflict retry
 
-Status: Accepted contract; implementation planned.
+Status: Attempt-start integration implemented; decline and renewal planned.
 
 ## Context
 
@@ -43,10 +43,10 @@ No provider call, event publication or business result is replayed by these loop
 
 ## Acceptance checklist
 
-- [ ] Start abort/retry commits one marker, one attempt and both rate charges;
+- [x] Start abort/retry commits one marker, one attempt and both rate charges;
   repeat start is not another authorization. Exhaustion/legacy/nonretryable
   failures preserve the original unstarted lease and untouched rate state.
-- [ ] Start revalidates changed gates and expired handoff after backoff; dropped
+- [x] Start revalidates changed gates and expired handoff after backoff; dropped
   futures and exhausted storage errors never invoke the application handler.
 - [ ] Decline abort/retry releases/refunds once; exhausted writes roll back all
   fields/audit. A concurrent start or cancellation is revalidated after delay.

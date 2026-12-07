@@ -9,24 +9,44 @@ use wdrr_scheduler_core::{
     AttemptStartRepository, ClaimedJob, JobCost, PreparedHead, StartedAttempt,
 };
 
-use crate::claim::decode_job;
+use crate::{
+    claim::decode_job,
+    transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
+};
 
 #[derive(Clone)]
 pub struct PostgresAttemptStartRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresAttemptStartRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry only confirmed-aborted starts, retaining the original claim/token.
+    /// Unknown results never become authorization to call the handler again.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn start_inner(
         &self,
         claim: &ClaimedJob,
-    ) -> Result<AttemptStartOutcome, AttemptStartError> {
+    ) -> Result<AttemptStartOutcome, TransactionFailure<AttemptStartError>> {
         let key = &claim.job.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let partition = sqlx::query(
             "SELECT mode, user_rate_scope, user_start_interval_us, \
              provider_start_interval_us, provider_next_slot_at, unstarted \
@@ -38,7 +58,7 @@ impl PostgresAttemptStartRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(AttemptStartOutcome::StaleLease);
         };
@@ -53,7 +73,7 @@ impl PostgresAttemptStartRepository {
             "provider" => (key.tenant.as_str(), key.provider.as_str()),
             "tenant" => (key.tenant.as_str(), ""),
             "namespace" => ("", ""),
-            _ => return Err(AttemptStartError::InconsistentState),
+            _ => return Err(AttemptStartError::InconsistentState.into()),
         };
         let user_interval: i64 = partition
             .try_get("user_start_interval_us")
@@ -62,7 +82,7 @@ impl PostgresAttemptStartRepository {
             .try_get("provider_start_interval_us")
             .map_err(inconsistent)?;
         if user_interval <= 0 || provider_interval <= 0 {
-            return Err(AttemptStartError::InconsistentState);
+            return Err(AttemptStartError::InconsistentState.into());
         }
 
         // Insert the absent scoped row before queue/job locks. A concurrent
@@ -80,7 +100,7 @@ impl PostgresAttemptStartRepository {
         .bind(user_interval)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let rate = sqlx::query(
             "SELECT start_interval_us, next_allowed_at, policy_version \
              FROM scheduler_user_rates WHERE scope = $1 AND namespace = $2 AND tenant = $3 \
@@ -93,7 +113,7 @@ impl PostgresAttemptStartRepository {
         .bind(claim.job.effective_user.as_str())
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let queue = sqlx::query(
             "SELECT head_sequence, pending_count, held FROM scheduler_user_queues \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
@@ -105,7 +125,7 @@ impl PostgresAttemptStartRepository {
         .bind(claim.job.effective_user.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return Ok(AttemptStartOutcome::StaleLease);
         };
@@ -121,7 +141,7 @@ impl PostgresAttemptStartRepository {
         .bind(claim.job.id.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
             return Ok(AttemptStartOutcome::StaleLease);
         };
@@ -207,13 +227,13 @@ impl PostgresAttemptStartRepository {
             .map_err(inconsistent)?
             .ok_or(AttemptStartError::InconsistentState)?;
         if budget <= 0 {
-            return Err(AttemptStartError::InconsistentState);
+            return Err(AttemptStartError::InconsistentState.into());
         }
         let deadline_budget = chrono::Duration::microseconds(budget);
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let required_end = now
             .checked_add_signed(deadline_budget)
             .ok_or(AttemptStartError::InconsistentState)?;
@@ -298,7 +318,7 @@ impl PostgresAttemptStartRepository {
                 .map_err(inconsistent)?
                 <= 0
         {
-            return Err(AttemptStartError::InconsistentState);
+            return Err(AttemptStartError::InconsistentState.into());
         }
         // This final job write checks the live clock again. A blocked result
         // drops the transaction, rolling back any provisional rate-row insert.
@@ -318,7 +338,7 @@ impl PostgresAttemptStartRepository {
         .bind(budget)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(marker) = marker else {
             return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
         };
@@ -328,7 +348,7 @@ impl PostgresAttemptStartRepository {
         let post_write_now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let rate_anchor = post_write_now.max(marker);
         if job
             .try_get::<Option<DateTime<Utc>>, _>("handoff_expires_at")
@@ -373,9 +393,9 @@ impl PostgresAttemptStartRepository {
         .bind(provider_interval)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
-            return Err(AttemptStartError::InconsistentState);
+            return Err(AttemptStartError::InconsistentState.into());
         }
         let updated = sqlx::query(
             "UPDATE scheduler_user_rates SET next_allowed_at = GREATEST($6, \
@@ -392,11 +412,11 @@ impl PostgresAttemptStartRepository {
         .bind(user_interval)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
-            return Err(AttemptStartError::InconsistentState);
+            return Err(AttemptStartError::InconsistentState.into());
         }
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         let started = StartedAttempt::from_committed_start(claim.clone())
             .map_err(|_| AttemptStartError::InconsistentState)?;
         Ok(AttemptStartOutcome::Started(Box::new(started)))
@@ -405,7 +425,11 @@ impl PostgresAttemptStartRepository {
 
 impl AttemptStartRepository for PostgresAttemptStartRepository {
     fn start<'a>(&'a self, claim: &'a ClaimedJob) -> AttemptStartFuture<'a> {
-        Box::pin(self.start_inner(claim))
+        Box::pin(retry_transaction(
+            self.transaction_retry.as_ref(),
+            move || self.start_inner(claim),
+            unavailable,
+        ))
     }
 }
 
