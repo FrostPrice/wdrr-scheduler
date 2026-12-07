@@ -133,7 +133,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0099 | [Provider policy transaction-conflict retry](0099-provider-policy-transaction-retry.md) | Implemented | Explicit versioned rate, concurrency and unstarted-capacity retries |
 
-| 0100 | [Retry-wake and provisioning transaction-conflict retry](0100-retry-wake-provisioning-transaction-retry.md) | In progress | Conditional wake and create-only partition/global setup retries |
+| 0100 | [Retry-wake and provisioning transaction-conflict retry](0100-retry-wake-provisioning-transaction-retry.md) | Implemented | Conditional wake and create-only partition/global setup retries |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

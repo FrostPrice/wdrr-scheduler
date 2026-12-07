@@ -208,3 +208,12 @@ refuse newly invalid/busy requests, and audit actual committed before/after valu
 once. Regression evidence is recorded in the milestone plan. Retry wake,
 provisioning/repair retry integration and remaining inventory requirements stay
 open; load execution remains deferred under 0094.
+
+
+The [conditional wake and provisioning retry extension](0100-retry-wake-provisioning-transaction-retry.md)
+now retains exact original scope/observed version through wake retries and keeps
+partition/global setup create-only. Fault/race fixtures preserve readiness-only
+mutation, matching/conflicting creator semantics, audit scopes and admitted
+runtime state. Scoped/flow/management and shared-loop regression evidence is
+recorded in the milestone plan. Audited repair retry integration and remaining
+main inventory requirements stay open; load execution remains deferred under 0094.

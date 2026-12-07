@@ -552,6 +552,28 @@ or HTTP artifacts changed. Dedicated `retention_load_postgres` and
 0094. Injected SQLSTATEs are not engine deadlock-cycle or ambiguous wire-commit
 proof. Retry wake, provisioning/repair retries and remaining inventory stay open.
 
+The [retry-wake and provisioning retry package](0100-retry-wake-provisioning-transaction-retry.md)
+adds explicit known-abort retry to exact-scope observed-version wake and create-
+only partition/global provisioning. Wake retains expected version/scope, reloads
+current head/state/deadline and commits only fresh readiness/audit. Setup retains
+original validated configuration/actor with atomic creation/audit and matching/
+conflicting creator outcomes, never overwriting current runtime state. Six new
+PostgreSQL cases cover fresh-time/gate preservation, exact rollback on exhaustion/
+nonretryable/legacy/drop, actor validation before closed-pool access, competing
+creators preserving admitted jobs/pause/coordinator state, and actual wake/claim/
+cancellation races. Metadata scope/ordinal fixture edits test guards rather than
+representing supported identity/FIFO rewrite APIs.
+The wake/new-provisioning binaries passed 12 PostgreSQL checks. Selected existing
+scoped wake/flow/setup/shared-loop regressions passed 14 PostgreSQL scenarios and
+three ordinary classifier/configuration checks. Management passed three scoped
+wake PostgreSQL scenarios and four ordinary contract/profile checks. Workspace
+all-target/all-feature check and Clippy, two doctests, formatting, changed local
+Markdown links and hooks passed. No core port, schema or HTTP artifacts changed.
+Dedicated `retention_load_postgres` and `dispatch_load_postgres` were not executed;
+load validation stays deferred under 0094. Injected SQLSTATEs are not engine
+deadlock-cycle or ambiguous wire-commit proof. Audited repair retry integration
+and remaining main inventory requirements stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted

@@ -1,6 +1,6 @@
 # 0100 — Retry-wake and provisioning transaction-conflict retry
 
-Status: Accepted; implementation in progress.
+Status: Implemented.
 
 ## Context
 
@@ -45,7 +45,7 @@ update semantics are introduced.
   state and observed version, and cover scope/version/head/cancel/deadline races.
 - [x] Partition/global creation retries commit one row/audit and retain matching/
   conflicting/no-op behavior through concurrent creators and live stored state.
-- [ ] All three cover exact rollback on exhaustion/nonretryable/legacy/drop and
+- [x] All three cover exact rollback on exhaustion/nonretryable/legacy/drop and
   domain refusals with no extra jitter; existing direct/shared/management and
   workspace checks plus guides/inventory record verified evidence.
 
