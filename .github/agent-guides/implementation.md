@@ -393,3 +393,11 @@ rechecks database-time expiry and stored maximum lifetime each time. Never reset
 the claim-time maximum during retry. Completion or expired authority returns
 normal stale outcomes. Application operation timeouts, not handler_timeout,
 bound database retry waits; the handler budget starts after committed start.
+
+
+Terminal completion `with_transaction_retry` (0093) shares one policy across
+success/failure aliases and started-cancellation acknowledgement. Classify raw
+SQLSTATE before mapping to each public port's errors/outcomes. Retain the original
+attempt, event and terminal state; never call application event encoders or
+handlers from the retry loop. Preserve same-outcome receipt replay, success over
+requested cancellation, and normal failure/acknowledgement cancellation gates.

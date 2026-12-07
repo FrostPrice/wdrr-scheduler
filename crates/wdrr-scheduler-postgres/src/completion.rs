@@ -10,7 +10,10 @@ use wdrr_scheduler_core::{
     SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TransitionVersion,
 };
 
-use crate::outbox_delivery::delivery_id;
+use crate::{
+    outbox_delivery::delivery_id,
+    transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TerminalState {
@@ -40,11 +43,39 @@ impl TerminalState {
 #[derive(Clone)]
 pub struct PostgresTerminalCompletionRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresTerminalCompletionRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed-aborted terminal transitions with original attempt/event inputs.
+    /// This never replays the handler or resolves unknown commit results automatically.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
+    }
+
+    async fn complete_with_retry(
+        &self,
+        attempt: &StartedAttempt,
+        event: &SuccessEvent,
+        limits: OutboxLimits,
+        terminal: TerminalState,
+    ) -> Result<SuccessCompletionOutcome, SuccessCompletionError> {
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.complete_inner(attempt, event, limits, terminal),
+            unavailable,
+        )
+        .await
     }
 
     async fn complete_inner(
@@ -53,16 +84,20 @@ impl PostgresTerminalCompletionRepository {
         event: &SuccessEvent,
         limits: OutboxLimits,
         terminal: TerminalState,
-    ) -> Result<SuccessCompletionOutcome, SuccessCompletionError> {
+    ) -> Result<SuccessCompletionOutcome, TransactionFailure<SuccessCompletionError>> {
         let claim = attempt.claim();
         let key = &claim.job.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let capacity = sqlx::query(
             "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
         )
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?
+        .map_err(TransactionFailure::Storage)?
         .ok_or(SuccessCompletionError::InconsistentState)?;
         let partition = sqlx::query(
             "SELECT pending_count, in_flight FROM scheduler_partitions WHERE namespace = $1 \
@@ -73,7 +108,7 @@ impl PostgresTerminalCompletionRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(SuccessCompletionOutcome::StaleLease);
         };
@@ -88,7 +123,7 @@ impl PostgresTerminalCompletionRepository {
         .bind(claim.job.effective_user.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return Ok(SuccessCompletionOutcome::StaleLease);
         };
@@ -101,7 +136,7 @@ impl PostgresTerminalCompletionRepository {
         .bind(claim.job.id.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
             return Ok(SuccessCompletionOutcome::StaleLease);
         };
@@ -126,7 +161,7 @@ impl PostgresTerminalCompletionRepository {
             .bind(i64::try_from(version.get()).map_err(|_| SuccessCompletionError::InconsistentState)?)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
             let delivery_id =
                 DeliveryId::new(stored.ok_or(SuccessCompletionError::InconsistentState)?)
                     .map_err(|_| SuccessCompletionError::InconsistentState)?;
@@ -182,12 +217,12 @@ impl PostgresTerminalCompletionRepository {
                 .map_err(inconsistent)?
                 <= 0
         {
-            return Err(SuccessCompletionError::InconsistentState);
+            return Err(SuccessCompletionError::InconsistentState.into());
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let cancellation_requested = job
             .try_get::<bool, _>("cancellation_requested")
             .map_err(inconsistent)?;
@@ -244,10 +279,10 @@ impl PostgresTerminalCompletionRepository {
         .bind(sequence)
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
         if (queue_count == 1) != next_head.is_none() {
-            return Err(SuccessCompletionError::InconsistentState);
+            return Err(SuccessCompletionError::InconsistentState.into());
         }
         let updated = sqlx::query(
             "UPDATE scheduler_jobs SET state = $5, lease_owner = NULL, \
@@ -272,7 +307,7 @@ impl PostgresTerminalCompletionRepository {
         .bind(terminal.as_str())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
             return Ok(SuccessCompletionOutcome::StaleLease);
         }
@@ -290,9 +325,9 @@ impl PostgresTerminalCompletionRepository {
         .bind(next_head)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
-            return Err(SuccessCompletionError::InconsistentState);
+            return Err(SuccessCompletionError::InconsistentState.into());
         }
         let updated = sqlx::query(
             "UPDATE scheduler_partitions SET pending_count = pending_count - 1, \
@@ -304,9 +339,9 @@ impl PostgresTerminalCompletionRepository {
         .bind(key.provider.as_str())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
-            return Err(SuccessCompletionError::InconsistentState);
+            return Err(SuccessCompletionError::InconsistentState.into());
         }
         let updated = sqlx::query(
             "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
@@ -314,9 +349,9 @@ impl PostgresTerminalCompletionRepository {
         )
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
-            return Err(SuccessCompletionError::InconsistentState);
+            return Err(SuccessCompletionError::InconsistentState.into());
         }
         sqlx::query(
             "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, \
@@ -330,7 +365,7 @@ impl PostgresTerminalCompletionRepository {
         .bind(&event.body)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action) \
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -343,11 +378,11 @@ impl PostgresTerminalCompletionRepository {
         .bind(terminal.audit_action())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         if terminal != TerminalState::Cancelled
             && job
                 .try_get::<DateTime<Utc>, _>("expires_at")
@@ -363,7 +398,7 @@ impl PostgresTerminalCompletionRepository {
         {
             return Ok(SuccessCompletionOutcome::StaleLease);
         }
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(SuccessCompletionOutcome::Completed {
             delivery_id,
             transition_version: version,
@@ -379,7 +414,7 @@ impl StartedCancellationRepository for PostgresTerminalCompletionRepository {
         limits: OutboxLimits,
     ) -> StartedCancellationFuture<'a> {
         Box::pin(async move {
-            self.complete_inner(attempt, event, limits, TerminalState::Cancelled)
+            self.complete_with_retry(attempt, event, limits, TerminalState::Cancelled)
                 .await
                 .map(started_cancellation_outcome)
                 .map_err(started_cancellation_error)
@@ -428,7 +463,7 @@ impl SuccessCompletionRepository for PostgresTerminalCompletionRepository {
         event: &'a SuccessEvent,
         limits: OutboxLimits,
     ) -> SuccessCompletionFuture<'a> {
-        Box::pin(self.complete_inner(attempt, event, limits, TerminalState::Succeeded))
+        Box::pin(self.complete_with_retry(attempt, event, limits, TerminalState::Succeeded))
     }
 }
 
@@ -440,7 +475,7 @@ impl FailureCompletionRepository for PostgresTerminalCompletionRepository {
         limits: OutboxLimits,
     ) -> FailureCompletionFuture<'a> {
         Box::pin(async move {
-            self.complete_inner(attempt, event, limits, TerminalState::Failed)
+            self.complete_with_retry(attempt, event, limits, TerminalState::Failed)
                 .await
                 .map(failure_outcome)
                 .map_err(failure_error)

@@ -1,6 +1,6 @@
 # 0093 — Worker outcome transaction-conflict retry
 
-Status: Accepted contract; implementation planned.
+Status: Terminal integration implemented; live retry integration planned.
 
 ## Context
 
@@ -46,10 +46,10 @@ runtime worker after the application has already returned a result.
 
 ## Acceptance checklist
 
-- [ ] Success, failure and requested cancellation retry commit one terminal
+- [x] Success, failure and requested cancellation retry commit one terminal
   version, FIFO advance, capacity release, audit and outbox; same-outcome replay
   returns the stored receipt without another transition.
-- [ ] Exhaustion/nonretryable/legacy/drop cases preserve all pre-operation state;
+- [x] Exhaustion/nonretryable/legacy/drop cases preserve all pre-operation state;
   cancellation/expiry or competing completion during backoff is revalidated.
 - [ ] Live retry abort/retry preserves FIFO/pending/rates and commits readiness,
   permit release and audit once; fresh database-time readiness and refusal races
