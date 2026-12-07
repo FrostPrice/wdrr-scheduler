@@ -172,6 +172,23 @@ validation remains open pending the Milestone 0 load profile.
 
 ## Milestone 3 — strict WDRR claim engine
 
+The [explicit admission transaction retry integration](0090-bounded-admission-transaction-retry.md)
+now retains SQLSTATE privately and retries only known-abort serialization/deadlock
+errors under application-selected attempt/backoff/jitter limits. Legacy admission
+construction remains single-attempt; domain refusals, connection/protocol errors
+and unknown commit outcomes are not retried. Five new PostgreSQL tests cover
+injected eligible/noneligible states, exhaustion, same-input/conflicting repeats,
+dropped backoff, policy/deadline revalidation and an engine-generated SERIALIZABLE
+conflict with exact committed FIFO/counters. Actual deadlock-cycle coverage is
+not claimed by the injected `40P01` case. Those five tests, existing admission and
+nine retention tests passed (15 PostgreSQL checks total), plus classification unit
+and wiring doctest. Workspace all-target/all-feature compilation and Clippy,
+formatting, changed links and implementation hooks passed. Other durable writer
+integrations, wake hints and deployment acceptance remain open. The
+[requirement inventory](implementation-status.md) now maps all 67 Milestone 0–7
+items, eight exit criteria and eight invariants without waiving missing work or
+application-owned gates.
+
 PostgreSQL [coordinator lease acquisition and renewal](0026-postgres-coordinator-lease.md)
 and [bounded ring preparation](0027-fenced-ring-preparation.md) are
 implemented. The [fenced claim transaction](0028-fenced-postgres-claim.md)

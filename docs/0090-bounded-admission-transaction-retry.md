@@ -50,7 +50,7 @@ conflict. No handler, event publisher or cache call occurs in the retry loop.
 - [x] PostgreSQL tests distinguish injected SQLSTATE coverage from actual
   engine-generated serialization/deadlock coverage; do not claim network or
   unknown-commit recovery from either fixture.
-- [ ] Verify deadline/policy revalidation and cancellation during backoff;
+- [x] Verify deadline/policy revalidation and cancellation during backoff;
   update guides, requirement inventory and separate milestone evidence.
 
 ## Consequences
