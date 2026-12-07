@@ -24,3 +24,6 @@ pub use worker::{ClaimExecutionError, ClaimExecutionOutcome, ClaimWorker, Worker
 
 mod retention;
 pub use retention::{RetentionRunError, RetentionRunSettings, RetentionRunner};
+
+mod wake_hints;
+pub use wake_hints::PartitionWakeHints;

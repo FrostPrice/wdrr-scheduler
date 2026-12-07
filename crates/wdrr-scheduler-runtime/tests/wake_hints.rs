@@ -1,0 +1,321 @@
+//! Exercise opt-in runner gates through public ports and a monotonic test clock.
+use std::{
+    num::NonZeroU16,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, SystemTime},
+};
+use tokio::{sync::watch, time::Instant};
+use wdrr_scheduler_core::*;
+use wdrr_scheduler_runtime::*;
+
+#[derive(Clone, Copy, Debug)]
+enum Mode {
+    Idle,
+    Rate,
+    Capacity,
+    Continue,
+    StaleCandidate,
+    StaleCoordinator,
+    PartitionUnavailable,
+    Busy,
+    CoordinatorError,
+    RingError,
+    ClaimError,
+    Timeout,
+}
+struct DispatchPorts {
+    mode: Mode,
+    stop: watch::Sender<bool>,
+    calls: AtomicUsize,
+    times: Mutex<Vec<Instant>>,
+}
+impl CoordinatorRepository for DispatchPorts {
+    fn acquire<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: Duration,
+    ) -> CoordinatorFuture<'a> {
+        Box::pin(async move {
+            self.times.lock().unwrap().push(Instant::now());
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 1 {
+                self.stop.send_replace(true);
+            }
+            match self.mode {
+                Mode::Busy => Ok(None),
+                Mode::CoordinatorError => Err(CoordinatorError::Unavailable),
+                Mode::Timeout => std::future::pending().await,
+                _ => Ok(Some(CoordinatorLease {
+                    fence: SchedulerFence::new(1).unwrap(),
+                    expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(100),
+                })),
+            }
+        })
+    }
+    fn renew<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: SchedulerFence,
+        _: Duration,
+    ) -> CoordinatorFuture<'a> {
+        unreachable!()
+    }
+}
+impl RingPreparationRepository for DispatchPorts {
+    fn prepare<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: SchedulerFence,
+        _: NonZeroU16,
+    ) -> RingPreparationFuture<'a> {
+        Box::pin(async move {
+            Ok(match self.mode {
+                Mode::Continue => RingPreparationOutcome::Continue,
+                Mode::StaleCoordinator => RingPreparationOutcome::StaleCoordinator,
+                Mode::PartitionUnavailable => RingPreparationOutcome::PartitionUnavailable,
+                Mode::RingError => return Err(RingPreparationError::Unavailable),
+                Mode::Rate | Mode::Capacity | Mode::StaleCandidate | Mode::ClaimError => {
+                    RingPreparationOutcome::Candidate(PreparedHead {
+                        effective_user: EffectiveUserId::new("user").unwrap(),
+                        job_id: JobId::new("job").unwrap(),
+                    })
+                }
+                _ => RingPreparationOutcome::NoActiveQueue,
+            })
+        })
+    }
+}
+impl ClaimRepository for DispatchPorts {
+    fn claim<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        _: &'a CoordinatorId,
+        _: SchedulerFence,
+        _: &'a PreparedHead,
+        _: &'a WorkerId,
+        _: &'a LeaseToken,
+        _: ExecutionTiming,
+        _: HandoffLimits,
+    ) -> ClaimFuture<'a> {
+        Box::pin(async move {
+            match self.mode {
+                Mode::Rate => Ok(ClaimOutcome::RateUnavailable),
+                Mode::Capacity => Ok(ClaimOutcome::CapacityUnavailable),
+                Mode::StaleCandidate => Ok(ClaimOutcome::StaleCandidate),
+                Mode::ClaimError => Err(ClaimError::Unavailable),
+                _ => unreachable!(),
+            }
+        })
+    }
+}
+struct Tokens(AtomicUsize);
+impl LeaseTokenSource for Tokens {
+    fn next_token(&self) -> LeaseToken {
+        LeaseToken::new(format!("token-{}", self.0.fetch_add(1, Ordering::SeqCst))).unwrap()
+    }
+}
+struct Hint(AtomicUsize);
+impl PartitionWakeInspectionRepository for Hint {
+    fn partition_wake_hint<'a>(
+        &'a self,
+        _: &'a PartitionKey,
+        limit: EligibilityLimit,
+    ) -> InspectionFuture<'a, Option<PartitionWakeHint>> {
+        Box::pin(async move {
+            assert_eq!(limit.get(), 2);
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(PartitionWakeHint {
+                observed_at: SystemTime::UNIX_EPOCH,
+                sampled_count: 1,
+                complete: true,
+                next_timed_opportunity_at: Some(SystemTime::UNIX_EPOCH + Duration::from_millis(20)),
+            }))
+        })
+    }
+}
+struct Never;
+macro_rules! unused_port {($port:ident,fn $method:ident<$lt:lifetime>($($args:tt)*)->$ret:ty)=>{impl $port for Never {fn $method<$lt>($($args)*)->$ret {unreachable!("idle polling cannot execute worker paths")}}};}
+unused_port!(AttemptStartRepository,fn start<'a>(&'a self,_:&'a ClaimedJob)->AttemptStartFuture<'a>);
+unused_port!(DeclineRepository,fn decline<'a>(&'a self,_:&'a ClaimedJob)->DeclineFuture<'a>);
+unused_port!(SuccessCompletionRepository,fn complete_success<'a>(&'a self,_:&'a StartedAttempt,_:&'a SuccessEvent,_:OutboxLimits)->SuccessCompletionFuture<'a>);
+unused_port!(FailureCompletionRepository,fn complete_failure<'a>(&'a self,_:&'a StartedAttempt,_:&'a FailureEvent,_:OutboxLimits)->FailureCompletionFuture<'a>);
+unused_port!(RetryRepository,fn schedule_retry<'a>(&'a self,_:&'a StartedAttempt,_:RetryPolicy,_:Duration)->RetryFuture<'a>);
+unused_port!(StartedCancellationRepository,fn acknowledge<'a>(&'a self,_:&'a StartedAttempt,_:&'a CancellationEvent,_:OutboxLimits)->StartedCancellationFuture<'a>);
+unused_port!(JobHandler,fn execute<'a>(&'a self,_:&'a StartedAttempt)->HandlerFuture<'a>);
+impl WorkerDecisions for Never {
+    fn success_event(&self, _: &StartedAttempt) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn failure_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn cancellation_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn retry_delay(&self, _: &StartedAttempt, _: &ErrorCode) -> Result<Duration, ErrorCode> {
+        unreachable!()
+    }
+}
+async fn run(
+    mode: Mode,
+    enabled: bool,
+    floor: u64,
+    continuations: u16,
+) -> (Result<(), PartitionRunError>, usize, Vec<Instant>) {
+    let (tx, mut rx) = watch::channel(false);
+    let ports = DispatchPorts {
+        mode,
+        stop: tx,
+        calls: AtomicUsize::new(0),
+        times: Mutex::default(),
+    };
+    let hint = Hint(AtomicUsize::new(0));
+    let hints = PartitionWakeHints::new(
+        &hint,
+        EligibilityLimit::new(2).unwrap(),
+        Duration::from_millis(50),
+        Duration::from_millis(floor),
+    )
+    .unwrap();
+    let key = PartitionKey::new(
+        NamespaceId::new("sample").unwrap(),
+        TenantId::new("tenant").unwrap(),
+        ProviderId::new("provider").unwrap(),
+    );
+    let owner = CoordinatorId::new("owner").unwrap();
+    let worker = WorkerId::new("worker").unwrap();
+    let tokens = Tokens(AtomicUsize::new(0));
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(10),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    let runner = PartitionRunner {
+        dispatch: PartitionDispatch {
+            coordinator: &ports,
+            ring: &ports,
+            claim: &ports,
+            partition: &key,
+            owner: &owner,
+            coordinator_lease: Duration::from_secs(10),
+            visit_budget: NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff: HandoffLimits::new(
+                1,
+                Duration::from_secs(2),
+                Duration::from_millis(1),
+                ProviderLimits::new(Duration::from_micros(1), 1).unwrap(),
+                timing,
+            )
+            .unwrap(),
+        },
+        worker: ClaimWorker {
+            start: &Never,
+            decline: &Never,
+            success: &Never,
+            failure: &Never,
+            retry: &Never,
+            cancellation: &Never,
+            handler: &Never,
+            decisions: &Never,
+            timing,
+            retry_policy: RetryPolicy::new(2).unwrap(),
+            outbox_limits: OutboxLimits::new(16).unwrap(),
+        },
+        worker_id: &worker,
+        tokens: &tokens,
+        settings: PartitionRunSettings::new(
+            Duration::from_millis(5),
+            Duration::from_millis(100),
+            Duration::from_millis(30),
+            NonZeroU16::new(continuations).unwrap(),
+        )
+        .unwrap(),
+    };
+    let result = if enabled {
+        runner.run_with_wake_hints(&mut rx, &hints).await
+    } else {
+        runner.run(&mut rx).await
+    };
+    (
+        result,
+        hint.0.load(Ordering::SeqCst),
+        ports.times.into_inner().unwrap(),
+    )
+}
+#[tokio::test(start_paused = true)]
+async fn idle_rate_and_configured_continuation_yields_consult_hints() {
+    for mode in [
+        Mode::Idle,
+        Mode::Rate,
+        Mode::Capacity,
+        Mode::Continue,
+        Mode::StaleCandidate,
+        Mode::StaleCoordinator,
+        Mode::PartitionUnavailable,
+        Mode::Busy,
+        Mode::CoordinatorError,
+        Mode::RingError,
+        Mode::ClaimError,
+        Mode::Timeout,
+    ] {
+        let (result, calls, times) = run(mode, true, 2, 1).await;
+        assert_eq!(result, Ok(()));
+        assert_eq!(times.len(), 2);
+        let eligible = matches!(
+            mode,
+            Mode::Idle | Mode::Rate | Mode::Continue | Mode::StaleCandidate
+        );
+        assert_eq!(calls, usize::from(eligible), "{mode:?}");
+        let expected = if eligible {
+            20
+        } else if matches!(mode, Mode::Continue | Mode::StaleCandidate) {
+            100
+        } else if matches!(mode, Mode::Timeout) {
+            35
+        } else {
+            30
+        };
+        let elapsed = times[1] - times[0];
+        assert!(
+            elapsed >= Duration::from_millis(expected)
+                && elapsed <= Duration::from_millis(expected + 1),
+            "{mode:?}: {elapsed:?}"
+        );
+    }
+}
+#[tokio::test(start_paused = true)]
+async fn legacy_entry_keeps_polling_and_invalid_hint_floor_refuses_before_dispatch() {
+    let (result, calls, times) = run(Mode::Idle, false, 2, 1).await;
+    assert_eq!(result, Ok(()));
+    assert_eq!(calls, 0);
+    assert_eq!(times[1] - times[0], Duration::from_millis(100));
+    let (result, calls, times) = run(Mode::Idle, true, 101, 1).await;
+    assert_eq!(result, Err(PartitionRunError::InvalidTiming));
+    assert_eq!(calls, 0);
+    assert!(times.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn earlier_continuations_resume_promptly_without_reading_hints() {
+    for mode in [Mode::Continue, Mode::StaleCandidate] {
+        let (result, calls, times) = run(mode, true, 2, 3).await;
+        assert_eq!(result, Ok(()));
+        assert_eq!(calls, 0);
+        assert_eq!(times[1] - times[0], Duration::ZERO);
+    }
+}

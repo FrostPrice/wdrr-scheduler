@@ -111,6 +111,33 @@ fn settings_reject_zero_delay_and_timeout() {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn runner_resumes_bounded_visits_and_finishes_two_jobs_sequentially()
 -> Result<(), Box<dyn std::error::Error>> {
+    run_runner_case(false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn runner_wake_advice_preserves_fifo_after_a_future_retry_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    run_runner_case(true).await
+}
+
+struct ObservedWakeHints {
+    inner: wdrr_scheduler_postgres::PostgresInspectionRepository,
+    reads: AtomicUsize,
+}
+impl wdrr_scheduler_core::PartitionWakeInspectionRepository for ObservedWakeHints {
+    fn partition_wake_hint<'a>(
+        &'a self,
+        key: &'a PartitionKey,
+        limit: wdrr_scheduler_core::EligibilityLimit,
+    ) -> wdrr_scheduler_core::InspectionFuture<'a, Option<wdrr_scheduler_core::PartitionWakeHint>>
+    {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.partition_wake_hint(key, limit)
+    }
+}
+
+async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
@@ -199,7 +226,35 @@ async fn runner_resumes_bounded_visits_and_finishes_two_jobs_sequentially()
             NonZeroU16::new(3).unwrap(),
         )?,
     };
-    tokio::time::timeout(Duration::from_secs(5), runner.run(&mut stop_rx)).await??;
+    if use_hints {
+        // A real future retry blocks its FIFO successor; advice cannot promote it.
+        sqlx::query("UPDATE scheduler_jobs SET state='retry_wait',previous_attempts=1,ready_at=clock_timestamp()+interval '1 second' WHERE job_id='job-1'").execute(&fixture.pool).await?;
+        let source = ObservedWakeHints {
+            inner: wdrr_scheduler_postgres::PostgresInspectionRepository::new(fixture.pool.clone()),
+            reads: AtomicUsize::new(0),
+        };
+        let hints = wdrr_scheduler_runtime::PartitionWakeHints::new(
+            &source,
+            wdrr_scheduler_core::EligibilityLimit::new(10)?,
+            Duration::from_millis(200),
+            Duration::from_millis(5),
+        )?;
+        let mut runner = runner;
+        runner.settings = PartitionRunSettings::new(
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            Duration::from_millis(1),
+            NonZeroU16::new(3).unwrap(),
+        )?;
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            runner.run_with_wake_hints(&mut stop_rx, &hints),
+        )
+        .await??;
+        assert!(source.reads.load(Ordering::SeqCst) > 0);
+    } else {
+        tokio::time::timeout(Duration::from_secs(5), runner.run(&mut stop_rx)).await??;
+    }
     assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
     assert!(tokens.0.load(Ordering::SeqCst) >= 4);
     let completed: i64 =

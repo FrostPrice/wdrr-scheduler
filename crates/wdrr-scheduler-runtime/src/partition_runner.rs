@@ -8,7 +8,10 @@ use tokio::{
 };
 use wdrr_scheduler_core::{LeaseToken, WorkerId};
 
-use crate::{ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch};
+use crate::{
+    ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch,
+    PartitionWakeHints,
+};
 
 /// The caller must return a fresh globally unique token on every call, even
 /// after a timed-out dispatch whose claim transaction may have committed.
@@ -76,17 +79,38 @@ impl PartitionRunner<'_> {
         self.run_with_dispatch_lock(stop, None).await
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(name = "wdrr.partition.run", skip_all)
-    )]
+    /// Optional hints only shorten eligible idle waits; periodic polling remains.
+    pub async fn run_with_wake_hints(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        hints: &PartitionWakeHints<'_>,
+    ) -> Result<(), PartitionRunError> {
+        self.run_with_options(stop, None, Some(hints)).await
+    }
+
     pub(crate) async fn run_with_dispatch_lock(
         &self,
         stop: &mut watch::Receiver<bool>,
         dispatch_lock: Option<&Mutex<()>>,
     ) -> Result<(), PartitionRunError> {
+        self.run_with_options(stop, dispatch_lock, None).await
+    }
+
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.partition.run", skip_all)
+    )]
+    pub(crate) async fn run_with_options(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        dispatch_lock: Option<&Mutex<()>>,
+        hints: Option<&PartitionWakeHints<'_>>,
+    ) -> Result<(), PartitionRunError> {
         if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
             return Err(PartitionRunError::InvalidTiming);
+        }
+        if let Some(hints) = hints {
+            hints.validate(self.settings.idle_delay)?;
         }
         let mut continuations = 0_u16;
         loop {
@@ -102,6 +126,12 @@ impl PartitionRunner<'_> {
                 self.dispatch.dispatch_once(self.worker_id, &token).await
             })
             .await;
+            let mut hint_eligible = matches!(
+                &result,
+                Ok(Ok(
+                    DispatchOutcome::NoActiveQueue | DispatchOutcome::RateUnavailable
+                ))
+            );
             let delay = match result {
                 Ok(Ok(DispatchOutcome::Claimed(claim))) => {
                     continuations = 0;
@@ -128,6 +158,9 @@ impl PartitionRunner<'_> {
                         continue;
                     }
                     continuations = 0;
+                    // Advice may shorten this already configured yield; the
+                    // bounded scan itself never establishes idle.
+                    hint_eligible = true;
                     self.settings.idle_delay
                 }
                 Ok(Ok(DispatchOutcome::NoActiveQueue | DispatchOutcome::RateUnavailable)) => {
@@ -153,6 +186,12 @@ impl PartitionRunner<'_> {
                 }
                 Ok(Err(error)) => return Err(PartitionRunError::Dispatch(error)),
             };
+            if hint_eligible && let Some(hints) = hints {
+                if hints.wait(self.dispatch.partition, delay, stop).await? {
+                    return Ok(());
+                }
+                continue;
+            }
             tokio::select! {
                 _ = time::sleep(delay) => {},
                 changed = stop.changed() => {

@@ -64,7 +64,7 @@ durations and monotonic local waits.
 - [x] Public object-safe hint port and external-consumer contract checks.
 - [x] PostgreSQL bounded single-snapshot read, blockers/rates/deadline/sample
   semantics, lookahead, missing/empty and read-only preservation tests.
-- [ ] Runner hint timing, original polling cap, floor, timeout/error/malformed
+- [x] Runner hint timing, original polling cap, floor, timeout/error/malformed
   fallback, shutdown and continuation regressions.
 - [ ] Pool integration preserves dispatch serialization and worker concurrency.
 - [ ] Operations guidance, workspace checks and milestone evidence.
@@ -90,7 +90,13 @@ deadline equality, held/paused/capacity/cancelled/expired/leased inputs, drainin
 corrupt lookahead versus prefix, missing/empty and read-only observations while
 writer rows are locked. Full stored snapshots remain unchanged by reads. Fixture
 lease/corruption edits are diagnostic inputs, not execution or mutation APIs.
-Runner/pool wait integration remains pending; existing runtime polling is unchanged.
+The runner now exposes an explicit hint entry point. Seven paused-clock unit
+cases cover relative timing, floor/read time, original deadline, fallback,
+timeout, shutdown/closed channels and false stop updates. Public runner tests
+exercise eligible versus authority/capacity/error paths, earlier prompt scans,
+configured continuation yields, legacy polling and pre-dispatch validation. A
+real PostgreSQL future retry FIFO completes through the hint-enabled runner.
+Pool opt-in integration remains pending; legacy entry points retain polling.
 
 ## Continuation-yield refinement
 

@@ -1047,8 +1047,9 @@ hint package: one bounded PostgreSQL observation, explicit sample completeness
 and opt-in monotonic runner waits capped by the original polling deadline.
 Incomplete/error/stale hints never suppress periodic fenced dispatch. The public
 port and bounded PostgreSQL observation now exist, reusing shared blocker rules
-without locks or mutation. Runner/pool integration remains in progress; current
-entry points retain configured polling.
+without locks or mutation. The runner now offers explicit opt-in database-relative waits with timeout/floor
+and original polling deadline caps. Pool opt-in integration remains in progress;
+legacy entry points retain configured polling.
 
 The 0103 runtime integration fixture clarifies that future-only FIFOs return
 `Continue`, not an empty active ring. Wake advice may shorten the existing pause
