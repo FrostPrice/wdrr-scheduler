@@ -1016,3 +1016,10 @@ publication writes and atomic maintenance. Legacy constructors remain single-att
 applications configure each adapter. Update the audit when adding a durable writer
 or changing a retry boundary. Read-only observation and schema migration tooling
 remain separate; this does not close the broader main implementation or load gates.
+
+
+Decision [0102](0102-shared-user-rate-controls.md) defines the remaining shared
+user-rate control package: exact provider/tenant/namespace user targets, retained
+start anchors, versioned audited setters and claim/start compatibility. It is
+in progress; current partition-default mismatch guards remain authoritative
+until the implementation and upgrade guidance are complete.

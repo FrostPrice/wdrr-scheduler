@@ -1,0 +1,85 @@
+# 0102 — Shared user-rate controls
+
+Status: Accepted; implementation in progress.
+
+## Context
+
+The roadmap requires shared user-rate mutation. Existing partition provisioning
+supplies the initial interval, and the first start creates a shared rate row.
+Claim and attempt start currently refuse an interval differing from that initial
+partition setting. Merely adding a setter would strand accepted work. The same
+row can govern several partitions, so a partition permission cannot authorize
+changing its tenant-wide or namespace-wide policy.
+
+## Decision
+
+Expose independent update and inspection ports addressed by the existing typed
+`UserRateKey`: provider, tenant or namespace plus effective user. Update an
+existing rate row only; an absent row returns `NotFound`, without creating a
+partition, queue or policy. Applications authorize the exact shared target.
+Commands carry authenticated actor, reason and validated `UserRateLimit`.
+This is a serialized desired-state setter, not compare-and-swap. Matching
+intervals return the current snapshot without audit or version changes.
+
+A forward migration adds a nullable last-authorized-start anchor. Bootstrap
+existing anchors once from next-allowed minus the old interval. New start writers
+persist the anchor with both slots and the job start marker. A narrow legacy
+trigger infers it only for a slot change with unchanged interval, version and
+anchor; policy updates increment the version and cannot masquerade as starts.
+Replay must preserve a null anchor on a never-started row after policy changes.
+Upgrade readers before enabling updates: old claim/start writers can safely
+refuse changed policies but cannot guarantee progress for them.
+
+A changed interval increments the positive policy version once and sets the next
+slot to max(database time, old slot, last-start anchor + new interval). Retain
+the original anchor across repeated changes; faster settings cannot pull a
+committed slot forward or create catch-up credit. Refuse version/timestamp
+exhaustion. Lock the exact shared row; never acquire partition locks afterward.
+Starts keep partition → shared rate → queue → job lock order. Setter and start
+serialize on the shared row across all participating partitions. No external
+calls occur inside transactions.
+
+Claims use the current shared interval/version when the row exists; the
+partition interval supplies only the absent-row initial policy. Preserve the
+legacy version-one mismatch refusal so inconsistent initial partition defaults
+are detected. An explicitly updated version supersedes that default. Attempt
+start requires the claim's current scope/version and uses the locked shared
+interval; a changed version blocks the old unstarted claim for normal decline
+and redispatch. New claims then progress with the current setting. Diagnostics
+must use the same distinction. No scope conversion, partition-default update,
+queue credit, FIFO, lease, capacity, lifecycle or provider-policy change occurs.
+
+Record exact scope/user, actor/reason, old/new intervals, versions, slots and
+retained anchor atomically in scheduler audit. Extend its scope constraints for
+the exact shared target, preserving existing audit rows and constraints.
+Inspection returns interval/version/anchor/slot in one read-only statement and
+never grants execution authority. Optional known-abort retry follows 0090;
+retain original command and reacquire/revalidate the row on each attempt.
+Legacy `new` remains single-attempt; unknown commits are never retried.
+
+A separate opt-in management extension must use independent exact shared-target
+permissions for inspect/update, including tenant and namespace scope. Partition,
+job, outbox, metrics and capacity grants imply no such authority. Authenticate
+and authorize before parsing mutation bodies. Generated OpenAPI and live HTTP
+workflows must cover all scopes, denial and repeated desired state.
+
+## Acceptance checklist
+
+- [ ] Public typed update/inspection contracts and external-consumer tests.
+- [ ] Replay-safe anchor/audit migration, catalog/backfill/legacy-start tests.
+- [ ] Audited setter/inspection with rollback, bounds, no-op and all scopes.
+- [ ] Claim/start/diagnostics integration and cross-partition contention tests.
+- [ ] Known-abort retry, exhaustion/drop and competing policy/start tests.
+- [ ] Independent opt-in HTTP permissions, artifacts and live workflows.
+- [ ] Operations/upgrade guidance, regressions and milestone evidence.
+
+## Consequences
+
+This supplies per-user shared overrides after row creation; it does not change
+scope or proactively configure absent users. Applications retain deployment
+policy and authorization. Functional concurrency/failure checks remain required;
+representative load testing stays deferred under [0094](0094-main-implementation-before-load-validation.md).
+
+Related: [rate policy](0014-provider-rate-and-concurrency.md),
+[provider updates](0065-audited-provider-rate-updates.md),
+[active design](0002-wdrr-scheduler-design.md).
