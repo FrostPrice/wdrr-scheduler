@@ -2,6 +2,11 @@
 
 Status: Active roadmap. Superseded by: none.
 
+Current delivery sequence: the user-directed [0094](0094-main-implementation-before-load-validation.md)
+defers load-test execution and workload/performance acceptance until after main
+implementation. Required functional/race/failure/regression checks continue;
+production load criteria remain open for the later validation phase.
+
 Current scope: [0083](0083-required-retention-optional-quarantine.md) keeps job
 quarantine/sideline and successor release optional, only if needed. Retention
 is required; [0084](0084-bounded-payload-retention.md) now implements

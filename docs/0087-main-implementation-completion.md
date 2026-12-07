@@ -43,6 +43,10 @@ as dropping a single runner does. No provider cancellation is promised.
 
 ## Acceptance checklist
 
+User-directed sequencing in [0094](0094-main-implementation-before-load-validation.md)
+keeps main implementation and functional verification in this delivery; load-test
+execution and workload/performance acceptance are deferred to a later phase.
+
 - [x] Reconcile every required Milestone 0–7 item against current implementation
   and evidence; distinguish library deliverables from application-owned gates.
   See the [requirement inventory](implementation-status.md); its partial/missing
@@ -56,10 +60,13 @@ as dropping a single runner does. No provider cancellation is promised.
   deliverables; document any optional accelerator boundaries explicitly.
 - [ ] Complete reusable deployment examples and operational validation tooling,
   including bounded pools, identities and termination configuration.
-- [ ] Validate required maintenance and dispatch load/failure scenarios with
-  reproducible synthetic captures and explicit measurement limits.
-- [ ] Run full workspace/database verification, generated contract drift checks,
-  live HTTP workflows and documentation checks on the final implementation.
+- [ ] Complete required maintenance/dispatch functional failure and correctness
+  scenarios with reproducible fixtures and explicit limits.
+- [ ] Later phase (deferred under 0094): execute representative/stress dispatch
+  and retention load tests and collect workload/performance/storage acceptance.
+- [ ] Run workspace/database functional verification, generated contract drift
+  checks, live HTTP workflows and documentation checks on the final implementation;
+  record load-binary exclusions explicitly until the later phase.
 - [ ] Record remaining application-owned profile/SLO, deployment chaos/restore,
   provider canary and rollback acceptance evidence without inventing results.
 

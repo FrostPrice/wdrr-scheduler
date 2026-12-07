@@ -151,6 +151,11 @@ audit pruning or external-object erasure is provided. Representative maintenance
 load/storage validation remains required. Existing queue hold/release,
 cancellation, expiry and durability remain required.
 
+Decision 0094 records the user's sequencing: finish main implementation and
+functional verification first; run load testing and workload/performance/storage
+acceptance later. Preserve load fixtures and explicitly record exclusions from
+current functional runs. This is not production acceptance or a runtime change.
+
 ## Task routing
 
 | Work | Read before changing it |

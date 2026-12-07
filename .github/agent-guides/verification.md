@@ -720,3 +720,11 @@ all-feature compilation/Clippy/doctests and formatting/links. Injected SQLSTATEs
 and repository-port response suppression do not establish real engine-deadlock,
 wire acknowledgement loss or deployment failover acceptance. No schema or HTTP
 artifacts change.
+
+
+Under user-directed decision 0094, defer dedicated load execution until after
+main implementation. Keep functional correctness/race/failure/regression checks
+active. Exclude `retention_load_postgres` and `dispatch_load_postgres` when selecting
+the current phase's ignored PostgreSQL suite, and record those exact exclusions;
+do not describe that run as the complete ignored/load suite. Preserve load code,
+historical captures and future acceptance criteria. Existing CI remains unchanged.

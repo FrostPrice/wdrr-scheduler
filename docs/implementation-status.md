@@ -11,8 +11,13 @@ means a named part remains incomplete. `Missing` identifies absent implementatio
 
 The [branch checklist](0087-main-implementation-completion.md) remains authoritative
 for delivery tracking. Decisions 0083/0084 keep retention required and quarantine
-optional. Milestone 8 remains optional and measurement-gated. No other roadmap
-requirement is waived by this inventory.
+optional. Milestone 8 remains optional and measurement-gated. No requirement is
+waived by this inventory. User-directed sequencing in
+[0094](0094-main-implementation-before-load-validation.md) defers load-test
+execution and workload/performance/storage acceptance to a later phase. Rows
+below retain those production requirements as open; the deferred load gates do
+not block current main implementation delivery. Functional correctness, race,
+failure and regression coverage remains in the current phase.
 
 Source shorthand below: core = `crates/wdrr-scheduler-core`, postgres =
 `crates/wdrr-scheduler-postgres`, runtime = `crates/wdrr-scheduler-runtime`,
@@ -162,13 +167,16 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 4. Complete operational telemetry/exporter examples, histograms, dashboards and
    bounded audit/reporting workflows with independent permissions where exposed.
 5. Add reusable hosting/deployment/pool/PgBouncer/identity/shutdown examples and
-   validation tooling, then extend the synthetic failure/load matrix where gaps
-   remain. Record the exact limits of every fixture.
-6. Run final exact-commit workspace/default/all-feature/database/doctest/Clippy/
-   format/generated-artifact/live-HTTP/documentation checks. Inspect hosted CI
-   separately; no push is authorized by this checklist.
-7. Obtain application workload/SLO, provider, deployment/restore/canary/rollback
-   evidence and production approval for the gates above. Keep those requirements
+   validation tooling, then complete functional failure/race coverage where gaps
+   remain. Record exact fixture limits. Load execution/extensions are deferred
+   under 0094 to the later validation phase.
+6. Run final exact-commit workspace/default/all-feature/database functional tests,
+   doctest/Clippy/format/generated-artifact/live-HTTP/documentation checks, recording
+   dedicated load-binary exclusions. Inspect hosted CI separately; no push is
+   authorized by this checklist.
+7. In the later validation phase, obtain load/workload/SLO evidence. Keep provider,
+   deployment/restore/canary/rollback evidence and production approval tracked
+   independently for the gates above. Keep those requirements
    open until actual results exist; do not replace them with synthetic claims.
 
 A source/test path or historical green run is not final acceptance. Update this
