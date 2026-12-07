@@ -115,6 +115,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0090 | [Bounded admission transaction-conflict retry](0090-bounded-admission-transaction-retry.md) | Implemented | Known-abort SQLSTATE classification and explicit admission retries |
 
+| 0091 | [Fenced dispatch transaction-conflict retry](0091-fenced-dispatch-transaction-retry.md) | Planned | Explicit known-abort retries for coordinator, preparation and claim |
+
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
 
@@ -128,7 +130,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0091-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0092-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

@@ -409,8 +409,10 @@ user queue, then job. Paths starting with a job ID may read its immutable
 partition/user keys without a lock, acquire locks in order, and revalidate.
 Deadlocks and serialization conflicts require bounded jittered retry. The explicit
 [admission integration](0090-bounded-admission-transaction-retry.md) retries only
-known transaction-abort SQLSTATEs under explicit policy; other durable writers
-remain pending integration. Connection errors and unknown commit outcomes do not
+known transaction-abort SQLSTATEs under explicit policy. The planned
+[fenced dispatch extension](0091-fenced-dispatch-transaction-retry.md) covers
+coordinator, preparation and claim with original-input revalidation; other durable
+writers remain pending integration. Connection errors and unknown commit outcomes do not
 authorize an automatic retry. The
 claim algorithm and coordinator lease can share the partition row; there is
 no need for a second independent leader service.
