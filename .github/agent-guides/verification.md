@@ -975,3 +975,15 @@ separate actual source/reporting-store integration must prove replay/conflicts.
 Before calling a sink, reject a mismatched record/receipt ID or a source record
 above the requested byte cap, even when an application repository violates its
 port contract. Those refusals must perform neither sink storage nor acknowledgement.
+
+The runtime `audit_reporting_postgres` binary owns two independent databases per
+fixture. Its nextest override reserves two global test slots, so four slots admit
+at most two dual-store fixtures; retain this weight when adding fixtures. Cargo
+test has no such weighting: use two test threads for that binary. Explicit test
+URLs must point to separate disposable databases and the role fixture needs
+CREATEROLE. Actual pre-upgrade history must backfill through the normal migration.
+Verify source writer locks are available during sink calls, source scheduling/audit
+data remain unchanged, sink bytes/metadata survive and duplicate xmin is unchanged.
+Exercise post-commit response refusal, source ack failure, timeout/shutdown/task
+abort after acceptance, replay and immutable conflict refusal. Post-commit wrappers
+model uncertain responses; do not call them physical wire/failover evidence.

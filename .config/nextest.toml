@@ -1,0 +1,5 @@
+# Each reporting integration fixture owns a source and a reporting database.
+# Reserve two slots so --test-threads 4 admits at most two such fixtures.
+[[profile.default.overrides]]
+filter = 'package(wdrr-scheduler-runtime) and binary(audit_reporting_postgres)'
+threads-required = 2

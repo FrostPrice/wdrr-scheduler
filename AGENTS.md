@@ -172,8 +172,11 @@ a database-time generation lease. Acknowledgement refuses expired/stale receipts
 and repeats committed receipts without another write. All source writes offer
 explicit known-abort retries. A generic bounded runtime reporter now composes
 backfill/claim/sink/ack with explicit polling and timeout settings and drains one
-step on shutdown. Durable sink integration and the runnable application example
-remain in progress; no actual reporting-store delivery is yet claimed.
+step on shutdown. A separate application reference sink now demonstrates durable
+PostgreSQL acceptance, immutable duplicate comparison and least-privilege writes.
+Real dual-store fixtures cover replay after uncertain acceptance, failed source
+ack, shutdown/timeout/task abort and conflicts without changing source scheduling
+state. The standalone command and operating/CI evidence remain in progress.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

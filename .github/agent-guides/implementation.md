@@ -609,4 +609,13 @@ is idle. Stop/closed channels prevent new steps and drain the current timeout.
 Only unavailable/timeout or lost-lease observations retry in the runner; source
 corruption/identity/size and sink conflict/version refusals return. Fixed skip_all
 reporting spans expose no identities/bodies and are not added to 0106's six metric
-labels. Durable sink integration and the application example remain in progress.
+labels. The application reference sink now lives under examples/support, outside
+normal library dependencies. Its separate-store fixtures prove durable acceptance
+and replay; the standalone command and operating evidence remain in progress.
+
+Keep the reference sink insert-or-compare: schema version, exact timestamp and
+opaque bytes must match under the stable source/audit-ID key. It must not UPDATE
+duplicates or grant runtime UPDATE/DELETE. Set synchronous_commit locally for
+acceptance, preserve application ownership of actual durability/restore policy,
+and keep unavailable/unknown commit outcomes replayable. It is not an HTTP API or
+an implicit backend. Do not hold source locks while calling it.

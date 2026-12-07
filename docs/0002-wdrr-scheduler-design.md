@@ -1182,5 +1182,10 @@ same-generation receipt without another write. The generic runtime AuditReporter
 now bounds one backfill/claim/sink/ack step with explicit timeout and busy/idle/retry
 delays, and stops new steps while draining one current operation. Unavailable or
 uncertain work waits for retry; permanent source/sink refusals return for caller
-intervention. Durable sink integration and a runnable application example remain
-in progress; no actual reporting delivery or zero-cost upgrade is yet claimed.
+intervention. The application reference sink now demonstrates separate PostgreSQL
+store acceptance with immutable insert-or-compare semantics and only INSERT/SELECT
+runtime privileges. Real dual-store fixtures cover replay, ack failure, uncertain
+post-commit responses, shutdown/timeout/task abort and conflicts. Source writer locks
+are released before sink calls and source scheduling/audit data remain unchanged.
+The standalone command and operating/CI evidence remain in progress. No production
+durability, deferred-load acceptance or zero-cost upgrade is claimed.
