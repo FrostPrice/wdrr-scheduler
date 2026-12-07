@@ -3,6 +3,8 @@
 use std::error::Error;
 use std::fmt::{self, Display};
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{PartitionKey, ProviderLimits, SchedulerConfig, UserRateLimit, Weight};
 
@@ -117,11 +119,23 @@ pub(crate) fn validate_actor(actor: &str) -> Result<(), ProvisionError> {
 #[derive(Clone)]
 pub struct PostgresPartitionProvisioner {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresPartitionProvisioner {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed creation aborts, retaining create-only conflict semantics.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     pub async fn provision(
@@ -130,6 +144,19 @@ impl PostgresPartitionProvisioner {
         actor: &str,
     ) -> Result<ProvisionOutcome, ProvisionError> {
         validate_actor(actor)?;
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.provision_inner(policy, actor),
+            |_| ProvisionError::Unavailable,
+        )
+        .await
+    }
+
+    async fn provision_inner(
+        &self,
+        policy: &PartitionProvision,
+        actor: &str,
+    ) -> Result<ProvisionOutcome, TransactionFailure<ProvisionError>> {
         let key = policy.key();
         let wdr = policy.scheduler.wdr;
         let user_rate_scope = match policy.scheduler.user_rate_scope {
@@ -141,7 +168,7 @@ impl PostgresPartitionProvisioner {
             .pool
             .begin()
             .await
-            .map_err(|_| ProvisionError::Unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let inserted: Option<bool> = sqlx::query_scalar(
             "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
              user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
@@ -168,7 +195,7 @@ impl PostgresPartitionProvisioner {
         .bind(policy.max_unstarted)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| ProvisionError::Unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
 
         if inserted.is_some() {
             sqlx::query(
@@ -182,8 +209,8 @@ impl PostgresPartitionProvisioner {
             .bind(actor)
             .execute(&mut *tx)
             .await
-            .map_err(|_| ProvisionError::Unavailable)?;
-            tx.commit().await.map_err(|_| ProvisionError::Unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
             return Ok(ProvisionOutcome::Created);
         }
 
@@ -198,7 +225,7 @@ impl PostgresPartitionProvisioner {
         .bind(key.provider.as_str())
         .fetch_one(&mut *tx)
         .await
-        .map_err(|_| ProvisionError::Unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let matches = row.get::<i32, _>("default_weight") == policy.default_weight.get() as i32
             && row.get::<String, _>("user_rate_scope") == user_rate_scope
             && row.get::<i64, _>("user_start_interval_us")
@@ -218,7 +245,7 @@ impl PostgresPartitionProvisioner {
         if matches {
             Ok(ProvisionOutcome::AlreadyPresent)
         } else {
-            Err(ProvisionError::ConflictingPartition)
+            Err(ProvisionError::ConflictingPartition.into())
         }
     }
 }

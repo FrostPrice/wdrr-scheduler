@@ -991,3 +991,7 @@ survive fresh checks; its acceptance checklist tracks implementation.
 Retry wake now implements 0100 explicit known-abort retry for scoped and unscoped
 commands. Original observed version/scope and audit identity survive discovery and
 fresh locked checks; only readiness and its committed audit can change.
+
+Partition/global provisioning now implements 0100 explicit known-abort retry,
+retaining create-only matching/conflict behavior, original validated configuration
+and actor, atomic creation/audit and all existing runtime state on repeats.

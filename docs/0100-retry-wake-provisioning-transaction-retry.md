@@ -43,7 +43,7 @@ update semantics are introduced.
 
 - [x] Scoped/unscoped wake retries commit one readiness/audit, preserve unrelated
   state and observed version, and cover scope/version/head/cancel/deadline races.
-- [ ] Partition/global creation retries commit one row/audit and retain matching/
+- [x] Partition/global creation retries commit one row/audit and retain matching/
   conflicting/no-op behavior through concurrent creators and live stored state.
 - [ ] All three cover exact rollback on exhaustion/nonretryable/legacy/drop and
   domain refusals with no extra jitter; existing direct/shared/management and

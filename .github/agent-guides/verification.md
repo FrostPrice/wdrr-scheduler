@@ -819,3 +819,9 @@ fresh readiness under paused/held gates, exact rollback on exhaustion/nonretryab
 legacy/drop, scope/version/head/deadline controls and actual wake/claim/cancellation
 races. Identity/ordinal fixture edits exercise guards, not supported mutation APIs.
 Retain post-audit deadline rollback and scoped/flow/management regressions.
+
+Decision 0100 adds `provisioning_retry_postgres` for partition/global creation: both
+known-abort states, exact rollback on exhaustion/nonretryable/legacy/drop, actor
+validation before closed-pool access, and matching/conflicting concurrent creators.
+Matching repeats preserve actual admitted jobs, counters, pause and coordinator
+state. Verify one target-scope creation audit and retain direct provisioning tests.

@@ -298,3 +298,8 @@ Retry-wake retries (0100) keep expected version, identity and actor/reason fixed
 Reload scope, head, state/cancellation and fresh time under normal locks. Competing
 wake can return AlreadyReady; claim/cancellation can make the old version stale.
 No aborted wake changes readiness, audit, FIFO/credit, rates, counters or leases.
+
+Provisioning retries (0100) cannot become configuration updates. An aborted
+creation leaves neither configuration nor audit; a competing matching creator
+returns AlreadyPresent and a different one returns the original conflict error.
+Preserve current runtime state and distinct partition/global audit scopes.

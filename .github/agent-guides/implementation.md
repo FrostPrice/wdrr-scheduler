@@ -466,3 +466,8 @@ Retry wake `with_transaction_retry` (0100) retains exact original scope/job and
 observed lifecycle version. Repeat discovery and normal locked revalidation;
 never refresh the expected version or authorize another retry cycle. Preserve
 post-audit/write deadline guards and readiness-only mutation/audit semantics.
+
+Partition/global provisioning `with_transaction_retry` (0100) validates the actor
+before database work and repeats the original validated create-only policy/limit.
+Keep insert/audit atomic and existing conflict comparison unchanged. Matching
+rows preserve usage/mode/coordinator/queues without another creation audit.
