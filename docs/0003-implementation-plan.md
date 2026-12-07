@@ -1309,3 +1309,24 @@ before applying an explicit later version. This is functional evidence, not load
 acceptance. Other main inventory requirements, hosted CI, final exact-commit
 verification and external deployment gates remain open; dedicated load execution
 stays deferred under 0094.
+
+
+The [0103 bounded wake-advice package](0103-bounded-dispatch-wake-hints.md) now
+adds the public object-safe read port and PostgreSQL inspection implementation.
+The adapter reuses the indexed bounded eligibility statement and shared blocker
+decoder, reports explicit sample completeness, excludes lookahead from decoding,
+and returns a time only for a complete prefix's pending/retry heads with purely
+timed blockers. It combines readiness/provider/user slots, excludes opportunities
+at or after the deadline and changes no durable scheduling state. Empty/missing
+and non-timed blocked cases retain distinct observations. Runtime runner/pool
+wait integration remains pending; existing dispatch still uses configured polls.
+
+The new external-consumer core check and four new PostgreSQL cases passed, along
+with four existing queue dispatch PostgreSQL regressions. Read-only connections
+observed without waiting for held writer row locks; full stored snapshots stayed
+unchanged. All user scopes, explicit versus initial policy, future retry/pending
+heads, deadline equality, corrupt lookahead/prefix, mode/capacity/hold/cancellation/
+expiry/lease gates and missing/empty cases were exercised. Workspace all-target/
+all-feature Clippy, two doctests, formatting and commit hooks passed. No schema or
+HTTP contract changed. This is partial 0103 implementation evidence; final main
+acceptance and user-deferred load execution remain open.

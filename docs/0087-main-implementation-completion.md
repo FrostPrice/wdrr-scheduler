@@ -261,3 +261,12 @@ regression suite, workspace Clippy/doctests and generated-artifact lint/drift
 checks passed. The milestone plan records verification scope and exclusions.
 This closes 0102, not the broader remaining main implementation inventory or
 user-deferred load and deployment acceptance.
+
+
+The [0103 wake-advice package](0103-bounded-dispatch-wake-hints.md) now provides
+public bounded read contracts and PostgreSQL timing observations using the shared
+eligibility/blocker rules. Four new and four existing PostgreSQL cases prove
+sample/time/deadline semantics and state preservation, including read-only access
+under writer locks. The core consumer test, workspace Clippy and doctests passed.
+Runner/pool wait integration and its deadline/floor/shutdown tests remain open;
+this does not yet close M3.05 or the cache projection/rebuild requirements.
