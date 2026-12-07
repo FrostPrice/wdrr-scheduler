@@ -128,6 +128,16 @@ become successful delivery, and exporter observations are not exact durable tota
 Source audit and compact delivery/history metadata remain retained indefinitely;
 no default TTL, physical deletion, external-object erasure or audit pruning is added.
 
+`AuditReportingSettings` requires one positive operation timeout shorter than its
+lease and three positive delays. `AuditReporter::step` returns bounded backfill
+and delivery observations; `run` applies the busy delay to a delivered record or
+incomplete backfill, idle delay only to complete-backfill/no-claim observations,
+and retry delay to unavailable/timeout or lost-lease results. Identity, corruption,
+size, sink conflict and version refusals return for application intervention.
+False shutdown notifications do not shorten polling delays. Fixed optional
+reporting run/step spans contain no fields; existing six runtime metric labels
+stay unchanged. Durable sink replay and application hosting remain separate checks.
+
 ## Acceptance checklist
 
 - [x] Generic bounded core identities/records/receipts/ports and public consumer

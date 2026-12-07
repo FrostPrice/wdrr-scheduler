@@ -1178,5 +1178,9 @@ oversized serialized data before transfer, and installs a database-time generati
 lease. Version-one JSON explicitly lists current audit columns; wide integers are
 decimal strings and finite UTC years 0001–9999 preserve microseconds. Unknown future
 columns are excluded. Ack requires the current live lease or returns the committed
-same-generation receipt without another write. External sink/runtime export remains
-in progress; no reporting delivery or zero-cost upgrade is yet claimed.
+same-generation receipt without another write. The generic runtime AuditReporter
+now bounds one backfill/claim/sink/ack step with explicit timeout and busy/idle/retry
+delays, and stops new steps while draining one current operation. Unavailable or
+uncertain work waits for retry; permanent source/sink refusals return for caller
+intervention. Durable sink integration and a runnable application example remain
+in progress; no actual reporting delivery or zero-cost upgrade is yet claimed.

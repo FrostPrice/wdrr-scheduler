@@ -963,3 +963,15 @@ across session timezone/DateStyle changes. Nonfinite/BC/five-digit years refuse
 without claiming. Inject both known-abort SQLSTATEs independently into claim/ack
 and prove rollback, single committed generation and nonretryable refusal. JSON
 parsing is test-only; production core/PostgreSQL dependencies stay unchanged.
+
+Pure runtime reporting tests check explicit settings, exact operation order,
+no later calls after source/sink failure, receipt replay/loss, and every stage's
+operation timeout. Use paused Tokio time to verify busy/idle/retry delays and
+false stop updates without early polling. Requested/closed shutdown starts no new
+work and a blocked sink drains until timeout without acknowledgement. The tracing
+capture must include fixed reporting run/step spans with no new fields or leaked
+subscriber. These checks are orchestration evidence, not durable sink delivery;
+separate actual source/reporting-store integration must prove replay/conflicts.
+Before calling a sink, reject a mismatched record/receipt ID or a source record
+above the requested byte cap, even when an application repository violates its
+port contract. Those refusals must perform neither sink storage nor acknowledgement.

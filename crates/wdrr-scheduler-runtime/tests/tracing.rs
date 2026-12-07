@@ -70,6 +70,11 @@ impl OutboxPublisher for Application {
         panic!("stopped runner cannot publish")
     }
 }
+impl AuditSink for Application {
+    fn store<'a>(&'a self, _: &'a AuditExportIdentity, _: &'a AuditRecord) -> AuditSinkFuture<'a> {
+        panic!("closed source cannot authorize a sink call")
+    }
+}
 impl WorkerDecisions for Application {
     fn success_event(&self, _: &StartedAttempt) -> Result<CompletionEvent, ErrorCode> {
         unreachable!()
@@ -203,6 +208,23 @@ async fn operation_spans_skip_application_inputs_and_do_not_install_a_subscriber
         )
         .unwrap(),
     );
+    let reporting = AuditReporter::new(
+        PostgresAuditReportingRepository::new(pool.clone()),
+        AuditExportIdentity {
+            source: AuditSourceId::new("synthetic-private-source").unwrap(),
+            destination: AuditDestinationId::new("synthetic-private-destination").unwrap(),
+        },
+        AuditReportingSettings::new(
+            AuditBackfillLimit::new(1).unwrap(),
+            AuditRecordLimit::new(1024).unwrap(),
+            AuditExportLease::new(Duration::from_secs(2)).unwrap(),
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+            Duration::from_millis(1),
+            Duration::from_millis(1),
+        )
+        .unwrap(),
+    );
     let (_stop_tx, mut stop) = watch::channel(true);
     let capture = Capture::default();
     async {
@@ -210,6 +232,8 @@ async fn operation_spans_skip_application_inputs_and_do_not_install_a_subscriber
         outbox.run(&Application, &mut stop).await.unwrap();
         assert!(worker().execute(&claimed).await.is_err());
         assert!(dispatch.dispatch_once(&worker_id, &token).await.is_err());
+        reporting.run(&Application, &mut stop).await.unwrap();
+        assert!(reporting.step(&Application).await.is_err());
     }
     .with_subscriber(capture.clone())
     .await;
@@ -224,7 +248,9 @@ async fn operation_spans_skip_application_inputs_and_do_not_install_a_subscriber
             "wdrr.partition.run",
             "wdrr.outbox.run",
             "wdrr.worker.execute",
-            "wdrr.partition.dispatch"
+            "wdrr.partition.dispatch",
+            "wdrr.audit_reporting.run",
+            "wdrr.audit_reporting.step"
         ]
     );
     assert_eq!(observations.fields, [("lanes".into(), "1".into())]);

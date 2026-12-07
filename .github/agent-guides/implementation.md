@@ -580,7 +580,7 @@ and AuditRecord Debug omits content. Sink duplicates must compare immutable data
 and refuse conflicts. The schema now atomically captures new audits and freezes
 old history under a writer barrier. Create-only binding and bounded backfill now
 use the reporting singleton lock, independent of scheduling locks. Claim/ack now
-implement the core export port; runtime export remains in progress. Preserve invoker privileges, schema-qualified
+implement the core export port. Preserve invoker privileges, schema-qualified
 capture, transactional failure and the immutable historical checkpoint on replay.
 Do not turn audit IDs into a live advancing export cursor or call sinks under
 source writer locks. Reporting never authorizes execution or removes source audit.
@@ -600,3 +600,13 @@ BIGINT values are decimal strings; UTC timestamps have six fractional digits and
 years 0001–9999. Future columns require explicit versioned contract review. Ack
 retains the original receipt, locks its row and rechecks live database-time expiry;
 same-generation committed receipts repeat without another write.
+
+`AuditReporter` composes the core export repository and an application AuditSink.
+One operation timeout covers one bounded backfill/claim/store/ack step; committed
+earlier work remains durable after later failure. Keep positive explicit busy,
+idle and retry delays; incomplete backfill requires the busy delay even if claim
+is idle. Stop/closed channels prevent new steps and drain the current timeout.
+Only unavailable/timeout or lost-lease observations retry in the runner; source
+corruption/identity/size and sink conflict/version refusals return. Fixed skip_all
+reporting spans expose no identities/bodies and are not added to 0106's six metric
+labels. Durable sink integration and the application example remain in progress.

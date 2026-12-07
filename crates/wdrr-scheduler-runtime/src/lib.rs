@@ -4,6 +4,7 @@
 //! Spans omit application arguments, identities, payloads and error bodies.
 //! Applications own subscriber/exporter installation; no global subscriber is set.
 
+mod audit_reporting;
 mod backoff;
 mod dispatch;
 mod outbox;
@@ -12,6 +13,10 @@ mod partition_runner;
 mod recovery_runner;
 mod worker;
 
+pub use audit_reporting::{
+    AuditDeliveryOutcome, AuditReporter, AuditReportingError, AuditReportingSettings,
+    AuditReportingStep,
+};
 pub use backoff::{BackoffDecisions, RetryJitterSource};
 pub use dispatch::{DispatchError, DispatchOutcome, PartitionDispatch};
 pub use outbox::{OutboxRunError, OutboxRunSettings, OutboxRunner};

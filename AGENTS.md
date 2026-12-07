@@ -170,8 +170,10 @@ and bounded backfill advances its frozen checkpoint atomically while preserving
 receipts. Claim now returns one bounded version-one allowlisted JSON record under
 a database-time generation lease. Acknowledgement refuses expired/stale receipts
 and repeats committed receipts without another write. All source writes offer
-explicit known-abort retries. Runtime/sink export remains in progress; the source
-adapter alone does not yet deliver to a reporting store.
+explicit known-abort retries. A generic bounded runtime reporter now composes
+backfill/claim/sink/ack with explicit polling and timeout settings and drains one
+step on shutdown. Durable sink integration and the runnable application example
+remain in progress; no actual reporting-store delivery is yet claimed.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
