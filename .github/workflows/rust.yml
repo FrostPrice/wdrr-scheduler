@@ -31,6 +31,8 @@ jobs:
         run: cargo +stable check --workspace --all-targets
       - name: Check runtime library independently
         run: cargo +stable check -p wdrr-scheduler-runtime --lib
+      - name: Check runtime tracing feature
+        run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features tracing
       - name: Check management library independently
         run: cargo +stable check -p wdrr-scheduler-management --lib
       - name: Check generated OpenAPI
@@ -43,6 +45,10 @@ jobs:
           tool: nextest@0.9.143
       - name: Test all targets, including PostgreSQL integration tests
         run: cargo +stable nextest run --workspace --all-targets --run-ignored all --test-threads 4
+      - name: Test runtime tracing capture
+        run: cargo +stable test -p wdrr-scheduler-runtime --features tracing --test tracing
+      - name: Clippy runtime tracing feature
+        run: cargo +stable clippy -p wdrr-scheduler-runtime --all-targets --features tracing -- -D warnings
       - name: Doc tests
         run: cargo +stable test --workspace --doc
       - name: Clippy

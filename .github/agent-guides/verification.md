@@ -649,3 +649,8 @@ checks only fixed operation names and lane count, balanced span enter/exit, and
 no subscriber left installed. Core's normal dependency tree must remain free of
 tracing. No HTTP contract/live workflow changes are required. Collector overhead
 and deployment exporter delivery require separate application validation.
+
+CI retains its default-feature workspace/database suite and adds explicit runtime
+tracing all-target compilation, capture and Clippy checks. Feature capture does
+not replace default-mode or PostgreSQL verification; hosted workflow execution
+must be inspected separately from matching local commands.
