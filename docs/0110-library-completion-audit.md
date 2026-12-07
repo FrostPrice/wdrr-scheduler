@@ -110,6 +110,19 @@ It is not acceptance evidence; full verification must use the stable committed
 fixture repair. The successful targeted single-slot and rollback runs above used
 their intended source trees.
 
+The clean `a6afd9b` matrix passed all 602 default and 623 all-feature functional
+tests, live HTTP (164 requests/718 assertions), reference validators and static
+checks. The additional tracing-only runtime run passed 89/90: its hinted pool
+drain fixture asserted a hint read after allowing a fixed 200-millisecond future
+readiness window to elapse during setup/scanning. All drain/state/replay assertions
+had passed; hint reads are advisory and legitimately unnecessary once work is due.
+The fixture now waits for an actual PostgreSQL hint observation with zero handler
+calls before releasing readiness. The sequential fixture uses the same handshake
+and then retains a real database-time retry delay. Existing drain, FIFO, counter,
+replay and hint-read assertions remain. All nine affected integration tests passed
+with tracing enabled after this repair. Production runtime code is unchanged;
+repeat final verification against the committed fixture repair before completion.
+
 - Default and all-feature functional workspace suites, including PostgreSQL,
   explicitly exclude `dispatch_load_postgres` and `retention_load_postgres`.
 - Validate Redis-feature PostgreSQL/cache composition with at most four containers;

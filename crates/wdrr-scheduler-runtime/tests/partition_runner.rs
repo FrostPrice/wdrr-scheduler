@@ -124,6 +124,7 @@ async fn runner_wake_advice_preserves_fifo_after_a_future_retry_head()
 struct ObservedWakeHints {
     inner: wdrr_scheduler_postgres::PostgresInspectionRepository,
     reads: AtomicUsize,
+    observed: tokio::sync::Notify,
 }
 impl wdrr_scheduler_core::PartitionWakeInspectionRepository for ObservedWakeHints {
     fn partition_wake_hint<'a>(
@@ -132,8 +133,12 @@ impl wdrr_scheduler_core::PartitionWakeInspectionRepository for ObservedWakeHint
         limit: wdrr_scheduler_core::EligibilityLimit,
     ) -> wdrr_scheduler_core::InspectionFuture<'a, Option<wdrr_scheduler_core::PartitionWakeHint>>
     {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.partition_wake_hint(key, limit)
+        Box::pin(async move {
+            let result = self.inner.partition_wake_hint(key, limit).await;
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            self.observed.notify_one();
+            result
+        })
     }
 }
 
@@ -228,10 +233,11 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
     };
     if use_hints {
         // A real future retry blocks its FIFO successor; advice cannot promote it.
-        sqlx::query("UPDATE scheduler_jobs SET state='retry_wait',previous_attempts=1,ready_at=clock_timestamp()+interval '1 second' WHERE job_id='job-1'").execute(&fixture.pool).await?;
+        sqlx::query("UPDATE scheduler_jobs SET state='retry_wait',previous_attempts=1,ready_at=clock_timestamp()+interval '1 hour' WHERE job_id='job-1'").execute(&fixture.pool).await?;
         let source = ObservedWakeHints {
             inner: wdrr_scheduler_postgres::PostgresInspectionRepository::new(fixture.pool.clone()),
             reads: AtomicUsize::new(0),
+            observed: tokio::sync::Notify::new(),
         };
         let hints = wdrr_scheduler_runtime::PartitionWakeHints::new(
             &source,
@@ -246,10 +252,20 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
             Duration::from_millis(1),
             NonZeroU16::new(3).unwrap(),
         )?;
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            runner.run_with_wake_hints(&mut stop_rx, &hints),
-        )
+        let run = runner.run_with_wake_hints(&mut stop_rx, &hints);
+        tokio::pin!(run);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                result = &mut run => panic!("runner returned before hint observation: {result:?}"),
+                _ = source.observed.notified() => {},
+            }
+            assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+            // Start a real retry delay after advice was observed, rather than
+            // assuming setup and the first scan finish within that delay.
+            sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '1 second' WHERE job_id='job-1'")
+                .execute(&fixture.pool).await.unwrap();
+            run.await
+        })
         .await??;
         assert!(source.reads.load(Ordering::SeqCst) > 0);
     } else {
@@ -618,6 +634,7 @@ async fn run_pool_case(
     let source = ObservedWakeHints {
         inner: wdrr_scheduler_postgres::PostgresInspectionRepository::new(fixture.pool.clone()),
         reads: AtomicUsize::new(0),
+        observed: tokio::sync::Notify::new(),
     };
     let hints = wdrr_scheduler_runtime::PartitionWakeHints::new(
         &source,
@@ -626,21 +643,37 @@ async fn run_pool_case(
         Duration::from_millis(1),
     )?;
     if use_hints {
-        sqlx::query(
-            "UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '200 milliseconds'",
-        )
-        .execute(&fixture.pool)
+        sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '1 hour'")
+            .execute(&fixture.pool)
+            .await?;
+    }
+    let run = async {
+        if use_hints {
+            pool.run_with_wake_hints(&mut stop_rx, &hints).await
+        } else {
+            pool.run(&mut stop_rx).await
+        }
+    };
+    tokio::pin!(run);
+    if use_hints {
+        // Establish the hinted path before allowing work. A short fixed delay
+        // could elapse during setup/scanning and let the pool finish without
+        // ever having a reason to read advice. This is fixture synchronization,
+        // not an application readiness mutation API or a latency assertion.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                result = &mut run => panic!("pool returned before hint observation: {result:?}"),
+                _ = source.observed.notified() => {},
+            }
+            assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+            sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()")
+                .execute(&fixture.pool)
+                .await
+                .unwrap();
+        })
         .await?;
     }
     if error_mode {
-        let run = async {
-            if use_hints {
-                pool.run_with_wake_hints(&mut stop_rx, &hints).await
-            } else {
-                pool.run(&mut stop_rx).await
-            }
-        };
-        tokio::pin!(run);
         tokio::time::timeout(Duration::from_secs(10), async {
             tokio::select! {
                 result = &mut run => panic!("pool returned before sibling drain: {result:?}"),
@@ -748,14 +781,10 @@ async fn run_pool_case(
         return Ok(());
     }
     if use_hints {
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            pool.run_with_wake_hints(&mut stop_rx, &hints),
-        )
-        .await??;
+        tokio::time::timeout(Duration::from_secs(10), run.as_mut()).await??;
         assert!(source.reads.load(Ordering::SeqCst) > 0);
     } else {
-        tokio::time::timeout(Duration::from_secs(10), pool.run(&mut stop_rx)).await??;
+        tokio::time::timeout(Duration::from_secs(10), run.as_mut()).await??;
     }
     assert_eq!(handler.calls.load(Ordering::SeqCst), 6);
     assert!(tokens.0.load(Ordering::SeqCst) >= 2);
