@@ -925,3 +925,8 @@ the same known-abort transaction boundary and preserve started request semantics
 Expiry now implements decision 0095 per candidate, including global/partition
 passes and scoped single-job commands. Discovery remains single-attempt; a later
 candidate failure retains earlier commits and never restarts the whole pass.
+
+Decision [0096](0096-lifecycle-recovery-transaction-retry.md) specifies explicit
+per-candidate transaction retries for lifecycle recovery, retaining bounded pass
+partial commits, original token/reason inputs and fresh locked time/state checks.
+Its acceptance checklist tracks implementation; no runtime retry policy is implicit.
