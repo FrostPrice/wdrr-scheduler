@@ -145,3 +145,21 @@ server has confirmed that each failed transaction aborted; after an unavailable
 result escapes, use a fresh token for a new dispatch. Backoff can outlive a fence,
 so normal stale/blocked outcomes remain expected. Other durable writers retain
 their current behavior pending separate integration.
+
+
+Worker attempt-start, unstarted decline and started lease-renewal repositories
+also offer `with_transaction_retry(pool, policy)` under
+[0092](../0092-worker-handoff-transaction-retry.md). Configure them independently
+when composing the application. Each retry retains the original claim/attempt
+and token and reloads current gates; it does not extend handoff eligibility or
+reset the maximum lease lifetime. Normal stale/blocked/unchanged results are not
+retried. Existing recovery construction remains single-attempt and does not
+replay a batch that may already contain committed work.
+
+The handler timeout starts only after start authorization and does not bound
+database calls or transaction-backoff waits. Set application-level operation
+budgets and PostgreSQL pool/query timeouts accordingly. A delayed start may
+legitimately refuse an expired handoff, changed hold/rate/mode or cancellation;
+retain normal decline/recovery handling. An unavailable or already-started result
+never authorizes another handler call. Resolve durable state using existing
+inspection/idempotent APIs and safe recovery rather than guessing an outcome.

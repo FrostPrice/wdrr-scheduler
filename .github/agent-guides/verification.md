@@ -690,3 +690,18 @@ shared loop's actual serialization conflict is in `admission_retry_postgres`.
 Retain coordinator/ring/claim/capacity regressions plus runtime `dispatch_postgres`,
 `durable_dispatch_postgres` and `partition_runner`. Run all-feature workspace
 compilation/Clippy and formatting/links. No schema or HTTP artifacts change.
+
+
+Decision 0092 adds nine ignored PostgreSQL `worker_retry_postgres` cases for
+attempt-start, decline and renewal transaction retries. Snapshot original durable
+state across exhaustion/nonretryable/legacy/drop cases; distinguish committed
+marker/rate charges, bounded credit/refund/audit and stored lease maximum from
+fixture-only attempt sequences. Backoff races cover holds, mode/rate changes,
+handoff expiry, cancellation/start/release, and completion/lease expiry. Preserve
+handoff <= lease expiry when simulating an expired lease in fixture SQL. Injected
+SQLSTATEs are not real engine deadlock-cycle or network/unknown-commit drills.
+Runtime `claim_worker` adds one configured-start scenario covering one handler
+call after committed retry and zero calls on exhaustion. Retain all worker,
+recovery/pool and direct attempt-start tests, plus admission/dispatch retry
+regressions. Existing CI includes new ignored tests automatically; inspect its
+hosted result separately. No schema or HTTP workflow artifacts change.
