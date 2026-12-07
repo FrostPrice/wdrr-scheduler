@@ -124,6 +124,7 @@ async fn runner_wake_advice_preserves_fifo_after_a_future_retry_head()
 struct ObservedWakeHints {
     inner: wdrr_scheduler_postgres::PostgresInspectionRepository,
     reads: AtomicUsize,
+    timed_reads: AtomicUsize,
     observed: tokio::sync::Notify,
 }
 impl wdrr_scheduler_core::PartitionWakeInspectionRepository for ObservedWakeHints {
@@ -135,6 +136,11 @@ impl wdrr_scheduler_core::PartitionWakeInspectionRepository for ObservedWakeHint
     {
         Box::pin(async move {
             let result = self.inner.partition_wake_hint(key, limit).await;
+            if matches!(&result, Ok(Some(hint)) if hint.complete
+                && hint.next_timed_opportunity_at.is_some_and(|at| at > hint.observed_at))
+            {
+                self.timed_reads.fetch_add(1, Ordering::SeqCst);
+            }
             self.reads.fetch_add(1, Ordering::SeqCst);
             self.observed.notify_one();
             result
@@ -233,10 +239,11 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
     };
     if use_hints {
         // A real future retry blocks its FIFO successor; advice cannot promote it.
-        sqlx::query("UPDATE scheduler_jobs SET state='retry_wait',previous_attempts=1,ready_at=clock_timestamp()+interval '1 hour' WHERE job_id='job-1'").execute(&fixture.pool).await?;
+        sqlx::query("UPDATE scheduler_jobs SET state='retry_wait',previous_attempts=1,ready_at=clock_timestamp()+interval '10 minutes' WHERE job_id='job-1'").execute(&fixture.pool).await?;
         let source = ObservedWakeHints {
             inner: wdrr_scheduler_postgres::PostgresInspectionRepository::new(fixture.pool.clone()),
             reads: AtomicUsize::new(0),
+            timed_reads: AtomicUsize::new(0),
             observed: tokio::sync::Notify::new(),
         };
         let hints = wdrr_scheduler_runtime::PartitionWakeHints::new(
@@ -259,6 +266,7 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
                 result = &mut run => panic!("runner returned before hint observation: {result:?}"),
                 _ = source.observed.notified() => {},
             }
+            assert!(source.timed_reads.load(Ordering::SeqCst) > 0);
             assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
             // Start a real retry delay after advice was observed, rather than
             // assuming setup and the first scan finish within that delay.
@@ -634,6 +642,7 @@ async fn run_pool_case(
     let source = ObservedWakeHints {
         inner: wdrr_scheduler_postgres::PostgresInspectionRepository::new(fixture.pool.clone()),
         reads: AtomicUsize::new(0),
+        timed_reads: AtomicUsize::new(0),
         observed: tokio::sync::Notify::new(),
     };
     let hints = wdrr_scheduler_runtime::PartitionWakeHints::new(
@@ -643,7 +652,7 @@ async fn run_pool_case(
         Duration::from_millis(1),
     )?;
     if use_hints {
-        sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '1 hour'")
+        sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '10 minutes'")
             .execute(&fixture.pool)
             .await?;
     }
@@ -665,6 +674,7 @@ async fn run_pool_case(
                 result = &mut run => panic!("pool returned before hint observation: {result:?}"),
                 _ = source.observed.notified() => {},
             }
+            assert!(source.timed_reads.load(Ordering::SeqCst) > 0);
             assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
             sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()")
                 .execute(&fixture.pool)

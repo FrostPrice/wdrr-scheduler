@@ -123,6 +123,15 @@ replay and hint-read assertions remain. All nine affected integration tests pass
 with tracing enabled after this repair. Production runtime code is unchanged;
 repeat final verification against the committed fixture repair before completion.
 
+The subsequent `a3a480a` matrix passed all 22 stages, including 602 default,
+623 all-feature and 90 tracing-only tests. A final fixture audit then tightened
+the handshake precondition: the initial ten-minute readiness hold stays inside
+the synthetic one-hour business deadline, and both fixtures require a complete
+future timed hint before releasing work. An empty-advice fallback cannot satisfy
+that assertion. All nine affected tracing-enabled integration tests passed with
+this stronger condition. This changes test setup/assertions only; final matrix
+evidence must use the committed version of this coverage strengthening.
+
 - Default and all-feature functional workspace suites, including PostgreSQL,
   explicitly exclude `dispatch_load_postgres` and `retention_load_postgres`.
 - Validate Redis-feature PostgreSQL/cache composition with at most four containers;
