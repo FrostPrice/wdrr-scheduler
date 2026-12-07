@@ -2599,9 +2599,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "testcontainers-modules",
  "tokio",
  "wdrr-scheduler-core",
+ "wdrr-scheduler-postgres",
 ]
 
 [[package]]
