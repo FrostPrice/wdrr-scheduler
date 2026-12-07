@@ -989,3 +989,115 @@ async fn configured_completion_retries_preserve_one_handler_result_even_on_exhau
     }
     Ok(())
 }
+
+struct CountedRetryDecisions(AtomicUsize);
+impl WorkerDecisions for CountedRetryDecisions {
+    fn success_event(&self, attempt: &StartedAttempt) -> Result<CompletionEvent, ErrorCode> {
+        Decisions.success_event(attempt)
+    }
+    fn failure_event(
+        &self,
+        attempt: &StartedAttempt,
+        code: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        Decisions.failure_event(attempt, code)
+    }
+    fn cancellation_event(
+        &self,
+        attempt: &StartedAttempt,
+        code: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        Decisions.cancellation_event(attempt, code)
+    }
+    fn retry_delay(
+        &self,
+        attempt: &StartedAttempt,
+        code: &ErrorCode,
+    ) -> Result<Duration, ErrorCode> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Decisions.retry_delay(attempt, code)
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn configured_live_retry_repeats_no_handler_or_application_delay_selection()
+-> Result<(), Box<dyn std::error::Error>> {
+    for exhausted in [false, true] {
+        let fixture = PostgresFixture::start().await?;
+        let claim = seed_and_claim(&fixture).await?;
+        let failures = if exhausted { 10 } else { 1 };
+        sqlx::raw_sql(&format!("CREATE SEQUENCE runtime_live_retry_calls; CREATE FUNCTION runtime_live_retry_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('runtime_live_retry_calls') <= {failures} THEN RAISE EXCEPTION 'synthetic private detail' USING ERRCODE = '40001'; END IF; RETURN NEW; END $$; CREATE TRIGGER runtime_live_retry_fault BEFORE INSERT ON scheduler_audit FOR EACH ROW EXECUTE FUNCTION runtime_live_retry_fault()"))
+            .execute(&fixture.pool).await?;
+        let samples = Arc::new(TransactionSamples(AtomicUsize::new(0)));
+        let retry = PostgresRetryRepository::with_transaction_retry(
+            fixture.pool.clone(),
+            wdrr_scheduler_postgres::TransactionRetryPolicy {
+                max_attempts: NonZeroU16::new(3).unwrap(),
+                backoff: wdrr_scheduler_core::RetryBackoff::new(
+                    Duration::from_micros(1),
+                    Duration::from_micros(1),
+                )?,
+                jitter: samples.clone(),
+            },
+        );
+        let handler = handler(
+            &fixture,
+            HandlerOutcome::Retryable {
+                code: ErrorCode::new("reported-retryable")?,
+            },
+            false,
+        );
+        let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
+        let decline = PostgresDeclineRepository::new(fixture.pool.clone());
+        let completion = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
+        let decisions = CountedRetryDecisions(AtomicUsize::new(0));
+        let worker = ClaimWorker {
+            start: &start,
+            decline: &decline,
+            success: &completion,
+            failure: &completion,
+            retry: &retry,
+            cancellation: &completion,
+            handler: &handler,
+            decisions: &decisions,
+            timing: timing(),
+            retry_policy: RetryPolicy::new(2)?,
+            outbox_limits: OutboxLimits::new(1024)?,
+        };
+        let result = worker.execute(&claim).await;
+        if exhausted {
+            assert_eq!(
+                result,
+                Err(wdrr_scheduler_runtime::ClaimExecutionError::Retry(
+                    wdrr_scheduler_core::RetryError::Unavailable
+                ))
+            );
+        } else {
+            assert_eq!(
+                result?,
+                ClaimExecutionOutcome::Retried(wdrr_scheduler_core::RetryOutcome::Scheduled)
+            );
+        }
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(decisions.0.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            samples.0.load(Ordering::SeqCst),
+            if exhausted { 2 } else { 1 }
+        );
+        let state: (String, i32, bool, i32, i32, Option<i64>, i64, i64, i64) = sqlx::query_as("SELECT j.state, j.previous_attempts, j.lease_token IS NOT NULL, p.in_flight, p.unstarted, q.head_sequence, q.pending_count, (SELECT count(*) FROM scheduler_outbox), (SELECT count(*) FROM scheduler_audit WHERE action = 'worker_retry') FROM scheduler_jobs j JOIN scheduler_user_queues q USING (namespace, tenant, provider, effective_user) JOIN scheduler_partitions p USING (namespace, tenant, provider) WHERE j.job_id = 'job-1'").fetch_one(&fixture.pool).await?;
+        assert_eq!(
+            state,
+            if exhausted {
+                ("leased".into(), 1, true, 1, 0, Some(1), 2, 0, 0)
+            } else {
+                ("retry_wait".into(), 1, false, 0, 0, Some(1), 2, 0, 1)
+            }
+        );
+        let pending: i64 = sqlx::query_scalar("SELECT pending_count FROM scheduler_capacity")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(pending, 2);
+    }
+    Ok(())
+}

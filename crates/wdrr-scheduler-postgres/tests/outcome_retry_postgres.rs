@@ -450,3 +450,178 @@ async fn terminal_backoff_revalidates_cancellation_expiry_and_competing_completi
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn live_retry_uses_fresh_readiness_and_releases_one_permit_without_changing_fifo_or_rates()
+-> Result<(), Box<dyn std::error::Error>> {
+    for state in ["40001", "40P01"] {
+        let (f, attempt) = fixture().await?;
+        let before = snapshot(&f).await?;
+        inject(&f, "audit", state, 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresRetryRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_secs(3)),
+        );
+        let delay = Duration::from_secs(2);
+        let budget = RetryPolicy::new(3)?;
+        let mut retry = repository.schedule_retry(&attempt, budget, delay);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! { result = &mut retry => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
+        }).await?;
+        let during: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(&f.pool)
+                .await?;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), retry).await??,
+            RetryOutcome::Scheduled
+        );
+        let after_time: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(&f.pool)
+                .await?;
+        let state: (String, i32, bool, i64, i64, i32, i32, Option<i64>, i64, i64) = sqlx::query_as("SELECT j.state, j.previous_attempts, j.lease_token IS NULL, j.transition_version, (extract(epoch FROM j.ready_at) * 1000000)::bigint, p.in_flight, p.unstarted, q.head_sequence, q.pending_count, c.pending_count FROM scheduler_jobs j JOIN scheduler_user_queues q USING (namespace, tenant, provider, effective_user) JOIN scheduler_partitions p USING (namespace, tenant, provider) CROSS JOIN scheduler_capacity c WHERE j.job_id = 'job-1'").fetch_one(&f.pool).await?;
+        let ready = state.4;
+        assert_eq!(
+            (
+                state.0.as_str(),
+                state.1,
+                state.2,
+                state.3,
+                state.5,
+                state.6,
+                state.7,
+                state.8,
+                state.9
+            ),
+            ("retry_wait", 1, true, 2, 0, 0, Some(1), 2, 2)
+        );
+        assert!(during + 2_000_000 <= ready && ready <= after_time + 2_000_000);
+        let after = snapshot(&f).await?;
+        let protected: bool = sqlx::query_scalar("SELECT ($1::jsonb -> 'rates') = ($2::jsonb -> 'rates') AND ($1::jsonb -> 'queues') = ($2::jsonb -> 'queues') AND ($1::jsonb -> 'capacity') = ($2::jsonb -> 'capacity') AND (($1::jsonb -> 'partitions' -> 0) - 'in_flight') = (($2::jsonb -> 'partitions' -> 0) - 'in_flight')").bind(&before).bind(&after).fetch_one(&f.pool).await?;
+        assert!(protected);
+        let counts: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM scheduler_outbox), (SELECT count(*) FROM scheduler_audit WHERE action = 'worker_retry')").fetch_one(&f.pool).await?;
+        assert_eq!(counts, (0, 1));
+        assert_eq!(
+            repository.schedule_retry(&attempt, budget, delay).await?,
+            RetryOutcome::StaleLease
+        );
+        assert_eq!(snapshot(&f).await?, after);
+        assert_eq!(calls(&f).await?, 2);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn live_retry_exhaustion_nonretryable_legacy_and_domain_refusals_preserve_started_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (state, legacy, expected_calls, expected_samples) in [
+        ("40001", false, 3, 2),
+        ("23505", false, 1, 0),
+        ("40P01", true, 1, 0),
+    ] {
+        let (f, attempt) = fixture().await?;
+        let before = snapshot(&f).await?;
+        inject(&f, "audit", state, 10).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = if legacy {
+            PostgresRetryRepository::new(f.pool.clone())
+        } else {
+            PostgresRetryRepository::with_transaction_retry(
+                f.pool.clone(),
+                policy(samples.clone(), 3, Duration::from_micros(1)),
+            )
+        };
+        assert_eq!(
+            repository
+                .schedule_retry(&attempt, RetryPolicy::new(3)?, Duration::from_secs(2))
+                .await,
+            Err(RetryError::Unavailable)
+        );
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, expected_calls);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), expected_samples);
+        assert_eq!(
+            repository
+                .schedule_retry(&attempt, RetryPolicy::new(3)?, Duration::ZERO)
+                .await,
+            Err(RetryError::InvalidDelay)
+        );
+        assert_eq!(
+            repository
+                .schedule_retry(&attempt, RetryPolicy::new(1)?, Duration::from_secs(2))
+                .await?,
+            RetryOutcome::AttemptsExhausted
+        );
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), expected_samples);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn live_retry_backoff_rechecks_cancellation_completion_expiry_and_deadline_window()
+-> Result<(), Box<dyn std::error::Error>> {
+    for race in ["drop", "cancel", "complete", "expiry", "deadline"] {
+        let (f, attempt) = fixture().await?;
+        inject(&f, "audit", "40001", 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresRetryRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_secs(3)),
+        );
+        let mut retry =
+            repository.schedule_retry(&attempt, RetryPolicy::new(3)?, Duration::from_secs(2));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! { result = &mut retry => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
+        }).await?;
+        match race {
+            "cancel" => {
+                request(&f, &attempt).await?;
+            }
+            "complete" => {
+                assert!(matches!(
+                    PostgresSuccessCompletionRepository::new(f.pool.clone())
+                        .complete_success(
+                            &attempt,
+                            &terminal_event(Kind::Success),
+                            OutboxLimits::new(1024)?
+                        )
+                        .await?,
+                    SuccessCompletionOutcome::Completed { .. }
+                ));
+            }
+            "expiry" => {
+                sqlx::query("UPDATE scheduler_jobs SET lease_expires_at = clock_timestamp() - interval '1 second', handoff_expires_at = clock_timestamp() - interval '2 seconds' WHERE job_id = 'job-1'").execute(&f.pool).await?;
+            }
+            "deadline" => {
+                sqlx::query("UPDATE scheduler_jobs SET expires_at = clock_timestamp() + interval '1 second' WHERE job_id = 'job-1'").execute(&f.pool).await?;
+            }
+            "drop" => {}
+            _ => unreachable!(),
+        }
+        let before = snapshot(&f).await?;
+        if race == "drop" {
+            drop(retry);
+        } else {
+            let outcome = tokio::time::timeout(Duration::from_secs(5), retry).await??;
+            assert_eq!(
+                outcome,
+                match race {
+                    "cancel" => RetryOutcome::CancellationRequested,
+                    "complete" | "expiry" => RetryOutcome::StaleLease,
+                    "deadline" => RetryOutcome::BusinessDeadlineElapsed,
+                    _ => unreachable!(),
+                }
+            );
+        }
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}

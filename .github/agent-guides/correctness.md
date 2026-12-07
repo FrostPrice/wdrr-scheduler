@@ -216,7 +216,7 @@ counts add no audit. Preserve all queue/partition state and policy limits.
 Transaction retries (0090) must retain SQLSTATE privately until the adapter can
 distinguish known-abort `40001`/`40P01` from unavailable or uncertain-commit errors.
 Explicitly configured admission, coordinator, ring preparation, claim and
-attempt-start, decline, lease-renewal and terminal completion adapters
+attempt-start, decline, lease-renewal, terminal completion and live retry adapters
 currently retry those aborts. Coordinator renewal must retain and revalidate its original fence after
 backoff; aborted writes mint no fence. Drop the old
 transaction before jitter/backoff and re-run normal locks, immutable-input and
@@ -226,8 +226,9 @@ exhaustion consumes no extra jitter. A claim retry retains the original candidat
 fence, worker and token; reuse is allowed only inside the known-abort loop. After
 an unavailable result escapes, new dispatches still require fresh tokens. Preserve
 duplicate-token domain errors and never prepare a replacement head inside retry.
-Live job retry and other lifecycle/control/maintenance/publication integrations
-remain open. Terminal retries preserve original event/attempt inputs and atomic
+Other lifecycle/control/maintenance/publication integrations remain open. Live
+retry keeps the job-attempt budget and application delay fixed, recomputes
+readiness from fresh database time, and releases the permit/audit once. Terminal retries preserve original event/attempt inputs and atomic
 FIFO/counter/outbox/audit transitions; they never replay the handler. Renewal
 retries retain the original token and stored lifetime cap; completion or expiry
 racing backoff cannot be undone. Attempt-start retries recheck all gates and charge only one committed

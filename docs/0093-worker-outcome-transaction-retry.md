@@ -1,6 +1,6 @@
 # 0093 — Worker outcome transaction-conflict retry
 
-Status: Terminal integration implemented; live retry integration planned.
+Status: Implemented terminal and live retry integration.
 
 ## Context
 
@@ -51,10 +51,10 @@ runtime worker after the application has already returned a result.
   returns the stored receipt without another transition.
 - [x] Exhaustion/nonretryable/legacy/drop cases preserve all pre-operation state;
   cancellation/expiry or competing completion during backoff is revalidated.
-- [ ] Live retry abort/retry preserves FIFO/pending/rates and commits readiness,
+- [x] Live retry abort/retry preserves FIFO/pending/rates and commits readiness,
   permit release and audit once; fresh database-time readiness and refusal races
   retain existing semantics.
-- [ ] Real runtime handlers run once even when their completion/retry transaction
+- [x] Real runtime handlers run once even when their completion/retry transaction
   retries or exhausts; no result error authorizes a handler replay.
 - [ ] Run focused outcome/worker/unknown-response-loss and shared-loop regressions,
   workspace feature/build/doc checks and update guides/inventory/milestone evidence.

@@ -126,8 +126,9 @@ commit one marker/rate pair before handler authorization. Decline retries releas
 refund and audit atomically once. Lease-renewal retries retain the stored maximum
 lifetime and recheck token/expiry. Terminal success/failure/started-cancellation
 completion now retries known aborts with original events and one atomic receipt.
-Live job retry and other lifecycle/control/maintenance/publication await separate
-integration; handler timeout does not bound database retry waits.
+Live retry keeps original budgets/delay and FIFO/quotas/rates, using fresh database
+readiness with one permit release/audit. Other lifecycle/control/maintenance/
+publication await separate integration; handler timeout does not bound database retry waits.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

@@ -401,3 +401,9 @@ SQLSTATE before mapping to each public port's errors/outcomes. Retain the origin
 attempt, event and terminal state; never call application event encoders or
 handlers from the retry loop. Preserve same-outcome receipt replay, success over
 requested cancellation, and normal failure/acknowledgement cancellation gates.
+
+Live retry `with_transaction_retry` (0093) retains the same job-attempt budget and
+application delay while recomputing readiness from fresh PostgreSQL time on each
+transaction. Distinguish transaction attempts from job attempts. Preserve pending
+quotas, FIFO/credit and rate slots, and commit one permit release/version/audit.
+Never resample WorkerDecisions retry delay or rerun a handler inside this loop.
