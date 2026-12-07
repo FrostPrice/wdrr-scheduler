@@ -789,3 +789,9 @@ pass/report through an audit abort and stops without scrubbing the disabled clas
 Retain legacy failed-publisher/stalled-publish, cursor/timeout/shutdown tests and
 shared admission/classifier regressions. Run default compilation/settings and
 feature-enabled functional cases, workspace all-feature checks and doctests.
+
+Decision 0098 adds `queue_control_retry_postgres` with live leased/FIFO/credit/rate
+fixtures, one committed hold/release or increase/decrease audit, exact rollback
+on exhaustion/nonretryable/legacy/drop, missing/over-maximum outcomes and competing
+setters/current-maximum revalidation. Fixture sequence attempts are independent
+of committed audit rows. Retain hold, policy and scheduling/management regressions.

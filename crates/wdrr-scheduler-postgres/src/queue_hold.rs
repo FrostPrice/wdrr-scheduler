@@ -5,23 +5,41 @@ use wdrr_scheduler_core::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresQueueHoldRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresQueueHoldRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed aborts of the original audited desired-state command.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn set_held_inner(
         &self,
         command: &QueueHoldCommand,
         held: bool,
-    ) -> Result<QueueHoldOutcome, QueueHoldError> {
+    ) -> Result<QueueHoldOutcome, TransactionFailure<QueueHoldError>> {
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         // Match the partition -> queue lock order used by ring and claim.
         let partition = sqlx::query(
             "SELECT 1 FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 \
@@ -32,7 +50,7 @@ impl PostgresQueueHoldRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if partition.is_none() {
             return Ok(QueueHoldOutcome::NotFound);
         }
@@ -46,7 +64,7 @@ impl PostgresQueueHoldRepository {
         .bind(command.effective_user.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return Ok(QueueHoldOutcome::NotFound);
         };
@@ -65,7 +83,7 @@ impl PostgresQueueHoldRepository {
         .bind(held)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, actor, action, reason) \
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -79,15 +97,22 @@ impl PostgresQueueHoldRepository {
         .bind(command.reason.as_str())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(QueueHoldOutcome::Changed)
     }
 }
 
 impl QueueHoldRepository for PostgresQueueHoldRepository {
     fn set_held<'a>(&'a self, command: &'a QueueHoldCommand, held: bool) -> QueueHoldFuture<'a> {
-        Box::pin(async move { self.set_held_inner(command, held).await })
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.set_held_inner(command, held),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 

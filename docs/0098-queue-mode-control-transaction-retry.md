@@ -38,7 +38,7 @@ cover database waits and retry delays. No core port, schema or HTTP changes.
 
 ## Acceptance checklist
 
-- [ ] Hold/release and weight retry exact mutations/audit once, preserve complete
+- [x] Hold/release and weight retry exact mutations/audit once, preserve complete
   unrelated state, and keep no-op/missing/weight-maximum behavior.
 - [ ] Pause/resume and drain/resume retry exact mode/audit once, retain live leases,
   and revalidate draining/paused exclusions after backoff.

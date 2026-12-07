@@ -441,3 +441,8 @@ Retention `with_transaction_retry` (0097) repeats the complete atomic bounded
 pass with original class/window/limit/cursor/actor/reason. Reload database time
 and rediscover the prefix per attempt. Returned counts/cursor belong only to
 the committed attempt. Keep narrow retention locks and whole-pass audit rollback.
+
+Queue hold/weight `with_transaction_retry` (0098) repeats the original desired
+value and trusted command under partition/queue locks. Preserve raw SQLSTATE for
+executed statements, but keep decode errors nonretryable even when legacy public
+errors say Unavailable. Reload weight maximum and current value on every attempt.

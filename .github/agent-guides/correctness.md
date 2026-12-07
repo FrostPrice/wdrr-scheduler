@@ -272,3 +272,8 @@ Retention retries (0097) differ from per-candidate lifecycle recovery: every
 record and audit in a failed pass rolls back together. Preserve original command
 inputs and use fresh time/discovery/blocker checks after backoff. An unrelated
 committed scrub remains intact; never report aborted counts or add scheduling locks.
+
+Queue control retries (0098) change only desired held/weight fields and audit.
+Keep FIFO, earned credit/funded visits, pending/lease counters, leases and rates
+unchanged. A competing setter can make retry a no-op; a changed weight maximum
+can refuse it. Audit actual locked before/after values, never aborted snapshots.
