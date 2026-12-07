@@ -912,3 +912,8 @@ claim-coordination bottleneck, a later opt-in mode may assign queues to stable
 shards and allocate provider permits. WDRR remains exact within a shard;
 cross-shard service and burst bounds must be documented and measured. This is
 Milestone 8, not part of the initial strict contract.
+
+Decision [0095](0095-application-lifecycle-transaction-retry.md) specifies explicit
+known-abort retries for application cancellation and individual expiry
+transactions. Implementation and acceptance are tracked in that decision; expiry
+batches must retain earlier commits without replaying a whole pass.
