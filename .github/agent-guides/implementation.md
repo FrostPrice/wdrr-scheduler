@@ -101,7 +101,9 @@ persisted last-start bound, increment a policy version, and record before/after
 values atomically. Attempt start records the anchor; a migration trigger supports
 legacy start writers. Matching settings are no-ops. A separate read-only port
 inspects provider rate policy. Exact shared user-rate setters and inspection
-now follow decision 0102; its independent HTTP extension remains in progress.
+now follow decision 0102. Independent read-only and management HTTP constructors
+use `UserRateAuthorizer` with exact typed shared keys and inspect/set operations.
+Live workflow integration remains in progress.
 Audited drain/resume now rejects new admission while accepted jobs continue
 through fenced preparation, claim, retry, and attempt start. Stopping drain
 cannot resume paused mode, and ordinary pause/resume still refuses draining.
@@ -492,3 +494,11 @@ When adding a durable writer or changing a boundary, update that coverage audit
 and preserve a deliberate retry contract, private SQLSTATE classification and
 meaningful rollback/race evidence. Read-only reconciliation/inspection and schema
 migration tooling remain outside this opt-in application-writer policy.
+
+
+Shared user-rate HTTP operations (0102) use `UserRateTarget`, not a surrogate
+`ManagementTarget` partition. Keep namespace/tenant keys explicit in their paths
+and typed extraction. Both constructor profiles must match actual registrations;
+existing constructors do not silently acquire these operations. Authorize before
+body validation and use the authenticated actor. Generate OpenAPI/base collection
+requests from these handlers and maintain live workflows separately.

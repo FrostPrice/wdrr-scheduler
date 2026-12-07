@@ -85,7 +85,7 @@ over-policy counts are refused. Other job mutations and broader tooling remain p
 are described below.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the thirteen router constructors.
+checks; optional documentation profiles match the fifteen router constructors.
 Bounded partition eligibility diagnostics now classify an active ring prefix
 with shared queue blocker rules, independent exact-partition HTTP permission,
 and one statement snapshot. Lookahead is not classified; incomplete counts and
@@ -104,6 +104,12 @@ The default-disabled runtime tracing feature adds fixed-name async spans with
 only pool lane count as a dynamic field. Applications own subscribers/exporters;
 arguments, identities, tokens, payloads and error bodies are skipped. Span lifetime
 includes awaits and does not establish provider latency or liveness.
+Separate shared user-rate HTTP constructors now expose exact namespace/tenant/provider
+user policy inspection and explicitly enabled audited setters. Independent
+UserRateAuthorizer permissions receive the typed shared key; partition and global
+grants imply no access. Old policy versions fence unstarted claims for decline and
+redispatch. Read-only constructors exclude writes. Live fixture workflows remain
+in progress under decision 0102.
 Applications own provider-client timeouts, interpretation, and idempotency.
 ExecutionTiming::handler_timeout is the generic outer handler-future budget,
 not provider transport policy. Caught application timeouts return generic outcomes;

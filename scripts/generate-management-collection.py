@@ -64,6 +64,9 @@ def generate(destination):
     operation_order.update({"checkGlobalCapacity":110000,"repairGlobalCapacity":115000})
     operation_order.update({"inspectPartitionEligibility":123000})
     operation_order.update({"scrapeOperationalMetrics":129000})
+    operation_order.update({name: 140000 + i * 1000 for i, name in enumerate([
+        "inspectNamespaceUserRate", "setNamespaceUserRate", "inspectTenantUserRate",
+        "setTenantUserRate", "inspectProviderUserRate", "setProviderUserRate"])} )
     destination.mkdir(parents=True, exist_ok=True)
     (destination / ".resources").mkdir(exist_ok=True)
     # Only files owned by this generator are replaced.
@@ -97,6 +100,9 @@ def generate(destination):
             if name in ("listUnpublishedDeliveries", "inspectOutboxHealth"):
                 url += "?limit=1"
                 auth = {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
+            elif name in ("inspectNamespaceUserRate", "inspectTenantUserRate", "inspectProviderUserRate", "setNamespaceUserRate", "setTenantUserRate", "setProviderUserRate"):
+                token = "userRateReaderToken" if method == "get" else "userRateOperatorToken"
+                auth = {"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]}
             elif name == "scrapeOperationalMetrics":
                 auth = {"type":"bearer","credentials":[{"key":"token","value":"{{metricsToken}}"}]}
             elif name in ("checkGlobalCapacity", "repairGlobalCapacity"):
@@ -467,7 +473,7 @@ if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repea
   pm.expect(pm.response.text()).not.to.include('target="user"');
 });
 '''
-    variables = [{"key": k, "value": v} for k, v in {"metricsToken":"", "capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
+    variables = [{"key": k, "value": v} for k, v in {"userRateReaderToken":"", "userRateOperatorToken":"", "metricsToken":"", "capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]
     lines = ["$kind: collection", "description: Local PostgreSQL fixture contract checks derived from openapi.json. Supply synthetic fixture tokens at runtime.", "variables: " + encode(variables), 'auth: {type: bearer, credentials: [{key: token, value: "{{bearerToken}}"}]}', "scripts:", "  - type: http:afterResponse", "    language: text/javascript", "    code: |"]
     lines += ["      " + line for line in code.splitlines()]
     (destination / ".resources/definition.yaml").write_text("\n".join(lines) + "\n")

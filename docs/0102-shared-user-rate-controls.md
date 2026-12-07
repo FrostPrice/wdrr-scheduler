@@ -126,7 +126,8 @@ partition/global credentials and read-only grants cannot mutate shared policy.
 - [x] Audited setter/inspection with rollback, bounds, no-op and all scopes.
 - [x] Claim/start/diagnostics integration and cross-partition contention tests.
 - [x] Known-abort retry, exhaustion/drop and competing policy/start tests.
-- [ ] Independent opt-in HTTP permissions, artifacts and live workflows.
+- [x] Independent opt-in HTTP permissions, DTOs, generated artifacts and Rust tests.
+- [ ] Live HTTP fixture and saved repeat/denial workflows.
 - [ ] Operations/upgrade guidance, regressions and milestone evidence.
 
 ## Consequences
@@ -164,3 +165,13 @@ current version exhaustion. A real fenced attempt start commits while a policy
 setter waits after an injected abort; retry retains that marker/provider/queue
 state and audits the newly committed shared anchor/slot. These are bounded fixture
 races, not engine deadlock-cycle or uncertain wire-commit acceptance.
+
+The management crate now installs the three GET routes through the inspection
+constructor and all six GET/PUT operations through management. Fifteen constructor
+profiles are checked against their actual router registrations. Unit HTTP tests
+cover exact typed keys, independent inspect/set grants, authenticated actor,
+authorization before malformed/oversized body parsing, closed bodies, canonical
+intervals, sanitized domain errors, read-only route exclusion and encoded identity.
+The PostgreSQL HTTP scenario checks all scopes, changed/no-op state, exact audit
+actor/target and absent rows without provisioning. Generated OpenAPI and base
+collection requests exist; live fixture integration remains pending.
