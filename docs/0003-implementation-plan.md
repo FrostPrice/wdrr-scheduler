@@ -1284,3 +1284,28 @@ shared-target authorizer and wire/error contract are now recorded before handler
 implementation. HTTP handlers, generated artifacts and live workflows remain
 pending. Load execution remains deferred under 0094; no hosted CI, engine deadlock
 or uncertain wire-commit acceptance is inferred from these fixtures.
+
+
+The [0102 shared user-rate package](0102-shared-user-rate-controls.md) is now
+implemented through independent HTTP inspection/management constructors. Six
+GET/PUT operations cover exact namespace/tenant/provider user keys; separate
+inspect/set grants precede mutation body parsing and storage. Authenticated actors
+feed the audited setter. Existing constructors retain their capabilities. Typed
+DTOs and shared registrations generate 31 total operations across fifteen router
+profiles. The operations guide includes exact paths, separate credentials,
+closed decimal-interval bodies, missing/no-op/bounds semantics and reader-upgrade
+order. All 0102 acceptance checklist items now have implementation evidence.
+
+Five ordinary shared-rate HTTP tests, the four constructor/OpenAPI contract tests,
+and one real PostgreSQL HTTP scenario passed. The management crate's ordinary
+library/integration regression suite passed with its database scenarios explicitly
+ignored; the new PostgreSQL scenario was separately executed. Workspace all-target/
+all-feature Clippy, two workspace doctests, formatting, generated OpenAPI/collection
+drift checks and syntax/collection lint passed. The saved loopback/PostgreSQL run
+passed 164 requests and 718 assertions with cloud reporting disabled. Shutdown
+verified exactly three authenticated exact-key policy audits; no-op repeats and
+rejected requests added none. The fixture preserves initial default consistency
+before applying an explicit later version. This is functional evidence, not load
+acceptance. Other main inventory requirements, hosted CI, final exact-commit
+verification and external deployment gates remain open; dedicated load execution
+stays deferred under 0094.

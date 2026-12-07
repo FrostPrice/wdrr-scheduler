@@ -248,3 +248,16 @@ audit before values. Thirteen setter/start PostgreSQL scenarios and PostgreSQL
 all-target Clippy passed. The HTTP contract now names exact paths, constructor
 profiles and independent permissions. Handler/artifact/live-workflow implementation
 remains open, alongside the rest of the main inventory and deferred load gates.
+
+
+The [0102 exact shared user-rate package](0102-shared-user-rate-controls.md) now
+completes its independent HTTP controls, generated artifacts, live workflows and
+operations guidance. Existing-row updates, retained anchors, claim/start policy
+versions and exact shared authority are exercised through all three scopes.
+The real loopback/PostgreSQL collection passed 164 requests and 718 assertions;
+shutdown verified exactly three authenticated exact-key audits with none added by
+repeats or denial. New Rust HTTP/PG/profile tests, the ordinary management
+regression suite, workspace Clippy/doctests and generated-artifact lint/drift
+checks passed. The milestone plan records verification scope and exclusions.
+This closes 0102, not the broader remaining main implementation inventory or
+user-deferred load and deployment acceptance.
