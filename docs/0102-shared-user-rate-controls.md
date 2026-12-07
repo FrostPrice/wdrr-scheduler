@@ -1,6 +1,6 @@
 # 0102 — Shared user-rate controls
 
-Status: Accepted; implementation in progress.
+Status: Implemented; package verification recorded in the milestone plan.
 
 ## Context
 
@@ -128,7 +128,7 @@ partition/global credentials and read-only grants cannot mutate shared policy.
 - [x] Known-abort retry, exhaustion/drop and competing policy/start tests.
 - [x] Independent opt-in HTTP permissions, DTOs, generated artifacts and Rust tests.
 - [x] Live HTTP fixture and saved repeat/denial workflows.
-- [ ] Operations/upgrade guidance, regressions and milestone evidence.
+- [x] Operations/upgrade guidance, regressions and milestone evidence.
 
 ## Consequences
 
@@ -179,3 +179,9 @@ requests and 718 assertions, including exact shared inspect/update/repeat, grant
 separation, absent/forbidden keys, actor spoofing, invalid intervals and oversized
 body/media cases. Shutdown verifies exactly three authenticated exact-key audit
 changes; repeats and denials contribute none.
+
+The [operations procedure](operations/diagnose-dispatch.md#shared-user-rate-policy-updates)
+now documents both constructors/profiles, exact scope paths, independent tokens,
+closed desired-state requests, outcomes and reader-upgrade order. This completes
+the 0102 library/HTTP package; broader main implementation and deferred deployment/
+load acceptance remain tracked in the requirement inventory.

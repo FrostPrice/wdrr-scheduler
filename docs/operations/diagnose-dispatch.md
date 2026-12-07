@@ -52,7 +52,7 @@
 | `head_leased` | Inspect the exact job under its own permission and follow [lease recovery](recover-workers.md). Expired leases still reserve capacity until a durable transition releases them. |
 | `provider_concurrency` / `unstarted_capacity` | Check worker health and lease age first. Capacity changes require their own audited permissions; concurrency decreases do not revoke existing reservations. |
 | `provider_rate` / `user_rate` | Check persisted slots and configured intervals. Rates are ceilings, not a promise of continuous throughput. Inspect again after the slot becomes due. |
-| `user_rate_policy_mismatch` | Check initial shared defaults and deployment versions; follow the [shared policy upgrade procedure](#shared-user-rate-policy-updates). Its HTTP extension remains in progress. |
+| `user_rate_policy_mismatch` | Check initial shared defaults and deployment versions; follow the [shared policy upgrade procedure](#shared-user-rate-policy-updates) before using the exact shared-key control. |
 | `business_deadline` / `cancellation_requested` | Follow the supported lifecycle/recovery path. A diagnostic read cannot expire a lease or release a reservation. |
 | Inconsistent-state error | Use bounded reconciliation; do not guess replacement counters from diagnostics. |
 
@@ -154,8 +154,7 @@ conditional commands without assuming an outcome or releasing reservations.
 
 The application library now provides `PostgresUserRateRepository` with separate
 `UserRateRepository` and `UserRateInspectionRepository` ports under
-[0102](../0102-shared-user-rate-controls.md). Its independent HTTP extension is
-still in progress. Authorize the exact `UserRateKey`: a provider key includes
+[0102](../0102-shared-user-rate-controls.md). Its independent HTTP constructors expose the exact shared-key routes below. Authorize the exact `UserRateKey`: a provider key includes
 partition and user; a tenant key spans its providers; a namespace key spans its
 tenants and providers. A partition grant does not imply either wider permission.
 Keep partition initial intervals consistent before the first shared-row start.
@@ -188,3 +187,36 @@ legacy `new` is single-attempt. Operation/pool/query budgets include backoff.
 policy and application-owned audit evidence before resolving uncertain outcomes.
 Do not infer execution authority from a policy read or manually pull its slot
 forward. Version/timestamp bounds refuse the update without changing state.
+
+
+Install `user_rate_inspection_router` for reads or explicitly install
+`user_rate_management_router` for reads and updates, supplying an independent
+`UserRateAuthorizer`. The corresponding OpenAPI profiles are `UserRateInspection`
+and `UserRateManagement`. The GET and PUT paths are:
+
+- `/v1/user-rates/namespaces/{namespace}/users/{effective_user}`
+- `/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/users/{effective_user}`
+- `/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/providers/{provider}/users/{effective_user}`
+
+Percent-encode each opaque identifier as one segment. Inspect and set require
+separate exact-target grants; write permission does not imply read permission.
+For an authorized synthetic tenant key:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer ${USER_RATE_READER_TOKEN}" \
+  "${MANAGEMENT_URL}/v1/user-rates/namespaces/sample/tenants/tenant/users/user"
+curl --fail-with-body -X PUT \
+  -H "Authorization: Bearer ${USER_RATE_OPERATOR_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  --data '{"start_interval_us":"2000","reason":"maintenance"}' \
+  "${MANAGEMENT_URL}/v1/user-rates/namespaces/sample/tenants/tenant/users/user"
+```
+
+Intervals and versions are decimal strings; required nullable anchor/slot fields
+are RFC3339 timestamps. PUT returns `changed` or `already_in_requested_state`
+with current policy. The body is closed and capped at 4096 bytes; actor and target
+come from authentication/path, never JSON. Missing rows return 404 for both
+operations. Version exhaustion is 409; invalid intervals/timestamp bounds are 400.
+Authorization failure precedes body validation. All responses are non-cacheable.
+Use the [saved live collection](../../postman/README.md) only against its disposable
+fixture; its policy changes are intentional mutations, not diagnostic reads.
