@@ -425,3 +425,9 @@ remain outside retry; never rescan or replay earlier candidate commits.
 Started recovery `with_transaction_retry` (0096) retries only one discovered
 candidate, recomputing readiness from fresh database time plus the original delay.
 Preserve retry policy, token, identity and partial-pass semantics.
+
+Terminal recovery `with_transaction_retry` (0096) configures one shared
+per-candidate transaction for exhausted budget, insufficient retry window, leased
+deadline and leased cancellation. Wrapper constructors forward policy to that
+repository, then map existing public outcomes/errors after retry classification.
+Do not wrap discovery or change terminal reason during backoff.

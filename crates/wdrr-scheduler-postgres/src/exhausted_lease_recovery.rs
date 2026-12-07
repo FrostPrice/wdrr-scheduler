@@ -10,11 +10,15 @@ use wdrr_scheduler_core::{
     OutboxEnvelope, OutboxLimits, RetryPolicy, TransitionVersion,
 };
 
-use crate::outbox_delivery::delivery_id;
+use crate::{
+    outbox_delivery::delivery_id,
+    transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
+};
 
 #[derive(Clone)]
 pub struct PostgresExhaustedLeaseRecoveryRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 struct Candidate {
@@ -55,7 +59,18 @@ impl TerminalReason {
 
 impl PostgresExhaustedLeaseRecoveryRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry only confirmed aborts of one terminal recovery transaction.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn recover_inner(
@@ -182,13 +197,32 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         event: &ExhaustedLeaseEvent,
         limits: OutboxLimits,
     ) -> Result<Option<FailedExhaustedLease>, ExhaustedLeaseRecoveryError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.fail_one_inner(c, reason, event, limits),
+            unavailable,
+        )
+        .await
+    }
+
+    async fn fail_one_inner(
+        &self,
+        c: &Candidate,
+        reason: TerminalReason,
+        event: &ExhaustedLeaseEvent,
+        limits: OutboxLimits,
+    ) -> Result<Option<FailedExhaustedLease>, TransactionFailure<ExhaustedLeaseRecoveryError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let capacity = sqlx::query(
             "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
         )
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?
+        .map_err(TransactionFailure::Storage)?
         .ok_or(ExhaustedLeaseRecoveryError::InconsistentState)?;
         let partition = sqlx::query(
             "SELECT pending_count, in_flight, unstarted FROM scheduler_partitions WHERE namespace = $1 \
@@ -199,7 +233,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         .bind(&c.provider)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(None);
         };
@@ -213,13 +247,13 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         .bind(&c.user)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else { return Ok(None) };
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, lease_token, \
              lease_expires_at, expires_at, cancellation_requested, attempt_started_at, \
              previous_attempts, transition_version FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
-        ).bind(&c.job_id).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        ).bind(&c.job_id).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         let Some(job) = job else { return Ok(None) };
         if job.try_get::<&str, _>("namespace").map_err(inconsistent)? != c.namespace
             || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != c.tenant
@@ -286,12 +320,12 @@ impl PostgresExhaustedLeaseRecoveryRepository {
                 .map_err(inconsistent)?
                 <= 0
         {
-            return Err(ExhaustedLeaseRecoveryError::InconsistentState);
+            return Err(ExhaustedLeaseRecoveryError::InconsistentState.into());
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let expiry: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
         if job
             .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
@@ -320,9 +354,9 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         .bind(sequence)
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if (queue_count == 1) != next_head.is_none() {
-            return Err(ExhaustedLeaseRecoveryError::InconsistentState);
+            return Err(ExhaustedLeaseRecoveryError::InconsistentState.into());
         }
         let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
         let next_version = old_version
@@ -406,7 +440,10 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             );
             update = update.bind(delay_us);
         }
-        let changed = update.execute(&mut *tx).await.map_err(unavailable)?;
+        let changed = update
+            .execute(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
             return Ok(None);
         }
@@ -417,9 +454,9 @@ impl PostgresExhaustedLeaseRecoveryRepository {
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
              AND pending_count > 0",
         ).bind(&c.namespace).bind(&c.tenant).bind(&c.provider).bind(&c.user).bind(next_head)
-            .execute(&mut *tx).await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(ExhaustedLeaseRecoveryError::InconsistentState);
+            return Err(ExhaustedLeaseRecoveryError::InconsistentState.into());
         }
         let changed = sqlx::query(
             "UPDATE scheduler_partitions SET pending_count = pending_count - 1, \
@@ -433,9 +470,9 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         .bind(i32::from(unstarted))
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(ExhaustedLeaseRecoveryError::InconsistentState);
+            return Err(ExhaustedLeaseRecoveryError::InconsistentState.into());
         }
         let changed = sqlx::query(
             "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
@@ -443,9 +480,9 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         )
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(ExhaustedLeaseRecoveryError::InconsistentState);
+            return Err(ExhaustedLeaseRecoveryError::InconsistentState.into());
         }
         sqlx::query(
             "INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, \
@@ -459,7 +496,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         .bind(&event.body)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action) \
              VALUES ($1, $2, $3, $4, 'lease_reaper', $5)",
@@ -471,11 +508,11 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         .bind(reason.audit_action())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         if matches!(
             reason,
             TerminalReason::Exhausted(_) | TerminalReason::InsufficientWindow { .. }
@@ -483,7 +520,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         {
             return Ok(None);
         }
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(Some(FailedExhaustedLease {
             job_id,
             delivery_id,

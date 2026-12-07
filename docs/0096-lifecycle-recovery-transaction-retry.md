@@ -42,7 +42,7 @@ switching to another terminal reason inside the same operation.
 - [x] Handoff and started retry cover known-abort success, exact rollback on
   exhaustion/nonretryable/legacy/drop, fresh readiness, token/cancellation/time
   revalidation and retained earlier batch commits.
-- [ ] All terminal reason constructors cover abort/retry, bounded exhaustion,
+- [x] All terminal reason constructors cover abort/retry, bounded exhaustion,
   nonretryable/legacy/domain refusal, unstarted reservation release, competing
   recovery/cancellation/token/deadline races and partial-batch retention.
 - [ ] Existing recovery and runtime regressions, shared retry checks, all-feature

@@ -938,3 +938,8 @@ Existing construction stays single-attempt; bounded discovery remains outside re
 Started-lease retry recovery now implements 0096 per candidate. The original
 retry policy/delay survive SQL retries; fresh locked database time determines
 readiness and deadline eligibility without changing FIFO/pending/credit/rates.
+
+All four terminal lifecycle recovery adapters now share decision 0096 per-candidate
+known-abort retries through explicit constructors. Original reason/token/events
+and fresh locked revalidation preserve once-only FIFO, counters, outbox and audit,
+including unstarted reservation release for leased expiry/cancellation.

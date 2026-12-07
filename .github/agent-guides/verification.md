@@ -755,3 +755,9 @@ Decision 0096 also adds `started_retry_postgres`: fresh readiness, exact snapsho
 on exhaustion/nonretryable/legacy/domain/drop and changed token/cancellation/
 lease/deadline windows. Its later-candidate exhaustion retains the first commit.
 Run the existing started recovery binary plus recovery-runner regressions.
+
+Decision 0096 adds `terminal_recovery_retry_postgres` for all four terminal
+constructors, started/unstarted release, exhaustion/nonretryable/legacy/domain
+snapshots, token/lease/reason races, drop and second-candidate failure preserving
+the first terminal commit. Injected SQLSTATEs are not engine deadlock or unknown
+wire-commit proof. Retain all direct recovery binaries and runtime drills.

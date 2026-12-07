@@ -254,3 +254,9 @@ Started recovery retries (0096) preserve FIFO, pending quotas, credit and rates;
 readiness/permit/version/audit commit once. Recheck token, cancellation, current
 lease expiry and deadline window after backoff. Never rescan a bounded pass or
 resample an application retry delay in the transaction loop.
+
+Terminal recovery retries (0096) retain reason, original event/limits and discovered
+token. Recheck each reason under normal locks and fresh time. A cancellation or
+passed deadline can invalidate a failure reason; do not switch reason in its retry
+loop. FIFO/capacity/version/outbox/audit commit once, including unstarted releases
+for deadline/cancellation. Later candidate errors retain earlier commits.
