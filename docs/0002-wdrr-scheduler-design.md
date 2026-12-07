@@ -445,7 +445,11 @@ maximum lease lifetime. The
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](0044-claimed-job-execution.md) enforces the handler timeout,
 while PostgreSQL uses database time for deadlines. The application handler
-should pass `job_id` as a provider idempotency key when supported.
+should pass `job_id` as a provider idempotency key when supported. The planned
+[worker handoff retry extension](0092-worker-handoff-transaction-retry.md) repeats
+only confirmed-aborted start, decline or renewal transactions under explicit
+limits, retaining original tokens and durable timing/rate checks. Unknown commit
+results never authorize a handler replay.
 Applications own provider-client timeouts and their interpretation inside
 `JobHandler`, returning generic success/retryable/terminal outcomes. The worker's
 `ExecutionTiming::handler_timeout` bounds how long it awaits the entire handler
