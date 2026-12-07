@@ -8,3 +8,8 @@ wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
 serde_json = "1"
 sha2 = "0.10.9"
 serde = { version = "1", features = ["derive"] }
+
+tokio = { version = "1.53.1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }

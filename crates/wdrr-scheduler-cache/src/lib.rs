@@ -20,3 +20,6 @@ pub use read::{
     CacheReadError, ProjectionOrigin, ProjectionRead, ProjectionRequest, RefreshFailure,
     RefreshReport,
 };
+
+mod memory;
+pub use memory::MemoryProjectionCache;
