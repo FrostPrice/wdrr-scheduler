@@ -75,13 +75,13 @@ impl PostgresAttemptStartRepository {
             "namespace" => ("", ""),
             _ => return Err(AttemptStartError::InconsistentState.into()),
         };
-        let user_interval: i64 = partition
+        let initial_user_interval: i64 = partition
             .try_get("user_start_interval_us")
             .map_err(inconsistent)?;
         let provider_interval: i64 = partition
             .try_get("provider_start_interval_us")
             .map_err(inconsistent)?;
-        if user_interval <= 0 || provider_interval <= 0 {
+        if initial_user_interval <= 0 || provider_interval <= 0 {
             return Err(AttemptStartError::InconsistentState.into());
         }
 
@@ -97,7 +97,7 @@ impl PostgresAttemptStartRepository {
         .bind(rate_tenant)
         .bind(rate_provider)
         .bind(claim.job.effective_user.as_str())
-        .bind(user_interval)
+        .bind(initial_user_interval)
         .execute(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
@@ -114,6 +114,14 @@ impl PostgresAttemptStartRepository {
         .fetch_one(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
+        let user_interval: i64 = rate.try_get("start_interval_us").map_err(inconsistent)?;
+        if user_interval <= 0 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        let user_version: i64 = rate.try_get("policy_version").map_err(inconsistent)?;
+        if user_version <= 0 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
         let queue = sqlx::query(
             "SELECT head_sequence, pending_count, held FROM scheduler_user_queues \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
@@ -284,10 +292,7 @@ impl PostgresAttemptStartRepository {
                     rate.try_get::<i64, _>("policy_version")
                         .map_err(inconsistent)?,
                 )
-            || rate
-                .try_get::<i64, _>("start_interval_us")
-                .map_err(inconsistent)?
-                != user_interval
+            || (user_version == 1 && user_interval != initial_user_interval)
         {
             return Ok(AttemptStartOutcome::Blocked(
                 AttemptStartBlock::PolicyChanged,
@@ -398,7 +403,7 @@ impl PostgresAttemptStartRepository {
             return Err(AttemptStartError::InconsistentState.into());
         }
         let updated = sqlx::query(
-            "UPDATE scheduler_user_rates SET next_allowed_at = GREATEST($6, \
+            "UPDATE scheduler_user_rates SET last_start_at = $6, next_allowed_at = GREATEST($6, \
                  COALESCE(next_allowed_at, $6)) + ($7::bigint * interval '1 microsecond') \
              WHERE scope = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 \
              AND effective_user = $5",

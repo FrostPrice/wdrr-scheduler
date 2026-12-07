@@ -1022,5 +1022,9 @@ Decision [0102](0102-shared-user-rate-controls.md) defines the remaining shared
 user-rate control package: exact provider/tenant/namespace user targets, retained
 start anchors, versioned audited setters and claim/start compatibility. It is
 in progress. Public control ports and a replay-safe shared start-anchor migration
-exist; current partition-default mismatch guards remain authoritative until the
-setter/start integration and upgrade guidance are complete.
+exist. Audited existing-row setters and inspection now use exact shared keys with
+optional known-abort retry. Claim/start and diagnostics retain initial version-one
+mismatch refusals but accept later audited versions; an old claim must decline
+and redispatch after a version change. Successful start persists the shared anchor
+with both slots and the marker. Independent HTTP controls and full acceptance
+remain in progress. Upgrade readers before enabling setters.

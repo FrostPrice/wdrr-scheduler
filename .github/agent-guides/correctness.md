@@ -315,3 +315,15 @@ Counter repair retries (0101) must recount after locking, including after a
 competing repair and admission. Keep the original limit plus one lookahead and
 refuse incomplete/over-policy counts, even for deliberately lowered concurrency.
 Only actual selected-scope correction/audit commits; other scopes and jobs stay intact.
+
+
+Under [0102](../../docs/0102-shared-user-rate-controls.md), shared user-rate setters
+lock only the exact existing rate row and audit its provider/tenant/namespace key.
+Never acquire a partition lock after that row lock. Preserve version-one initial
+interval mismatch checks; later policy versions supersede partition defaults.
+A start requires its claim's current scope/version and uses the locked shared
+interval. Write its anchor with both slots and the marker. Policy setters retain
+the anchor and committed slot, increment once, and cannot create absent rows.
+Upgrade claim/start readers before enabling changes; old writers may refuse
+changed policies safely but do not ensure progress. Shared authority cannot be
+inferred from authorization for a single participating partition.

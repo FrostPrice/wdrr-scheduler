@@ -100,7 +100,8 @@ Audited provider start-rate changes now preserve committed slots and the
 persisted last-start bound, increment a policy version, and record before/after
 values atomically. Attempt start records the anchor; a migration trigger supports
 legacy start writers. Matching settings are no-ops. A separate read-only port
-inspects provider rate policy; user-rate updates remain open.
+inspects provider rate policy. Exact shared user-rate setters and inspection
+now follow decision 0102; its independent HTTP extension remains in progress.
 Audited drain/resume now rejects new admission while accepted jobs continue
 through fenced preparation, claim, retry, and attempt start. Stopping drain
 cannot resume paused mode, and ordinary pause/resume still refuses draining.
@@ -113,7 +114,10 @@ concurrency and existing unstarted reservations, increments a dedicated policy
 version, and commits before/after audit. Busy decreases are refused. Read-only
 inspection exposes this policy and counts. Claims now use the smaller of caller
 and stored unstarted caps, so compatible writers safely retain older local
-configuration after a durable cap update. User-rate mutation remains open.
+configuration after a durable cap update. Shared user-rate updates use exact
+provider/tenant/namespace user keys, a retained start anchor and versioned audit.
+Claim/start readers accept explicit later policy versions; upgrade readers before
+enabling mutation. Existing initial version-one mismatches still refuse dispatch.
 Partition health inspection now returns a database-time point observation of
 stored counters, mode, rate slots, coordinator owner/state, and policy versions.
 Active-queue inspection now pages positive pending-count queues by ring position,

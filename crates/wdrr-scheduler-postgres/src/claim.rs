@@ -171,12 +171,18 @@ impl PostgresClaimRepository {
             return Ok(ClaimOutcome::RateUnavailable);
         }
         let policy_version = if let Some(ref rate) = rate {
+            // Version one still detects conflicting initial partition defaults.
+            // An audited later version is the shared key's explicit policy.
             if rate
-                .try_get::<i64, _>("start_interval_us")
+                .try_get::<i64, _>("policy_version")
                 .map_err(inconsistent)?
-                != partition
-                    .try_get::<i64, _>("user_start_interval_us")
+                == 1
+                && rate
+                    .try_get::<i64, _>("start_interval_us")
                     .map_err(inconsistent)?
+                    != partition
+                        .try_get::<i64, _>("user_start_interval_us")
+                        .map_err(inconsistent)?
             {
                 return Err(ClaimError::InvalidLimits.into());
             }

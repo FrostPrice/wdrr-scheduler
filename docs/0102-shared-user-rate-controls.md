@@ -69,7 +69,7 @@ workflows must cover all scopes, denial and repeated desired state.
 - [x] Replay-safe anchor migration, catalog/backfill/legacy-start tests.
 - [x] Exact shared-target audit scope migration and constraint tests.
 - [x] Audited setter/inspection with rollback, bounds, no-op and all scopes.
-- [ ] Claim/start/diagnostics integration and cross-partition contention tests.
+- [x] Claim/start/diagnostics integration and cross-partition contention tests.
 - [ ] Known-abort retry, exhaustion/drop and competing policy/start tests.
 - [ ] Independent opt-in HTTP permissions, artifacts and live workflows.
 - [ ] Operations/upgrade guidance, regressions and milestone evidence.
@@ -97,5 +97,9 @@ values and replay while retaining old audit entries. The PostgreSQL setter/inspe
 audit once, and expose explicit known-abort retry. Tests cover all scopes, absent
 and never-started rows, timestamp/version exhaustion, concurrent setters, audit
 rollback, retry exhaustion/nonretryable/legacy behavior and dropped backoff.
-Start/claim compatibility and HTTP remain pending: do not enable policy mutation
-in a running deployment before upgrading those readers.
+Claim/start and shared queue/partition diagnostics now recognize explicitly updated
+versions while retaining version-one initial mismatch checks. A real two-partition
+fixture blocks old claims without mutation, declines them, claims again and races
+starts: exactly one shared slot is authorized with the current interval/anchor.
+HTTP and full operational/retry-race acceptance remain pending. Upgrade readers
+before enabling policy mutation in a running deployment.
