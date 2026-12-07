@@ -63,6 +63,61 @@ job, outbox, metrics and capacity grants imply no such authority. Authenticate
 and authorize before parsing mutation bodies. Generated OpenAPI and live HTTP
 workflows must cover all scopes, denial and repeated desired state.
 
+## HTTP contract
+
+Add separate `user_rate_inspection_router` and `user_rate_management_router`
+constructors. The inspection constructor registers only the three GET routes;
+management adds their three PUT routes. Corresponding OpenAPI profiles are
+`UserRateInspection` and `UserRateManagement`. Applications compose them explicitly
+with other routers; existing constructors retain their current capabilities.
+
+| Shared target | GET and PUT path |
+| --- | --- |
+| Namespace user | `/v1/user-rates/namespaces/{namespace}/users/{effective_user}` |
+| Tenant user | `/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/users/{effective_user}` |
+| Provider user | `/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/providers/{provider}/users/{effective_user}` |
+
+Identifiers are opaque, percent-encoded single path segments with existing typed
+UTF-8 bounds. Do not use empty path segments, a sentinel tenant/provider, a
+partition lookup, or caller-supplied scope fields to represent wider keys.
+Operation IDs are `inspectNamespaceUserRate`, `inspectTenantUserRate`,
+`inspectProviderUserRate`, and the matching `set…UserRate` names.
+
+A new independent `UserRateAuthorizer` verifies the Bearer credential and grants
+`InspectUserRate` or `SetUserRate` for a `UserRateTarget` containing the exact typed
+`UserRateKey` and operation. It returns the authenticated actor. No existing
+partition/job/global authorizer is consulted or provides an implicit grant.
+Authorization must finish before mutation content type, JSON body, interval or
+reason validation and repository calls. Invalid path identifiers cannot identify
+a target and are refused before storage. Never accept actor or key overrides in
+the mutation body.
+
+PUT uses a closed `UserRateRequest` object with required `start_interval_us` and
+`reason`. The interval is a canonical positive decimal string bounded by signed
+PostgreSQL BIGINT and existing timestamp validation. Reason uses the bounded
+sanitized `ErrorCode` contract. Bodies are limited to 4096 bytes and require JSON
+content type. GET returns the existing generic `RatePolicy` shape: decimal string
+interval/version and required nullable RFC3339 start anchor/next slot fields.
+PUT returns `RateOutcome` with `changed` or `already_in_requested_state` and the
+current policy. No payload, credential, lease token or job ownership is returned.
+
+Both operations return 404 for an absent exact rate row. PUT never provisions it.
+Use existing sanitized errors: 400 invalid input/timestamp interval, 401 missing
+or invalid credential with Bearer challenge, 403 denied exact operation/key,
+409 version exhaustion, 500 inconsistent adapter/stored state, and 503 unavailable
+authorization/storage. PUT additionally returns 413 for oversized body and 415 for
+unsupported content type. Existing method/fallback behavior and `Cache-Control:
+no-store` apply. A policy read grants no execution authority and is not a commit
+receipt for an uncertain prior command.
+
+OpenAPI must be generated from the same typed DTOs/path parameters and registered
+handlers. Preserve existing profiles and include both new constructor profiles in
+contract checks. The collection generator must add all six operations with
+independent synthetic credentials. Live fixtures must seed existing rows for each
+scope, verify inspect/update/repeat and actual audit target/actor, distinguish
+missing keys, reject actor spoofing and malformed/oversized input, and prove
+partition/global credentials and read-only grants cannot mutate shared policy.
+
 ## Acceptance checklist
 
 - [x] Public typed update/inspection contracts and external-consumer tests.

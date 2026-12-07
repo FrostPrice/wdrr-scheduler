@@ -1028,3 +1028,11 @@ mismatch refusals but accept later audited versions; an old claim must decline
 and redispatch after a version change. Successful start persists the shared anchor
 with both slots and the marker. Independent HTTP controls and full acceptance
 remain in progress. Upgrade readers before enabling setters.
+
+
+The planned 0102 HTTP extension has separate read-only and management constructors
+with three exact-key paths under `/v1/user-rates/namespaces/`. An independent
+`UserRateAuthorizer` receives the typed provider/tenant/namespace user key and
+inspect/set operation; existing grants imply no access. Closed decimal-interval
+requests and authenticated audit actors preserve the library's desired-state
+semantics. Routes, generated profiles and live workflows remain pending.
