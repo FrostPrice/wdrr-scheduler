@@ -1,6 +1,6 @@
 # 0089 — Bounded jittered retry backoff
 
-Status: Accepted contract; implementation planned.
+Status: Core delay policy implemented; runtime adapter planned.
 
 ## Context
 
@@ -42,7 +42,7 @@ applies to live worker retries, not an invented per-job recovery policy.
 
 ## Acceptance checklist
 
-- [ ] Public core tests cover validation/rounding, jitter endpoints, capped growth,
+- [x] Public core tests cover validation/rounding, jitter endpoints, capped growth,
   one-microsecond delays, large attempt numbers and overflow boundaries.
 - [ ] Runtime adapter tests verify event delegation and source usage without
   replacing application failure classification or durable retry checks.

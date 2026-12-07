@@ -337,3 +337,10 @@ return-value or error-body capture. The only current dynamic field is pool lane
 count. Never install a subscriber/exporter in a library or hold an entered-span
 guard across await. Applications own backend wiring and deployment context.
 Keep tracing dependencies outside core and preserve feature-disabled behavior.
+
+
+Core `RetryBackoff` (0089) computes a capped exponential equal-jitter delay from
+explicit positive initial/maximum ceilings, a one-based started attempt and a
+caller-supplied fraction. Preserve conservative microsecond rounding, BIGINT
+bounds, constant-time saturation and the separation from `RetryPolicy` attempt
+budgets. Never infer retry authority or failure classification from the delay.
