@@ -343,6 +343,20 @@ passed, with runtime all-target Clippy, formatting, changed documentation links
 and implementation hooks. Real-adapter error draining and cross-partition
 independence remain open; no production throughput conclusion follows.
 
+The pool validation package now also covers real completion rollback and
+cross-partition independence. A fixture outbox trigger rejects one completion
+while a sibling handler stays blocked; the pool drains that sibling, returns the
+storage error, preserves the failed started lease and leaves four successors
+untouched. Original-attempt completion/replay after removing the trigger returns
+one stable receipt without another handler call. A separate writer-lock scenario
+observes the first partition's coordinator actually waiting in PostgreSQL while
+the other partition commits; shutdown before writer release preserves the delayed
+job without an attempt or lease. Exact partition/global counters and outbox totals
+are checked. All four supervisor and six runner tests passed (five PostgreSQL
+scenarios), with runtime all-target Clippy, formatting, documentation links and
+implementation hooks. The bounded orchestration acceptance item in 0087 is
+complete; remaining implementation and deployment criteria stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
