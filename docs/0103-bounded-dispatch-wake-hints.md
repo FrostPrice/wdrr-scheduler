@@ -33,9 +33,12 @@ not establish WDRR credit, cursor order, sufficient handler budget or permission
 
 Add explicit opt-in runner and pool entry points taking a wake-hint source and
 validated timeout/minimum-delay/budget settings. Existing entry points retain
-configured polling. Consult hints only after successful no-active-queue or
-rate-blocked outcomes, never after `Continue`, claims, authority/capacity errors
-or failed dispatch. Bounded continuation still resumes promptly. Hint reads are
+configured polling. Consult hints after successful no-active-queue or rate-blocked outcomes, and at
+the runner's existing configured pause after its maximum consecutive `Continue`
+results. Earlier continuations still resume promptly without hint reads. A scan
+budget result never establishes idle or completeness. At that existing bounded
+yield a hint can only shorten the same configured pause, never lengthen it. Claims,
+authority/capacity errors and failed dispatch do not consult hints. Hint reads are
 outside the local dispatch mutex and all writer transactions. They cannot create
 a claim backlog or execute handlers.
 
@@ -88,3 +91,12 @@ corrupt lookahead versus prefix, missing/empty and read-only observations while
 writer rows are locked. Full stored snapshots remain unchanged by reads. Fixture
 lease/corruption edits are diagnostic inputs, not execution or mutation APIs.
 Runner/pool wait integration remains pending; existing runtime polling is unchanged.
+
+## Continuation-yield refinement
+
+The first real runner integration fixture showed that a future retry-only FIFO
+returns bounded `Continue` visits rather than `NoActiveQueue`. Restricting reads
+to the latter would leave that required future-head advice unused. Allow a hint
+only at the runner's already configured consecutive-continuation pause. This
+preserves prompt earlier scans, the original pause deadline, strict cursor order
+and PostgreSQL authority; it changes no fairness or eligibility guarantee.

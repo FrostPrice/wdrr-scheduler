@@ -1049,3 +1049,10 @@ Incomplete/error/stale hints never suppress periodic fenced dispatch. The public
 port and bounded PostgreSQL observation now exist, reusing shared blocker rules
 without locks or mutation. Runner/pool integration remains in progress; current
 entry points retain configured polling.
+
+The 0103 runtime integration fixture clarifies that future-only FIFOs return
+`Continue`, not an empty active ring. Wake advice may shorten the existing pause
+after the configured consecutive-continuation maximum. Earlier continuations
+still resume promptly without hint reads; reaching a scan bound never means idle
+or authorizes skipping the next fenced walk. The original pause deadline remains
+the upper bound.
