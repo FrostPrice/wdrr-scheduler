@@ -123,8 +123,9 @@ and unknown-commit handling are preserved. Applications choose total attempts,
 backoff and jitter. Claim retries keep original candidates/fences/tokens and
 preparation retries keep visit budgets; all reload durable state. Start retries
 commit one marker/rate pair before handler authorization. Decline retries release,
-refund and audit atomically once. Renewal and
-lifecycle/control/maintenance/publication await separate integration.
+refund and audit atomically once. Lease-renewal retries retain the stored maximum
+lifetime and recheck token/expiry. Lifecycle/control/maintenance/publication await
+separate integration; handler timeout does not bound database retry waits.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

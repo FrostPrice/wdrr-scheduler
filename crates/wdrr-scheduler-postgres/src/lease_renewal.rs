@@ -9,28 +9,46 @@ use wdrr_scheduler_core::{
     StartedAttempt,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresLeaseRenewalRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresLeaseRenewalRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed-aborted renewals with the same token and stored lifetime cap.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn renew_inner(
         &self,
         attempt: &StartedAttempt,
         duration: Duration,
-    ) -> Result<LeaseRenewalOutcome, LeaseRenewalError> {
+    ) -> Result<LeaseRenewalOutcome, TransactionFailure<LeaseRenewalError>> {
         let micros = i64::try_from(duration.as_micros())
             .ok()
             .filter(|value| *value > 0)
             .ok_or(LeaseRenewalError::InvalidDuration)?;
         let claim = attempt.claim();
         let key = &claim.job.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, lease_owner, \
              lease_token, lease_expires_at, max_lease_expires_at, expires_at, \
@@ -40,7 +58,7 @@ impl PostgresLeaseRenewalRepository {
         .bind(claim.job.id.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
             return Ok(LeaseRenewalOutcome::StaleLease);
         };
@@ -90,7 +108,7 @@ impl PostgresLeaseRenewalRepository {
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         if current <= now || business <= now || max <= now {
             return Ok(LeaseRenewalOutcome::StaleLease);
         }
@@ -117,18 +135,18 @@ impl PostgresLeaseRenewalRepository {
         .bind(candidate)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
             return Ok(LeaseRenewalOutcome::StaleLease);
         }
         let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         if candidate <= after {
             return Ok(LeaseRenewalOutcome::StaleLease);
         }
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(LeaseRenewalOutcome::Renewed {
             expires_at: SystemTime::from(candidate),
         })
@@ -141,7 +159,11 @@ impl LeaseRenewalRepository for PostgresLeaseRenewalRepository {
         attempt: &'a StartedAttempt,
         duration: Duration,
     ) -> LeaseRenewalFuture<'a> {
-        Box::pin(self.renew_inner(attempt, duration))
+        Box::pin(retry_transaction(
+            self.transaction_retry.as_ref(),
+            move || self.renew_inner(attempt, duration),
+            unavailable,
+        ))
     }
 }
 

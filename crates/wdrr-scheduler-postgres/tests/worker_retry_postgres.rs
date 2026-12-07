@@ -435,3 +435,143 @@ async fn decline_rechecks_started_cancelled_and_released_work_after_backoff()
     }
     Ok(())
 }
+
+async fn started(
+    f: &PostgresFixture,
+    claim: &ClaimedJob,
+) -> Result<StartedAttempt, Box<dyn std::error::Error>> {
+    let AttemptStartOutcome::Started(attempt) = PostgresAttemptStartRepository::new(f.pool.clone())
+        .start(claim)
+        .await?
+    else {
+        panic!("expected started attempt")
+    };
+    Ok(*attempt)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn renewal_retry_commits_only_within_stored_lifetime_without_recharging_rates()
+-> Result<(), Box<dyn std::error::Error>> {
+    for state in ["40001", "40P01"] {
+        let (f, claim) = fixture(Duration::from_secs(20)).await?;
+        let attempt = started(&f, &claim).await?;
+        let before = snapshot(&f).await?;
+        inject(&f, "renew", state, 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresLeaseRenewalRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_micros(1)),
+        );
+        let LeaseRenewalOutcome::Renewed { expires_at } =
+            repository.renew(&attempt, Duration::from_secs(120)).await?
+        else {
+            panic!("expected renewal")
+        };
+        assert!(expires_at > claim.lease_expires_at);
+        let bounded: bool = sqlx::query_scalar("SELECT lease_expires_at = max_lease_expires_at AND lease_expires_at <= expires_at FROM scheduler_jobs").fetch_one(&f.pool).await?;
+        assert!(bounded);
+        let after = snapshot(&f).await?;
+        let otherwise_unchanged: bool = sqlx::query_scalar(
+            "SELECT ($1::jsonb - 'lease_expires_at') = ($2::jsonb - 'lease_expires_at')",
+        )
+        .bind(&before)
+        .bind(&after)
+        .fetch_one(&f.pool)
+        .await?;
+        assert!(otherwise_unchanged);
+        assert_eq!(
+            repository.renew(&attempt, Duration::from_secs(120)).await?,
+            LeaseRenewalOutcome::Unchanged { expires_at }
+        );
+        assert_eq!(snapshot(&f).await?, after);
+        assert_eq!(calls(&f).await?, 2);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn renewal_exhaustion_nonretryable_and_legacy_preserve_original_expiry_and_authority()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (state, legacy, expected_calls, expected_samples) in [
+        ("40001", false, 3, 2),
+        ("23505", false, 1, 0),
+        ("40P01", true, 1, 0),
+    ] {
+        let (f, claim) = fixture(Duration::from_secs(20)).await?;
+        let attempt = started(&f, &claim).await?;
+        let before = snapshot(&f).await?;
+        inject(&f, "renew", state, 10).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = if legacy {
+            PostgresLeaseRenewalRepository::new(f.pool.clone())
+        } else {
+            PostgresLeaseRenewalRepository::with_transaction_retry(
+                f.pool.clone(),
+                policy(samples.clone(), 3, Duration::from_micros(1)),
+            )
+        };
+        assert_eq!(
+            repository.renew(&attempt, Duration::from_secs(120)).await,
+            Err(LeaseRenewalError::Unavailable)
+        );
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, expected_calls);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), expected_samples);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn renewal_drop_completion_and_expiry_during_backoff_cannot_extend_old_work()
+-> Result<(), Box<dyn std::error::Error>> {
+    for race in ["drop", "complete", "expiry"] {
+        let (f, claim) = fixture(Duration::from_secs(20)).await?;
+        let attempt = started(&f, &claim).await?;
+        inject(&f, "renew", "40001", 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresLeaseRenewalRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_secs(3)),
+        );
+        let mut renew = repository.renew(&attempt, Duration::from_secs(120));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! { result = &mut renew => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
+        }).await?;
+        match race {
+            "complete" => {
+                let event = CompletionEvent {
+                    event_type: EventType::new("job.succeeded")?,
+                    payload_version: NonZeroU16::new(1).unwrap(),
+                    body: vec![],
+                };
+                assert!(matches!(
+                    PostgresSuccessCompletionRepository::new(f.pool.clone())
+                        .complete_success(&attempt, &event, OutboxLimits::new(1024)?)
+                        .await?,
+                    SuccessCompletionOutcome::Completed { .. }
+                ));
+            }
+            "expiry" => {
+                sqlx::query("UPDATE scheduler_jobs SET lease_expires_at = clock_timestamp() - interval '1 second', handoff_expires_at = clock_timestamp() - interval '2 seconds'").execute(&f.pool).await?;
+            }
+            "drop" => {}
+            _ => unreachable!(),
+        }
+        let before = snapshot(&f).await?;
+        if race == "drop" {
+            drop(renew);
+        } else {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), renew).await??,
+                LeaseRenewalOutcome::StaleLease
+            );
+        }
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}

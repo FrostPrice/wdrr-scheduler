@@ -1,6 +1,6 @@
 # 0092 — Worker handoff transaction-conflict retry
 
-Status: Attempt start and decline implemented; renewal planned.
+Status: Implemented attempt-start, decline and renewal integration.
 
 ## Context
 
@@ -37,7 +37,8 @@ with the original claim/attempt, token and requested renewal duration.
 
 Exhaustion samples no extra jitter. Domain refusals, successful no-ops,
 connection/protocol/timeouts and unknown commits do not trigger automatic retry.
-An enclosing worker/hosting timeout still bounds the operation. Dropping a future
+Applications may bound the entire operation with an outer timeout. The runtime
+handler timeout starts after authorization and does not bound database retry. Dropping a future
 during backoff starts no later transaction; durable lease-safe recovery remains.
 No provider call, event publication or business result is replayed by these loops.
 
@@ -50,7 +51,7 @@ No provider call, event publication or business result is replayed by these loop
   futures and exhausted storage errors never invoke the application handler.
 - [x] Decline abort/retry releases/refunds once; exhausted writes roll back all
   fields/audit. A concurrent start or cancellation is revalidated after delay.
-- [ ] Renewal abort/retry stays within stored lifetime; rollback/exhaustion and
+- [x] Renewal abort/retry stays within stored lifetime; rollback/exhaustion and
   concurrent completion/expiry preserve exact state and normal outcomes.
 - [ ] Run focused PostgreSQL and runtime worker/recovery/pool regressions,
   shared-loop admission coverage and workspace feature/build/doc checks.

@@ -387,3 +387,9 @@ Decline `with_transaction_retry` (0092) wraps one full unstarted release, includ
 bounded refund and audit, with original token revalidation. Keep the shared
 reaper-facing release signature typed and its existing construction single-
 attempt; never automatically replay a recovery batch with earlier commits.
+
+Lease renewal `with_transaction_retry` (0092) retains token/attempt/duration and
+rechecks database-time expiry and stored maximum lifetime each time. Never reset
+the claim-time maximum during retry. Completion or expired authority returns
+normal stale outcomes. Application operation timeouts, not handler_timeout,
+bound database retry waits; the handler budget starts after committed start.
