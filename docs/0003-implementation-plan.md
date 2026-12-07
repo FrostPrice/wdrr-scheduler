@@ -320,7 +320,6 @@ was required. Hosted CI remains separate from the local verification record.
 
 ## Milestone 4 — worker lifecycle and reliability
 
-
 The opt-in [bounded partition pool](0087-main-implementation-completion.md) now
 supervises a fixed nonempty collection of existing runner lanes. Distinct worker
 identities are required; lanes sharing a partition can share a coordinator owner.
@@ -332,6 +331,17 @@ to overlap and verifies shutdown retains both terminal outbox intents and clears
 reservations. Runtime all-target Clippy and formatting pass. Broader pool FIFO,
 capacity and real-adapter error-drain cases remain open under 0087; this evidence
 does not close Milestone 4 or the full implementation checklist.
+
+The expanded pool regression now runs four worker lanes against two permits and
+two three-job FIFOs. It exposed a local dispatch contention stall before any
+handler entry. Per-partition pool mutexes now serialize acquisition, preparation
+and claim while workers execute concurrently outside those mutexes. The expanded
+scenario verifies FIFO predecessors/current heads at handler entry, three pairs
+of overlapping handlers, bounded reservations and exact final queue/global state.
+All four supervisor tests and four runner tests (three PostgreSQL scenarios)
+passed, with runtime all-target Clippy, formatting, changed documentation links
+and implementation hooks. Real-adapter error draining and cross-partition
+independence remain open; no production throughput conclusion follows.
 
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
