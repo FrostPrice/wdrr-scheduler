@@ -1073,3 +1073,11 @@ and bounded provisional candidate views. Serialization/hashing dependencies stay
 inside the optional member; bounded exact-key codecs now cover all seven families.
 L1/Redis storage, expiry, fallback and rebuild remain pending; existing constructors
 install no cache.
+
+
+Decision [0105](0105-monotonic-clock-boundary.md) resolves the planned clock
+interface as a core monotonic elapsed-time port consumed by non-authoritative
+cache expiry. The optional cache supplies a standard local implementation;
+PostgreSQL scheduling/lease/rate/recovery time remains server-owned. Integration
+and regression evidence are in progress, not permission to inject local time into
+durable writers.
