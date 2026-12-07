@@ -750,3 +750,8 @@ drop and revalidation of competing recovery, cancellation, marker/token/time sta
 Inspect the retained first-candidate commit when a second exhausts. Fixture SQL
 authority/time controls do not prove production start/claim authorization; retain
 the existing recovery and attempt-start regressions.
+
+Decision 0096 also adds `started_retry_postgres`: fresh readiness, exact snapshots
+on exhaustion/nonretryable/legacy/domain/drop and changed token/cancellation/
+lease/deadline windows. Its later-candidate exhaustion retains the first commit.
+Run the existing started recovery binary plus recovery-runner regressions.

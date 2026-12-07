@@ -249,3 +249,8 @@ Handoff recovery retries (0096) preserve original candidate identity/token and
 normal writer lock order. Refund/reservations/version/audit commit once. A
 replaced token, started marker, cancellation or changed deadline/handoff timing
 after backoff is skipped. Earlier batch commits survive later exhaustion.
+
+Started recovery retries (0096) preserve FIFO, pending quotas, credit and rates;
+readiness/permit/version/audit commit once. Recheck token, cancellation, current
+lease expiry and deadline window after backoff. Never rescan a bounded pass or
+resample an application retry delay in the transaction loop.

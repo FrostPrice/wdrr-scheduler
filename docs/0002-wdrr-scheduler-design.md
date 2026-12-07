@@ -934,3 +934,7 @@ Its acceptance checklist tracks implementation; no runtime retry policy is impli
 Handoff recovery now implements explicit per-candidate known-abort retries under
 0096 through the shared decline transaction and its expired-only revalidation.
 Existing construction stays single-attempt; bounded discovery remains outside retry.
+
+Started-lease retry recovery now implements 0096 per candidate. The original
+retry policy/delay survive SQL retries; fresh locked database time determines
+readiness and deadline eligibility without changing FIFO/pending/credit/rates.

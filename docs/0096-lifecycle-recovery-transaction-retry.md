@@ -39,7 +39,7 @@ switching to another terminal reason inside the same operation.
 
 ## Acceptance checklist
 
-- [ ] Handoff and started retry cover known-abort success, exact rollback on
+- [x] Handoff and started retry cover known-abort success, exact rollback on
   exhaustion/nonretryable/legacy/drop, fresh readiness, token/cancellation/time
   revalidation and retained earlier batch commits.
 - [ ] All terminal reason constructors cover abort/retry, bounded exhaustion,

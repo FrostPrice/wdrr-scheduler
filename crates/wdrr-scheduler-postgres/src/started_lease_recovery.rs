@@ -9,9 +9,12 @@ use wdrr_scheduler_core::{
     StartedLeaseRecoveryFuture, StartedLeaseRecoveryRepository,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresStartedLeaseRecoveryRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 struct Candidate {
@@ -25,7 +28,18 @@ struct Candidate {
 
 impl PostgresStartedLeaseRecoveryRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed aborts per expired started lease with fresh readiness.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn recover_inner(
@@ -86,7 +100,25 @@ impl PostgresStartedLeaseRecoveryRepository {
         policy: RetryPolicy,
         delay: chrono::Duration,
     ) -> Result<bool, StartedLeaseRecoveryError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.recover_one_inner(c, policy, delay),
+            unavailable,
+        )
+        .await
+    }
+
+    async fn recover_one_inner(
+        &self,
+        c: &Candidate,
+        policy: RetryPolicy,
+        delay: chrono::Duration,
+    ) -> Result<bool, TransactionFailure<StartedLeaseRecoveryError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let partition = sqlx::query(
             "SELECT in_flight FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 \
              AND provider = $3 FOR UPDATE",
@@ -96,7 +128,7 @@ impl PostgresStartedLeaseRecoveryRepository {
         .bind(&c.provider)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(false);
         };
@@ -110,13 +142,13 @@ impl PostgresStartedLeaseRecoveryRepository {
         .bind(&c.user)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else { return Ok(false) };
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, lease_token, \
              lease_expires_at, expires_at, cancellation_requested, attempt_started_at, \
              previous_attempts, transition_version FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
-        ).bind(&c.job_id).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        ).bind(&c.job_id).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         let Some(job) = job else { return Ok(false) };
         if job.try_get::<&str, _>("namespace").map_err(inconsistent)? != c.namespace
             || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != c.tenant
@@ -157,17 +189,17 @@ impl PostgresStartedLeaseRecoveryRepository {
                 .map_err(inconsistent)?
                 <= 0
         {
-            return Err(StartedLeaseRecoveryError::InconsistentState);
+            return Err(StartedLeaseRecoveryError::InconsistentState.into());
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let lease_expiry: Option<DateTime<Utc>> =
             job.try_get("lease_expires_at").map_err(inconsistent)?;
         let business_expiry: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
         let Some(ready_at) = now.checked_add_signed(delay) else {
-            return Err(StartedLeaseRecoveryError::InvalidDelay);
+            return Err(StartedLeaseRecoveryError::InvalidDelay.into());
         };
         if lease_expiry.is_none_or(|value| value > now) || ready_at >= business_expiry {
             return Ok(false);
@@ -185,7 +217,7 @@ impl PostgresStartedLeaseRecoveryRepository {
              AND lease_expires_at <= clock_timestamp() AND expires_at > $3 \
              AND NOT cancellation_requested AND attempt_started_at IS NOT NULL",
         ).bind(&c.job_id).bind(&c.token).bind(ready_at).bind(next_version)
-            .execute(&mut *tx).await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
             return Ok(false);
         }
@@ -198,9 +230,9 @@ impl PostgresStartedLeaseRecoveryRepository {
         .bind(&c.provider)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(StartedLeaseRecoveryError::InconsistentState);
+            return Err(StartedLeaseRecoveryError::InconsistentState.into());
         }
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, job_id, actor, action) \
@@ -212,8 +244,8 @@ impl PostgresStartedLeaseRecoveryRepository {
         .bind(&c.job_id)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(true)
     }
 }
