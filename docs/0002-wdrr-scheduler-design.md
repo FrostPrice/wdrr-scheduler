@@ -1045,5 +1045,7 @@ plus exact authenticated audit after shutdown.
 Decision [0103](0103-bounded-dispatch-wake-hints.md) specifies the remaining wake
 hint package: one bounded PostgreSQL observation, explicit sample completeness
 and opt-in monotonic runner waits capped by the original polling deadline.
-Incomplete/error/stale hints never suppress periodic fenced dispatch. Implementation
-is in progress; current entry points retain configured polling.
+Incomplete/error/stale hints never suppress periodic fenced dispatch. The public
+port and bounded PostgreSQL observation now exist, reusing shared blocker rules
+without locks or mutation. Runner/pool integration remains in progress; current
+entry points retain configured polling.

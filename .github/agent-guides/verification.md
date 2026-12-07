@@ -837,3 +837,13 @@ one correctly scoped audit, untouched jobs/other scopes, exact rollback on
 exhaustion/nonretryable/legacy/drop, missing/incomplete/over-policy observations
 and fresh membership after competing repair plus real admission. Policy/counter
 corruption in fixtures does not imply a supported quota mutation API.
+
+Decision 0103 adds `partition_wake_postgres` for bounded read-only advice. Verify
+max(readiness/provider/user time) then min(head opportunities), all shared scopes,
+retry heads, policy-version distinctions and deadline equality. Non-timed blockers
+and incomplete prefixes must produce no time. A corrupt lookahead is not decoded;
+the same row inside the prefix is an error. Missing and empty differ. Read-only
+connections must observe without waiting on partition/queue/job writer row locks,
+and full stored snapshots must remain unchanged. Fixture lease/drift inputs do
+not authorize execution. Retain queue dispatch/eligibility regressions. Runtime
+integration must separately prove its polling deadline cap and bounded fallback.

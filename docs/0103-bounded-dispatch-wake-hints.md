@@ -59,7 +59,7 @@ durations and monotonic local waits.
 ## Acceptance checklist
 
 - [x] Public object-safe hint port and external-consumer contract checks.
-- [ ] PostgreSQL bounded single-snapshot read, blockers/rates/deadline/sample
+- [x] PostgreSQL bounded single-snapshot read, blockers/rates/deadline/sample
   semantics, lookahead, missing/empty and read-only preservation tests.
 - [ ] Runner hint timing, original polling cap, floor, timeout/error/malformed
   fallback, shutdown and continuation regressions.
@@ -76,3 +76,15 @@ SLOs. Load execution remains deferred under [0094](0094-main-implementation-befo
 Related: [eligibility diagnostics](0079-bounded-partition-eligibility-diagnostics.md),
 [runner](0046-sequential-partition-runner.md),
 [active design](0002-wdrr-scheduler-design.md).
+
+## Current implementation evidence
+
+Core exposes the object-safe bounded hint port with an external-consumer check.
+PostgreSQL inspection reuses the eligibility statement and shared blocker decoder.
+Its fixtures cover pending/retry readiness, all shared scopes, explicit policy
+versions versus initial mismatches, max time gates then minimum head opportunity,
+deadline equality, held/paused/capacity/cancelled/expired/leased inputs, draining,
+corrupt lookahead versus prefix, missing/empty and read-only observations while
+writer rows are locked. Full stored snapshots remain unchanged by reads. Fixture
+lease/corruption edits are diagnostic inputs, not execution or mutation APIs.
+Runner/pool wait integration remains pending; existing runtime polling is unchanged.

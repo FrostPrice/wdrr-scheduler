@@ -1,6 +1,7 @@
 mod active_queues;
 mod partition_eligibility;
 mod partition_health;
+mod partition_wake;
 mod queue_dispatch;
 mod scoped_jobs;
 

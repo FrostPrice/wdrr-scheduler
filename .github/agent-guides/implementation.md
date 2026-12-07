@@ -502,3 +502,12 @@ and typed extraction. Both constructor profiles must match actual registrations;
 existing constructors do not silently acquire these operations. Authorize before
 body validation and use the authenticated actor. Generate OpenAPI/base collection
 requests from these handlers and maintain live workflows separately.
+
+
+[0103](../../docs/0103-bounded-dispatch-wake-hints.md) adds a read-only partition
+wake-advice port and PostgreSQL inspection implementation. Reuse the bounded
+eligibility statement and shared blocker decoder; incomplete prefixes never
+produce a time hint. A complete prefix's hint combines readiness/shared slots,
+filters non-timed blockers and excludes opportunities at/after the deadline.
+It cannot select a WDRR candidate or authorize execution. Runtime integration
+remains in progress; preserve configured polling until explicitly enabled.
