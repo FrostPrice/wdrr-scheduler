@@ -48,6 +48,7 @@ No schema, core port or HTTP contract changes.
 
 ## Consequences
 
-Other recovery, control, publication and maintenance adapters remain separate
-integrations. Injected SQLSTATE tests establish classification and transactional
+Lifecycle recovery extends this pattern in
+[0096](0096-lifecycle-recovery-transaction-retry.md). Control, publication and
+maintenance adapters remain separate integrations. Injected SQLSTATE tests establish classification and transactional
 behavior, not real engine deadlock cycles or ambiguous network commits.

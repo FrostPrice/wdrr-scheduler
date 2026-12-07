@@ -179,8 +179,8 @@ PostgreSQL time after each backoff. It does not select a second application dela
 or charge another job attempt. A cancellation, completed job, expired lease or
 insufficient deadline window may refuse retry after the wait; use the returned
 normal outcome rather than resetting state or replaying the handler. Other
-reaper/control/publication/retention adapters retain their current behavior
-pending separate integration.
+control/publication/retention adapters retain their current behavior pending
+separate integration.
 
 
 Application cancellation and expiry accept explicit transaction retry policies
@@ -200,3 +200,24 @@ commit earlier candidates before a later failure; an unavailable pass is not a
 rollback of the whole batch. Inspect current state or issue a new bounded pass
 through normal APIs. Do not replay external work or infer that a returned batch
 error undid already committed outbox intent. Discovery itself stays single-attempt.
+
+
+All six lifecycle recovery repositories now accept explicit transaction retry
+policies under [0096](../0096-lifecycle-recovery-transaction-retry.md): expired
+handoff, started retry, exhausted budget, insufficient window, leased deadline and
+leased cancellation. Supply configured repositories to the existing RecoveryRunner;
+the runner does not choose a numeric policy or install a jitter source. Preserve
+application operation and cycle budgets around database waits/backoff.
+
+Each adapter retries a confirmed-aborted candidate transaction. Discovery and
+whole passes are never retried internally. Revalidation may skip a replaced token,
+a live lease, cancellation, or changed deadline/retry window. A failure reason
+never silently becomes cancellation or expiry; the next normal recovery category
+handles the current state. Started retry readiness uses fresh PostgreSQL time and
+the original application delay, without another job attempt or rate charge.
+
+Earlier candidates and categories can commit before a later failure. Recovery
+observations describe returned batch results, so a failed batch cannot provide
+an exact count of unreturned earlier commits. Inspect durable state or issue the
+next bounded pass normally. Do not reset counters, replay a handler, or treat a
+cycle error as an atomic rollback of all recovery work.
