@@ -131,6 +131,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0098 | [Queue and partition mode control transaction-conflict retry](0098-queue-mode-control-transaction-retry.md) | Implemented | Explicit desired-state hold, weight, pause and drain retries |
 
+| 0099 | [Provider policy transaction-conflict retry](0099-provider-policy-transaction-retry.md) | In progress | Explicit versioned rate, concurrency and unstarted-capacity retries |
+
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
 
@@ -144,7 +146,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0099-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0100-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

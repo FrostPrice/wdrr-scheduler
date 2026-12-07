@@ -969,3 +969,8 @@ state and weight maximum; leases, FIFO, earned credit and rate state are retaine
 Partition pause and drain now share 0098 explicit known-abort retry through the
 mode repository. Fresh locked exclusions and actual before/after audit preserve
 accepted work, leases, counters and rate state after competing mode changes.
+
+Decision [0099](0099-provider-policy-transaction-retry.md) specifies explicit
+known-abort retries for versioned provider policy setters, reloading rate anchors,
+limits, reservations and versions under the partition lock. Its acceptance
+checklist tracks implementation while preserving existing read-only inspection.
