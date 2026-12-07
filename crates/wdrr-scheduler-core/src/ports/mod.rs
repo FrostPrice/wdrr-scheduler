@@ -208,3 +208,12 @@ pub use partition_wake::{PartitionWakeHint, PartitionWakeInspectionRepository};
 
 mod clock;
 pub use clock::MonotonicClock;
+
+mod audit_reporting;
+pub use audit_reporting::{
+    AuditAcknowledgement, AuditBackfillLimit, AuditBackfillReport, AuditDelivery, AuditExportError,
+    AuditExportIdentity, AuditExportLease, AuditExportRepository, AuditGeneration, AuditId,
+    AuditReceipt, AuditRecord, AuditRecordLimit, AuditReportingCommand, AuditReportingFuture,
+    AuditReportingOutcome, AuditReportingRepository, AuditSink, AuditSinkError, AuditSinkFuture,
+    AuditValueError,
+};

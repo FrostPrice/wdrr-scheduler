@@ -98,6 +98,9 @@ define_identifier!(PayloadReferenceId);
 define_identifier!(ErrorCode);
 define_identifier!(DeliveryId);
 define_identifier!(EventType);
+// Logical reporting identities, never endpoint URLs or credential proof.
+define_identifier!(AuditSourceId);
+define_identifier!(AuditDestinationId);
 // Opaque keyset ID shared by terminal-job and published-delivery maintenance.
 define_identifier!(RetentionRecordId);
 
