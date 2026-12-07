@@ -109,7 +109,7 @@ helpers leave core without serialization derives/dependencies.
 - [x] Monotonic clock, validated bounds, L1 expiry/eviction/provenance/version-floor
   behavior, source/error handling and bounded refresh tests.
 - [x] Versioned bounded codec and exact namespace/key/family validation.
-- [ ] Opt-in Redis adapter with real expiry/loss/corruption/outage/rebuild tests.
+- [x] Opt-in Redis adapter with real expiry/loss/corruption/outage/rebuild tests.
 - [ ] Advisory wake integration retains 0103 polling/fencing under cache loss.
 - [ ] PostgreSQL composition, operations/upgrade guidance, CI/default/all-feature
   checks, dependency-boundary audit and milestone evidence.
@@ -136,13 +136,13 @@ bounded candidate selection and malformed scope/family/page/version data. Source
 composition invokes only existing read ports and preserves their errors/absence.
 Policy versions remain visible, while non-policy values expose no single policy
 version. Candidate derivation preserves the original page and excludes held,
-leased, future and expired heads. At that boundary, physical cache behavior remained pending. L1 and bounded wire
-encoding are now implemented below; Redis remains pending.
+leased, future and expired heads. Physical caching was pending at that foundation
+boundary; L1 and opt-in Redis evidence now follow below.
 
 Exact hashed projection identities are now implemented and tested against an
 independently computed digest vector, deployment/family/scope/cursor/budget
 separation, opaque UTF-8 boundaries and sanitized invalid-namespace errors. Value
-encoding and L1 storage are now implemented; Redis remains pending.
+encoding, L1 and opt-in Redis storage are now implemented.
 
 The codec now round-trips all seven typed families through closed remote field
 definitions inside the optional member. It preserves signed nanosecond timestamps,
@@ -162,12 +162,13 @@ known policy-version floors and sequential bounded refresh. Fourteen L1 consumer
 checks cover hits/misses, source errors/missing/invalid data, oversized uncached
 success, source timeout/cancellation, clock rollback/clear during in-flight reads,
 expiry arithmetic overflow and partial refresh. Three explicit settings/request
-checks and an external core clock test also passed. The cache suite now contains
+checks and an external core clock test also passed. At the L1 checkpoint, the cache suite contained
 35 consumer checks and two compiled examples. Workspace all-target/all-feature
 check and Clippy passed; the core normal dependency tree remains empty. Tokio
 source-read timers are isolated in the optional member. No PostgreSQL, Redis or
-load execution is claimed for L1-only validation. Redis/advisory wake integration,
-real PostgreSQL cache recovery and final cache acceptance remain pending.
+load execution is claimed for L1-only validation. Redis integration evidence is
+recorded below; advisory wake integration, real PostgreSQL cache recovery and
+final cache acceptance remain pending.
 
 
 ## Redis integration contract
@@ -207,9 +208,35 @@ source value, and removes exact entries for a missing source row. Publication ma
 race and creates no monotonic management view. Existing HTTP/runtime entry points
 remain unchanged until an application explicitly composes the advisory wrapper.
 
-Implementation will follow [redis-rs async connection configuration](https://redis.io/docs/latest/develop/clients/rust/connect/),
+Implementation follows [redis-rs async connection configuration](https://redis.io/docs/latest/develop/clients/rust/connect/),
 [Redis EVAL](https://redis.io/docs/latest/commands/eval/),
 [PTTL](https://redis.io/docs/latest/commands/pttl/) and
 [SET PX](https://redis.io/docs/latest/commands/set/). Real fixture tests must prove
 exact expiry, nonexpiring/oversized/corrupt/wrong-identity refusal, exact-key loss,
 outage fallback and bounded source rebuild before final cache acceptance.
+
+
+## Redis implementation evidence
+
+Contract `f1b5b82`, storage adapter `8ebad26` and L1/L2 composition `6a9ca8e`
+implement the opt-in exact-key layer. Operating guidance, the cache runbook and
+independent CI feature gates are in `21b0136`. The feature is default-disabled;
+normal default cache dependencies exclude Redis and core retains no normal
+dependencies. No existing crate acquires a cache dependency.
+
+The exact CI nextest command ran locally with two test threads: 44 checks passed,
+none skipped, including seven disposable Redis 7.4 fixtures. Nine Redis-specific
+checks cover settings/precision, silent endpoint timeout/no automatic retry,
+bounded exact storage and deletion, persistent/oversized/wrong-type/expired/
+wrong-identity/corrupt data, operation outage/reconnect, both L1 promotion bounds,
+version floors, source errors, exact loss, missing-row eviction, bounded rebuild,
+partial refresh and Redis-only publication when L1 cannot store. Successful source
+values remain successful during cache failure and oversized values remain
+uncached. Three compiled examples, workspace all-target/all-feature check and
+Clippy, default library compile, format and workflow YAML parsing passed. Hosted
+CI execution is not claimed.
+
+The Redis rebuild fixtures use an explicit synthetic source. PostgreSQL-backed
+source composition/recovery and the opt-in advisory wake wrapper remain required
+before full 0104 acceptance. M0.08/M5.07 and the broader main implementation stay
+partial; dedicated load execution remains deferred under 0094.

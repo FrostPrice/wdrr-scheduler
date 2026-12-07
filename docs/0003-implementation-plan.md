@@ -1418,7 +1418,30 @@ settings/request checks, the external core clock test and two compiled cache
 examples passed; all cache consumer checks total 35. Workspace all-target/
 all-feature check and Clippy passed, and core's normal dependency tree is empty.
 
-M0.08/M5.07 remain partial: real Redis expiry/loss/corruption/outage/rebuild,
-advisory cached wake composition and PostgreSQL-backed cache recovery are still
-pending under 0104. Other main-inventory items and deployment acceptance remain
+At the L1 checkpoint, M0.08/M5.07 remained partial with Redis, advisory cached
+wake composition and PostgreSQL-backed cache recovery pending under 0104. Other main-inventory items and deployment acceptance remain
 open; dedicated load execution remains deferred by the user under 0094.
+
+
+The 0104 Redis layer now has a bounded contract (`f1b5b82`), opt-in exact-key store
+(`8ebad26`), L1/L2 source fallback and expiry-preserving promotion (`6a9ca8e`), and
+operating/CI guidance (`21b0136`). Default cache builds exclude Redis; core retains
+no normal dependencies and other production crates acquire no cache dependency.
+The fixed Redis script bounds body size/positive expiry before transfer. Atomic
+PX writes, bounded connection operations and source error semantics preserve the
+non-authoritative boundary. Bounded exact-key refresh rebuilds either layer and
+retains earlier cache-only progress after a later source failure.
+
+The exact new CI nextest command passed locally: 44 tests across eight binaries,
+none skipped, with two threads and seven disposable Redis 7.4 fixtures. All nine
+Redis-specific checks and three compiled examples passed. Workspace all-target/
+all-feature check and Clippy, default cache compile, format, dependency boundaries
+and workflow YAML parsing passed. Hosted workflow execution is not claimed.
+Real expiry/corruption/loss/outage/reconnect, both promotion TTL bounds, known
+policy versions, missing/error preservation and bounded synthetic-source rebuild
+are now verified. These are functional tests; no dedicated load execution ran.
+
+M0.08/M5.07 still require PostgreSQL-backed cache recovery and the explicit cached
+advisory wake integration under 0104. Reporting/history, observability exports,
+hosting/deployment examples, remaining main-inventory checks and external acceptance
+remain open. Dedicated representative load execution stays deferred under 0094.
