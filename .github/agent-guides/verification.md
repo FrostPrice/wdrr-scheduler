@@ -728,3 +728,10 @@ active. Exclude `retention_load_postgres` and `dispatch_load_postgres` when sele
 the current phase's ignored PostgreSQL suite, and record those exact exclusions;
 do not describe that run as the complete ignored/load suite. Preserve load code,
 historical captures and future acceptance criteria. Existing CI remains unchanged.
+
+Decision 0095 adds cancellation conflict cases to `cancellation_postgres`. Include
+ignored tests for pending/retry/unstarted/started transitions, exact snapshots
+after exhaustion/nonretryable/legacy/domain refusals, wrong scope, dropped backoff
+and competing request/terminal receipt. Count fixture sequences separately from
+committed outbox/audit and counters. These injected SQLSTATEs are not engine
+deadlock-cycle or unknown-commit acceptance.

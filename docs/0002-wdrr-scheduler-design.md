@@ -917,3 +917,7 @@ Decision [0095](0095-application-lifecycle-transaction-retry.md) specifies expli
 known-abort retries for application cancellation and individual expiry
 transactions. Implementation and acceptance are tracked in that decision; expiry
 batches must retain earlier commits without replaying a whole pass.
+
+Cancellation now implements decision 0095 through an explicit retry constructor;
+the legacy constructor remains single-attempt. Scoped and unscoped commands share
+the same known-abort transaction boundary and preserve started request semantics.

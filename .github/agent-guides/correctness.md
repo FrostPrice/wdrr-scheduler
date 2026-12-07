@@ -233,3 +233,9 @@ FIFO/counter/outbox/audit transitions; they never replay the handler. Renewal
 retries retain the original token and stored lifetime cap; completion or expiry
 racing backoff cannot be undone. Attempt-start retries recheck all gates and charge only one committed
 marker/rate pair; AlreadyStarted is not another handler authorization.
+
+Application cancellation transaction retries (0095) must reload locked job state
+after backoff. An aborted terminalization releases no quota/lease and writes no
+outbox/audit. A competing request or cancellation returns the existing no-op or
+receipt outcome; no loop may replay provider execution. Scoped predicates remain
+in discovery and the locked lookup on every retry.

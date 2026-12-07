@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod transaction_retry;
 }
 
 use std::num::NonZeroU16;
@@ -291,5 +292,237 @@ async fn unstarted_lease_cancels_immediately_and_releases_reservations_once()
             .fetch_one(&fixture.pool)
             .await?;
     assert_eq!(outbox, 1);
+    Ok(())
+}
+
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
+use support::transaction_retry::{Samples, calls, inject, policy, snapshot};
+use wdrr_scheduler_core::{
+    EffectiveUserId, JobInspectionScope, NamespaceId, PartitionKey, ProviderId,
+    ScopedCancellationCommand, ScopedCancellationRepository, TenantId,
+};
+
+fn scope(id: &str, user: &str) -> JobInspectionScope {
+    JobInspectionScope {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample").unwrap(),
+            TenantId::new("tenant").unwrap(),
+            ProviderId::new("provider").unwrap(),
+        ),
+        effective_user: EffectiveUserId::new(user).unwrap(),
+        job_id: JobId::new(id).unwrap(),
+    }
+}
+
+async fn retry_fixture() -> Result<PostgresFixture, Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    Ok(f)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancellation_conflicts_commit_one_request_or_terminal_receipt()
+-> Result<(), Box<dyn std::error::Error>> {
+    for kind in ["pending", "retry_wait", "unstarted", "started"] {
+        let f = retry_fixture().await?;
+        let leased = matches!(kind, "unstarted" | "started");
+        let id = if leased { "job-leased" } else { "job-1" };
+        if kind == "unstarted" {
+            sqlx::raw_sql("UPDATE scheduler_jobs SET attempt_started_at = NULL, previous_attempts = 0 WHERE job_id = 'job-leased'; UPDATE scheduler_partitions SET unstarted = 1").execute(&f.pool).await?;
+        } else if kind == "retry_wait" {
+            sqlx::query("UPDATE scheduler_jobs SET state = 'retry_wait', ready_at = clock_timestamp() + interval '1 hour' WHERE job_id = 'job-1'").execute(&f.pool).await?;
+        }
+        inject(&f, "audit", if leased { "40P01" } else { "40001" }, 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repo = PostgresCancellationRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_millis(1)),
+        );
+        let scoped = ScopedCancellationCommand {
+            scope: scope(id, if leased { "leased-user" } else { "user" }),
+            actor: command(id).actor,
+            reason: command(id).reason,
+        };
+        let first = repo
+            .cancel_scoped(&scoped, &event(), OutboxLimits::new(2)?)
+            .await?;
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(calls(&f).await?, 2);
+        let committed = snapshot(&f).await?;
+        let repeated = repo
+            .cancel(&command(id), &event(), OutboxLimits::new(2)?)
+            .await?;
+        if kind == "started" {
+            assert_eq!(first, CancellationOutcome::Requested);
+            assert_eq!(repeated, CancellationOutcome::AlreadyRequested);
+        } else {
+            let CancellationOutcome::Cancelled {
+                delivery_id,
+                transition_version,
+            } = first
+            else {
+                panic!("expected cancellation")
+            };
+            assert_eq!(
+                repeated,
+                CancellationOutcome::AlreadyCancelled {
+                    delivery_id,
+                    transition_version
+                }
+            );
+        }
+        assert_eq!(snapshot(&f).await?, committed);
+        let totals: (i64, i32, i32, i64, i64, i64) = sqlx::query_as("SELECT p.pending_count, p.in_flight, p.unstarted, c.pending_count, (SELECT count(*) FROM scheduler_outbox), (SELECT count(*) FROM scheduler_audit) FROM scheduler_partitions p CROSS JOIN scheduler_capacity c").fetch_one(&f.pool).await?;
+        assert_eq!(
+            totals,
+            match kind {
+                "started" => (4, 1, 0, 4, 0, 1),
+                "unstarted" => (3, 0, 0, 3, 1, 1),
+                _ => (3, 1, 0, 3, 1, 1),
+            }
+        );
+        let audit: (String, String) = sqlx::query_as("SELECT actor, reason FROM scheduler_audit")
+            .fetch_one(&f.pool)
+            .await?;
+        assert_eq!(audit, ("operator".into(), "requested".into()));
+        if kind != "started" {
+            let body: Vec<u8> = sqlx::query_scalar("SELECT body FROM scheduler_outbox")
+                .fetch_one(&f.pool)
+                .await?;
+            assert_eq!(body, event().body);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancellation_retry_failures_and_scope_refusals_preserve_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    for id in ["job-1", "job-leased"] {
+        for (state, configured, expected_calls, expected_samples) in [
+            ("40001", true, 2, 1),
+            ("23505", true, 1, 0),
+            ("40P01", false, 1, 0),
+        ] {
+            let f = retry_fixture().await?;
+            inject(&f, "audit", state, 10).await?;
+            let samples = Arc::new(Samples::default());
+            let repo = if configured {
+                PostgresCancellationRepository::with_transaction_retry(
+                    f.pool.clone(),
+                    policy(samples.clone(), 2, Duration::from_millis(1)),
+                )
+            } else {
+                PostgresCancellationRepository::new(f.pool.clone())
+            };
+            let before = snapshot(&f).await?;
+            assert_eq!(
+                repo.cancel(&command(id), &event(), OutboxLimits::new(2)?)
+                    .await,
+                Err(CancellationError::Unavailable)
+            );
+            assert_eq!(snapshot(&f).await?, before);
+            assert_eq!(calls(&f).await?, expected_calls);
+            assert_eq!(samples.calls.load(Ordering::SeqCst), expected_samples);
+        }
+    }
+    let f = retry_fixture().await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresCancellationRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(1)),
+    );
+    let before = snapshot(&f).await?;
+    let wrong = ScopedCancellationCommand {
+        scope: scope("job-1", "wrong-user"),
+        actor: command("job-1").actor,
+        reason: command("job-1").reason,
+    };
+    assert_eq!(
+        repo.cancel_scoped(&wrong, &event(), OutboxLimits::new(2)?)
+            .await?,
+        CancellationOutcome::NotFound
+    );
+    assert_eq!(
+        repo.cancel(&command("job-1"), &event(), OutboxLimits::new(1)?)
+            .await,
+        Err(CancellationError::BodyTooLarge)
+    );
+    assert_eq!(snapshot(&f).await?, before);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancellation_backoff_drop_and_competing_request_are_safe()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (id, drop_future) in [("job-1", true), ("job-1", false), ("job-leased", false)] {
+        let f = retry_fixture().await?;
+        inject(&f, "audit", "40001", 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repo = PostgresCancellationRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_millis(300)),
+        );
+        let cmd = command(id);
+        let evt = event();
+        let mut future = repo.cancel(&cmd, &evt, OutboxLimits::new(2)?);
+        tokio::select! { result = &mut future => panic!("unexpected {result:?}"), result = tokio::time::timeout(Duration::from_secs(5), samples.sampled.notified()) => { result?; } }
+        let before = snapshot(&f).await?;
+        if drop_future {
+            drop(future);
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            assert_eq!(snapshot(&f).await?, before);
+            assert_eq!(calls(&f).await?, 1);
+        } else {
+            PostgresCancellationRepository::new(f.pool.clone())
+                .cancel(&cmd, &evt, OutboxLimits::new(2)?)
+                .await?;
+            let committed = snapshot(&f).await?;
+            let result = future.await?;
+            assert!(matches!(
+                result,
+                CancellationOutcome::AlreadyCancelled { .. }
+                    | CancellationOutcome::AlreadyRequested
+            ));
+            assert_eq!(snapshot(&f).await?, committed);
+            assert_eq!(calls(&f).await?, 2);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancellation_retry_rechecks_a_new_attempt_marker() -> Result<(), Box<dyn std::error::Error>>
+{
+    let f = retry_fixture().await?;
+    sqlx::raw_sql("UPDATE scheduler_jobs SET attempt_started_at = NULL, previous_attempts = 0 WHERE job_id = 'job-leased'; UPDATE scheduler_partitions SET unstarted = 1").execute(&f.pool).await?;
+    inject(&f, "outbox", "40P01", 1).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresCancellationRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(300)),
+    );
+    let cmd = command("job-leased");
+    let evt = event();
+    let mut future = repo.cancel(&cmd, &evt, OutboxLimits::new(2)?);
+    tokio::select! { result = &mut future => panic!("unexpected {result:?}"), result = tokio::time::timeout(Duration::from_secs(5), samples.sampled.notified()) => { result?; } }
+    // Fixture control installs the durable marker/counter changes of a competing
+    // committed start. Actual start authorization is covered by attempt_start.
+    sqlx::raw_sql("BEGIN; UPDATE scheduler_jobs SET attempt_started_at = clock_timestamp(), previous_attempts = 1 WHERE job_id = 'job-leased'; UPDATE scheduler_partitions SET unstarted = 0; COMMIT").execute(&f.pool).await?;
+    assert_eq!(future.await?, CancellationOutcome::Requested);
+    let job: (String, bool, Option<String>, i32) = sqlx::query_as("SELECT state, cancellation_requested, lease_token, previous_attempts FROM scheduler_jobs WHERE job_id = 'job-leased'").fetch_one(&f.pool).await?;
+    assert_eq!(job, ("leased".into(), true, Some("token".into()), 1));
+    let totals: (i64,i32,i64,i64) = sqlx::query_as("SELECT pending_count, in_flight, (SELECT count(*) FROM scheduler_outbox), (SELECT count(*) FROM scheduler_audit) FROM scheduler_partitions").fetch_one(&f.pool).await?;
+    assert_eq!(totals, (4, 1, 0, 1));
+    assert_eq!(calls(&f).await?, 1);
     Ok(())
 }

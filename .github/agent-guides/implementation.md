@@ -407,3 +407,8 @@ application delay while recomputing readiness from fresh PostgreSQL time on each
 transaction. Distinguish transaction attempts from job attempts. Preserve pending
 quotas, FIFO/credit and rate slots, and commit one permit release/version/audit.
 Never resample WorkerDecisions retry delay or rerun a handler inside this loop.
+
+Cancellation `with_transaction_retry` (0095) repeats discovery and the complete
+locked transaction with the original command/event/scope. Keep raw SQL errors
+through audit insertion, retain public sanitized errors and revalidate scope.
+Started work requests cancellation; only unstarted work terminalizes immediately.
