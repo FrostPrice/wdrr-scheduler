@@ -46,7 +46,7 @@ must cover database waits and backoff; total work is bounded by attempts × limi
 - [x] Outbox claim/ack known-abort retry, exact rollback, bounded exhaustion,
   nonretryable/legacy/domain behavior, one publisher call, drop and takeover/expiry
   races retain delivery/generation fencing and at-least-once semantics.
-- [ ] Both retention classes preserve atomic multi-record rollback, counters/cursor,
+- [x] Both retention classes preserve atomic multi-record rollback, counters/cursor,
   actor/reason and eligibility through retry, exhaustion/nonretryable/legacy/domain,
   drop and competing maintenance/locked-prefix races.
 - [ ] Runtime composition and existing publication/retention/shared retry

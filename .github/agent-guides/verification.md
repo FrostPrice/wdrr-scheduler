@@ -774,3 +774,10 @@ exact snapshots before claim or after committed claim, one publisher invocation,
 exhaustion/nonretryable/legacy/domain behavior and dropped/expired/taken-over
 claims. NOWAIT inside the probe publisher verifies the claim lock is released.
 Injected SQLSTATEs do not establish wire-commit loss or real deadlock cycles.
+
+Decision 0097 extends `retention_postgres` for both content classes with second-
+record abort/exhaustion proving whole-pass rollback, original audit identity,
+removed bytes and continuation, admission replay, nonretryable/legacy/domain/drop
+snapshots, competing maintenance, locked/new blockers and fresh database age cutoff.
+Count fixture sequences separately from committed scrub audits. Run this functional
+binary while dedicated `retention_load_postgres` stays deferred under 0094.

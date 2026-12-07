@@ -952,3 +952,7 @@ implementation and preserves delivery fencing and existing maintenance locks.
 Outbox now implements 0097 explicit known-abort retry independently for claim
 and acknowledgement. Publisher execution remains outside both retry loops; the
 original delivery/generation fences ack, including expiry/takeover after backoff.
+
+Retention now implements 0097 explicit known-abort retry for the entire atomic
+bounded pass. Fresh database age/discovery and locked eligibility checks retain
+original command/audit inputs; only the committed pass contributes counts/cursor.

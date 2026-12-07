@@ -6,18 +6,39 @@ use wdrr_scheduler_core::{
     RetentionFuture, RetentionRecordId, RetentionRepository,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresRetentionRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 impl PostgresRetentionRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry only confirmed aborts of the complete atomic bounded pass.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 }
 impl RetentionRepository for PostgresRetentionRepository {
     fn scrub<'a>(&'a self, command: &'a RetentionCommand) -> RetentionFuture<'a> {
-        Box::pin(async move { self.scrub_inner(command).await })
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.scrub_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 fn unavailable(_: sqlx::Error) -> RetentionError {
@@ -28,18 +49,22 @@ impl PostgresRetentionRepository {
     async fn scrub_inner(
         &self,
         command: &RetentionCommand,
-    ) -> Result<RetentionBatch, RetentionError> {
+    ) -> Result<RetentionBatch, TransactionFailure<RetentionError>> {
         let after = command
             .after
             .as_ref()
             .map(|cursor| cursor_time(cursor.since).map(|time| (time, cursor.id.as_str())))
             .transpose()?;
         let window_us = command.window.duration().as_micros() as i64;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         // Filter age and keyset in the partial-index prefix. Do not filter
         // blockers here: that could scan arbitrarily many unpublished/locked rows.
         let select = match command.class {
@@ -56,7 +81,7 @@ impl PostgresRetentionRepository {
             .bind(i64::from(command.limit.get()))
             .fetch_all(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let mut batch = RetentionBatch {
             examined: candidates.len() as u16,
             scrubbed: 0,
@@ -103,7 +128,7 @@ impl PostgresRetentionRepository {
                 .bind(since)
                 .fetch_optional(&mut *tx)
                 .await
-                .map_err(unavailable)?
+                .map_err(TransactionFailure::Storage)?
                 .is_none()
             {
                 batch.skipped += 1;
@@ -143,7 +168,7 @@ impl PostgresRetentionRepository {
                 .bind(window_us)
                 .fetch_optional(&mut *tx)
                 .await
-                .map_err(unavailable)?
+                .map_err(TransactionFailure::Storage)?
             else {
                 batch.skipped += 1;
                 continue;
@@ -164,10 +189,10 @@ impl PostgresRetentionRepository {
                 .bind(row.get::<String,_>("job_id")).bind(command.actor.as_str()).bind(action)
                 .bind(command.reason.as_str()).bind(window_us).bind(removed)
                 .bind((command.class == RetentionClass::PublishedOutboxBody).then_some(id.as_str()))
-                .execute(&mut *tx).await.map_err(unavailable)?;
+                .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
             batch.scrubbed += 1;
         }
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(batch)
     }
 }

@@ -436,3 +436,8 @@ Outbox `with_transaction_retry` (0097) retries claim and acknowledgement as
 independent single-statement implicit transactions. Keep the publisher outside
 both loops. Claim retry may select a different currently claimable row; ack retry
 retains the original delivery/generation and rechecks live expiry/publication.
+
+Retention `with_transaction_retry` (0097) repeats the complete atomic bounded
+pass with original class/window/limit/cursor/actor/reason. Reload database time
+and rediscover the prefix per attempt. Returned counts/cursor belong only to
+the committed attempt. Keep narrow retention locks and whole-pass audit rollback.

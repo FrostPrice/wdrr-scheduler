@@ -266,3 +266,8 @@ Outbox retries (0097) never wrap dispatch_one or publisher I/O. A known-aborted
 claim mints no generation. Ack retries preserve delivery/generation; exhaustion
 returns unavailable after transport acceptance, while expiry/takeover returns
 LeaseLost. Neither permits a publisher replay inside the same dispatch.
+
+Retention retries (0097) differ from per-candidate lifecycle recovery: every
+record and audit in a failed pass rolls back together. Preserve original command
+inputs and use fresh time/discovery/blocker checks after backoff. An unrelated
+committed scrub remains intact; never report aborted counts or add scheduling locks.
