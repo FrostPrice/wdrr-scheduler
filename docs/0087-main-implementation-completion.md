@@ -21,8 +21,8 @@ idempotency. Optional quarantine and partitioned scheduling remain governed by
 
 The first implemented runtime addition is an opt-in bounded pool of existing
 partition runner lanes. Each lane has an identified ready worker, its existing
-dispatch/worker adapters, settings and token source. No lane claims again until its current worker
-returns. The pool polls a fixed nonempty collection concurrently without detached
+dispatch/worker adapters, settings and token source. No lane claims again until
+its current worker returns. The pool polls a fixed nonempty collection concurrently without detached
 tasks or an intermediate job queue. PostgreSQL still serializes claim decisions.
 Lanes sharing a partition should share a coordinator identity to use its current
 lease; different identities retain normal lease contention and takeover semantics.
@@ -80,5 +80,13 @@ verify the current FIFO head, terminal predecessors and bounded reservations.
 Duplicate worker IDs are refused; shutdown preserves all six terminal outbox
 intents, empty queue heads, zero credit and exact final capacity counts. Existing
 sequential progression and shutdown-after-claim tests pass alongside it.
-Real-adapter error-drain and cross-partition independence validation remain on
-the checklist.
+A second PostgreSQL scenario rejects the first job's outbox insert with a
+fixture-only trigger while a sibling handler waits behind a semaphore. The pool
+must remain pending until that sibling is released, then return the real storage
+error. The failed completion rolls back without losing its lease or FIFO head;
+the sibling commits success and four untouched successors stay pending. Removing
+the trigger allows original-attempt completion and matching receipt replay with
+no extra handler call. Partition/global counters and outbox totals remain exact.
+Cross-partition independence validation remains on the checklist. The fixture
+proves transaction rollback and pool supervision, not uncertain external outcomes
+or deployment failover.

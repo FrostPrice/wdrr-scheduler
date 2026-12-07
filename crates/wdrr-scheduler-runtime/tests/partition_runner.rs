@@ -3,7 +3,10 @@ mod postgres;
 
 use std::{
     num::NonZeroU16,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -13,8 +16,9 @@ use wdrr_scheduler_core::{
     AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, CompletionEvent, CoordinatorId,
     EffectiveUserId, ErrorCode, EventType, ExecutionTiming, HandlerFuture, HandlerOutcome,
     HandoffLimits, JobCost, JobHandler, JobId, JobPayload, LeaseToken, NamespaceId, NewJob,
-    OutboxLimits, PartitionKey, ProviderId, ProviderLimits, RetryPolicy, StartedAttempt, TenantId,
-    WorkerId,
+    OutboxLimits, PartitionKey, ProviderId, ProviderLimits, RetryPolicy, StartedAttempt,
+    SuccessCompletionError, SuccessCompletionFuture, SuccessCompletionOutcome,
+    SuccessCompletionRepository, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresClaimRepository,
@@ -343,6 +347,9 @@ async fn shutdown_after_claim_declines_without_starting_provider_call()
 }
 
 struct PoolHandler {
+    error_mode: bool,
+    release: tokio::sync::Semaphore,
+    failed_attempt: Mutex<Option<StartedAttempt>>,
     pool: sqlx::PgPool,
     barrier: tokio::sync::Barrier,
     calls: AtomicUsize,
@@ -367,6 +374,13 @@ impl JobHandler for PoolHandler {
             // Each wave requires two started handlers. With four lanes and
             // only two permits, spare lanes must wait without extra leases.
             self.barrier.wait().await;
+            if self.error_mode {
+                if job.id.as_str() == "job-1" {
+                    *self.failed_attempt.lock().unwrap() = Some(attempt.clone());
+                } else {
+                    self.release.acquire().await.unwrap().forget();
+                }
+            }
             if calls >= 5 {
                 self.stop.send(true).unwrap();
             }
@@ -379,12 +393,52 @@ impl JobHandler for PoolHandler {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
 -> Result<(), Box<dyn std::error::Error>> {
+    run_pool_case(false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn pool_drains_sibling_after_postgres_completion_error_and_preserves_replay()
+-> Result<(), Box<dyn std::error::Error>> {
+    run_pool_case(true).await
+}
+
+struct CompletionProbe<'a> {
+    repository: &'a PostgresSuccessCompletionRepository,
+    failed: tokio::sync::Notify,
+}
+
+impl SuccessCompletionRepository for CompletionProbe<'_> {
+    fn complete_success<'a>(
+        &'a self,
+        attempt: &'a StartedAttempt,
+        event: &'a CompletionEvent,
+        limits: OutboxLimits,
+    ) -> SuccessCompletionFuture<'a> {
+        Box::pin(async move {
+            let result = self
+                .repository
+                .complete_success(attempt, event, limits)
+                .await;
+            if result.is_err() {
+                self.failed.notify_one();
+            }
+            result
+        })
+    }
+}
+
+async fn run_pool_case(error_mode: bool) -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
         .execute(&fixture.pool)
         .await?;
     sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 2, 2, 16, 10, 10, 1, 2, 2)").execute(&fixture.pool).await?;
+    if error_mode {
+        sqlx::raw_sql("CREATE FUNCTION reject_pool_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic completion failure'; END $$; CREATE TRIGGER reject_pool_completion BEFORE INSERT ON scheduler_outbox FOR EACH ROW WHEN (NEW.job_id = 'job-1') EXECUTE FUNCTION reject_pool_completion()")
+            .execute(&fixture.pool).await?;
+    }
     let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
     for number in 1..=6 {
         let job = NewJob {
@@ -418,6 +472,9 @@ async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
     let tokens = Tokens(AtomicUsize::new(0));
     let (stop_tx, mut stop_rx) = watch::channel(false);
     let handler = PoolHandler {
+        error_mode,
+        release: tokio::sync::Semaphore::new(0),
+        failed_attempt: Mutex::new(None),
         pool: fixture.pool.clone(),
         barrier: tokio::sync::Barrier::new(2),
         calls: AtomicUsize::new(0),
@@ -436,6 +493,10 @@ async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
         timing,
     )?;
     let decisions = Decisions;
+    let completion_probe = CompletionProbe {
+        repository: &success,
+        failed: tokio::sync::Notify::new(),
+    };
     let lane = |worker_id| PartitionRunner {
         dispatch: PartitionDispatch {
             coordinator: &coordinator,
@@ -451,7 +512,7 @@ async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
         worker: ClaimWorker {
             start: &start,
             decline: &decline,
-            success: &success,
+            success: &completion_probe,
             failure: &failure,
             retry: &retry,
             cancellation: &failure,
@@ -479,6 +540,112 @@ async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
         Err(wdrr_scheduler_runtime::PartitionPoolError::DuplicateWorker)
     ));
     let pool = wdrr_scheduler_runtime::PartitionPool::new(worker_ids.iter().map(lane).collect())?;
+    if error_mode {
+        let run = pool.run(&mut stop_rx);
+        tokio::pin!(run);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                result = &mut run => panic!("pool returned before sibling drain: {result:?}"),
+                _ = completion_probe.failed.notified() => {},
+            }
+            // Poll the supervisor after it observes the real repository error.
+            // It must stay pending while the other started handler is blocked.
+            std::future::poll_fn(|cx| {
+                assert!(std::future::Future::poll(run.as_mut(), cx).is_pending());
+                std::task::Poll::Ready(())
+            })
+            .await;
+            assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+            let before: (i64, i32, i32) = sqlx::query_as(
+                "SELECT pending_count, in_flight, unstarted FROM scheduler_partitions",
+            )
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+            assert_eq!(before, (6, 2, 0));
+            let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
+            assert_eq!(events, 0);
+            handler.release.add_permits(1);
+            let error = run.await.unwrap_err();
+            assert!(matches!(
+                error,
+                wdrr_scheduler_runtime::PartitionPoolError::Lane {
+                    error: PartitionRunError::Worker(
+                        wdrr_scheduler_runtime::ClaimExecutionError::Success(
+                            SuccessCompletionError::Unavailable
+                        )
+                    ),
+                    ..
+                }
+            ));
+        })
+        .await?;
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+        let after: (i64, i32, i32) =
+            sqlx::query_as("SELECT pending_count, in_flight, unstarted FROM scheduler_partitions")
+                .fetch_one(&fixture.pool)
+                .await?;
+        assert_eq!(after, (5, 1, 0));
+        let jobs: Vec<(String, String, i32, bool)> = sqlx::query_as(
+            "SELECT job_id, state, previous_attempts, lease_token IS NOT NULL FROM scheduler_jobs ORDER BY job_id"
+        ).fetch_all(&fixture.pool).await?;
+        assert_eq!(
+            jobs,
+            vec![
+                ("job-1".into(), "leased".into(), 1, true),
+                ("job-2".into(), "succeeded".into(), 1, false),
+                ("job-3".into(), "pending".into(), 0, false),
+                ("job-4".into(), "pending".into(), 0, false),
+                ("job-5".into(), "pending".into(), 0, false),
+                ("job-6".into(), "pending".into(), 0, false),
+            ]
+        );
+        sqlx::query("DROP TRIGGER reject_pool_completion ON scheduler_outbox")
+            .execute(&fixture.pool)
+            .await?;
+        let attempt = handler.failed_attempt.lock().unwrap().take().unwrap();
+        let event = Decisions.success_event(&attempt).unwrap();
+        let receipt = success
+            .complete_success(&attempt, &event, OutboxLimits::new(1024)?)
+            .await?;
+        let replay = success
+            .complete_success(&attempt, &event, OutboxLimits::new(1024)?)
+            .await?;
+        match (receipt, replay) {
+            (
+                SuccessCompletionOutcome::Completed {
+                    delivery_id,
+                    transition_version,
+                },
+                SuccessCompletionOutcome::AlreadyCompleted {
+                    delivery_id: replay_id,
+                    transition_version: replay_version,
+                },
+            ) => {
+                assert_eq!(delivery_id, replay_id);
+                assert_eq!(transition_version, replay_version);
+            }
+            other => panic!("unexpected completion replay: {other:?}"),
+        }
+        let final_counts: (i64, i32, i32) =
+            sqlx::query_as("SELECT pending_count, in_flight, unstarted FROM scheduler_partitions")
+                .fetch_one(&fixture.pool)
+                .await?;
+        assert_eq!(final_counts, (4, 0, 0));
+        let global: i64 = sqlx::query_scalar("SELECT pending_count FROM scheduler_capacity")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(global, 4);
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(events, 2);
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+        return Ok(());
+    }
     tokio::time::timeout(Duration::from_secs(10), pool.run(&mut stop_rx)).await??;
     assert_eq!(handler.calls.load(Ordering::SeqCst), 6);
     assert!(tokens.0.load(Ordering::SeqCst) >= 2);

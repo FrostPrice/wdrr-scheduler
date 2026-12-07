@@ -621,5 +621,11 @@ shutdown must drain all six completions, clear heads/credit and release exact
 partition/global reservations. This is a regression for local dispatch contention
 that previously prevented any handler from starting with four lanes. Check duplicate
 worker refusal and retain the sequential/shutdown-after-claim regression cases.
-Synthetic supervisor tests verify error draining without dropping sibling futures;
-these do not by themselves prove real-adapter failure behavior.
+The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
+a semaphore-blocked sibling. Require the pool to stay pending until release,
+return the real completion error, retain the failed job's started lease, commit
+the sibling once and leave four successors untouched. Remove the trigger and
+complete/replay the original attempt with identical receipt and no handler replay.
+Check exact partition/global capacity and outbox totals. Synthetic supervisor
+tests independently exercise stop/error draining; neither fixture proves provider
+cancellation or deployment failover.
