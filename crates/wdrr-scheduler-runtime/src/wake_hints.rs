@@ -10,6 +10,24 @@ use wdrr_scheduler_core::{
 };
 
 /// Explicit optional read budget and due-hint floor. No deployment defaults.
+///
+/// The minimum delay must fit each lane's configured idle delay. Advice can only
+/// shorten an existing wait; all dispatch authority still comes from PostgreSQL.
+///
+/// ```
+/// use std::time::Duration;
+/// use tokio::sync::watch;
+/// use wdrr_scheduler_core::{EligibilityLimit, PartitionWakeInspectionRepository};
+/// use wdrr_scheduler_runtime::{PartitionRunner, PartitionRunError, PartitionWakeHints};
+/// # async fn run(
+/// # runner: &PartitionRunner<'_>, source: &dyn PartitionWakeInspectionRepository,
+/// # stop: &mut watch::Receiver<bool>, limit: EligibilityLimit,
+/// # read_budget: Duration, minimum_delay: Duration,
+/// # ) -> Result<(), PartitionRunError> {
+/// let hints = PartitionWakeHints::new(source, limit, read_budget, minimum_delay)?;
+/// runner.run_with_wake_hints(stop, &hints).await
+/// # }
+/// ```
 #[derive(Clone, Copy)]
 pub struct PartitionWakeHints<'a> {
     repository: &'a dyn PartitionWakeInspectionRepository,

@@ -237,3 +237,49 @@ through a supported control can conflict with an old bootstrap request: inspect
 and use the appropriate audited control rather than treating provisioning as an
 update. Unknown commit errors do not authorize automatic retries; ordinary
 create-only matching/conflict semantics still resolve repeated setup safely.
+
+
+## Optional bounded wake advice
+
+Under [0103](../0103-bounded-dispatch-wake-hints.md), applications can construct
+`PartitionWakeHints` with `PostgresInspectionRepository` as its read source, an
+explicit `EligibilityLimit`, positive read timeout and positive minimum delay.
+Pass it to `PartitionRunner::run_with_wake_hints` or
+`PartitionPool::run_with_wake_hints`. Existing `run` entry points retain polling;
+there is no installed global source or default scan/timer profile. A pool validates
+all lane timing settings before any lane dispatches. The minimum delay must not
+exceed any participating lane's idle delay.
+
+The source reads at most the configured active prefix plus one lookahead. It
+returns an opportunity only for a complete prefix, combining pending/retry
+readiness with provider/shared-user slots and excluding non-timed blockers or
+opportunities at/after the business deadline. A missing partition, empty/partial
+sample, held/leased head or unavailable read supplies no release-time promise.
+Neither the read nor its result changes credit, cursor, capacity, leases, rate
+slots, lifecycle or audit. Keep normal lease/lifecycle recovery running.
+
+The runtime queries after idle/rate-blocked results or at the already configured
+pause after the maximum consecutive continuations. Earlier continuations stay
+prompt without hint reads; a scan bound alone never means idle. Advice uses a
+database-relative duration and a local monotonic timer, avoiding comparisons with
+the application's wall clock. The hint-read timeout is capped by the remaining
+polling interval, and read time counts toward that interval. A due hint uses the
+minimum delay after the read; even that floor cannot extend the original polling
+deadline. Missing, malformed, incomplete, timed-out or failed hints retain the
+original deadline. Old or far-future hints cannot suppress periodic fenced scans.
+
+Each eligible lane may issue one bounded hint read per configured pause. Select
+pool/query budgets for the actual deployment; finite functional tests do not
+establish a suitable production read rate, scan budget or latency SLO. Hint reads
+run outside the local dispatch mutex and writer transactions, so a stalled read
+cannot retain dispatch authority or prevent sibling dispatch. The stop receiver
+interrupts hint reads and sleeps; pool shutdown/error handling still drains
+started workers through existing completion/recovery rules. A hint error does
+not become a scheduling error or authorize executing a handler.
+
+Diagnose slow progress through normal partition/queue/job observations. Check
+sample completeness and configured polling/continuation budgets before tuning
+hints. Do not replace fences or edit readiness/rate state to match an observation.
+Redis cache/projection/rebuild remains separate; enabling hints does not install
+Redis or make an external cache authoritative. Dedicated load testing remains
+deferred under 0094.

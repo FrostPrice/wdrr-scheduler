@@ -8,7 +8,7 @@ permissions, event encoding, shutdown wiring, and provider idempotency.
 | Symptom or operation | Runbook |
 | --- | --- |
 | Accepted work is not progressing, saturation, provider outage | [Diagnose dispatch](diagnose-dispatch.md) |
-| Coordinator loss, stuck leases, cancellation, shutdown, database restore | [Recover workers and hosting](recover-workers.md) |
+| Coordinator loss, stuck leases, cancellation, shutdown, database restore, optional wake advice | [Recover workers and hosting](recover-workers.md) |
 | Metrics configuration, sample/counter interpretation, reproducible fault drills | [Metrics and recovery drills](metrics-and-drills.md) |
 | Payload windows, maintenance wiring, retained history and interruption | [Payload retention](retention.md) |
 | Counter/head drift, bounded repair, outbox backlog | [Reconcile state and inspect delivery](reconcile-and-delivery.md) |

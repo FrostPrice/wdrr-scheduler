@@ -1,6 +1,6 @@
 # 0103 — Bounded dispatch wake hints
 
-Status: Accepted; implementation in progress.
+Status: Implemented; package verification recorded in the milestone plan.
 
 ## Context
 
@@ -67,7 +67,7 @@ durations and monotonic local waits.
 - [x] Runner hint timing, original polling cap, floor, timeout/error/malformed
   fallback, shutdown and continuation regressions.
 - [x] Pool integration preserves dispatch serialization and worker concurrency.
-- [ ] Operations guidance, workspace checks and milestone evidence.
+- [x] Operations guidance, workspace checks and milestone evidence.
 
 ## Consequences
 
@@ -111,3 +111,9 @@ to the latter would leave that required future-head advice unused. Allow a hint
 only at the runner's already configured consecutive-continuation pause. This
 preserves prompt earlier scans, the original pause deadline, strict cursor order
 and PostgreSQL authority; it changes no fairness or eligibility guarantee.
+
+The [operations procedure](operations/recover-workers.md#optional-bounded-wake-advice)
+and compiled public example cover source/settings wiring, pool-wide validation,
+query budgets, deadline/floor semantics, fallback, shutdown and preserved durable
+authority. This completes 0103, not Redis projection/rebuild, remaining main
+implementation or deferred deployment/load acceptance.
