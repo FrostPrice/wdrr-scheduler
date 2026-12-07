@@ -45,7 +45,7 @@ remains independent and never authorizes a repair.
 
 - [x] Head/atomic queue retry exact corrections and audit once, preserve unrelated
   state and credit rules, and revalidate budget/count/sequence/policy refusals.
-- [ ] Partition/global retry fresh bounded counts under the right locks, preserve
+- [x] Partition/global retry fresh bounded counts under the right locks, preserve
   other scopes, and revalidate current limits/membership and actual before values.
 - [ ] All ports cover exhaustion/nonretryable/legacy/drop and competing repair/
   membership changes; direct/shared/management and workspace checks pass.

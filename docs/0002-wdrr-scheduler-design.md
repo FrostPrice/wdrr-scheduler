@@ -1004,3 +1004,8 @@ writer coverage audit; read-only reconciliation remains separate.
 Head-only and atomic queue repair now implement 0101 explicit known-abort retry
 with original scope/budget and fresh locked recounts. Actual before/after audit
 and head-change/count-only credit rules retain all unrelated scheduling state.
+
+Partition/global counter repair now implements 0101 explicit known-abort retry
+with original budgets and fresh recounts under the normal writer locks. Refused
+or no-op recounts add no audit; correction and actual before/after audit commit
+once without changing other scopes or active job state.

@@ -476,3 +476,8 @@ Head/atomic queue repair `with_transaction_retry` (0101) preserves original scop
 verification budget and actor/reason. Reacquire writer locks and recount after
 backoff; never reuse a prior correction. Retain head-only count equality and
 atomic queue credit rules, bounded/incomplete/policy/allocator refusals and no-op audit.
+
+Counter repair `with_transaction_retry` (0101) covers partition and global ports
+independently. Keep original scope/budget/audit inputs, reacquire the proper writer
+lock and recount after every abort. Retain current-limit refusals and mutate only
+the selected scope; read-only reconciliation remains outside retry configuration.

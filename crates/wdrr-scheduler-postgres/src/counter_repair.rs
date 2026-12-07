@@ -7,22 +7,41 @@ use wdrr_scheduler_core::{
     PartitionCounterRepairRepository, PartitionCounterValues,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresCounterRepairRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresCounterRepairRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed repair aborts with a fresh recount and the original budget.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn repair_partition_inner(
         &self,
         command: &PartitionCounterRepairCommand,
-    ) -> Result<CounterRepairOutcome<PartitionCounterValues>, CounterRepairError> {
+    ) -> Result<CounterRepairOutcome<PartitionCounterValues>, TransactionFailure<CounterRepairError>>
+    {
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         // Every normal writer of these counters locks the partition first.
         // Take the lock before the sample so verification remains exact until commit.
         let stored = sqlx::query(
@@ -36,7 +55,7 @@ impl PostgresCounterRepairRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(stored) = stored else {
             return Ok(CounterRepairOutcome::NotFound);
         };
@@ -45,7 +64,7 @@ impl PostgresCounterRepairRepository {
         let max_in_flight: i32 = stored.try_get("max_in_flight").map_err(inconsistent)?;
         let max_unstarted: i32 = stored.try_get("max_unstarted").map_err(inconsistent)?;
         if max_pending <= 0 || max_in_flight <= 0 || max_unstarted <= 0 {
-            return Err(CounterRepairError::InconsistentState);
+            return Err(CounterRepairError::InconsistentState.into());
         }
         let sampled = sqlx::query(
             "SELECT count(*) AS pending, \
@@ -63,13 +82,13 @@ impl PostgresCounterRepairRepository {
         .bind(i64::from(command.limit.get()) + 1)
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let corrected = partition_values(&sampled)?;
         if corrected.pending > u64::from(command.limit.get()) + 1
             || u64::from(corrected.in_flight) > corrected.pending
             || corrected.unstarted > corrected.in_flight
         {
-            return Err(CounterRepairError::InconsistentState);
+            return Err(CounterRepairError::InconsistentState.into());
         }
         if corrected.pending > u64::from(command.limit.get()) {
             return Ok(CounterRepairOutcome::Incomplete);
@@ -95,9 +114,9 @@ impl PostgresCounterRepairRepository {
         .bind(corrected.unstarted as i32)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(CounterRepairError::InconsistentState);
+            return Err(CounterRepairError::InconsistentState.into());
         }
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, \
@@ -118,8 +137,8 @@ impl PostgresCounterRepairRepository {
         .bind(i64::from(corrected.unstarted))
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(CounterRepairOutcome::Repaired {
             previous,
             corrected,
@@ -129,8 +148,12 @@ impl PostgresCounterRepairRepository {
     async fn repair_global_inner(
         &self,
         command: &GlobalCapacityRepairCommand,
-    ) -> Result<CounterRepairOutcome<u64>, CounterRepairError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+    ) -> Result<CounterRepairOutcome<u64>, TransactionFailure<CounterRepairError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         // All normal active-pending membership changes take the global lock.
         // Claims and retries may proceed: they do not change this membership.
         let stored = sqlx::query(
@@ -139,7 +162,7 @@ impl PostgresCounterRepairRepository {
         )
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(stored) = stored else {
             return Ok(CounterRepairOutcome::NotFound);
         };
@@ -147,7 +170,7 @@ impl PostgresCounterRepairRepository {
         let previous = u64::try_from(previous).map_err(inconsistent)?;
         let max_pending: i64 = stored.try_get("max_pending").map_err(inconsistent)?;
         if max_pending <= 0 {
-            return Err(CounterRepairError::InconsistentState);
+            return Err(CounterRepairError::InconsistentState.into());
         }
         let corrected: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM (SELECT job_id FROM scheduler_jobs \
@@ -157,10 +180,10 @@ impl PostgresCounterRepairRepository {
         .bind(i64::from(command.limit.get()) + 1)
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let corrected = u64::try_from(corrected).map_err(inconsistent)?;
         if corrected > u64::from(command.limit.get()) + 1 {
-            return Err(CounterRepairError::InconsistentState);
+            return Err(CounterRepairError::InconsistentState.into());
         }
         if corrected > u64::from(command.limit.get()) {
             return Ok(CounterRepairOutcome::Incomplete);
@@ -178,9 +201,9 @@ impl PostgresCounterRepairRepository {
         .bind(corrected as i64)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(CounterRepairError::InconsistentState);
+            return Err(CounterRepairError::InconsistentState.into());
         }
         sqlx::query(
             "INSERT INTO scheduler_audit (scope, actor, action, reason, previous_pending_count, \
@@ -192,8 +215,8 @@ impl PostgresCounterRepairRepository {
         .bind(corrected as i64)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(CounterRepairOutcome::Repaired {
             previous,
             corrected,
@@ -206,7 +229,14 @@ impl PartitionCounterRepairRepository for PostgresCounterRepairRepository {
         &'a self,
         command: &'a PartitionCounterRepairCommand,
     ) -> CounterRepairFuture<'a, PartitionCounterValues> {
-        Box::pin(self.repair_partition_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.repair_partition_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 
@@ -215,7 +245,14 @@ impl GlobalCapacityRepairRepository for PostgresCounterRepairRepository {
         &'a self,
         command: &'a GlobalCapacityRepairCommand,
     ) -> CounterRepairFuture<'a, u64> {
-        Box::pin(self.repair_global_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.repair_global_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 

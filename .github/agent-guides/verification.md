@@ -831,3 +831,9 @@ repair with exact audit/credit/live-work snapshots, exhaustion/nonretryable/lega
 drop and budget/policy/count/allocator refusals. Competing repair plus real
 admission must trigger fresh bounded recount; fixture drift edits exercise
 corruption handling rather than supported FIFO/allocator mutation APIs.
+
+Decision 0101 adds `counter_repair_retry_postgres` for partition/global corrections:
+one correctly scoped audit, untouched jobs/other scopes, exact rollback on
+exhaustion/nonretryable/legacy/drop, missing/incomplete/over-policy observations
+and fresh membership after competing repair plus real admission. Policy/counter
+corruption in fixtures does not imply a supported quota mutation API.

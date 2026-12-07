@@ -308,3 +308,8 @@ Queue repair retries (0101) cannot widen a verification budget or repair allocat
 state. A competing repair/admission can make the original request incomplete or
 already correct. Audit actual locked before values; only a changed head clears
 credit/funded visit, while count-only atomic correction retains them.
+
+Counter repair retries (0101) must recount after locking, including after a
+competing repair and admission. Keep the original limit plus one lookahead and
+refuse incomplete/over-policy counts, even for deliberately lowered concurrency.
+Only actual selected-scope correction/audit commits; other scopes and jobs stay intact.
