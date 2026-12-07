@@ -23,3 +23,10 @@ pub use read::{
 
 mod memory;
 pub use memory::MemoryProjectionCache;
+
+#[cfg(feature = "redis")]
+mod redis_store;
+#[cfg(feature = "redis")]
+pub use redis_store::{
+    RedisCacheError, RedisCacheSettings, RedisProjectionEntry, RedisProjectionStore,
+};
