@@ -146,3 +146,13 @@ lease lifetime and the handler authorization boundary through faults and races.
 The selected PostgreSQL/runtime suites, all-feature build/Clippy and documentation
 checks pass. Completion/job-retry/lifecycle/control/publication/retention retry
 integration and the other inventory requirements remain open.
+
+
+The [worker outcome retry extension](0093-worker-outcome-transaction-retry.md)
+now covers explicit known-abort retry for success/failure/started cancellation and
+live retry. Original result/event/delay inputs survive internal retries; full
+state snapshots, receipt/readiness checks and real runtime scenarios prove
+once-only durable transitions without handler or delay-selection replay. The
+selected functional PostgreSQL/runtime suites and all-feature/documentation
+checks pass. Other lifecycle/reaper/control/publication/retention integration and
+remaining main functionality stay open; load execution is deferred under 0094.

@@ -56,7 +56,7 @@ runtime worker after the application has already returned a result.
   retain existing semantics.
 - [x] Real runtime handlers run once even when their completion/retry transaction
   retries or exhausts; no result error authorizes a handler replay.
-- [ ] Run focused outcome/worker/unknown-response-loss and shared-loop regressions,
+- [x] Run focused outcome/worker/unknown-response-loss and shared-loop regressions,
   workspace feature/build/doc checks and update guides/inventory/milestone evidence.
 
 ## Consequences

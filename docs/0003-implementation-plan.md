@@ -430,6 +430,24 @@ starts only after authorization. Completion/job retry and other lifecycle,
 control, publication and retention retry integrations remain open. No schema or
 HTTP contract changed.
 
+The [worker outcome transaction retry package](0093-worker-outcome-transaction-retry.md)
+now adds explicit known-abort retry to terminal success/failure/started-cancellation
+completion and live retry scheduling. Terminal requests retain attempt/event
+inputs and atomic receipt/FIFO/counter/outbox/audit state; live retry retains the
+job budget/delay and computes readiness from fresh database time without changing
+pending quotas, FIFO/credit or rate slots. Six new PostgreSQL cases cover exact
+rollback/replay, exhaustion/nonretryable/legacy/domain failures and competing
+cancellation/completion/expiry/deadline races. Two runtime scenarios prove one
+handler result and one application delay selection through retries/exhaustion.
+The selected PostgreSQL run passed 22 checks plus classification unit coverage;
+32 feature-enabled worker/resilience/pool/recovery/tracing checks passed (29
+PostgreSQL scenarios and three ordinary checks), including committed response
+suppression and interrupted completion replay. Workspace all-target/all-feature
+compilation/Clippy, doctests, formatting, changed links and hooks passed. These
+are functional fixtures, not wire/deadlock-cycle or performance acceptance. Load
+execution remains deferred under 0094. Other lifecycle/reaper/control/publication/
+retention retry integrations remain open; no schema or HTTP contract changed.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
