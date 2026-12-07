@@ -13,6 +13,7 @@ permissions, event encoding, shutdown wiring, and provider idempotency.
 | Optional Redis/L1 loss, stale observations, expiry and bounded rebuild | [Recover cache projections](cache.md) |
 | Payload windows, maintenance wiring, retained history and interruption | [Payload retention](retention.md) |
 | Counter/head drift, bounded repair, outbox backlog | [Reconcile state and inspect delivery](reconcile-and-delivery.md) |
+| Protected whole-source audit export, reporting sink replay/conflicts and restore | [Audit reporting reference and runbook](../../examples/audit-reporting/README.md) |
 
 Use synthetic values in commands and supply credentials through the application.
 For the curl examples, set `MANAGEMENT_URL` to the hosted base URL and

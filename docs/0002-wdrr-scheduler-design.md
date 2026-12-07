@@ -1187,5 +1187,9 @@ store acceptance with immutable insert-or-compare semantics and only INSERT/SELE
 runtime privileges. Real dual-store fixtures cover replay, ack failure, uncertain
 post-commit responses, shutdown/timeout/task abort and conflicts. Source writer locks
 are released before sink calls and source scheduling/audit data remain unchanged.
-The standalone command and operating/CI evidence remain in progress. No production
-durability, deferred-load acceptance or zero-cost upgrade is claimed.
+The standalone application example now owns explicit migrate/init/configure/once/
+run commands, role/configuration guidance and bounded pool/operation teardown.
+SIGINT/Unix SIGTERM request bounded drain; missing/invalid configuration refuses.
+It installs no library globals or HTTP permissions. Final operating/CI evidence
+remains in progress. No production durability, deferred-load acceptance or
+zero-cost upgrade is claimed.

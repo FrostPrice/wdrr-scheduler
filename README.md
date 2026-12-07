@@ -30,6 +30,10 @@ scheduling authority and does not establish exact durable transition totals.
 The runtime's optional `tracing` feature adds fixed-name async operation spans
 without application identities, payloads or error bodies. Applications supply
 subscribers and exporters; see the [observability runbook](docs/operations/metrics-and-drills.md).
+An explicit bounded audit reporter composes an application-owned reporting store
+with durable capture, historical backfill and fenced receipts. The
+[application reference](examples/audit-reporting/README.md) demonstrates separate
+PostgreSQL acceptance, immutable replay, role grants and bounded signal shutdown.
 Opt-in scoped reconciliation and audited queue/partition repair routes verify
 current jobs under normal writer locks before correcting stored state.
 The partition runner declines a returned unstarted claim when it observes

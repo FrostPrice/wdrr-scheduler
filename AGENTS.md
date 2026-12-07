@@ -176,7 +176,10 @@ step on shutdown. A separate application reference sink now demonstrates durable
 PostgreSQL acceptance, immutable duplicate comparison and least-privilege writes.
 Real dual-store fixtures cover replay after uncertain acceptance, failed source
 ack, shutdown/timeout/task abort and conflicts without changing source scheduling
-state. The standalone command and operating/CI evidence remain in progress.
+state. A standalone trusted-operator command now explicitly migrates/configures
+the source, initializes the sink, runs one step or exports continuously with
+bounded pools/timeouts and SIGINT/SIGTERM drain. The application owns role grants
+and authorization. CI and final operating evidence remain in progress.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

@@ -22,7 +22,7 @@ opentelemetry-stdout = { version = "0.33.1", default-features = false, features 
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["metrics", "trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
 tracing-opentelemetry = { version = "0.34.0", default-features = false }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace", "testing"] }
-tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util", "signal"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls-ring"] }
 testcontainers-modules = { version = "0.11.6", default-features = false, features = ["postgres"] }
 
