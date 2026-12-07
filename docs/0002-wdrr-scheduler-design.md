@@ -1093,3 +1093,11 @@ fills. The core elapsed-clock port is consumed only for advisory cache residency
 PostgreSQL still owns all durable scheduling time. Redis, advisory cached wake
 composition and real PostgreSQL cache-recovery evidence remain pending. Existing
 management/runtime constructors acquire no implicit cache behavior.
+
+
+The planned 0104 opt-in Redis layer now specifies fixed exact-key bounded
+PTTL/STRLEN/GET script reads and atomic positive SET PX writes. Explicit operation
+budgets include lazy connection acquisition. L1 promotion must preserve the
+smaller remaining Redis/L1 residency. Cache failures remain source misses and
+cannot fabricate empty or successful source observations. No implicit HTTP cache
+or Redis execution authority is added; implementation and fixture evidence follow.

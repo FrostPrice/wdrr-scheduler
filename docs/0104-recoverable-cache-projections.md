@@ -168,3 +168,48 @@ check and Clippy passed; the core normal dependency tree remains empty. Tokio
 source-read timers are isolated in the optional member. No PostgreSQL, Redis or
 load execution is claimed for L1-only validation. Redis/advisory wake integration,
 real PostgreSQL cache recovery and final cache acceptance remain pending.
+
+
+## Redis integration contract
+
+The opt-in `redis` feature supplies `RedisProjectionStore`, accepting an
+application-configured redis-rs client and explicit TTL/read/write budgets. No
+credentials or connection URLs enter errors or diagnostics. TLS features are
+selected by the application. The adapter targets one application-configured
+Redis endpoint; no automatic cluster/Sentinel discovery is implied.
+
+Read one exact hashed identity through a fixed bounded Lua script: inspect PTTL
+and STRLEN, refuse missing/nonexpiring/nonpositive/over-budget entries, and return
+GET plus TTL atomically only for a bounded body. This avoids transferring an
+oversized stored string merely to reject it locally. Read timing subtracts the
+whole local operation and a millisecond precision guard from returned residency.
+The script contains no loops or enumeration. The controller still validates the
+closed envelope, family, exact identity, scope and optional policy version floor.
+This bound assumes the configured Redis endpoint executes the fixed script; it
+is not a generic hostile RESP-server parser limit.
+
+Writes use one SET with positive PX expiry, flooring the explicit TTL to whole
+milliseconds without extending it. Sub-millisecond TTL settings are refused for
+Redis. Delete affects only one exact adapter identity. Operations have cooperative
+budgets including connection acquisition/creation. Reuse one lazily connected,
+serialized multiplexed connection; errors/timeouts discard its local handle for
+a later fresh connection, with no application reconnect loop or unbounded request
+queue in this adapter. Redis-rs owns its internal connection driver.
+
+An explicitly composed L1/L2 controller reads memory, then Redis, then source.
+Redis hits expose Redis provenance and promote into L1 for at most the smaller
+of remaining Redis residency and configured L1 TTL, including promotion time.
+Cache faults/invalid values are misses; source errors remain errors. Source fills
+may publish both layers without making cache-write success a source-read condition.
+Clear invalidates only L1; explicit exact-key Redis deletion is separate. Refresh
+bypasses both read layers, reports stored if at least one layer accepted a valid
+source value, and removes exact entries for a missing source row. Publication may
+race and creates no monotonic management view. Existing HTTP/runtime entry points
+remain unchanged until an application explicitly composes the advisory wrapper.
+
+Implementation will follow [redis-rs async connection configuration](https://redis.io/docs/latest/develop/clients/rust/connect/),
+[Redis EVAL](https://redis.io/docs/latest/commands/eval/),
+[PTTL](https://redis.io/docs/latest/commands/pttl/) and
+[SET PX](https://redis.io/docs/latest/commands/set/). Real fixture tests must prove
+exact expiry, nonexpiring/oversized/corrupt/wrong-identity refusal, exact-key loss,
+outage fallback and bounded source rebuild before final cache acceptance.
