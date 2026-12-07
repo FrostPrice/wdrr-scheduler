@@ -261,3 +261,8 @@ token. Recheck each reason under normal locks and fresh time. A cancellation or
 passed deadline can invalidate a failure reason; do not switch reason in its retry
 loop. FIFO/capacity/version/outbox/audit commit once, including unstarted releases
 for deadline/cancellation. Later candidate errors retain earlier commits.
+
+Outbox retries (0097) never wrap dispatch_one or publisher I/O. A known-aborted
+claim mints no generation. Ack retries preserve delivery/generation; exhaustion
+returns unavailable after transport acceptance, while expiry/takeover returns
+LeaseLost. Neither permits a publisher replay inside the same dispatch.

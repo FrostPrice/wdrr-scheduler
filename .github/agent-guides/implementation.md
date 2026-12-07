@@ -431,3 +431,8 @@ per-candidate transaction for exhausted budget, insufficient retry window, lease
 deadline and leased cancellation. Wrapper constructors forward policy to that
 repository, then map existing public outcomes/errors after retry classification.
 Do not wrap discovery or change terminal reason during backoff.
+
+Outbox `with_transaction_retry` (0097) retries claim and acknowledgement as
+independent single-statement implicit transactions. Keep the publisher outside
+both loops. Claim retry may select a different currently claimable row; ack retry
+retains the original delivery/generation and rechecks live expiry/publication.

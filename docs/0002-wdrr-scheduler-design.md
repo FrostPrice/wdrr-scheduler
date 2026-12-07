@@ -948,3 +948,7 @@ Decision [0097](0097-publication-retention-transaction-retry.md) specifies expli
 known-abort retry for independent outbox claim/ack writes and whole atomic bounded
 retention passes. The publisher stays outside retry. Its checklist tracks
 implementation and preserves delivery fencing and existing maintenance locks.
+
+Outbox now implements 0097 explicit known-abort retry independently for claim
+and acknowledgement. Publisher execution remains outside both retry loops; the
+original delivery/generation fences ack, including expiry/takeover after backoff.

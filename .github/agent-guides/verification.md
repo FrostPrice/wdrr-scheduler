@@ -768,3 +768,9 @@ audit per category and exact outbox/counter state. Later-category exhaustion mus
 retain prior category commits and the started lease; a later clean pass finishes
 only that job. Keep legacy continuous-run and settings tests. Use independent
 fixture sequences for attempts; they are not durable transition counts.
+
+Decision 0097 extends `outbox_dispatch_postgres` with separate claim/ack faults,
+exact snapshots before claim or after committed claim, one publisher invocation,
+exhaustion/nonretryable/legacy/domain behavior and dropped/expired/taken-over
+claims. NOWAIT inside the probe publisher verifies the claim lock is released.
+Injected SQLSTATEs do not establish wire-commit loss or real deadlock cycles.
