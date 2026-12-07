@@ -337,3 +337,11 @@ Earlier `Continue` scans stay prompt; only an existing consecutive-scan yield ma
 use a hint to shorten its configured pause. Never retain local dispatch locks or
 writer transactions during hint reads. Shutdown cancels reads/sleeps; pool lane
 validation precedes all dispatch. Preserve normal fences/claim/start revalidation.
+
+
+0104's cached inspection controller never supplies authoritative candidates or
+scheduling mutations. Redis expiry is advisory residency; promote a Redis body
+only within its remaining expiry and the L1 TTL. A known policy-version floor is
+checked on every read layer, but does not certify current live counters. Cache
+loss/errors/invalid entries fall back to source; source failure stays failure.
+Rebuild/remove must touch only bounded exact keys and preserve durable state.

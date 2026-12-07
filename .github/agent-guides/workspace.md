@@ -79,7 +79,7 @@ Decision [0104](../../docs/0104-recoverable-cache-projections.md) adds the optio
 cache member without moving existing source or creating reverse dependencies.
 Its serialization/hashing and Tokio timer dependencies stay inside this member
 alongside core; core itself retains no normal dependencies.
-Keep future client dependencies isolated, with Redis explicitly opt-in, and retain independent default/
-feature checks. Applications compose PostgreSQL-backed source ports; neither
+The redis-rs client remains behind the default-disabled `redis` feature. Retain
+independent default/feature compile, fixture, doctest and Clippy checks. Applications compose PostgreSQL-backed source ports; neither
 runtime nor management silently acquires a cache. Candidate views remain distinct
 from `PreparedHead`, and cached policy/read metadata never grants execution.

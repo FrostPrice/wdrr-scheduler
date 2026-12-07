@@ -532,3 +532,14 @@ clear/regression so older fills cannot repopulate memory. Existing authenticated
 HTTP ports remain uncached unless an application explicitly changes composition.
 Core `MonotonicClock` supplies elapsed local residency only; SQL scheduling retains
 PostgreSQL time. No new library may install a runtime, clock or cache globally.
+
+
+0104's opt-in Redis layer uses an application-configured redis-rs client, a fixed
+single-key PTTL/STRLEN/GET Lua read and atomic SET PX writes. Keep byte/TTL checks
+before body transfer and envelope validation after it. Redis hits promote into
+L1 without extending either remaining expiry or the configured L1 TTL. Preserve
+explicit provenance, source errors and uncached success on cache-write failure.
+Connection acquisition/creation are bounded; discard failed/cancelled connection
+handles. No KEYS/SCAN/FLUSHDB, implicit HTTP caches, retries or background rebuild.
+Refresh counts a stored result once if either cache accepts it, and source absence
+removes only exact entries. Publication races grant no monotonic current view.

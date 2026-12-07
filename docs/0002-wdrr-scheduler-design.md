@@ -33,7 +33,7 @@ to be finalized in [Milestone 0](0003-implementation-plan.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
-The virtual workspace root contains four members. `wdrr-scheduler-core`
+The virtual workspace root contains five members. `wdrr-scheduler-core`
 exports contracts and pure policy from private `model/`, `policy/`, and
 `ports/` modules. `wdrr-scheduler-postgres` exports durable adapters and
 depends on core. Core integration tests exercise public contracts; they do
@@ -53,7 +53,7 @@ fencing, capacity, rate revalidation, and concurrent contenders. Bounded synthet
 retention and durable-dispatch comparisons now exist; representative workload
 and cutover validation remain open.
 
-The repository is a four-package Cargo workspace. The optional management crate
+The repository is a five-package Cargo workspace. The optional management crate
 isolates HTTP/JSON dependencies and application authorization; see
 [0071](0071-partition-management-http-api.md). The
 [workspace decisions](0023-cargo-workspace-boundaries.md) and
@@ -1071,8 +1071,8 @@ reads never become scheduler authority or implicit HTTP reads. Implementation is
 in progress. The optional member now supplies typed projection/source contracts
 and bounded provisional candidate views. Serialization/hashing dependencies stay
 inside the optional member; bounded exact-key codecs now cover all seven families.
-L1/Redis storage, expiry, fallback and rebuild remain pending; existing constructors
-install no cache.
+L1 and opt-in Redis storage/expiry/fallback/refresh are now implemented below;
+existing constructors install no cache.
 
 
 Decision [0105](0105-monotonic-clock-boundary.md) resolves the planned clock
@@ -1090,14 +1090,16 @@ old source values. Missing rows are not cached; valid oversized source values
 succeed uncached. Exact-key bounded sequential refresh preserves prior cache-only
 progress on a later source failure. Clock rollback/clear invalidate old-generation
 fills. The core elapsed-clock port is consumed only for advisory cache residency;
-PostgreSQL still owns all durable scheduling time. Redis, advisory cached wake
+PostgreSQL still owns all durable scheduling time. Advisory cached wake
 composition and real PostgreSQL cache-recovery evidence remain pending. Existing
 management/runtime constructors acquire no implicit cache behavior.
 
 
-The planned 0104 opt-in Redis layer now specifies fixed exact-key bounded
+The implemented 0104 opt-in Redis layer uses fixed exact-key bounded
 PTTL/STRLEN/GET script reads and atomic positive SET PX writes. Explicit operation
 budgets include lazy connection acquisition. L1 promotion must preserve the
 smaller remaining Redis/L1 residency. Cache failures remain source misses and
 cannot fabricate empty or successful source observations. No implicit HTTP cache
-or Redis execution authority is added; implementation and fixture evidence follow.
+or Redis execution authority is added. Seven real Redis fixtures verify storage,
+expiry, corruption, version floors, outage fallback and bounded rebuild from an
+explicit synthetic source. PostgreSQL-backed recovery evidence remains pending.

@@ -142,11 +142,13 @@ can be shortened. Incomplete/error hints retain polling. Hint reads hold no writ
 transaction or local dispatch mutex; every job still requires normal fencing.
 The optional cache member now defines exact typed read projections, source
 composition, bounded exact-key codecs and bounded L1 caching under decisions
-0104/0105. Serialization/hash
+0104/0105. Serialization/hash, timer and opt-in Redis
 dependencies stay isolated from core. Its candidate view is provisional and never
 replaces fenced traversal. L1 expiry, version-floor fallback and bounded refresh
-are implemented. Redis storage and PostgreSQL cache-recovery evidence remain
-in progress; no existing constructor installs cache.
+are implemented, along with opt-in exact-key Redis storage and L1/L2 fallback.
+Redis reads bound bodies before transfer and promotion preserves remaining expiry.
+Cached wake integration and PostgreSQL cache-recovery evidence remain in progress;
+no existing constructor installs cache.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

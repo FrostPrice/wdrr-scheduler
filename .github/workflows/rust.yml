@@ -35,6 +35,8 @@ jobs:
         run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features tracing
       - name: Check cache projection library independently
         run: cargo +stable check -p wdrr-scheduler-cache --lib
+      - name: Check opt-in Redis cache library
+        run: cargo +stable check -p wdrr-scheduler-cache --all-targets --features redis
       - name: Check management library independently
         run: cargo +stable check -p wdrr-scheduler-management --lib
       - name: Check generated OpenAPI
@@ -47,11 +49,17 @@ jobs:
           tool: nextest@0.9.143
       - name: Test all targets, including PostgreSQL integration tests
         run: cargo +stable nextest run --workspace --all-targets --run-ignored all --test-threads 4
+      - name: Test Redis cache expiry and fallback fixtures
+        run: cargo +stable nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2
       - name: Test runtime tracing capture
         run: cargo +stable test -p wdrr-scheduler-runtime --features tracing --test tracing
       - name: Clippy runtime tracing feature
         run: cargo +stable clippy -p wdrr-scheduler-runtime --all-targets --features tracing -- -D warnings
       - name: Doc tests
         run: cargo +stable test --workspace --doc
+      - name: Redis cache doc tests
+        run: cargo +stable test -p wdrr-scheduler-cache --features redis --doc
+      - name: Clippy Redis cache feature
+        run: cargo +stable clippy -p wdrr-scheduler-cache --all-targets --features redis -- -D warnings
       - name: Clippy
         run: cargo +stable clippy --workspace --all-targets -- -D warnings

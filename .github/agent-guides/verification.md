@@ -880,3 +880,15 @@ reads for clear/regression generations. Test TTL addition overflow independently
 of wall time. Run cache doctests, default/all-feature workspace checks and Clippy;
 core's normal dependency tree must remain empty. L1 evidence does not substitute
 for real Redis expiry/outage/rebuild, PostgreSQL composition or deferred load work.
+
+
+Redis-feature checks run separately from default cache builds. With Docker, run
+`cargo nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2`.
+Seven ignored real Redis fixtures cover exact identity/byte bounds, persistent/
+expired/overlong/wrong-type data, corruption, minimum versions, L1 promotion TTL,
+local/Redis exact-key loss, bounded rebuild and outage source fallback. A local
+silent TCP endpoint checks bounded handshake and absence of automatic retries.
+It needs local socket permission. Use a fixed-endpoint bounded CLIENT PAUSE for
+reconnect checks: Docker stop/start may remap ephemeral ports. Real PostgreSQL
+source composition and authoritative progress under cache loss remain separate
+acceptance evidence, as does user-deferred representative load validation.

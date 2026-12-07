@@ -3,9 +3,10 @@
 This optional member currently provides exact projection keys, typed values,
 repository-backed source composition, bounded provisional candidate views and
 working L1 storage with expiry, version floors, source fallback and bounded refresh.
-Redis integration and PostgreSQL-backed cache recovery evidence remain in progress under [decision 0104](../../docs/0104-recoverable-cache-projections.md).
+Opt-in Redis storage/composition is implemented; PostgreSQL-backed cache recovery
+and cached advisory wake integration remain in progress under [decision 0104](../../docs/0104-recoverable-cache-projections.md).
 Exact hashed storage identities now separate deployments/families/scopes/pages.
-It does not currently install or provide a Redis client/cache backend.
+The default build has no Redis client. Enable the `redis` feature to compose L2.
 
 `ProjectionRepositories` composes the existing PostgreSQL-backed inspection ports
 without depending on SQLx or PostgreSQL itself. Families cover four versioned
@@ -24,8 +25,8 @@ observations and cannot be used as writable scheduling state.
 Applications authorize the exact target before loading projections and explicitly
 communicate stale-observation semantics. No existing management constructor,
 durable writer or runtime implicitly depends on this member. Serialization/hashing helpers are isolated here alongside the core dependency;
-core itself remains dependency-free. No Redis or SQLx client is installed. Tokio timers bound source reads in the optional
-cache member; core remains independent of async-runtime dependencies.
+core itself remains dependency-free. No SQLx client is installed. The Redis client is opt-in. Tokio timers bound source
+and Redis operations in the optional cache member; core remains independent of async-runtime dependencies.
 
 
 `ProjectionCodec` now encodes all seven value families in closed version-one
@@ -45,7 +46,7 @@ The compiled public example shows the round trip. The codec grants no freshness 
 `Arc<dyn MonotonicClock>`, a codec and explicit `MemoryCacheSettings`. The compiled
 `read` example shows composition. The source normally uses existing PostgreSQL
 inspection ports through `ProjectionRepositories`. Run calls within a Tokio timer
-context. The implementation starts no background tasks and holds no cache mutex
+context. The implementation starts no cache retry/rebuild loops and holds no memory-cache mutex
 across a source await. Source timeouts are cooperative and independent of the
 injected expiry clock; source implementations must not block the executor.
 
@@ -79,6 +80,58 @@ sequentially and reports attempted/stored/uncached/missing counts. Attempted
 includes a failed source request; earlier cache writes survive a later failure.
 Missing source rows remove only the exact local entry. Refresh is not an atomic
 snapshot, global enumeration or scheduler reconciliation. After cache loss,
-ordinary reads or refresh rebuild the L1. Redis and a cached advisory wake adapter
-are still pending; existing runtime/HTTP constructors continue using their
+ordinary reads or refresh rebuild the L1. The Redis layer is explicitly composed as described below. A cached advisory wake
+adapter and real PostgreSQL cache-recovery fixture remain pending; existing runtime/HTTP constructors continue using their
 explicit supplied ports.
+
+
+## Opt-in Redis composition
+
+Enable `wdrr-scheduler-cache`'s `redis` feature and call
+`MemoryProjectionCache::with_redis_store` with an `Arc<RedisProjectionStore>`.
+Its compiled example shows explicit settings; applications construct the
+redis-rs `Client` with their endpoint, credentials and chosen TLS features.
+Default library builds do not acquire a Redis dependency. No process-global
+client, environment-variable discovery, reconnect loop or cluster/Sentinel
+routing is installed.
+
+`RedisCacheSettings` requires explicit TTL, read timeout and write timeout. TTL
+must be at least 1ms and is floored to whole milliseconds; timeouts include waiting
+for the single serialized connection and creating it when necessary. Read/write
+failures and cancellation discard the in-flight local connection handle. The
+redis-rs client owns its connection driver. These cooperative budgets do not
+make blocking source implementations safe.
+
+Reads proceed L1 → Redis → configured source. Exact-key Lua PTTL/STRLEN/GET reads
+refuse missing, nonexpiring, nonpositive, overlong-TTL or oversized values before
+returning the body. Wrong-type/script/connection failures fall back. Bounded
+closed-envelope decoding and minimum policy versions still apply. The bound
+assumes the configured Redis endpoint executes this fixed script; it is not a
+hostile RESP-server parser limit. A full operation-time deduction plus a 1ms
+precision guard makes returned Redis residency conservative.
+
+Redis hits expose `Redis` provenance and promote into L1 for at most the smaller
+of configured L1 TTL and remaining Redis expiry, including promotion time. Direct
+source fills can have different configured L1/Redis residency; matching versions
+or positive TTL never prove current counters, policy or eligibility. Successful
+source results remain successful even if Redis reads/writes fail. Valid oversized
+source projections remain uncached. Refresh bypasses both read layers and counts
+stored when at least one accepts the value; missing source rows invalidate only
+the exact entries in both layers. Concurrent publications/removals can race.
+
+Redis writes use atomic SET PX. `RedisProjectionStore::remove` deletes only one
+explicit hashed identity. `MemoryProjectionCache::clear` remains local only and
+invalidates prior L1 fills; it does not globally flush Redis. Ordinary source
+misses and bounded refresh rebuild lost entries. See the
+[cache runbook](../../docs/operations/cache.md) for loss/outage/upgrade procedure.
+
+Local validation (Docker required for ignored fixtures):
+
+```sh
+cargo check -p wdrr-scheduler-cache --lib --no-default-features
+cargo nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2
+cargo test -p wdrr-scheduler-cache --features redis --doc
+cargo clippy -p wdrr-scheduler-cache --all-targets --features redis -- -D warnings
+```
+
+These are bounded functional fixtures, not representative workload validation.
