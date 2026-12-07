@@ -106,3 +106,28 @@ commit error does not authorize a database retry; inspect current state and use
 ordinary authorized desired-state operations to resolve it. Versioned provider
 policy, retry wake and repair retry integrations remain separate work. Load
 validation remains deferred under 0094.
+
+
+## Configure provider policy transaction retries
+
+Provider rate, provider concurrency and unstarted-capacity repositories accept
+`with_transaction_retry(pool, policy)` under
+[0099](../0099-provider-policy-transaction-retry.md). Existing management controls
+can use these adapters with their original independent permissions and trusted
+actor/reason. `new` remains single-attempt; read-only policy inspection does not
+retry. Include database waits/backoff in application request/operation deadlines.
+
+Confirmed-abort retries retain the desired value and reload current policy under
+the partition lock. A competing setter may produce a no-op or a new change with
+a different actual before value/version. Only committed changes advance that
+policy's version and audit; version exhaustion refuses rather than resetting it.
+
+Rate changes retain the latest committed next slot and durable last-start bound,
+using fresh database time. A start during backoff remains authorized and bounds
+the new slot. Concurrency decreases preserve reservations above the new ceiling;
+claims wait for capacity. Unstarted changes refuse values above current concurrency
+or below current unstarted usage, including usage accepted during backoff. Inspect
+the returned current-state outcome instead of assuming the aborted attempt's
+limits still apply. These setters do not release leases/counters, alter FIFO or
+credit, change user rates, or resample application job retry policy. Retry-wake,
+provisioning and repair transaction retry integrations remain separate work.

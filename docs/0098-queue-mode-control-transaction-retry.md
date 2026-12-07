@@ -49,7 +49,8 @@ cover database waits and retry delays. No core port, schema or HTTP changes.
 
 ## Consequences
 
-Versioned provider policy controls, retry wake, provisioning and repairs remain
-separate retry integrations. These tests do not establish real engine deadlock
+Versioned provider controls extend this pattern in
+[0099](0099-provider-policy-transaction-retry.md). Retry wake, provisioning and
+repairs remain separate retry integrations. These tests do not establish real engine deadlock
 cycles, ambiguous wire commits or workload acceptance. Dedicated load validation
 remains deferred under 0094.
