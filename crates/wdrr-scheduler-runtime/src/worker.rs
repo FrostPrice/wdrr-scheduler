@@ -94,6 +94,10 @@ pub struct ClaimWorker<'a> {
 }
 
 impl ClaimWorker<'_> {
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.worker.execute", skip_all)
+    )]
     pub async fn execute(
         &self,
         claim: &ClaimedJob,

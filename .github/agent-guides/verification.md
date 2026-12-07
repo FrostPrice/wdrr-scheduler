@@ -637,3 +637,15 @@ coordinator query is waiting on a lock. Its observation timeout is shorter than
 the blocked dispatch timeout, so serializing unrelated partitions cannot pass by
 merely timing out and retrying. Stop before releasing the writer, then verify no
 attempt/lease for the delayed job and exact partition/global/outbox counts.
+
+
+Decision 0088 adds the default-disabled runtime `tracing` feature. Run ordinary
+runtime all-target tests/checks, feature-enabled all-target Clippy and the
+`tracing` capture test. Include PostgreSQL worker, pool, outbox, recovery and
+retention binaries with the feature enabled to cover instrumentation on success,
+error, timeout and shutdown paths. The capture test uses a per-future subscriber,
+stopped runners, closed lazy storage and synthetic private-looking inputs; it
+checks only fixed operation names and lane count, balanced span enter/exit, and
+no subscriber left installed. Core's normal dependency tree must remain free of
+tracing. No HTTP contract/live workflow changes are required. Collector overhead
+and deployment exporter delivery require separate application validation.

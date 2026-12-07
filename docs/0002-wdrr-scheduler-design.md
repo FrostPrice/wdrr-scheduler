@@ -833,7 +833,7 @@ execution, recovery timeout/shutdown, publisher retry, and read-only state
 preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
 histograms, dashboards, and other operational controls remain open.
 
-The planned [runtime tracing feature](0088-runtime-tracing.md) adds fixed-name
+The default-disabled [runtime tracing feature](0088-runtime-tracing.md) adds fixed-name
 async operation spans without argument, identity, payload or error-body capture.
 Applications own subscribers and exporters; span lifetime includes await time.
 

@@ -329,3 +329,11 @@ deletion or audit pruning. New admission readers must compare scrubbed content
 with SHA-256 while retaining exact other immutable comparisons; older readers
 safely reject scrubbed retries and must be upgraded before maintenance is enabled.
 No management HTTP or generated API artifacts change for this capability.
+
+
+Runtime's optional default-disabled `tracing` feature instruments async operation
+boundaries under decision 0088. Use `skip_all` with fixed names; do not add argument,
+return-value or error-body capture. The only current dynamic field is pool lane
+count. Never install a subscriber/exporter in a library or hold an entered-span
+guard across await. Applications own backend wiring and deployment context.
+Keep tracing dependencies outside core and preserve feature-disabled behavior.

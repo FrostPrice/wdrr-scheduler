@@ -100,6 +100,10 @@ points feed local saturating counters of returned results, not exact durable
 totals or liveness. Scrapes emit no partial results on failure and omit absent
 ages. Fixture recovery drills cover takeover, stalled workers, uncertain handler-budget
 exhaustion, recovery timeout/shutdown, publisher retry, and read-only scrapes.
+The default-disabled runtime tracing feature adds fixed-name async spans with
+only pool lane count as a dynamic field. Applications own subscribers/exporters;
+arguments, identities, tokens, payloads and error bodies are skipped. Span lifetime
+includes awaits and does not establish provider latency or liveness.
 Applications own provider-client timeouts, interpretation, and idempotency.
 ExecutionTiming::handler_timeout is the generic outer handler-future budget,
 not provider transport policy. Caught application timeouts return generic outcomes;

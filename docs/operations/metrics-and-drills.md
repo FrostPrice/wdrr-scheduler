@@ -145,3 +145,46 @@ after a real terminal commit, using a test-only completion-port adapter. This
 illustrates that the same storage error can leave a leased job or an already
 succeeded job. Resolve durable state or repeat the retained completion identity;
 repository-port response suppression does not replace wire-level failover drills.
+
+
+## Runtime operation tracing
+
+Enable the runtime crate's default-disabled `tracing` Cargo feature to observe
+operations with an application-installed subscriber. Existing constructors and
+runtime behavior remain unchanged. The crate installs no subscriber or exporter
+and makes no telemetry network connection. Applications can bridge those spans
+to their selected OpenTelemetry stack at their hosting boundary.
+
+| Span | Boundary |
+| --- | --- |
+| `wdrr.pool.run` | One pool run; `lanes` records the configured lane count |
+| `wdrr.partition.run` | One worker lane, including polling and shutdown drain |
+| `wdrr.partition.dispatch` | One acquisition/preparation/claim opportunity |
+| `wdrr.worker.execute` | One claimed handoff, handler and durable outcome |
+| `wdrr.outbox.run` | One continuous publisher loop |
+| `wdrr.recovery.run` | One continuous recovery loop |
+| `wdrr.recovery.cycle` | One bounded pass across recovery categories |
+| `wdrr.retention.run` | One continuous bounded retention loop |
+
+Only the pool lane count is recorded as a dynamic field. Span names are fixed;
+arguments, return values and errors are skipped. Identities, tokens, payloads,
+credentials and application error codes are not exported by this instrumentation.
+Inspect application-added fields separately. Subscriber filtering and sampling
+are application responsibilities.
+
+Async spans enter only during future polling and exit during awaits. Their
+elapsed lifetime still includes await time, polling delay and shutdown drain;
+it does not measure pure SQL work, provider transport latency or process
+liveness. Use the existing bounded gauges and recovery observations for their
+documented purposes. Exporter wiring, latency histograms, dashboards and
+representative overhead validation remain separate work under the roadmap.
+
+Run the feature capture check with:
+
+```sh
+cargo test -p wdrr-scheduler-runtime --features tracing --test tracing
+```
+
+The test supplies a local per-future subscriber, stopped runners, closed storage
+and synthetic application inputs. It checks actual span names, the allowed field,
+balanced enter/exit and subscriber isolation without connecting or publishing.

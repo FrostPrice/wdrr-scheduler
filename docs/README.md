@@ -109,7 +109,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0087 | [Main implementation completion](0087-main-implementation-completion.md) | In progress | Final implementation checklist and bounded worker-pool contract |
 
-| 0088 | [Opt-in runtime tracing](0088-runtime-tracing.md) | Planned | Application-owned subscribers and identity-free async runtime spans |
+| 0088 | [Opt-in runtime tracing](0088-runtime-tracing.md) | Implemented | Application-owned subscribers and identity-free async runtime spans |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,

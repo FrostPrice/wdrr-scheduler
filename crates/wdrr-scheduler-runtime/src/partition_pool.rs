@@ -74,6 +74,10 @@ impl<'a> PartitionPool<'a> {
         })
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.pool.run", skip_all, fields(lanes = self.lanes.len()))
+    )]
     pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionPoolError> {
         let (shutdown, _) = watch::channel(false);
         let lanes = self.lanes.iter().enumerate().map(|(index, lane)| {

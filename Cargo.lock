@@ -2571,6 +2571,7 @@ dependencies = [
  "sqlx",
  "testcontainers-modules",
  "tokio",
+ "tracing",
  "wdrr-scheduler-core",
  "wdrr-scheduler-postgres",
 ]

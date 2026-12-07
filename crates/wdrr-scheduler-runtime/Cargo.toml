@@ -3,10 +3,16 @@ name = "wdrr-scheduler-runtime"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+tracing = ["dep:tracing"]
+
 [dependencies]
 wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
 wdrr-scheduler-postgres = { path = "../wdrr-scheduler-postgres" }
 tokio = { version = "1.53.1", features = ["macros", "sync", "time"] }
+
+tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time"] }

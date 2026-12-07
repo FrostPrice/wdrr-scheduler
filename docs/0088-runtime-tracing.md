@@ -1,6 +1,6 @@
 # 0088 — Opt-in runtime tracing
 
-Status: Accepted contract; implementation planned.
+Status: Implemented runtime integration.
 
 ## Context
 
@@ -33,14 +33,14 @@ their sample-completeness and returned-result semantics.
 
 ## Acceptance checklist
 
-- [ ] Default and feature-enabled runtime builds preserve scheduling APIs and
+- [x] Default and feature-enabled runtime builds preserve scheduling APIs and
   behavior, with no telemetry framework dependency in core.
-- [ ] Async runtime entry points use fixed span names and skip all arguments,
+- [x] Async runtime entry points use fixed span names and skip all arguments,
   return values and error bodies.
-- [ ] Subscriber capture verifies actual runner spans and allowed fields using
+- [x] Subscriber capture verifies actual runner spans and allowed fields using
   synthetic private-looking application inputs; no storage or publication occurs
   when shutdown was already requested.
-- [ ] Document subscriber ownership, operation boundaries, measurement limits and
+- [x] Document subscriber ownership, operation boundaries, measurement limits and
   feature-enabled verification. Run runtime tests in both feature modes.
 
 ## Consequences

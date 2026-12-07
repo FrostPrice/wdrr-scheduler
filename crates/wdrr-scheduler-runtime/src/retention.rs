@@ -81,6 +81,10 @@ impl<R: RetentionRepository> RetentionRunner<R> {
     /// Stops between passes or during delays. In-flight passes finish or time
     /// out; uncertain commits are replayable. Restart begins fresh sweeps. This
     /// loop does not establish durable totals, archival, or physical erasure.
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.retention.run", skip_all)
+    )]
     pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), RetentionRunError> {
         let mut cursors = [None, None];
         let mut index = 0;

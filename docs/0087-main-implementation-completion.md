@@ -94,3 +94,12 @@ job pending without an attempt or lease. Exact per-partition/global counters
 and one outbox event confirm isolation and safe delayed handoff.
 These fixtures prove bounded runtime orchestration, transaction rollback and
 pool supervision, not uncertain external outcomes or deployment failover.
+
+
+The [runtime tracing feature](0088-runtime-tracing.md) now provides opt-in async
+operation spans with application-owned subscribers/exporters and no identity,
+payload or error-body capture. Default runtime tests, feature-enabled capture,
+worker/pool/outbox/recovery/retention tests and all-target Clippy pass. Core stays
+free of telemetry dependencies. This completes tracing instrumentation, while
+histograms, exporter wiring, dashboards and workload overhead validation remain
+open under the broader observability acceptance item.

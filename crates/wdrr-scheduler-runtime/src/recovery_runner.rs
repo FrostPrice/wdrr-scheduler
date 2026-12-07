@@ -118,6 +118,10 @@ impl RecoveryRunner<'_> {
 
     /// Observe returned batch results after repository calls. A later failure or
     /// timeout does not undo earlier commits; counters cannot infer unreturned work.
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.recovery.cycle", skip_all)
+    )]
     pub async fn recover_once_observed(
         &self,
         observer: &dyn RecoveryObserver,
@@ -213,6 +217,10 @@ impl RecoveryRunner<'_> {
     }
 
     /// Continuous recovery with local, non-authoritative telemetry.
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.recovery.run", skip_all)
+    )]
     pub async fn run_observed(
         &self,
         stop: &mut watch::Receiver<bool>,

@@ -76,6 +76,10 @@ impl PartitionRunner<'_> {
         self.run_with_dispatch_lock(stop, None).await
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.partition.run", skip_all)
+    )]
     pub(crate) async fn run_with_dispatch_lock(
         &self,
         stop: &mut watch::Receiver<bool>,

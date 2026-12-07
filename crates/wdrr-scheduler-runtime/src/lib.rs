@@ -1,4 +1,8 @@
 //! Orchestration of durable scheduler adapters.
+//!
+//! Enable the optional `tracing` feature for fixed-name async operation spans.
+//! Spans omit application arguments, identities, payloads and error bodies.
+//! Applications own subscriber/exporter installation; no global subscriber is set.
 
 mod dispatch;
 mod outbox;
