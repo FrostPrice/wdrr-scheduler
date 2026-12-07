@@ -982,3 +982,8 @@ identity survive retries; inspection remains a separate single read.
 Provider concurrency and unstarted capacity now implement 0099 explicit known-
 abort retry under the partition lock. Current limits, usage and independent policy
 versions are reloaded; leases/counters remain intact through decreases/refusals.
+
+Decision [0100](0100-retry-wake-provisioning-transaction-retry.md) specifies
+explicit known-abort retries for observed-version retry wake and create-only
+partition/global provisioning. Original scope/version/configuration/audit inputs
+survive fresh checks; its acceptance checklist tracks implementation.
