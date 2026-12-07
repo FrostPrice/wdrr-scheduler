@@ -188,3 +188,13 @@ original identity and committed-only reports; actual runner composition preserve
 shutdown and disabled-class boundaries. Selected checks and evidence are recorded
 in the milestone plan. Administrative writer retry integration and remaining
 inventory requirements stay open; load execution remains deferred under 0094.
+
+
+The [queue and mode control retry extension](0098-queue-mode-control-transaction-retry.md)
+now adds explicit known-abort retries to hold/release, weight, pause/resume and
+drain/resume. Original desired state and actor/reason survive retries while fresh
+locks revalidate current values, maxima and mode exclusions. Fault/race fixtures
+preserve live leases, FIFO, earned credit, counters and rates; audit reflects the
+actual committed before/after change. Final regression evidence is recorded in
+the milestone plan. Other administrative writer retries and remaining inventory
+requirements stay open; load execution remains deferred under 0094.

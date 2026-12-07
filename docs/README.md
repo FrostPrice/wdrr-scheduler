@@ -129,7 +129,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0097 | [Publication and retention transaction-conflict retry](0097-publication-retention-transaction-retry.md) | Implemented | Independent outbox writes and atomic bounded retention pass retries |
 
-| 0098 | [Queue and partition mode control transaction-conflict retry](0098-queue-mode-control-transaction-retry.md) | In progress | Explicit desired-state hold, weight, pause and drain retries |
+| 0098 | [Queue and partition mode control transaction-conflict retry](0098-queue-mode-control-transaction-retry.md) | Implemented | Explicit desired-state hold, weight, pause and drain retries |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

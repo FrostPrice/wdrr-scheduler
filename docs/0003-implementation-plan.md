@@ -511,6 +511,26 @@ executed; load/storage acceptance remains deferred under 0094. Injected SQLSTATE
 do not prove engine deadlock cycles or ambiguous wire commits. Administrative
 writer retry integration and remaining main implementation inventory stay open.
 
+The [queue and partition mode retry package](0098-queue-mode-control-transaction-retry.md)
+adds explicit known-abort retry to hold/release, weight increase/decrease,
+pause/resume and drain/resume. Original desired values and actor/reason survive
+retries; fresh partition/queue locks revalidate current state, weight maximum and
+mode exclusions. Eight new PostgreSQL cases cover one committed audit, exact
+scheduling snapshots with live leases/earned credit/rates, exhaustion/nonretryable/
+legacy/drop, missing/refused/no-op outcomes and competing setter races. Different
+committed values are audited as the actual before value after backoff; aborted
+attempts leave no audit or scheduling change.
+The selected queue/mode/direct-policy/shared-loop suites passed 25 PostgreSQL
+checks plus the classification unit test. Authenticated management passed three
+PostgreSQL scenarios and four ordinary HTTP checks, preserving audit identity,
+no-ops/conflicts, rejected mutations and read/error behavior. Workspace all-target/
+all-feature check and Clippy, two doctests, formatting, changed local Markdown
+links and hooks passed. No core port, schema or HTTP artifacts changed. Dedicated
+`retention_load_postgres` and `dispatch_load_postgres` were not executed; load
+validation remains deferred under 0094. Injected SQLSTATE fixtures are not engine
+deadlock-cycle or ambiguous wire-commit proof. Versioned provider policy, retry
+wake, provisioning/repair retries and remaining implementation inventory stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted

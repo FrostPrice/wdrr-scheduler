@@ -1,6 +1,6 @@
 # 0098 — Queue and partition mode control transaction-conflict retry
 
-Status: Accepted; implementation in progress.
+Status: Implemented.
 
 ## Context
 
@@ -44,7 +44,7 @@ cover database waits and retry delays. No core port, schema or HTTP changes.
   and revalidate draining/paused exclusions after backoff.
 - [x] All controls cover exhaustion/nonretryable/legacy/drop and competing setter
   races, including actual before/after audit and current maximum revalidation.
-- [ ] Existing direct controls, scheduling and authenticated management regressions,
+- [x] Existing direct controls, scheduling and authenticated management regressions,
   shared retry checks, workspace checks and guides/inventory record evidence.
 
 ## Consequences
