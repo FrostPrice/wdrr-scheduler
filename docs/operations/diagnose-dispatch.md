@@ -81,3 +81,28 @@ Related: [0064](../0064-queue-dispatch-diagnostics.md),
 [0067](../0067-partition-operational-controls.md),
 [0070](../0070-audited-retry-wake.md), and
 [0079](../0079-bounded-partition-eligibility-diagnostics.md).
+
+
+## Configure queue and mode transaction retries
+
+Queue hold, queue weight and partition pause repositories accept explicit
+`with_transaction_retry(pool, policy)` configuration under
+[0098](../0098-queue-mode-control-transaction-retry.md). The partition repository
+shares that policy across pause and drain ports. Supply these adapters to the
+existing management controls if desired; application authorization and trusted
+audit identity remain unchanged. `new` stays single-attempt. Include database
+waits and bounded backoff in application request/operation deadlines.
+
+Each confirmed-abort retry reloads locked current state with the original scope,
+desired value and actor/reason. A competing setter can make it a no-op or change
+its audited before value. A lower current weight maximum can refuse the original
+weight. Pause/resume still refuses draining mode; stop-drain still refuses paused
+mode, while entering drain may replace paused. Read the returned current-state
+outcome and audit rather than assuming the failed attempt's state was committed.
+
+Only the desired control value and one successful audit change. Earned credit,
+FIFO, capacity, rates and existing leases are preserved. An unavailable/unknown
+commit error does not authorize a database retry; inspect current state and use
+ordinary authorized desired-state operations to resolve it. Versioned provider
+policy, retry wake and repair retry integrations remain separate work. Load
+validation remains deferred under 0094.

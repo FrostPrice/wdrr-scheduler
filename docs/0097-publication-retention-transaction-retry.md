@@ -54,7 +54,8 @@ must cover database waits and backoff; total work is bounded by attempts × limi
 
 ## Consequences
 
-No schema, core port, HTTP or automatic runtime policy changes. Administrative
-controls remain separate retry integrations. Injected SQLSTATE tests are not
+No schema, core port, HTTP or automatic runtime policy changes. Queue hold/weight and partition pause/drain extend this pattern in
+[0098](0098-queue-mode-control-transaction-retry.md). Other administrative writers
+remain separate retry integrations. Injected SQLSTATE tests are not
 engine deadlock cycles or ambiguous network commit proof. Dedicated load execution
 and representative performance/storage acceptance remain deferred under 0094.
