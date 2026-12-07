@@ -1,8 +1,8 @@
 //! Non-authoritative read projections, repository composition and bounded codecs.
 //!
 //! Applications authorize the exact scope before reading projections. Values
-//! never grant scheduling or execution authority. Storage, expiry and Redis
-//! integration are being implemented under decision 0104.
+//! never grant scheduling or execution authority. Explicit L1 storage and optional
+//! Redis composition use bounded expiry and source fallback under decision 0104.
 mod projection;
 mod source;
 pub use projection::{CandidateHint, CandidateHints, ProjectionKey, ProjectionValue};

@@ -6,7 +6,7 @@ use crate::{
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use wdrr_scheduler_core::MonotonicClock;
 
@@ -56,7 +56,7 @@ struct Ticket {
 
 /// Bounded advisory L1 over an explicit inspection source.
 ///
-/// Requires a Tokio timer context. No background tasks are started. Cache I/O
+/// Requires a Tokio timer context. No cache retry/rebuild loops are started. Cache I/O
 /// never authorizes execution; callers must retain normal database validation.
 /// TTL bounds residency after insertion, not source freshness or replication lag.
 /// Concurrent source publications are not ordered by policy version.
@@ -66,6 +66,8 @@ pub struct MemoryProjectionCache {
     codec: ProjectionCodec,
     settings: MemoryCacheSettings,
     state: Mutex<State>,
+    #[cfg(feature = "redis")]
+    redis: Option<Arc<crate::RedisProjectionStore>>,
 }
 impl MemoryProjectionCache {
     pub fn new(
@@ -84,7 +86,32 @@ impl MemoryProjectionCache {
             codec,
             settings,
             state: Mutex::new(State::default()),
+            #[cfg(feature = "redis")]
+            redis: None,
         })
+    }
+    /// Explicitly enable L2. Legacy construction remains L1/source only.
+    ///
+    /// ```
+    /// use std::{sync::Arc, time::Duration};
+    /// use wdrr_scheduler_cache::*;
+    /// # fn compose(source: Arc<dyn ProjectionSource>, client: redis::Client)
+    /// # -> Result<MemoryProjectionCache, Box<dyn std::error::Error>> {
+    /// let store = Arc::new(RedisProjectionStore::new(client,
+    ///     RedisCacheSettings::new(Duration::from_secs(2),
+    ///         Duration::from_millis(100), Duration::from_millis(100))?));
+    /// let cache = MemoryProjectionCache::new(source,
+    ///     Arc::new(SystemMonotonicClock::new()),
+    ///     ProjectionCodec::new("deployment", CacheEntryLimit::new(4096)?)?,
+    ///     MemoryCacheSettings::new(32, Duration::from_secs(1), Duration::from_secs(1))?,
+    /// )?.with_redis_store(store);
+    /// # Ok(cache)
+    /// # }
+    /// ```
+    #[cfg(feature = "redis")]
+    pub fn with_redis_store(mut self, store: Arc<crate::RedisProjectionStore>) -> Self {
+        self.redis = Some(store);
+        self
     }
     fn lock(&self) -> MutexGuard<'_, State> {
         match self.state.lock() {
@@ -156,13 +183,30 @@ impl MemoryProjectionCache {
         let Ok(bytes) = self.codec.encode(request.key(), value) else {
             return false;
         };
+        self.insert(id, bytes, ticket, None)
+    }
+    fn insert(
+        &self,
+        id: ProjectionIdentity,
+        bytes: Vec<u8>,
+        ticket: Ticket,
+        deadline: Option<Instant>,
+    ) -> bool {
         let mut state = self.lock();
         let now = self.clock.elapsed();
         state.observe(now);
         if state.disabled || state.generation != ticket.generation || now < ticket.started {
             return false;
         }
-        let Some(expires) = now.checked_add(self.settings.ttl()) else {
+        let ttl = deadline.map_or(self.settings.ttl(), |deadline| {
+            self.settings
+                .ttl()
+                .min(deadline.saturating_duration_since(Instant::now()))
+        });
+        if ttl.is_zero() {
+            return false;
+        }
+        let Some(expires) = now.checked_add(ttl) else {
             return false;
         };
         state.remove(&id);
@@ -199,11 +243,30 @@ impl MemoryProjectionCache {
             if !Self::meets_floor(request, value) {
                 return Err(CacheReadError::SourceVersionTooOld);
             }
-            self.publish(request, id, value, ticket)
+            let memory = self.publish(request, id.clone(), value, ticket);
+            #[cfg(feature = "redis")]
+            let memory = if let Some(store) = &self.redis {
+                if let Ok(bytes) = self.codec.encode(request.key(), value) {
+                    store
+                        .write(&id, &bytes, self.codec.entry_limit())
+                        .await
+                        .is_ok()
+                        || memory
+                } else {
+                    memory
+                }
+            } else {
+                memory
+            };
+            memory
         } else {
             // No negative cache. Only invalidate this exact observation, even if
             // another source request filled it while this request was in flight.
             self.lock().remove(&id);
+            #[cfg(feature = "redis")]
+            if let Some(store) = &self.redis {
+                let _ = store.remove(&id).await;
+            }
             false
         };
         Ok((
@@ -248,10 +311,40 @@ impl MemoryProjectionCache {
         if let Some(hit) = self.lookup(request, &id) {
             return Ok(hit);
         }
+        #[cfg(feature = "redis")]
+        if let Some(hit) = self.read_redis(request, &id).await {
+            return Ok(hit);
+        }
         self.fetch(request).await.map(|(read, _)| read)
     }
+    #[cfg(feature = "redis")]
+    async fn read_redis(
+        &self,
+        request: &ProjectionRequest,
+        id: &ProjectionIdentity,
+    ) -> Option<ProjectionRead> {
+        let store = self.redis.as_ref()?;
+        let ticket = self.ticket();
+        let entry = store.read(id, self.codec.entry_limit()).await.ok()??;
+        let deadline = Instant::now().checked_add(entry.remaining_ttl)?;
+        let value = self.codec.decode(request.key(), &entry.bytes).ok()?;
+        if !Self::meets_floor(request, &value) {
+            return None;
+        }
+        self.insert(id.clone(), entry.bytes, ticket, Some(deadline));
+        let remaining_ttl = deadline.saturating_duration_since(Instant::now());
+        if remaining_ttl.is_zero() {
+            return None;
+        }
+        Some(ProjectionRead {
+            value: Some(value),
+            origin: ProjectionOrigin::Redis,
+            remaining_ttl: Some(remaining_ttl),
+        })
+    }
     /// Sequential exact-key source reads. Earlier cache writes survive a later
-    /// source error. Oversized projections succeed but are counted as uncached.
+    /// source error. Stored means at least one cache layer accepted the value.
+    /// Oversized projections succeed but are counted as uncached.
     pub async fn refresh(
         &self,
         requests: &[ProjectionRequest],
