@@ -50,7 +50,8 @@ switching to another terminal reason inside the same operation.
 
 ## Consequences
 
-No schema, core port, HTTP contract or automatic runtime policy changes. Controls,
-publication and retention remain separate retry integrations. Injected SQLSTATE
+No schema, core port, HTTP contract or automatic runtime policy changes. Publication and retention extend the retry pattern in
+[0097](0097-publication-retention-transaction-retry.md). Controls remain separate
+retry integrations. Injected SQLSTATE
 fixtures are not real engine deadlock cycles or ambiguous wire commits. Dedicated
 load validation remains deferred under 0094.

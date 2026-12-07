@@ -88,3 +88,21 @@ Related: [0057](../0057-scoped-counter-repair.md),
 [0076](../0076-global-outbox-http-diagnostics.md),
 [0077](../0077-scoped-reconciliation-and-repair-http.md), and
 [0078](../0078-global-capacity-reconciliation-http.md).
+
+
+## Configure publication transaction retries
+
+`PostgresOutboxDispatcher::with_transaction_retry(pool, policy)` optionally adds
+bounded retries for confirmed PostgreSQL aborts under
+[0097](../0097-publication-retention-transaction-retry.md). `new` stays single-attempt.
+Applications supply total attempts, bounded backoff and a jitter source. Claim
+and acknowledgement use independent budgets; include both waits and publisher
+time in the runtime dispatch timeout and choose the publication lease accordingly.
+
+The publisher runs once after a committed claim in one dispatch. An ack retry
+retains that delivery ID and generation. Expiry/takeover can return LeaseLost;
+ack exhaustion can return Unavailable after transport acceptance. These results
+do not undo publication. Normal later dispatches can redeliver the stable ID after
+claim expiry; keep consumer deduplication. Unknown commits and transport failures
+do not trigger this database retry loop. Dropping an ack backoff retains the
+committed claim until normal expiry, without another publish in that call.
