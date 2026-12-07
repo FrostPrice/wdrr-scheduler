@@ -52,7 +52,7 @@
 | `head_leased` | Inspect the exact job under its own permission and follow [lease recovery](recover-workers.md). Expired leases still reserve capacity until a durable transition releases them. |
 | `provider_concurrency` / `unstarted_capacity` | Check worker health and lease age first. Capacity changes require their own audited permissions; concurrency decreases do not revoke existing reservations. |
 | `provider_rate` / `user_rate` | Check persisted slots and configured intervals. Rates are ceilings, not a promise of continuous throughput. Inspect again after the slot becomes due. |
-| `user_rate_policy_mismatch` | Have the application reconcile its shared user-rate configuration and deployment versions. No scoped-user rate mutation HTTP control is implemented. |
+| `user_rate_policy_mismatch` | Check initial shared defaults and deployment versions; follow the [shared policy upgrade procedure](#shared-user-rate-policy-updates). Its HTTP extension remains in progress. |
 | `business_deadline` / `cancellation_requested` | Follow the supported lifecycle/recovery path. A diagnostic read cannot expire a lease or release a reservation. |
 | Inconsistent-state error | Use bounded reconciliation; do not guess replacement counters from diagnostics. |
 
@@ -149,3 +149,42 @@ Only readiness and one successful audit change: held/paused gates, FIFO/credit,
 attempts, counters and rate slots remain intact. Unknown commit errors do not
 qualify for automatic retry; resolve through normal authorized inspection and
 conditional commands without assuming an outcome or releasing reservations.
+
+## Shared user-rate policy updates
+
+The application library now provides `PostgresUserRateRepository` with separate
+`UserRateRepository` and `UserRateInspectionRepository` ports under
+[0102](../0102-shared-user-rate-controls.md). Its independent HTTP extension is
+still in progress. Authorize the exact `UserRateKey`: a provider key includes
+partition and user; a tenant key spans its providers; a namespace key spans its
+tenants and providers. A partition grant does not imply either wider permission.
+Keep partition initial intervals consistent before the first shared-row start.
+
+Apply forward migrations, then upgrade all claim/start readers before enabling
+setters. The anchor compatibility trigger supports old slot writers, but old
+readers can refuse a changed interval and prevent progress. Do not enable updates
+while relying on them. The setter changes an existing shared row only; `NotFound`
+does not provision a policy or queue. No scope conversion or initial partition
+policy edit is provided. A matching desired interval is a no-op without new audit.
+
+Inspect the current interval, policy version, retained start anchor and slot.
+Submit the validated interval with application-authorized actor and reason.
+Changed policy increments its version and preserves the latest of database time,
+committed slot and last start plus the new interval. A faster setting therefore
+need not make a currently blocked head immediately due. A slower setting does not
+revoke started work. An unstarted claim with the old version must decline and
+redispatch; do not bypass its fenced start refusal or edit lease markers.
+
+`user_start_interval` in dispatch diagnostics remains the partition's initial
+default; `stored_user_start_interval` is the shared policy. A version-one mismatch
+still signals inconsistent initialization. Explicit later versions supersede the
+default and do not produce that mismatch blocker. Shared-rate time gates still
+apply across participating partitions, independently of provider gates.
+
+Use `with_transaction_retry` only with an explicit application policy if confirmed
+aborts should retry. It reacquires the shared row and audits actual before values;
+legacy `new` is single-attempt. Operation/pool/query budgets include backoff.
+`Unavailable` is not proof that an unknown commit rolled back; inspect current
+policy and application-owned audit evidence before resolving uncertain outcomes.
+Do not infer execution authority from a policy read or manually pull its slot
+forward. Version/timestamp bounds refuse the update without changing state.
