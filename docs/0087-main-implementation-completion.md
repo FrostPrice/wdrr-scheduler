@@ -19,14 +19,20 @@ credit, shared rates, transactional outbox, audited controls and retained
 idempotency. Optional quarantine and partitioned scheduling remain governed by
 0083 and the roadmap, respectively.
 
-The first implemented runtime addition is an opt-in bounded pool of existing partition runner
-lanes. Each lane has an identified ready worker, its existing dispatch/worker
-adapters, settings and token source. No lane claims again until its current worker
+The first implemented runtime addition is an opt-in bounded pool of existing
+partition runner lanes. Each lane has an identified ready worker, its existing
+dispatch/worker adapters, settings and token source. No lane claims again until its current worker
 returns. The pool polls a fixed nonempty collection concurrently without detached
 tasks or an intermediate job queue. PostgreSQL still serializes claim decisions.
 Lanes sharing a partition should share a coordinator identity to use its current
 lease; different identities retain normal lease contention and takeover semantics.
 Worker identities must be distinct within the pool. Tokens remain globally unique.
+Within one pool, dispatch steps for the same partition share a local mutex across
+coordinator acquisition, ring preparation and claim. This prevents competing
+local dispatch steps from repeatedly losing `SKIP LOCKED` opportunities. The
+mutex ends before worker execution, is included in the dispatch timeout, and is
+independent for each partition. It grants no durable authority and does not
+replace PostgreSQL fencing across pools or replicas.
 
 Shutdown stops all lanes and drains running workers. A lane error stops new work
 in sibling lanes and drains them before returning the first observed error with
@@ -68,8 +74,11 @@ milestone or production cutover complete.
 The initial pool implementation adds no dependency or durable scheduling change.
 Four supervisor tests cover empty configuration, stop-channel closure, sibling
 drain after an error, and late errors during requested shutdown. A real
-PostgreSQL test verifies distinct ready workers overlap, duplicate worker IDs are
-refused, both terminal completions survive shutdown, two outbox intents exist,
-and partition reservations return to zero. Existing sequential progression and
-shutdown-after-claim tests pass alongside it. Broader multi-job FIFO/capacity and
-real-adapter error-drain validation remain on the checklist.
+PostgreSQL test now runs four lanes against two provider permits and six jobs in
+two three-job FIFOs. Two handlers must overlap in each wave. Handler-entry reads
+verify the current FIFO head, terminal predecessors and bounded reservations.
+Duplicate worker IDs are refused; shutdown preserves all six terminal outbox
+intents, empty queue heads, zero credit and exact final capacity counts. Existing
+sequential progression and shutdown-after-claim tests pass alongside it.
+Real-adapter error-drain and cross-partition independence validation remain on
+the checklist.

@@ -2,7 +2,10 @@
 
 use std::{num::NonZeroU16, time::Duration};
 
-use tokio::{sync::watch, time};
+use tokio::{
+    sync::{Mutex, watch},
+    time,
+};
 use wdrr_scheduler_core::{LeaseToken, WorkerId};
 
 use crate::{ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch};
@@ -70,6 +73,14 @@ pub struct PartitionRunner<'a> {
 
 impl PartitionRunner<'_> {
     pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionRunError> {
+        self.run_with_dispatch_lock(stop, None).await
+    }
+
+    pub(crate) async fn run_with_dispatch_lock(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        dispatch_lock: Option<&Mutex<()>>,
+    ) -> Result<(), PartitionRunError> {
         if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
             return Err(PartitionRunError::InvalidTiming);
         }
@@ -79,10 +90,13 @@ impl PartitionRunner<'_> {
                 return Ok(());
             }
             let token = self.tokens.next_token();
-            let result = time::timeout(
-                self.settings.dispatch_timeout,
-                self.dispatch.dispatch_once(self.worker_id, &token),
-            )
+            let result = time::timeout(self.settings.dispatch_timeout, async {
+                let _guard = match dispatch_lock {
+                    Some(lock) => Some(lock.lock().await),
+                    None => None,
+                };
+                self.dispatch.dispatch_once(self.worker_id, &token).await
+            })
             .await;
             let delay = match result {
                 Ok(Ok(DispatchOutcome::Claimed(claim))) => {

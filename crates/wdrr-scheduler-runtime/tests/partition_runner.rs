@@ -343,18 +343,33 @@ async fn shutdown_after_claim_declines_without_starting_provider_call()
 }
 
 struct PoolHandler {
+    pool: sqlx::PgPool,
     barrier: tokio::sync::Barrier,
     calls: AtomicUsize,
     stop: watch::Sender<bool>,
 }
 
 impl JobHandler for PoolHandler {
-    fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
+    fn execute<'a>(&'a self, attempt: &'a StartedAttempt) -> HandlerFuture<'a> {
         Box::pin(async move {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            // Neither handler can finish until both real started leases exist.
+            let calls = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            let job = &attempt.claim().job;
+            assert_eq!(attempt.attempt_number().get(), 1);
+            // Check durable authority at actual handler entry, not merely the
+            // order in which this test happens to observe completed futures.
+            let (earlier, head_matches, in_flight, unstarted): (i64, bool, i32, i32) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM scheduler_jobs predecessor WHERE predecessor.namespace = j.namespace AND predecessor.tenant = j.tenant AND predecessor.provider = j.provider AND predecessor.effective_user = j.effective_user AND predecessor.user_sequence < j.user_sequence AND predecessor.state NOT IN ('succeeded', 'failed', 'cancelled', 'expired')), q.head_sequence = j.user_sequence, p.in_flight, p.unstarted FROM scheduler_jobs j JOIN scheduler_user_queues q USING (namespace, tenant, provider, effective_user) JOIN scheduler_partitions p USING (namespace, tenant, provider) WHERE j.job_id = $1"
+            ).bind(job.id.as_str()).fetch_one(&self.pool).await.unwrap();
+            assert_eq!(earlier, 0, "a successor overtook its predecessor");
+            assert!(head_matches);
+            assert!((1..=2).contains(&in_flight));
+            assert!((0..=1).contains(&unstarted));
+            // Each wave requires two started handlers. With four lanes and
+            // only two permits, spare lanes must wait without extra leases.
             self.barrier.wait().await;
-            self.stop.send(true).unwrap();
+            if calls >= 5 {
+                self.stop.send(true).unwrap();
+            }
             HandlerOutcome::Succeeded
         })
     }
@@ -362,7 +377,7 @@ impl JobHandler for PoolHandler {
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn pool_runs_two_ready_workers_and_drains_them_on_shutdown()
+async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
 -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
@@ -371,11 +386,11 @@ async fn pool_runs_two_ready_workers_and_drains_them_on_shutdown()
         .await?;
     sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 2, 2, 16, 10, 10, 1, 2, 2)").execute(&fixture.pool).await?;
     let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
-    for number in 1..=2 {
+    for number in 1..=6 {
         let job = NewJob {
             id: JobId::new(format!("job-{number}"))?,
             partition: key(),
-            effective_user: EffectiveUserId::new(format!("user-{number}"))?,
+            effective_user: EffectiveUserId::new(format!("user-{}", number % 2))?,
             original_user: None,
             application_reference: ApplicationReferenceId::new(format!("request-{number}"))?,
             cost: JobCost::new(2)?,
@@ -397,10 +412,13 @@ async fn pool_runs_two_ready_workers_and_drains_them_on_shutdown()
     let retry = PostgresRetryRepository::new(fixture.pool.clone());
     let partition = key();
     let owner = CoordinatorId::new("coordinator")?;
-    let worker_ids = [WorkerId::new("worker-1")?, WorkerId::new("worker-2")?];
+    let worker_ids = (1..=4)
+        .map(|number| WorkerId::new(format!("worker-{number}")))
+        .collect::<Result<Vec<_>, _>>()?;
     let tokens = Tokens(AtomicUsize::new(0));
     let (stop_tx, mut stop_rx) = watch::channel(false);
     let handler = PoolHandler {
+        pool: fixture.pool.clone(),
         barrier: tokio::sync::Barrier::new(2),
         calls: AtomicUsize::new(0),
         stop: stop_tx,
@@ -462,21 +480,38 @@ async fn pool_runs_two_ready_workers_and_drains_them_on_shutdown()
     ));
     let pool = wdrr_scheduler_runtime::PartitionPool::new(worker_ids.iter().map(lane).collect())?;
     tokio::time::timeout(Duration::from_secs(10), pool.run(&mut stop_rx)).await??;
-    assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 6);
     assert!(tokens.0.load(Ordering::SeqCst) >= 2);
     let completed: i64 =
         sqlx::query_scalar("SELECT count(*) FROM scheduler_jobs WHERE state = 'succeeded'")
             .fetch_one(&fixture.pool)
             .await?;
-    assert_eq!(completed, 2);
+    assert_eq!(completed, 6);
     let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
         .fetch_one(&fixture.pool)
         .await?;
-    assert_eq!(events, 2);
+    assert_eq!(events, 6);
     let reservations: (i32, i32) =
         sqlx::query_as("SELECT in_flight, unstarted FROM scheduler_partitions")
             .fetch_one(&fixture.pool)
             .await?;
     assert_eq!(reservations, (0, 0));
+    let queues: Vec<(i64, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT pending_count::bigint, head_sequence, deficit::bigint FROM scheduler_user_queues ORDER BY effective_user"
+    ).fetch_all(&fixture.pool).await?;
+    assert_eq!(queues, vec![(0, None, 0), (0, None, 0)]);
+    let sequences: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT effective_user, user_sequence FROM scheduler_jobs ORDER BY effective_user, user_sequence"
+    ).fetch_all(&fixture.pool).await?;
+    assert_eq!(
+        sequences,
+        (0..2)
+            .flat_map(|user| (1..=3).map(move |sequence| (format!("user-{user}"), sequence)))
+            .collect::<Vec<_>>()
+    );
+    let pending: i64 = sqlx::query_scalar("SELECT pending_count FROM scheduler_capacity")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(pending, 0);
     Ok(())
 }

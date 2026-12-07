@@ -2,7 +2,7 @@
 
 use std::{future::Future, pin::Pin, task::Poll};
 
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 
 use crate::{PartitionRunError, PartitionRunner};
 
@@ -27,12 +27,18 @@ impl std::error::Error for PartitionPoolError {}
 /// A fixed collection of ready worker lanes. No detached tasks or job buffer
 /// are created. Lanes for the same partition should share a coordinator owner;
 /// distinct owners retain normal durable coordinator contention semantics.
+/// Dispatch steps for the same partition share a local mutex, preventing
+/// overlapping preparation/claim steps from repeatedly contending on their
+/// partition row. Workers execute outside that mutex; different partitions
+/// have independent mutexes. PostgreSQL remains authoritative across pools.
 ///
 /// Shutdown and lane errors stop new claims, then drain all lanes. Dropping
 /// `run` instead cancels local futures and leaves durable leases to recovery.
 /// Application adapters must bound database calls for shutdown to finish.
 pub struct PartitionPool<'a> {
     lanes: Vec<PartitionRunner<'a>>,
+    dispatch_locks: Vec<Mutex<()>>,
+    lane_locks: Vec<usize>,
 }
 
 impl<'a> PartitionPool<'a> {
@@ -48,7 +54,24 @@ impl<'a> PartitionPool<'a> {
                 return Err(PartitionPoolError::DuplicateWorker);
             }
         }
-        Ok(Self { lanes })
+        let mut dispatch_locks = Vec::new();
+        let mut lane_locks = Vec::new();
+        for (index, lane) in lanes.iter().enumerate() {
+            let lock_index = lanes[..index]
+                .iter()
+                .position(|previous| previous.dispatch.partition == lane.dispatch.partition)
+                .map(|previous| lane_locks[previous])
+                .unwrap_or_else(|| {
+                    dispatch_locks.push(Mutex::new(()));
+                    dispatch_locks.len() - 1
+                });
+            lane_locks.push(lock_index);
+        }
+        Ok(Self {
+            lanes,
+            dispatch_locks,
+            lane_locks,
+        })
     }
 
     pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionPoolError> {
@@ -56,9 +79,12 @@ impl<'a> PartitionPool<'a> {
         let lanes = self.lanes.iter().enumerate().map(|(index, lane)| {
             let mut receiver = shutdown.subscribe();
             Box::pin(async move {
-                lane.run(&mut receiver)
-                    .await
-                    .map_err(|error| PartitionPoolError::Lane { index, error })
+                lane.run_with_dispatch_lock(
+                    &mut receiver,
+                    Some(&self.dispatch_locks[self.lane_locks[index]]),
+                )
+                .await
+                .map_err(|error| PartitionPoolError::Lane { index, error })
             }) as LaneFuture<'_>
         });
         supervise(lanes.collect(), shutdown, stop).await

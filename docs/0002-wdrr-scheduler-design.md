@@ -347,6 +347,9 @@ the [sequential partition runner](0046-sequential-partition-runner.md) now
 polls this step with one ready worker lane. The opt-in
 [bounded lane pool](0087-main-implementation-completion.md) supervises a fixed
 collection of these lanes, stops siblings after errors, and drains running workers.
+A local per-partition mutex serializes each pool's dispatch steps through claim;
+it ends before worker execution. It reduces local `SKIP LOCKED` contention without
+granting scheduling authority or replacing durable locks and fences.
 The coordinator follows a bounded ring walk after the persisted cursor. The
 target design calls for a wake time
 when a provider-wide ceiling blocks starts or no eligible work remains; the

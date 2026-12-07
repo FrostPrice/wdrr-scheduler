@@ -614,8 +614,12 @@ suppression, not a PostgreSQL wire/proxy failure or deployment failover test.
 Decision 0087 adds `PartitionPool` supervisor unit tests and a PostgreSQL pool
 scenario in runtime `partition_runner`. Run both `cargo test -p
 wdrr-scheduler-runtime --lib` and the complete `partition_runner` binary with
-ignored tests included. The barrier requires two real started handlers to overlap;
-shutdown must drain both completions and release reservations. Check duplicate
+ignored tests included. The barrier requires two real started handlers to overlap in each of three waves
+with four worker lanes, two permits and two three-job FIFOs. At handler entry,
+verify terminal predecessors, the current FIFO head and reservation bounds;
+shutdown must drain all six completions, clear heads/credit and release exact
+partition/global reservations. This is a regression for local dispatch contention
+that previously prevented any handler from starting with four lanes. Check duplicate
 worker refusal and retain the sequential/shutdown-after-claim regression cases.
 Synthetic supervisor tests verify error draining without dropping sibling futures;
 these do not by themselves prove real-adapter failure behavior.

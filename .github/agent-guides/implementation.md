@@ -131,6 +131,10 @@ Already due retries are no-ops. It preserves lifecycle version/state, attempt
 count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
 claim and later retry transitions advance versions normally. This changes only
 an existing retry delay; terminal replay and bulk retry remain open.
+`PartitionPool` serializes local dispatch steps per partition through a shared
+mutex covering acquisition, preparation and claim, with workers outside the mutex.
+The dispatch timeout includes local mutex acquisition; PostgreSQL fencing remains
+authoritative between pools/replicas. Different partitions use independent mutexes.
 `PartitionPool` now supervises a fixed nonempty collection of existing runner
 lanes with distinct worker IDs. Use the same coordinator owner for lanes sharing
 a partition when concurrent dispatch is desired; distinct owners retain durable
