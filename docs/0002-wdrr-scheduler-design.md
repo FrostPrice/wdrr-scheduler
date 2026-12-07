@@ -1021,5 +1021,6 @@ remain separate; this does not close the broader main implementation or load gat
 Decision [0102](0102-shared-user-rate-controls.md) defines the remaining shared
 user-rate control package: exact provider/tenant/namespace user targets, retained
 start anchors, versioned audited setters and claim/start compatibility. It is
-in progress; current partition-default mismatch guards remain authoritative
-until the implementation and upgrade guidance are complete.
+in progress. Public control ports and a replay-safe shared start-anchor migration
+exist; current partition-default mismatch guards remain authoritative until the
+setter/start integration and upgrade guidance are complete.
