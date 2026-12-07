@@ -240,3 +240,65 @@ async fn retry_exhaustion_nonretryable_legacy_and_dropped_backoff_preserve_state
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn retry_revalidates_competing_policy_and_current_version_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    for scenario in ["same", "different", "exhausted"] {
+        let f = PostgresFixture::start().await?;
+        seed(&f).await?;
+        inject(&f, "audit", "40001", 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repo = PostgresUserRateRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 2, Duration::from_secs(2)),
+        );
+        let cmd = command(UserRateScope::TenantGlobal, 7200);
+        let mut attempt = repo.set_user_rate(&cmd);
+        tokio::select! { result = &mut attempt => panic!("unexpected result: {result:?}"), _ = samples.sampled.notified() => {} }
+        let competing = PostgresUserRateRepository::new(f.pool.clone());
+        let other = command(
+            UserRateScope::TenantGlobal,
+            if scenario == "same" { 7200 } else { 10800 },
+        );
+        let UserRateOutcome::Changed(current) = competing.set_user_rate(&other).await? else {
+            panic!("competing setter must change policy");
+        };
+        if scenario == "exhausted" {
+            // Fixture-only exhaustion, not a supported direct policy mutation API.
+            sqlx::query("UPDATE scheduler_user_rates SET policy_version = 9223372036854775807 WHERE scope = 'tenant'").execute(&f.pool).await?;
+        }
+        let retained = snapshot(&f).await?;
+        let result = attempt.await;
+        match scenario {
+            "same" => {
+                assert_eq!(result?, UserRateOutcome::AlreadyInRequestedState(current));
+                assert_eq!(snapshot(&f).await?, retained);
+                assert_eq!(calls(&f).await?, 2);
+            }
+            "different" => {
+                let UserRateOutcome::Changed(updated) = result? else {
+                    panic!("retry must change current policy");
+                };
+                assert_eq!(updated.version, 3);
+                assert_eq!(
+                    updated.last_authorized_start_at,
+                    current.last_authorized_start_at
+                );
+                assert_eq!(updated.next_slot_at, current.next_slot_at);
+                let actual: (i64, i64, i64, String) = sqlx::query_as("SELECT previous_user_interval_us, previous_user_rate_version, corrected_user_rate_version, actor FROM scheduler_audit ORDER BY audit_id DESC LIMIT 1").fetch_one(&f.pool).await?;
+                assert_eq!(actual, (10800000000, 2, 3, "operator".into()));
+                assert_eq!(calls(&f).await?, 3);
+            }
+            "exhausted" => {
+                assert_eq!(result, Err(UserRateError::VersionExhausted));
+                assert_eq!(snapshot(&f).await?, retained);
+                assert_eq!(calls(&f).await?, 2);
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}

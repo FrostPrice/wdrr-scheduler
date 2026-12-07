@@ -70,7 +70,7 @@ workflows must cover all scopes, denial and repeated desired state.
 - [x] Exact shared-target audit scope migration and constraint tests.
 - [x] Audited setter/inspection with rollback, bounds, no-op and all scopes.
 - [x] Claim/start/diagnostics integration and cross-partition contention tests.
-- [ ] Known-abort retry, exhaustion/drop and competing policy/start tests.
+- [x] Known-abort retry, exhaustion/drop and competing policy/start tests.
 - [ ] Independent opt-in HTTP permissions, artifacts and live workflows.
 - [ ] Operations/upgrade guidance, regressions and milestone evidence.
 
@@ -103,3 +103,9 @@ fixture blocks old claims without mutation, declines them, claims again and race
 starts: exactly one shared slot is authorized with the current interval/anchor.
 HTTP and full operational/retry-race acceptance remain pending. Upgrade readers
 before enabling policy mutation in a running deployment.
+
+The backoff race fixtures now re-read competing same/different desired state and
+current version exhaustion. A real fenced attempt start commits while a policy
+setter waits after an injected abort; retry retains that marker/provider/queue
+state and audits the newly committed shared anchor/slot. These are bounded fixture
+races, not engine deadlock-cycle or uncertain wire-commit acceptance.

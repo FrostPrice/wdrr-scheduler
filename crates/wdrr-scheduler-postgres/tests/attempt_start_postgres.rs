@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod transaction_retry;
 }
 
 use std::num::NonZeroU16;
@@ -842,5 +843,67 @@ async fn initial_shared_interval_conflicts_refuse_claims_until_an_explicit_polic
         ));
         assert!(sqlx::query_scalar::<_, bool>("SELECT next_allowed_at - last_start_at = interval '3 seconds' AND policy_version = 2 FROM scheduler_user_rates").fetch_one(&f.pool).await?);
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn user_policy_retry_reloads_a_real_committed_start_during_backoff()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::{Arc, atomic::Ordering};
+    use support::transaction_retry::{Samples, calls, inject, policy, snapshot};
+    use wdrr_scheduler_core::{
+        ActorId, EffectiveUserId, ErrorCode, UserRateCommand, UserRateInspectionRepository,
+        UserRateLimit, UserRateOutcome, UserRateRepository, UserRateScope,
+    };
+    use wdrr_scheduler_postgres::PostgresUserRateRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f, "one", "user").await?;
+    sqlx::query("INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, start_interval_us) VALUES ('tenant', 'sample', 'tenant', '', 'user', 1000000)").execute(&f.pool).await?;
+    let ready = claim(&f, "one", "user").await?;
+    inject(&f, "audit", "40P01", 1).await?;
+    let before = snapshot(&f).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresUserRateRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_secs(2)),
+    );
+    let cmd = UserRateCommand {
+        key: UserRateScope::TenantGlobal.key(&key("one"), &EffectiveUserId::new("user")?),
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("rate-tuning")?,
+        rate: UserRateLimit::new(Duration::from_secs(30))?,
+    };
+    let mut attempt = repo.set_user_rate(&cmd);
+    tokio::select! { result = &mut attempt => panic!("unexpected result: {result:?}"), _ = samples.sampled.notified() => {} }
+    assert_eq!(snapshot(&f).await?, before);
+    assert!(matches!(
+        PostgresAttemptStartRepository::new(f.pool.clone())
+            .start(&ready)
+            .await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    let actual = repo.user_rate(&cmd.key).await?.unwrap();
+    assert_eq!(actual.version, 1);
+    let anchor = actual.last_authorized_start_at.unwrap();
+    let retained: String = sqlx::query_scalar("SELECT jsonb_build_object('jobs', (SELECT jsonb_agg(j ORDER BY job_id) FROM scheduler_jobs j), 'partitions', (SELECT jsonb_agg(p ORDER BY provider) FROM scheduler_partitions p), 'queues', (SELECT jsonb_agg(q ORDER BY ring_position) FROM scheduler_user_queues q), 'outbox', (SELECT jsonb_agg(o ORDER BY delivery_id) FROM scheduler_outbox o))::text").fetch_one(&f.pool).await?;
+    let UserRateOutcome::Changed(updated) = attempt.await? else {
+        panic!("expected change after real start");
+    };
+    assert_eq!(updated.version, 2);
+    assert_eq!(updated.last_authorized_start_at, Some(anchor));
+    assert_eq!(
+        updated.next_slot_at.unwrap().duration_since(anchor)?,
+        Duration::from_secs(30)
+    );
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT jsonb_build_object('jobs', (SELECT jsonb_agg(j ORDER BY job_id) FROM scheduler_jobs j), 'partitions', (SELECT jsonb_agg(p ORDER BY provider) FROM scheduler_partitions p), 'queues', (SELECT jsonb_agg(q ORDER BY ring_position) FROM scheduler_user_queues q), 'outbox', (SELECT jsonb_agg(o ORDER BY delivery_id) FROM scheduler_outbox o))::text").fetch_one(&f.pool).await?, retained);
+    let audited: (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>, i64) = sqlx::query_as("SELECT user_rate_last_start_at, previous_user_next_slot_at, previous_user_rate_version FROM scheduler_audit WHERE action = 'user-rate-changed'").fetch_one(&f.pool).await?;
+    assert_eq!(
+        audited,
+        (anchor.into(), actual.next_slot_at.unwrap().into(), 1)
+    );
+    assert_eq!(calls(&f).await?, 2);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
     Ok(())
 }
