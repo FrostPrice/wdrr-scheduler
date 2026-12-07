@@ -34,6 +34,7 @@ mod ring;
 mod started_lease_recovery;
 mod transaction_retry;
 mod unstarted_capacity;
+mod user_rate;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
@@ -74,6 +75,7 @@ pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
 pub use transaction_retry::{TransactionRetryJitter, TransactionRetryPolicy};
 
 pub use unstarted_capacity::PostgresUnstartedCapacityRepository;
+pub use user_rate::PostgresUserRateRepository;
 
 mod retention;
 pub use retention::PostgresRetentionRepository;

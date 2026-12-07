@@ -68,7 +68,7 @@ workflows must cover all scopes, denial and repeated desired state.
 - [x] Public typed update/inspection contracts and external-consumer tests.
 - [x] Replay-safe anchor migration, catalog/backfill/legacy-start tests.
 - [x] Exact shared-target audit scope migration and constraint tests.
-- [ ] Audited setter/inspection with rollback, bounds, no-op and all scopes.
+- [x] Audited setter/inspection with rollback, bounds, no-op and all scopes.
 - [ ] Claim/start/diagnostics integration and cross-partition contention tests.
 - [ ] Known-abort retry, exhaustion/drop and competing policy/start tests.
 - [ ] Independent opt-in HTTP permissions, artifacts and live workflows.
@@ -93,6 +93,9 @@ The forward anchor migration bootstraps existing slots once, retains null anchor
 after policy-only changes, and tracks legacy starts without changing policy. Its
 PostgreSQL regression inspects constraint/trigger definitions, explicit and legacy
 anchors, rollback and repeated raw/SQLx migration. Exact shared-target audit constraints now cover all three scopes, required changed
-values and replay while retaining old audit entries. The setter, start
-compatibility and HTTP extension remain pending; these ports alone do not enable
-operator updates.
+values and replay while retaining old audit entries. The PostgreSQL setter/inspection now preserve exact scope and anchor/slot bounds,
+audit once, and expose explicit known-abort retry. Tests cover all scopes, absent
+and never-started rows, timestamp/version exhaustion, concurrent setters, audit
+rollback, retry exhaustion/nonretryable/legacy behavior and dropped backoff.
+Start/claim compatibility and HTTP remain pending: do not enable policy mutation
+in a running deployment before upgrading those readers.
