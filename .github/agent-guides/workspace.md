@@ -89,3 +89,10 @@ The optional cache member's real source/runner tests use PostgreSQL, runtime and
 SQLx as dev-dependencies only (0104). Keep those integration edges out of normal
 library dependencies; no production crate may acquire an implicit cache edge.
 Default library compile/dependency checks must exclude Redis, SQLx and runtime.
+
+
+Runtime's default-disabled 0106 `telemetry` feature adds only OpenTelemetry metrics
+API and tracing-subscriber to its normal graph and implies `tracing`. Core and
+PostgreSQL do not acquire these dependencies. SDK/exporter support is dev/example
+only. Keep independent default, tracing, telemetry and all-feature compile/test/
+Clippy gates; do not make application collector wiring a library global.

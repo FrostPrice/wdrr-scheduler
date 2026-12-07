@@ -33,6 +33,8 @@ jobs:
         run: cargo +stable check -p wdrr-scheduler-runtime --lib
       - name: Check runtime tracing feature
         run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features tracing
+      - name: Check runtime telemetry feature
+        run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features telemetry
       - name: Check cache projection library independently
         run: cargo +stable check -p wdrr-scheduler-cache --lib
       - name: Check opt-in Redis cache library
@@ -53,6 +55,16 @@ jobs:
         run: cargo +stable nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2
       - name: Test runtime tracing capture
         run: cargo +stable test -p wdrr-scheduler-runtime --features tracing --test tracing
+      - name: Test runtime telemetry SDK and privacy
+        run: cargo +stable test -p wdrr-scheduler-runtime --features telemetry --test telemetry --test tracing
+      - name: Test telemetry worker and publisher regressions
+        run: >-
+          cargo +stable nextest run -p wdrr-scheduler-runtime --features telemetry --run-ignored only --test-threads 2
+          -E '(binary(claim_worker) and (test(worker_starts_before_handler_and_completes_with_outbox) or test(handler_budget_exhaustion_leaves_started_lease_for_recovery))) or (binary(outbox_runner) and test(shutdown_bounds_a_stalled_publish_and_leaves_its_claim_unacknowledged))'
+      - name: Clippy runtime telemetry feature
+        run: cargo +stable clippy -p wdrr-scheduler-runtime --all-targets --features telemetry -- -D warnings
+      - name: Runtime telemetry doc tests
+        run: cargo +stable test -p wdrr-scheduler-runtime --features telemetry --doc
       - name: Clippy runtime tracing feature
         run: cargo +stable clippy -p wdrr-scheduler-runtime --all-targets --features tracing -- -D warnings
       - name: Doc tests

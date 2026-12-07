@@ -49,3 +49,13 @@ Tracing becomes an application-composable integration point without changing
 PostgreSQL scheduling authority, HTTP contracts or durable state. Histograms,
 OpenTelemetry exporter wiring, deployment dashboards and representative overhead
 validation remain separate required work in the overall completion checklist.
+
+
+Decision [0106](0106-runtime-telemetry-and-dashboards.md) now adds three fixed
+skip-all bounded-operation spans: `wdrr.worker.handler`, `wdrr.outbox.dispatch`
+and `wdrr.retention.pass`. They instrument their original timeout-bounded futures
+and preserve outcome/timing behavior. The optional application-installed metrics
+layer counts closed lifetimes for six fixed operations without reading fields;
+long-lived run/pool spans are excluded. SDK observations do not imply durable
+success, provider timing or liveness. Exporter/dashboard examples remain separate
+work under that decision.

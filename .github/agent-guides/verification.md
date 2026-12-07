@@ -903,3 +903,17 @@ L1/Redis advice and Redis loss without leasing future work. Their broad timeout
 is a functional deadlock guard, not a latency SLO. Wrapper consumer tests retain
 exact limits/timestamps, provenance, incomplete/absent/error semantics and timeout
 mapping. Keep default library dependency audits separate from dev integrations.
+
+
+Runtime telemetry (0106) checks must use a scoped subscriber and real SDK exporter
+without installing globals. Verify explicit finite/ordered/capped bucket bounds,
+exact operation cardinality and targets, privacy from fields/events, unrelated/
+long-running span exclusion, subscriber isolation and safe duplicate installation.
+Actual dispatch, worker/handler timeout, outbox failure, recovery and retention
+paths must close expected spans without authorizing extra work. Preserve default
+and tracing-only behavior. Run ordinary runtime suites in default/telemetry modes,
+SDK/tracing capture tests, and selected real worker success, handler-budget recovery
+and stalled-publication shutdown cases with telemetry enabled. The selected suite
+is not the full ignored/load suite. Deterministic load-profile input/order unit
+checks are functional; dedicated workload trials remain deferred under 0094.
+Exporter/dashboard validation remains separate until its artifacts are implemented.

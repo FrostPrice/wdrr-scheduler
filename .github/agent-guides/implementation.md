@@ -552,3 +552,14 @@ core advisory port intentionally omits it. Applications must explicitly compose
 0103 hint-enabled runners. Do not add authoritative interfaces or implicit HTTP
 caching. PostgreSQL/runtime/SQLx dependencies for real source/running integration
 remain dev-only in the cache crate; production graph stays inward on core.
+
+
+0106 adds the default-disabled runtime `telemetry` feature over `tracing`.
+`RuntimeMetricsLayer` accepts an application Meter and explicit validated buckets;
+never install a subscriber/provider/exporter globally in the library. Record only
+six fixed exact-name/target operation labels and no fields/events. Duration is
+closed-span lifetime, including dropped/error futures, not durable outcomes or
+provider transport latency. New handler/outbox/retention spans instrument their
+bounded futures without entered guards across await; keep existing timing and
+failure policy unchanged. Install the metrics layer once per subscriber. SDK and
+exporter dependencies belong in examples/tests, not normal library dependencies.

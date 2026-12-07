@@ -151,6 +151,12 @@ An explicit cached wake wrapper preserves original database timestamps and 0103
 polling limits. Real PostgreSQL/Redis fixtures verify source rebuild, state
 preservation, stale-advice refusal and continuous runner/pool polling under loss.
 No existing constructor installs cache.
+The optional runtime telemetry layer now records local span lifetimes for six
+fixed operations through an application-supplied Meter and explicit validated buckets.
+Handler, outbox dispatch and retention pass spans preserve async timing/privacy.
+No subscriber/exporter is installed by libraries, and closed spans are not durable
+success counts or provider latency. Exporter/dashboard examples remain in progress
+under 0106; existing authenticated metrics scrapes retain their bounded semantics.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

@@ -1131,3 +1131,13 @@ application-owned exporter/dashboard examples. Core and durable timing remain
 independent of telemetry. Span elapsed distributions describe local lifetimes,
 including dropped/error futures, not durable successes, provider transport times
 or liveness. Implementation and artifact validation follow.
+
+
+The 0106 runtime metrics layer is now implemented with explicit bounded bucket
+validation, six fixed operation labels and scoped application-owned Meter/
+subscriber composition. Handler, outbox dispatch and retention pass now emit
+fixed skip-all spans around their original bounded futures. SDK tests cover all
+six actual operations, privacy, errors/drop/timeout counts and subscriber isolation.
+Feature-disabled scheduling and durable authority are preserved. Exporter,
+collector and dashboard examples remain in progress; no HTTP metrics route or
+production acceptance changes.

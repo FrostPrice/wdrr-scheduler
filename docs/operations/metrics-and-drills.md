@@ -188,3 +188,39 @@ cargo test -p wdrr-scheduler-runtime --features tracing --test tracing
 The test supplies a local per-future subscriber, stopped runners, closed storage
 and synthetic application inputs. It checks actual span names, the allowed field,
 balanced enter/exit and subscriber isolation without connecting or publishing.
+
+
+## Optional runtime span histograms
+
+Enable runtime `telemetry` (which implies `tracing`) and supply your application's
+OpenTelemetry Meter to `RuntimeMetricsLayer::new` with `RuntimeHistogramBounds`.
+The compiled Rust example shows scoped subscriber composition. Attach that
+subscriber to the application's actual runner futures and spawned lanes; no
+library provider, subscriber, exporter or global installation occurs. Install one
+metrics layer per subscriber. A missing/filtered subscriber can omit observations.
+SDK aggregation, temporality, export, fixed deployment resource attributes,
+transport budgets/TLS/credentials and flush/shutdown belong to the application.
+The SDK/exporter/dashboard reference workflow remains in progress under 0106.
+
+The OpenTelemetry instrument `wdrr.runtime.span.duration` uses seconds and one
+fixed attribute `operation`: `partition_dispatch`, `worker_execute`, `handler`,
+`recovery_cycle`, `outbox_dispatch`, or `retention_pass`. Only exact runtime span
+names/targets match; no span fields/events, user/job/provider IDs, token, body or
+application error value becomes a metric label. Choose 1–32 finite positive
+strictly increasing bucket boundaries in seconds. The library supplies no bucket
+or alert/SLO defaults. Backend conversion of OTel names/units is application-owned.
+
+These distributions describe elapsed local span lifetimes, including awaits,
+errors, timeouts and dropped futures. Histogram count is locally closed spans,
+not successful durable transitions or exact provider calls. An unpolled future,
+process crash, retained span reference, filter or dropped export can change
+coverage or closing time. Nested worker/handler durations overlap; do not add
+them. Handler duration is its generic outer budget, not provider transport timing.
+Long-lived run/pool spans are excluded. Missing data does not prove idle or healthy
+work, and local histograms confer no execution or recovery authority.
+
+These metrics are separate from the existing authenticated `/metrics` response;
+no constructor, route, scrape authorization or database observation changes.
+Keep reset-aware process identity and database sample completeness when combining
+views. Deployment overhead, useful bucket selection and alert thresholds require
+the later application workload/SLO validation; no production result is inferred.
