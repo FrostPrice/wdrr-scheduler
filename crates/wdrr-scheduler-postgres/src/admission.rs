@@ -10,9 +10,7 @@ use wdrr_scheduler_core::{
     NewJob,
 };
 
-use crate::transaction_retry::{
-    TransactionFailure, TransactionRetryPolicy, known_transaction_abort,
-};
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
 
 /// Applies the versioned scheduler schema to a dedicated PostgreSQL database.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -63,24 +61,12 @@ impl PostgresAdmissionRepository {
     }
 
     async fn admit_with_retry(&self, job: &NewJob) -> Result<AdmissionOutcome, AdmissionError> {
-        let mut attempt = 1;
-        loop {
-            match self.admit_inner(job).await {
-                Ok(outcome) => return Ok(outcome),
-                Err(TransactionFailure::Domain(error)) => return Err(error),
-                Err(TransactionFailure::Storage(error)) => {
-                    if let Some(policy) = &self.transaction_retry
-                        && attempt < policy.max_attempts.get()
-                        && known_transaction_abort(&error)
-                    {
-                        policy.wait_after(attempt).await;
-                        attempt += 1;
-                        continue;
-                    }
-                    return Err(unavailable(error));
-                }
-            }
-        }
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.admit_inner(job),
+            unavailable,
+        )
+        .await
     }
 }
 

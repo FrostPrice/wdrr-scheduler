@@ -1,4 +1,5 @@
 use std::{
+    future::Future,
     num::{NonZeroU16, NonZeroU32},
     sync::Arc,
 };
@@ -48,6 +49,35 @@ pub(crate) fn known_transaction_abort(error: &sqlx::Error) -> bool {
             .as_deref(),
         Some("40001" | "40P01")
     )
+}
+
+pub(crate) async fn retry_transaction<T, E, F, Fut>(
+    policy: Option<&TransactionRetryPolicy>,
+    mut operation: F,
+    unavailable: impl Fn(sqlx::Error) -> E,
+) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, TransactionFailure<E>>>,
+{
+    let mut attempt = 1;
+    loop {
+        match operation().await {
+            Ok(outcome) => return Ok(outcome),
+            Err(TransactionFailure::Domain(error)) => return Err(error),
+            Err(TransactionFailure::Storage(error)) => {
+                if let Some(policy) = policy
+                    && attempt < policy.max_attempts.get()
+                    && known_transaction_abort(&error)
+                {
+                    policy.wait_after(attempt).await;
+                    attempt += 1;
+                    continue;
+                }
+                return Err(unavailable(error));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
