@@ -19,7 +19,7 @@ credit, shared rates, transactional outbox, audited controls and retained
 idempotency. Optional quarantine and partitioned scheduling remain governed by
 0083 and the roadmap, respectively.
 
-The first runtime addition is an opt-in bounded pool of existing partition runner
+The first implemented runtime addition is an opt-in bounded pool of existing partition runner
 lanes. Each lane has an identified ready worker, its existing dispatch/worker
 adapters, settings and token source. No lane claims again until its current worker
 returns. The pool polls a fixed nonempty collection concurrently without detached
@@ -62,3 +62,14 @@ live API workflows separately, and verified milestone evidence separately.
 Inspect each staged diff. Do not push without authorization. Keep checklist items
 open until their evidence has been inspected; this document does not declare any
 milestone or production cutover complete.
+
+## Current evidence
+
+The initial pool implementation adds no dependency or durable scheduling change.
+Four supervisor tests cover empty configuration, stop-channel closure, sibling
+drain after an error, and late errors during requested shutdown. A real
+PostgreSQL test verifies distinct ready workers overlap, duplicate worker IDs are
+refused, both terminal completions survive shutdown, two outbox intents exist,
+and partition reservations return to zero. Existing sequential progression and
+shutdown-after-claim tests pass alongside it. Broader multi-job FIFO/capacity and
+real-adapter error-drain validation remain on the checklist.

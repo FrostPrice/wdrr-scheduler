@@ -131,7 +131,13 @@ Already due retries are no-ops. It preserves lifecycle version/state, attempt
 count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
 claim and later retry transitions advance versions normally. This changes only
 an existing retry delay; terminal replay and bulk retry remain open.
-Wake hints and bundled worker pools remain unimplemented.
+`PartitionPool` now supervises a fixed nonempty collection of existing runner
+lanes with distinct worker IDs. Use the same coordinator owner for lanes sharing
+a partition when concurrent dispatch is desired; distinct owners retain durable
+lease contention. Stop signals and lane errors drain sibling workers before
+returning. Dropping the run future requires durable recovery. Tokens remain
+application supplied and globally unique; no intermediate job queue is added.
+Wake hints remain unimplemented.
 The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
 and required application authorization from core, PostgreSQL, and runtime. Its
 initial router implements the ten partition operations in decision 0071.

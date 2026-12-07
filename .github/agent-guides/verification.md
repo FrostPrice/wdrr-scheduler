@@ -609,3 +609,13 @@ fresh-connection AlreadyCompleted results with the original delivery/version,
 no handler replay and no recovery work/audit. Run all five drills and the durable
 dispatch suite after shared helper changes. This is repository-port response
 suppression, not a PostgreSQL wire/proxy failure or deployment failover test.
+
+
+Decision 0087 adds `PartitionPool` supervisor unit tests and a PostgreSQL pool
+scenario in runtime `partition_runner`. Run both `cargo test -p
+wdrr-scheduler-runtime --lib` and the complete `partition_runner` binary with
+ignored tests included. The barrier requires two real started handlers to overlap;
+shutdown must drain both completions and release reservations. Check duplicate
+worker refusal and retain the sequential/shutdown-after-claim regression cases.
+Synthetic supervisor tests verify error draining without dropping sibling futures;
+these do not by themselves prove real-adapter failure behavior.
