@@ -1,6 +1,6 @@
 # 0099 — Provider policy transaction-conflict retry
 
-Status: Accepted; implementation in progress.
+Status: Implemented.
 
 ## Context
 
@@ -46,7 +46,7 @@ No schema, core port or HTTP changes, defaults or implicit runtime policy.
   state, version/audit once and revalidate current cap/concurrency/usage.
 - [x] All three cover exhaustion/nonretryable/legacy/domain/drop and competing
   setters, including actual before-values and version exhaustion after backoff.
-- [ ] Direct rate/limit/scheduling/management and shared-loop regressions,
+- [x] Direct rate/limit/scheduling/management and shared-loop regressions,
   all-feature checks, guides and milestone/inventory record verified evidence.
 
 ## Consequences

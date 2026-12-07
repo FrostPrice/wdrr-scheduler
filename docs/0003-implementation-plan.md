@@ -531,6 +531,27 @@ validation remains deferred under 0094. Injected SQLSTATE fixtures are not engin
 deadlock-cycle or ambiguous wire-commit proof. Versioned provider policy, retry
 wake, provisioning/repair retries and remaining implementation inventory stay open.
 
+The [provider policy retry package](0099-provider-policy-transaction-retry.md)
+adds explicit known-abort retry to versioned provider rate, concurrency and
+unstarted-capacity setters. Current anchors/slots, limits, reservations and
+versions are reloaded under the partition lock with original desired values and
+audit identity. Eight new PostgreSQL cases cover conservative/fresh rate slots,
+authorized start during backoff, preserved live reservations above a decreased
+ceiling, actual before/after audit, current cross-policy/usage gates and exact
+rollback through exhaustion/nonretryable/legacy/domain/drop/version races. Extra
+reservation rows are fixture controls; they do not establish production claim
+authority. Read-only policy inspection remains unchanged.
+The selected direct policy/rate/cap/claim/start/shared-loop run passed 32 PostgreSQL
+checks plus the classification unit test; the new retry binaries passed eight
+PostgreSQL cases. Authenticated management passed three PostgreSQL scenarios and
+four ordinary OpenAPI/constructor checks, including deterministic committed spec
+matching. Workspace all-target/all-feature check and Clippy, two doctests,
+formatting, changed local Markdown links and hooks passed. No core port, schema
+or HTTP artifacts changed. Dedicated `retention_load_postgres` and
+`dispatch_load_postgres` were not executed; load validation stays deferred under
+0094. Injected SQLSTATEs are not engine deadlock-cycle or ambiguous wire-commit
+proof. Retry wake, provisioning/repair retries and remaining inventory stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted

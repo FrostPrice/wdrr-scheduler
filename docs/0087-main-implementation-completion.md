@@ -198,3 +198,13 @@ preserve live leases, FIFO, earned credit, counters and rates; audit reflects th
 actual committed before/after change. Final regression evidence is recorded in
 the milestone plan. Other administrative writer retries and remaining inventory
 requirements stay open; load execution remains deferred under 0094.
+
+
+The [provider policy retry extension](0099-provider-policy-transaction-retry.md)
+now adds explicit known-abort retry to rate, concurrency and unstarted-capacity
+setters. Current anchors/slots, limits, usage and versions are reloaded under the
+partition lock. Fault/race tests preserve start authorization and live reservations,
+refuse newly invalid/busy requests, and audit actual committed before/after values
+once. Regression evidence is recorded in the milestone plan. Retry wake,
+provisioning/repair retry integration and remaining inventory requirements stay
+open; load execution remains deferred under 0094.
