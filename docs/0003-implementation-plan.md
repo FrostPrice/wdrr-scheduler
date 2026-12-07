@@ -843,6 +843,54 @@ APIs and dashboards, without raw job deletion or Redis-key maintenance.
 - Ensure scheduler PostgreSQL has isolated resource budgets from application
   write models and read-model projections.
 
+The [concurrent resilience package](0086-concurrent-resilience-drills.md) now
+implements three bounded disposable PostgreSQL/runtime drills alongside real
+admission and ClaimWorker activity. Lost started workers retain their lease until
+natural database-time expiry, race once-only retry recovery, reject the old token
+and resume FIFO safely. Coordinator takeover rejects old preparation/claim
+fences while current-token workers finish. A named waiting admission backend is
+terminated before commit, then identical admission reconnects and repeats without
+quota/sequence growth. Forty-three jobs complete with forty-four authorized
+attempts, forty-three terminal outbox intents and exactly one started retry audit.
+The three drills and ten existing durable-dispatch checks passed on PostgreSQL
+17.11, plus workspace all-target Clippy, formatting, changed Markdown links and
+implementation hooks. [Fixture notes and capture](../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md)
+state the fault boundaries. These are finite library fixtures, not deployment
+chaos, database failover, ambiguous-commit or provider cancellation proofs.
+Application idempotency and deployment-specific acceptance remain required;
+Milestone 6 exit criteria remain open.
+
+The completion-reconnect extension now adds a fourth concurrent resilience drill.
+A dedicated worker success-completion connection is terminated while a control
+lock prevents commit. The worker reports Success(Unavailable), preserving the
+started lease/token, FIFO head and one attempt with no terminal outbox intent.
+Original-attempt completion succeeds after reconnect; two replays through fresh
+connections return the same delivery/version without another handler call or
+additional terminal transition. Main was integrated after the 0085 validation
+branch merged. All four resilience drills and twelve merged durable-dispatch
+checks passed on PostgreSQL 17.11, with 57 completed resilience jobs, 58 authorized
+attempts, 57 terminal outbox intents and one started retry audit. Workspace
+all-target Clippy, formatting, changed Markdown links and implementation hooks
+also passed. Known pre-commit interruption and post-commit replay through fresh
+connections do not simulate an actual lost commit acknowledgement or database
+failover; those deployment acceptance cases remain open.
+
+The committed-response-loss extension now adds a fifth resilience drill. A
+test-only success-completion adapter commits through PostgreSQL, sends its
+receipt only to the fault controller, and returns Unavailable to the worker.
+Durable success, cleared lease, exact counters and one outbox intent must coexist
+with that worker error. Two matching replays through fresh connections return
+the stored delivery/version, without handler replay or recovery work/audit.
+All five resilience drills and twelve durable-dispatch checks passed on
+PostgreSQL 17.11; resilience totals were 71 completed jobs, 72 authorized attempts,
+71 terminal outbox intents and one started retry audit. Workspace all-target
+Clippy, formatting, doctest checks, changed Markdown links and implementation
+hooks also passed. ClaimWorker and completion-port Rustdoc now clarify existing
+commit uncertainty rather than implying every storage error preserves a lease.
+Runtime behavior/signatures are unchanged. The response suppression models the
+repository-port boundary, not an actual PostgreSQL acknowledgement loss, network
+partition or database failover; deployment-specific acceptance remains open.
+
 Exit criteria: chaos tests show safe failover with no duplicate or lost logical
 job across replica churn, and SLOs hold at expected peak load.
 

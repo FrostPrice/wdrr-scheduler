@@ -76,7 +76,9 @@ impl std::fmt::Display for ClaimExecutionError {
 impl std::error::Error for ClaimExecutionError {}
 
 /// Executes one already claimed job. Claim polling and coordinator ownership
-/// are separate; a failure here leaves the durable lease for recovery.
+/// are separate. A missing handler result leaves started work for lease-safe
+/// recovery. Storage errors can have an uncertain commit, so callers must resolve
+/// durable state instead of assuming the job is still leased.
 pub struct ClaimWorker<'a> {
     pub start: &'a dyn AttemptStartRepository,
     pub decline: &'a dyn DeclineRepository,

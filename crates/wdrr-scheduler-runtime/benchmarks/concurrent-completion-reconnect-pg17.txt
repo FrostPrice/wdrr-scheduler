@@ -1,0 +1,4 @@
+durable_dispatch postgres="17.11"
+concurrent_resilience observation=completion_reconnect unavailable_observed=true lease_retained=true handler_replays=0 terminal_replays=2 stable_delivery_version=true outbox=1
+concurrent_resilience scenario=completion-loss jobs=14 capacity=3 fifo_preserved=true counters_exact=true terminal_outbox_once=true started_retry_audits=0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 3.51s

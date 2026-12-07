@@ -127,3 +127,21 @@ and shutdown behavior. They do not exercise network partitions, Kubernetes
 failover, HPA, production backup restore, or downstream provider side effects.
 Use the [hosting/recovery runbook](recover-workers.md) to plan application-owned
 operational rehearsals and reconcile uncertain external results.
+
+The separate [concurrent resilience fixtures](../../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md)
+add worker loss, coordinator takeover and one scoped writer connection
+interruption alongside admissions and ClaimWorker execution. They verify durable
+recovery/accounting without adding metrics APIs or replacing application-owned
+database failover, uncertain-commit and provider-idempotency rehearsals.
+
+A completion-specific drill also interrupts the writer after a handler success
+and verifies same-attempt completion/replay through fresh connections. Its
+control lock makes the failure pre-commit; it is not an ambiguous-commit or
+database-failover rehearsal. Applications retain known success results and
+completion identity rather than invoking providers again to resolve storage errors.
+
+The committed-response-loss drill additionally returns Unavailable to the worker
+after a real terminal commit, using a test-only completion-port adapter. This
+illustrates that the same storage error can leave a leased job or an already
+succeeded job. Resolve durable state or repeat the retained completion identity;
+repository-port response suppression does not replace wire-level failover drills.

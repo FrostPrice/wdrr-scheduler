@@ -271,3 +271,12 @@ extend the legacy default/larger captures. Registered-population comparisons
 keep active demand fixed, check full inactive queue snapshots and report setup
 time separately. All remain synthetic evidence rather than production throughput
 or fairness acceptance.
+
+## Concurrent resilience drills
+
+The [resilience fixture notes](concurrent_resilience.md) describe bounded worker
+future loss, coordinator takeover and scoped admission/completion writer
+connection termination while
+admissions and real ClaimWorker futures run. Numeric captures verify fencing,
+lease-safe retry and durable accounting; they do not measure throughput or prove
+deployment failover/ambiguous-commit safety.

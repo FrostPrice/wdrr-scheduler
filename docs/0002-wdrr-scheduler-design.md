@@ -833,6 +833,23 @@ Rust accessor/validation variant now use handler naming. Argument order, durable
 budgets, timing arithmetic, HTTP contracts, and runtime semantics remain unchanged.
 Application timeout classification and outer handler exhaustion have separate tests.
 
+[0086](0086-concurrent-resilience-drills.md) adds bounded concurrent resilience
+fixtures for lost started workers, coordinator takeover and one named writer
+connection terminated before admission commit. They verify natural lease-safe
+retry, stale authority refusal, current-token completion and exact FIFO/counters/
+outbox history while admissions and ClaimWorker futures progress. These are
+library fixtures, not database failover, ambiguous-commit or provider cancellation
+proofs; deployment resilience acceptance remains separate. A completion-specific
+fixture also verifies a known pre-commit connection loss preserves the started
+lease, then original-attempt completion/replays through fresh connections retain
+one delivery/version without another handler call. It does not simulate a lost
+commit acknowledgement. A separate test-only completion-port wrapper suppresses
+its result after the real PostgreSQL transaction commits, returning Unavailable
+to the worker. Fresh-connection retries recover the stored delivery/version
+without another handler invocation or reservation release. These paired fixtures
+model both sides of storage uncertainty at the port boundary; they do not inject
+an actual PostgreSQL protocol acknowledgement loss or database failover.
+
 ## Capacity and validation
 
 Capacity planning must use measured workload inputs rather than total
