@@ -50,7 +50,7 @@ applies to live worker retries, not an invented per-job recovery policy.
   readiness transition with FIFO, attempts, reservations and no terminal outbox.
 - [x] Existing worker cancellation, exhausted budget and deadline behavior remain
   covered; core stays free of randomness, clocks, SQL and async dependencies.
-- [ ] Update application wiring guidance and milestone evidence separately.
+- [x] Update application wiring guidance and milestone evidence separately.
 
 ## Consequences
 

@@ -357,6 +357,20 @@ scenarios), with runtime all-target Clippy, formatting, documentation links and
 implementation hooks. The bounded orchestration acceptance item in 0087 is
 complete; remaining implementation and deployment criteria stay open.
 
+The [bounded jittered backoff package](0089-jittered-retry-backoff.md) now adds
+core `RetryBackoff` and opt-in runtime `BackoffDecisions`. Explicit ceilings round
+up to microseconds and saturate safely; caller-owned fractions select equal
+jitter without installing randomness or deployment defaults. Event construction,
+attempt budgets, provider-result classification and PostgreSQL deadline/lease
+checks retain their existing owners. All 101 core tests passed, plus the adapter
+delegation test, all 15 real PostgreSQL worker tests and the wiring doctest.
+New live cases bound durable readiness by database timestamps for both jitter
+endpoints and verify exact FIFO/counters; exhausted budgets do not sample, while
+an over-deadline delay leaves the started lease for recovery. Workspace all-target
+all-feature compilation/Clippy, formatting, changed links and implementation
+hooks passed. No schema or HTTP contract changed. Recovery batch delay selection,
+transaction-deadlock retry and deployment-specific numeric acceptance remain open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
@@ -367,8 +381,8 @@ advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal
 uses the same fenced transition. A sequential
 [claim/worker loop](0046-sequential-partition-runner.md) is implemented;
 its [shutdown handoff](0054-shutdown-after-claim.md) declines an unstarted
-claim when the stop signal is observed after dispatch. Application retry
-delay policy remains open. The
+claim when the stop signal is observed after dispatch. Applications select retry ceilings and jitter sources through the supported
+backoff adapter or their existing callback. The
 [started cancellation acknowledgement](0051-started-cancellation-acknowledgement.md)
 terminalizes a requested job after a non-success handler result under its
 current lease; confirmed success wins. The
