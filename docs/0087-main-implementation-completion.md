@@ -80,6 +80,17 @@ milestone or production cutover complete.
 
 ## Current evidence
 
+The [0107 reporting package](0107-durable-audit-reporting.md) now completes its
+source/runtime interfaces, real application-owned PostgreSQL sink and runnable
+operator command. Frozen-history backfill, generation leases, byte-bounded closed
+JSON, immutable replay, least privileges, no source locks, ack/response failures,
+shutdown/timeout/task abort and conflicts have finite source/dual-store fixtures.
+The exact independent CI workflow passes locally, including actual delivery and
+SIGTERM. All-feature workspace check/Clippy, eight doctests and 22 selected runtime
+checks pass on `1b8e510`; source/default evidence is recorded in 0107. This closes
+the reporting reference, not the broader controls, deployment, final verification
+or user-deferred load/application acceptance items above.
+
 The initial pool implementation adds no dependency or durable scheduling change.
 Four supervisor tests cover empty configuration, stop-channel closure, sibling
 drain after an error, and late errors during requested shutdown. A real

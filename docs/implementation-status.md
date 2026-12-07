@@ -123,7 +123,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M5.03 | Head/depth/weight/deficit/blockers/quota/position diagnostics | Present bounded snapshots/pages through inspection/dispatch/eligibility adapters and management tests. Readouts are not execution authority or unbounded totals. |
 | M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Present for the listed provider/queue/lifecycle and bounded repair controls, including 0102 exact shared user-rate updates and independent live HTTP workflows. Terminal replay/bulk retry are not silently assumed required or delivered. |
 | M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Present reference implementation: bounded management Prometheus diagnostics, optional tracing and 0106 fixed-operation runtime histograms with explicit buckets and SDK/privacy/error/drop coverage. Application-owned stdout/OTLP metrics/traces example and pinned Collector/Prometheus/Grafana reference are wire-validated for counts, buckets/resources, three traces, two provisioned dashboards and nineteen queries. Actual deployment resources/authentication, workload-derived buckets/alerts and overhead remain application/deferred-load gates. |
-| M5.06 | Reporting store or read-replica audit/history delivery | Partial: 0107 core ports, atomic capture, upgrade, binding/backfill, bounded JSON claim and fenced acknowledgement are implemented with seventeen PostgreSQL fixtures. A bounded generic runtime runner passes eight orchestration tests and tracing privacy checks. Real external idempotent sink delivery, application example and operating/CI evidence remain open; no actual reporting-store delivery is yet claimed. |
+| M5.06 | Reporting store or read-replica audit/history delivery | Present reference implementation: 0107 core/source ports, atomic capture/backfill, bounded JSON generation leases/ack, generic reporter and separate application PostgreSQL sink. Five real dual-store fixtures verify immutable durable acceptance, least privileges, no source locks, ack/response/timeout/abort replay and conflicts. Runnable command, role/migration/restore runbook and independent two-store CLI/SIGTERM CI validator pass locally. Production sink access/durability/restore and deferred load/storage/lag acceptance remain application gates. |
 | M5.07 | Recoverable Redis configuration/hint/read projections | Present: 0104 optional bounded L1/Redis policy, candidate, management and wake projections with provenance, expiry, version floors, source fallback and exact-key refresh. Real PostgreSQL/Redis fixtures check state preservation and claim/start revalidation; continuous runners retain polling under far-future advice/loss. Deployment sizing/load remains separate. |
 | M5.08 | Application failover/outage/restore/shutdown drills | Partial: generic runbooks and finite library fixtures exist; application deployment rehearsals remain required. |
 | M5.exit | Supported diagnosis/remediation APIs and dashboards | Partial: API workflows and validated runtime/management dashboard references exist (0106). Broader control-scope reconciliation and application-authenticated deployments/exercises remain open; the synthetic demo does not establish production dashboard acceptance. |
@@ -165,9 +165,10 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 3. Wake hints (0103), bounded L1/Redis projections/recovery (0104), and the
    elapsed-clock boundary (0105) are implemented. Preserve exact cache identity,
    source errors, normal polling and current PostgreSQL claim/start authority.
-4. Telemetry/histogram/exporter/dashboard reference deliverables are implemented
-   in 0106. Complete bounded audit/history and reporting workflows with independent
-   permissions where exposed, preserving retained audit and source durability.
+4. Telemetry/histogram/exporter/dashboard reference deliverables (0106) and bounded
+   audit/history reporting (0107) are implemented with independent application
+   access, retained source audit and actual reference sink/CLI validation. Preserve
+   source durability and keep production deployment/load acceptance separate.
 5. Add reusable hosting/deployment/pool/PgBouncer/identity/shutdown examples and
    validation tooling, then complete functional failure/race coverage where gaps
    remain. Record exact fixture limits. Load execution/extensions are deferred

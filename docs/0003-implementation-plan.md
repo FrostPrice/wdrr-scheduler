@@ -1532,3 +1532,18 @@ tests pass under default and all features, as do tracing privacy capture and the
 eight existing telemetry checks. Relevant Clippy and commit hooks pass. Durable
 sink acceptance/replay, the runnable application and operating/CI validation are
 still open; source/runtime ports alone do not complete M5.06 or the main goal.
+
+The [0107 reporting package](0107-durable-audit-reporting.md) now completes its
+application reference: immutable PostgreSQL sink/dual-store fixtures (`ca6e089`),
+runnable command and role/restore runbook (`ab492ae`), and independent actual CLI
+workflow/CI (`1b8e510`). Five dual-store fixtures prove durable acceptance, bounded
+historical progress, replay after post-commit refusal/failed ack/timeout/abort,
+least privileges, available source locks and immutable conflict refusal. The exact
+CI command passes locally through setup, binding, step/continuous delivery, SIGTERM,
+sanitized refusals and scoped cleanup. Final package checks on `1b8e510` pass
+workspace all-target/all-feature check/Clippy, format, eight doctests, core dependency
+inspection and all 22 selected runtime reporting/privacy/SDK tests. Python/TOML/
+workflow and documentation-link checks pass. M5.06 reference implementation is
+present; hosted CI, production sink/deployment/restore and user-deferred load
+acceptance are not inferred. Reusable hosting, control-scope reconciliation,
+remaining functional gaps and exact final whole-project verification remain open.

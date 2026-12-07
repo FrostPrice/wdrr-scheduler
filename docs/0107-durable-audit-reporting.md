@@ -1,6 +1,6 @@
 # 0107 — Durable audit reporting delivery
 
-Status: Accepted; implementation in progress.
+Status: Implemented reference integration; application deployment/load acceptance remains separate.
 
 ## Context
 
@@ -146,9 +146,9 @@ stay unchanged. Durable sink replay and application hosting remain separate chec
   and writer privilege/upgrade contract with real PostgreSQL tests.
 - [x] Audited create-only binding, bounded claim/body/ack, stale/expired/generation
   and identity refusals, optional known-abort retries and concurrency/replay tests.
-- [ ] Explicit runtime/sink integration and stopped/timeout/error/response-loss
+- [x] Explicit runtime/sink integration and stopped/timeout/error/response-loss
   behavior, with a real idempotent reporting-store fixture.
-- [ ] Runnable application example and runbooks for sink access, migration,
+- [x] Runnable application example and runbooks for sink access, migration,
   failure/replay/restore, plus default/all-feature/CI/dependency evidence.
 
 ## Foundation evidence
@@ -181,7 +181,39 @@ capture and eight existing telemetry tests pass, preserving six metric labels.
 PostgreSQL all-target Clippy, targeted all-feature runtime Clippy and commit hooks
 pass. The generic runner's sink remains an application port: a real idempotent
 store fixture, runnable application, operating/CI evidence and final workspace
-verification remain required. No actual reporting-store delivery is yet claimed.
+verification were still required at those commits. Later completion evidence follows.
+
+## Completed reference evidence
+
+The separate application sink and five real dual-store fixtures (`ca6e089`) now
+prove insert-or-compare durable acceptance, unchanged duplicate tuples, exact
+metadata/body conflicts, INSERT/SELECT-only runtime access, and no held source
+writer locks during sink calls. Actual frozen pre-upgrade history backfills with
+one-record passes; progress survives a post-commit sink refusal. A failed source
+ack, requested shutdown timeout and aborted task all replay accepted records
+without overwriting them. Source audit/scheduling state remains unchanged.
+Post-commit response loss is modeled after a real commit, not a physical network
+partition or database failover.
+
+The runnable command (`ab492ae`) and independent CI workflow (`1b8e510`) implement
+explicit migrate/init/configure/once/run modes with bounded pools/operations and
+SIGINT/Unix SIGTERM drain. The [reference runbook](../examples/audit-reporting/README.md)
+covers independent role grants, sensitive audit access, migration, unknown outcomes,
+replay and coordinated restore/fork identity. The exact CI command
+`python3 scripts/check-audit-reporting.py --docker` passed locally: two isolated
+stores, repeated setup/binding, actual one-step/continuous delivery, SIGTERM,
+specific sanitized refusals, immutable conflict and owned-resource cleanup.
+The dual-store nextest override reserves two slots per fixture.
+
+On `1b8e510`, workspace all-target/all-feature check and Clippy, formatting, eight
+workspace doctests and the empty normal core dependency tree pass. The final
+all-feature runtime selection passes all 22 tests (eight reporting orchestration,
+five dual-store, eight SDK and one tracing privacy). Earlier default reporting
+and seventeen source PostgreSQL checks are recorded above. Workflow/TOML/Python
+parsing and changed documentation links pass. The normal library graph adds no
+sink, signal client or exporter dependency; application signal support is dev-only.
+No hosted CI, whole-project final acceptance, load run or production deployment is
+claimed. M5.06 reference implementation is present; the main goal remains open.
 
 ## Consequences and sources
 

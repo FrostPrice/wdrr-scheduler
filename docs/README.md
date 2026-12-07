@@ -141,7 +141,7 @@ unused number when created. Numbers are never reused or changed.
 | 0104 | [Recoverable cache projections](0104-recoverable-cache-projections.md) | Implemented | Optional bounded L1/Redis observations, fallback, rebuild and explicit cached wake advice |
 | 0105 | [Monotonic clock boundary](0105-monotonic-clock-boundary.md) | Implemented | Local cache expiry clock without replacing PostgreSQL time |
 | 0106 | [Runtime telemetry and dashboards](0106-runtime-telemetry-and-dashboards.md) | Implemented | Optional application-owned runtime histograms, exporters and validated dashboard reference |
-| 0107 | [Durable audit reporting](0107-durable-audit-reporting.md) | In progress | Atomic audit delivery intent, bounded history backfill and application-owned reporting sink |
+| 0107 | [Durable audit reporting](0107-durable-audit-reporting.md) | Implemented reference | Atomic capture/backfill, fenced export, application-owned durable sink, runnable command and replay/CI checks |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
