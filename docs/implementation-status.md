@@ -7,12 +7,15 @@ It is an implementation inventory, not a release or production-readiness claim.
 `Present` means source and relevant test coverage exist; it does **not** mean the
 full final verification suite has run on the eventual release commit. `Partial`
 means a named part remains incomplete. `Missing` identifies absent implementation.
-`Application gate` remains required external acceptance, not a scope exclusion.
+`Application gate` identifies consuming-application rollout responsibility, not a
+library completion gate. [0109](0109-library-delivery-scope.md) excludes standalone
+hosting/deployment assets and their validation from library delivery.
 
 The [branch checklist](0087-main-implementation-completion.md) remains authoritative
 for delivery tracking. Decisions 0083/0084 keep retention required and quarantine
-optional. Milestone 8 remains optional and measurement-gated. No requirement is
-waived by this inventory. User-directed sequencing in
+optional. Milestone 8 remains optional and measurement-gated. Required library
+semantics remain unchanged; application deployment requirements are excluded by
+0109. User-directed sequencing in
 [0094](0094-main-implementation-before-load-validation.md) defers load-test
 execution and workload/performance/storage acceptance to a later phase. Rows
 below retain those production requirements as open; the deferred load gates do
@@ -132,13 +135,13 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
-| M6.01 | Independently scaled admission/API/coordinator/worker roles | Missing reusable deployment example; application deployment acceptance also absent. Library pool composition is not a deployed process. |
-| M6.02 | Unique pod instance IDs and stop claims on termination | Partial: application-supplied identities/tokens and bounded shutdown paths exist. No process identity generator or hosting/signal example is bundled. |
-| M6.03 | Grace period above handler timeout plus completion margin | Partial: timing contracts/runbook exist; concrete hosting configuration and termination rehearsal absent. |
-| M6.04 | Bounded PostgreSQL pools and PgBouncer | Partial: test fixtures use bounded pools; no production pool/PgBouncer configuration example or validation exists. |
-| M6.05 | Scaling/roll/eviction/network/failover/publisher-backlog recovery | Partial: finite worker loss, coordinator takeover, scoped connection interruption and response suppression (0086) exist. No orchestrator/network/database failover acceptance run exists. |
-| M6.06 | Isolated PostgreSQL resource budgets | Application gate: architecture/runbook requirement only; dedicated deployment configuration/evidence absent. |
-| M6.exit | Safe failover under replica churn and expected-peak SLOs | Application gate: finite library safety checks are not chaos/SLO acceptance. |
+| M6.01 | Independently scaled admission/API/coordinator/worker roles | Application-owned; excluded from library delivery: standalone roles and deployment/scaling examples. |
+| M6.02 | Unique pod instance IDs and stop claims on termination | Library ports accept caller identities/tokens and provide bounded shutdown; pod ID generation and process hosting are application-owned. |
+| M6.03 | Grace period above handler timeout plus completion margin | Library timing contracts/runbooks exist; concrete termination grace and deployment rehearsal are application-owned. |
+| M6.04 | Bounded PostgreSQL pools and PgBouncer | Applications supply PostgreSQL pools; PgBouncer configuration/backend-reuse validation are outside library delivery. |
+| M6.05 | Scaling/roll/eviction/network/failover/publisher-backlog recovery | Finite library worker-loss/takeover/connection/response-suppression fixtures remain. Orchestrator/network/database deployment acceptance is application-owned. |
+| M6.06 | Isolated PostgreSQL resource budgets | Application-owned provisioning/resource budgets; no deployment assets required. |
+| M6.exit | Safe failover under replica churn and expected-peak SLOs | Application rollout/SLO gate, excluded from library completion under 0109. |
 
 ## Milestone 7: load and cutover
 
@@ -169,9 +172,9 @@ identify what to inspect/run, not a claim of a fresh passing execution.
    audit/history reporting (0107) are implemented with independent application
    access, retained source audit and actual reference sink/CLI validation. Preserve
    source durability and keep production deployment/load acceptance separate.
-5. Add reusable hosting/deployment/pool/PgBouncer/identity/shutdown examples and
-   validation tooling, then complete functional failure/race coverage where gaps
-   remain. Record exact fixture limits. Load execution/extensions are deferred
+5. Complete library functional failure/race coverage where gaps remain, recording
+   exact fixture limits. Hosting/deployment/PgBouncer assets are application-owned
+   and excluded under 0109. Load execution/extensions are deferred
    under 0094 to the later validation phase.
 6. Run final exact-commit workspace/default/all-feature/database functional tests,
    doctest/Clippy/format/generated-artifact/live-HTTP/documentation checks, recording

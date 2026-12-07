@@ -13,6 +13,11 @@ separate responsibility commits, overriding the usual separate-branch convention
 
 ## Decision
 
+The user clarified library-only delivery in [0109](0109-library-delivery-scope.md).
+Deployment examples, standalone application hosts and PgBouncer/orchestrator
+validation are excluded from this branch's completion requirements. Application
+rollout gates and historical deployment todos below do not block the library.
+
 Complete the reusable strict-mode scheduler and its supported operational
 workflows. Preserve PostgreSQL authority, current-token fencing, FIFO, bounded
 credit, shared rates, transactional outbox, audited controls and retained
@@ -50,7 +55,8 @@ execution and workload/performance acceptance are deferred to a later phase.
 - [x] Reconcile every required Milestone 0–7 item against current implementation
   and evidence; distinguish library deliverables from application-owned gates.
   See the [requirement inventory](implementation-status.md); its partial/missing
-  rows remain required work, not completed implementation.
+  library rows remain required work. Application-owned deployment rows are not
+  library completion gates under 0109.
 - [x] Add bounded concurrent runtime orchestration with public API validation,
   overlapping real workers, capacity/FIFO checks, graceful shutdown and draining
   after errors. Preserve the sequential runner API.
@@ -58,8 +64,8 @@ execution and workload/performance acceptance are deferred to a later phase.
   workflows with explicit permissions, audit, generated contracts and live checks.
 - [ ] Complete required observability, diagnostic and application integration
   deliverables; document any optional accelerator boundaries explicitly.
-- [ ] Complete reusable deployment examples and operational validation tooling,
-  including bounded pools, identities and termination configuration.
+- Deployment assets/standalone hosting: excluded by 0109; consuming applications
+  own pools, process identities, termination configuration and rollout validation.
 - [ ] Complete required maintenance/dispatch functional failure and correctness
   scenarios with reproducible fixtures and explicit limits.
 - [ ] Later phase (deferred under 0094): execute representative/stress dispatch
@@ -67,8 +73,9 @@ execution and workload/performance acceptance are deferred to a later phase.
 - [ ] Run workspace/database functional verification, generated contract drift
   checks, live HTTP workflows and documentation checks on the final implementation;
   record load-binary exclusions explicitly until the later phase.
-- [ ] Record remaining application-owned profile/SLO, deployment chaos/restore,
-  provider canary and rollback acceptance evidence without inventing results.
+- Document application-owned profile/SLO, deployment/restore, provider canary and
+  rollback responsibilities without requiring application acceptance for library
+  completion or inventing results.
 
 ## Commit boundaries and consequences
 

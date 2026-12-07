@@ -4,6 +4,11 @@ Status: Active design, pending Milestone 0 decisions. Superseded by: none.
 
 ## Status and scope
 
+The deliverable is a library, as clarified in
+[0109](0109-library-delivery-scope.md). Application hosting/deployment assets and
+rollout acceptance do not block library completion. The interfaces and durable
+correctness requirements below remain authoritative.
+
 This is the active technical design for the WDRR scheduler workspace. It now
 contains typed core contracts, structural configuration validation including
 independent provider and scoped-user rate limits and bounded handoff timing,

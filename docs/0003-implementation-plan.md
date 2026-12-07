@@ -1126,7 +1126,12 @@ Hosted CI remains separate from this local verification.
 Exit criteria: operators can diagnose and remediate a queue through supported
 APIs and dashboards, without raw job deletion or Redis-key maintenance.
 
-## Milestone 6 — container deployment and resilience
+## Milestone 6 — application-owned deployment and resilience
+
+Under [0109](0109-library-delivery-scope.md), deployment assets, standalone hosts,
+PgBouncer/orchestrator configuration and deployment rehearsals are consuming
+application responsibilities. The following rollout guidance is not a library
+implementation checklist. Retain the library's finite correctness/shutdown tests.
 
 - Deploy admission/API, coordinator, and worker roles separately; they may
   share an image but have independent scaling policies.

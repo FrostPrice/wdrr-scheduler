@@ -8,6 +8,11 @@ architecture decisions, and milestone plan.
 
 ## Current state and authority
 
+Delivery is library-only under [decision 0109](docs/0109-library-delivery-scope.md).
+Do not add standalone application hosts, deployment assets or PgBouncer/orchestrator
+configuration as completion requirements. Applications own those integrations;
+library correctness and regression verification remain required.
+
 The workspace has typed Rust core contracts, PostgreSQL admission and
 provisioning adapters, fenced ring preparation, claim and attempt start,
 durable lifecycle transitions, a continuous outbox publisher runtime, a
