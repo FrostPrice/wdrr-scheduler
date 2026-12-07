@@ -644,8 +644,8 @@ The current [inspection slice](0022-read-only-inspection.md) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
 inconsistent. Application-authorized partition HTTP reads are provided by 0071;
-broader eligibility diagnostics remain planned. Administrative adapters are
-exposed separately from this read-only port.
+bounded partition eligibility diagnostics are provided by 0078. Administrative
+adapters are exposed separately from this read-only port.
 
 The [job and delivery inspection ports](0061-job-and-delivery-inspection.md)
 now expose a job's stored lifecycle and lease metadata and bounded per-job outbox
@@ -669,7 +669,7 @@ user-rate state in one read-only statement. It reports simultaneous observed
 blockers, timing, and credit metadata without granting credit or authorizing a
 claim. No blockers does not establish coordinator/cursor authority or sufficient
 execution budget. The partition router exposes this snapshot under 0071; broader
-eligibility counts remain planned.
+eligibility counts are provided by 0078 with explicit sample completeness.
 
 The [provider start-rate control](0065-audited-provider-rate-updates.md) now
 updates one partition's interval with a durable version and atomic before/after
@@ -680,7 +680,8 @@ writers. A separate point inspection exposes the stored policy. This rate comman
 preserves concurrency,
 user rates, permits, and FIFO state. Concurrency updates are provided separately
 by 0067. The partition router exposes these controls under 0071; user-rate
-mutation remains planned.
+mutation is provided by 0102 at provider, tenant and namespace scope with
+independent authorization.
 
 The [partition operational controls](0067-partition-operational-controls.md)
 now add audited drain/resume and versioned provider concurrency updates. Drain
@@ -695,8 +696,9 @@ ceiling; new claims wait until usage falls below it. The unchanged unstarted cap
 is the minimum permitted concurrency setting. A read-only inspection port reports
 limits, counts, and policy version. Counter repair still conservatively refuses
 counts above policy limits. Neither control changes rate slots or worker timing.
-The partition router exposes these controls under 0071; user-rate mutation remains
-planned. Unstarted-cap mutation is implemented separately by 0068.
+The partition router exposes these controls under 0071; independently authorized
+user-rate mutation is provided by 0102. Unstarted-cap mutation is implemented
+separately by 0068.
 
 [Audited unstarted capacity control](0068-unstarted-capacity-control.md) now
 versions and audits handoff-cap changes under the partition lock. It refuses a

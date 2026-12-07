@@ -60,14 +60,17 @@ execution and workload/performance acceptance are deferred to a later phase.
 - [x] Add bounded concurrent runtime orchestration with public API validation,
   overlapping real workers, capacity/FIFO checks, graceful shutdown and draining
   after errors. Preserve the sequential runner API.
-- [ ] Complete required remaining policy controls and their supported management
-  workflows with explicit permissions, audit, generated contracts and live checks.
+- [ ] Verify the named policy/lifecycle controls mapped in [0110](0110-library-completion-audit.md)
+  through their permission, audit, generated-contract and live HTTP checks. The
+  required surface includes shared user-rate updates at all three scopes;
+  unspecified additional controls are not completion requirements.
 - [ ] Complete required observability, diagnostic and application integration
   deliverables; document any optional accelerator boundaries explicitly.
 - Deployment assets/standalone hosting: excluded by 0109; consuming applications
   own pools, process identities, termination configuration and rollout validation.
 - [ ] Complete required maintenance/dispatch functional failure and correctness
-  scenarios with reproducible fixtures and explicit limits.
+  scenarios with reproducible fixtures and explicit limits, including the composed
+  single-slot lost-handoff/started-worker recovery regression specified in 0110.
 - [ ] Later phase (deferred under 0094): execute representative/stress dispatch
   and retention load tests and collect workload/performance/storage acceptance.
 - [ ] Run workspace/database functional verification, generated contract drift
