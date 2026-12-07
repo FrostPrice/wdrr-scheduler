@@ -33,6 +33,8 @@ jobs:
         run: cargo +stable check -p wdrr-scheduler-runtime --lib
       - name: Check runtime tracing feature
         run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features tracing
+      - name: Check cache projection library independently
+        run: cargo +stable check -p wdrr-scheduler-cache --lib
       - name: Check management library independently
         run: cargo +stable check -p wdrr-scheduler-management --lib
       - name: Check generated OpenAPI

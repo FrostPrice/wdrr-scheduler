@@ -86,7 +86,7 @@ PostgreSQL; operator Redis-key maintenance is not a recovery dependency.
 
 ## Acceptance checklist
 
-- [ ] Optional member, exact typed keys/values/source and public consumer checks.
+- [x] Optional member, exact typed keys/values/source and public consumer checks.
 - [ ] Monotonic clock, validated bounds, L1 expiry/eviction/provenance/version-floor
   behavior, source/error handling and bounded refresh tests.
 - [ ] Versioned bounded codec and exact namespace/key/family validation.
@@ -108,3 +108,14 @@ Related: [baseline cache responsibilities](0001-architecture-decisions.md#3-post
 [workspace boundary](0023-cargo-workspace-boundaries.md),
 [wake advice](0103-bounded-dispatch-wake-hints.md),
 [active design](0002-wdrr-scheduler-design.md).
+
+## Current implementation evidence
+
+The optional member currently depends only on core. Public consumer tests exercise
+all seven families, all user-rate scopes, exact page/wake budgets, missing/errors,
+bounded candidate selection and malformed scope/family/page/version data. Source
+composition invokes only existing read ports and preserves their errors/absence.
+Policy versions remain visible, while non-policy values expose no single policy
+version. Candidate derivation preserves the original page and excludes held,
+leased, future and expired heads. L1/Redis storage, clocks/expiry, wire envelope,
+fallback and rebuild remain pending; this foundation is not a working cache.

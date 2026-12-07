@@ -1,0 +1,203 @@
+use std::time::SystemTime;
+use wdrr_scheduler_core::*;
+
+/// Exact family/scope identity. Pages and sampling budgets are distinct keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectionKey {
+    ProviderRate(PartitionKey),
+    UserRate(UserRateKey),
+    ProviderConcurrency(PartitionKey),
+    UnstartedCapacity(PartitionKey),
+    PartitionHealth(PartitionKey),
+    ActiveQueues {
+        partition: PartitionKey,
+        page: ActiveQueuePage,
+    },
+    Wake {
+        partition: PartitionKey,
+        limit: EligibilityLimit,
+    },
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectionValue {
+    ProviderRate(ProviderRateSnapshot),
+    UserRate(UserRateSnapshot),
+    ProviderConcurrency(ProviderConcurrencySnapshot),
+    UnstartedCapacity(UnstartedCapacitySnapshot),
+    PartitionHealth(Box<PartitionHealth>),
+    ActiveQueues(ActiveQueueSnapshot),
+    Wake(PartitionWakeHint),
+}
+/// Locally ready identity at a prior observation, never a `PreparedHead`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CandidateHint {
+    pub effective_user: EffectiveUserId,
+    pub job_id: JobId,
+    pub ring_position: u64,
+    pub ready_at: SystemTime,
+    pub expires_at: SystemTime,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CandidateHints {
+    pub observed_at: SystemTime,
+    pub examined_count: u16,
+    pub next_after_ring_position: Option<u64>,
+    pub heads: Vec<CandidateHint>,
+}
+impl ProjectionValue {
+    /// Returns only a durable policy version; counts/readiness are not versioned
+    /// configuration and must never be treated as execution authority.
+    pub fn policy_version(&self) -> Option<u64> {
+        match self {
+            Self::ProviderRate(v) => Some(v.version),
+            Self::UserRate(v) => Some(v.version),
+            Self::ProviderConcurrency(v) => Some(v.version),
+            Self::UnstartedCapacity(v) => Some(v.version),
+            _ => None,
+        }
+    }
+    /// Reject malformed/custom-source values before storage or encoding.
+    pub fn validate_for(&self, key: &ProjectionKey) -> Result<(), InspectionError> {
+        let valid = match (key, self) {
+            (ProjectionKey::ProviderRate(_), Self::ProviderRate(v)) => {
+                version(v.version) && anchor(v.last_authorized_start_at, v.next_slot_at)
+            }
+            (ProjectionKey::UserRate(_), Self::UserRate(v)) => {
+                version(v.version) && anchor(v.last_authorized_start_at, v.next_slot_at)
+            }
+            (ProjectionKey::ProviderConcurrency(_), Self::ProviderConcurrency(v)) => {
+                version(v.version)
+                    && capacity(
+                        v.max_in_flight.get(),
+                        v.max_unstarted.get(),
+                        v.in_flight,
+                        v.unstarted,
+                    )
+            }
+            (ProjectionKey::UnstartedCapacity(_), Self::UnstartedCapacity(v)) => {
+                version(v.version)
+                    && capacity(
+                        v.max_in_flight.get(),
+                        v.max_unstarted.get(),
+                        v.in_flight,
+                        v.unstarted,
+                    )
+            }
+            (ProjectionKey::PartitionHealth(key), Self::PartitionHealth(v)) => {
+                v.partition.key == *key
+                    && version(v.provider_rate_version)
+                    && version(v.provider_concurrency_version)
+                    && version(v.unstarted_capacity_version)
+                    && v.dispatch_blockers.len() <= 5
+                    && v.dispatch_blockers
+                        .iter()
+                        .enumerate()
+                        .all(|(i, b)| !v.dispatch_blockers[..i].contains(b))
+            }
+            (ProjectionKey::ActiveQueues { partition, page }, Self::ActiveQueues(v)) => {
+                valid_page(partition, page, v)
+            }
+            (ProjectionKey::Wake { limit, .. }, Self::Wake(v)) => {
+                v.sampled_count <= limit.get()
+                    && (v.complete || v.sampled_count == limit.get())
+                    && (v.next_timed_opportunity_at.is_none()
+                        || (v.complete
+                            && v.sampled_count > 0
+                            && v.next_timed_opportunity_at
+                                .is_some_and(|t| t >= v.observed_at)))
+            }
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(InspectionError::InconsistentState)
+        }
+    }
+    /// Derive bounded provisional head hints from a validated page. Shared rates,
+    /// credit, cursor, live ownership and execution budgets are not checked.
+    pub fn candidate_hints(&self, key: &ProjectionKey) -> Result<CandidateHints, InspectionError> {
+        self.validate_for(key)?;
+        let Self::ActiveQueues(page) = self else {
+            return Err(InspectionError::InconsistentState);
+        };
+        let mut heads = Vec::new();
+        for queue in &page.queues {
+            let Some(head) = &queue.head else {
+                return Err(InspectionError::InconsistentState);
+            };
+            if !queue.held
+                && matches!(
+                    head.state,
+                    StoredJobState::Pending | StoredJobState::RetryWait
+                )
+                && head.ready_at <= page.observed_at
+                && head.expires_at > page.observed_at
+            {
+                heads.push(CandidateHint {
+                    effective_user: queue.effective_user.clone(),
+                    job_id: head.id.clone(),
+                    ring_position: queue.ring_position,
+                    ready_at: head.ready_at,
+                    expires_at: head.expires_at,
+                });
+            }
+        }
+        Ok(CandidateHints {
+            observed_at: page.observed_at,
+            examined_count: page.queues.len() as u16,
+            next_after_ring_position: page.next_after_ring_position,
+            heads,
+        })
+    }
+}
+fn version(v: u64) -> bool {
+    v > 0 && v <= i64::MAX as u64
+}
+fn anchor(last: Option<SystemTime>, next: Option<SystemTime>) -> bool {
+    last.is_none_or(|last| next.is_some_and(|next| next >= last))
+}
+fn capacity(max: u32, unstarted_max: u32, used: u32, unstarted: u32) -> bool {
+    max > 0
+        && max <= i32::MAX as u32
+        && unstarted_max > 0
+        && unstarted_max <= max
+        && used <= i32::MAX as u32
+        && unstarted <= used
+        && unstarted <= unstarted_max
+}
+fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueSnapshot) -> bool {
+    if page.queues.len() > usize::from(request.limit()) {
+        return false;
+    }
+    let mut previous = request.after_ring_position().unwrap_or(0);
+    for queue in &page.queues {
+        if queue.partition != *key
+            || queue.ring_position <= previous
+            || queue.ring_position > i64::MAX as u64
+            || queue.pending_count == 0
+            || queue.pending_count > i64::MAX as u64
+            || queue.deficit > i64::MAX as u64
+        {
+            return false;
+        }
+        let Some(head) = &queue.head else {
+            return false;
+        };
+        if head.sequence == 0
+            || head.sequence > i64::MAX as u64
+            || !matches!(
+                head.state,
+                StoredJobState::Pending | StoredJobState::RetryWait | StoredJobState::Leased
+            )
+        {
+            return false;
+        }
+        previous = queue.ring_position;
+    }
+    page.next_after_ring_position.is_none_or(|cursor| {
+        !page.queues.is_empty()
+            && cursor == previous
+            && page.queues.len() == usize::from(request.limit())
+    })
+}

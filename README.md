@@ -103,6 +103,7 @@ check. It preserves FIFO and execution gates and cannot revive terminal jobs.
 | `wdrr-scheduler-postgres` | Migrations, durable adapters, and database tests |
 | `wdrr-scheduler-runtime` | Tokio outbox polling, partition claim and worker execution, and bounded lifecycle recovery |
 | `wdrr-scheduler-management` | Application-authorized HTTP adapter with typed DTOs and generated OpenAPI 3.1 |
+| [`wdrr-scheduler-cache`](crates/wdrr-scheduler-cache/README.md) | Optional typed read projections/source composition; L1/Redis storage remains in progress |
 
 Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
 `wdrr_scheduler_postgres`, orchestration from `wdrr_scheduler_runtime`, and the

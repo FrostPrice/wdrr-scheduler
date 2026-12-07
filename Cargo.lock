@@ -2528,6 +2528,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wdrr-scheduler-cache"
+version = "0.1.0"
+dependencies = [
+ "wdrr-scheduler-core",
+]
+
+[[package]]
 name = "wdrr-scheduler-core"
 version = "0.1.0"
 

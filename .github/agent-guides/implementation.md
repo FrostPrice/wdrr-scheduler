@@ -149,6 +149,11 @@ returning. Dropping the run future requires durable recovery. Tokens remain
 application supplied and globally unique; no intermediate job queue is added.
 Explicit 0103 runner/pool wake hints now shorten eligible waits without extending
 normal polling deadlines; legacy entry points retain configured polling.
+The optional `wdrr-scheduler-cache` member currently adds typed projection/source
+contracts and bounded provisional candidate views under 0104. It depends only on
+core; L1/Redis storage, expiry and rebuild remain in progress. Applications must
+authorize exact targets before reads. Cache candidates never replace fenced
+preparation, and existing runtimes/management constructors do not acquire a cache.
 The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
 and required application authorization from core, PostgreSQL, and runtime. Its
 initial router implements the ten partition operations in decision 0071.

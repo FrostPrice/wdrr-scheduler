@@ -4,8 +4,8 @@ Read the [implementation guide](implementation.md),
 [active design](../../docs/0002-wdrr-scheduler-design.md), and
 [decision 0023](../../docs/0023-cargo-workspace-boundaries.md) and
 [decision 0043](../../docs/0043-outbox-runner.md) first. The workspace now has
-core, PostgreSQL, runtime, and management crates under a virtual root. Keep new
-responsibilities within these boundaries until a concrete dependency or
+core, PostgreSQL, runtime, management, and optional cache crates under a virtual
+root. Keep new responsibilities within these boundaries until a concrete dependency or
 deployment reason justifies another member.
 
 ## When to consider a split
@@ -25,15 +25,16 @@ new member with a simpler module boundary before restructuring.
 
 ## Boundary rules
 
-The core, PostgreSQL, runtime, and management boundaries are implemented. Other
-optional adapters remain possible future members, not prescribed layout:
+The core, PostgreSQL, runtime, management, and cache dependency boundaries are
+implemented. Other optional adapters remain possible future members, not prescribed layout:
 
 | Boundary | Owns | Must not own |
 | --- | --- | --- |
 | `wdrr-scheduler-core` | Generic IDs, configuration, WDRR rules, domain contracts, and ports | PostgreSQL, Redis, HTTP, or application-specific dependencies |
 | `wdrr-scheduler-postgres` | Migrations and authoritative repository transactions | Provider calls, domain-specific payload logic, or Redis correctness |
-| `wdrr-scheduler-runtime` | Tokio polling and shutdown for the outbox; future coordinator and worker orchestration | A second source of truth for rate, leases, or fairness |
+| `wdrr-scheduler-runtime` | Bounded dispatch, worker, recovery, publisher and maintenance orchestration | A second source of truth for rate, leases, or fairness |
 | `wdrr-scheduler-management` | HTTP/JSON contracts and application-supplied authorization | Durable scheduling decisions, provider calls, or built-in identity policy |
+| `wdrr-scheduler-cache` | Non-authoritative typed projections and source composition; L1/Redis storage follows 0104 | Claims, WDRR/rate/lease authority, implicit authenticated HTTP reads |
 | Optional adapters | HTTP, cache, or application transport integration | Hidden changes to strict WDRR or durable lifecycle semantics |
 
 Keep dependencies acyclic and directed toward the core. Do not duplicate
@@ -72,3 +73,12 @@ Operational metrics do not add a production runtime/management dependency.
 Management's recovery_drills tests use runtime as a dev-dependency to compose
 real runners with authenticated HTTP observations. Keep that edge test-only;
 core remains independent of telemetry frameworks and HTTP/database runtimes.
+
+
+Decision [0104](../../docs/0104-recoverable-cache-projections.md) adds the optional
+cache member without moving existing source or creating reverse dependencies.
+It currently depends only on core. Keep future serialization/client dependencies
+inside this member, with Redis explicitly opt-in, and retain independent default/
+feature checks. Applications compose PostgreSQL-backed source ports; neither
+runtime nor management silently acquires a cache. Candidate views remain distinct
+from `PreparedHead`, and cached policy/read metadata never grants execution.
