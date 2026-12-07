@@ -1380,3 +1380,28 @@ expiry, bounded codec, Redis, loss fallback, refresh/rebuild and actual cache/PG
 integration remain pending. This is a source foundation, not a working Redis or
 L1 cache. M0.08/M5.07 and broader main acceptance stay partial. Dedicated load
 execution remains deferred under 0094.
+
+
+The 0104 cache package now implements canonical hashed deployment/family/scope/
+page/budget identities and a version-one byte-bounded typed codec for all seven
+projection families. Closed envelopes and remote field definitions isolate Serde
+from core, preserve nullable metadata, wide decimal integers and signed nanosecond
+timestamps, and reject wrong identities, unknown/duplicate fields, unsupported
+versions and invalid projections. A bounded writer refuses oversized serialization;
+decode checks the byte ceiling before parsing. Health/queue metadata guards reject
+invalid capacity/coordinator shape, non-normalized intervals and duplicate queued
+identity without treating observations as authority. No cache backend is installed.
+
+Eighteen cache consumer checks passed: eight codec cases, four identity cases and
+six source/projection cases. They include independently computed digest vectors,
+all families/shared scopes, exact byte boundaries, malformed/untrusted data,
+wide values, pre-epoch/sub-microsecond timestamps and candidate-page preservation.
+Workspace all-target/all-feature check and Clippy, four doctests (including the
+public codec example), formatting, local documentation links and hooks passed.
+Dependency inspection confirms core remains dependency-free and serialization/
+hashing stay in the optional cache member. No PostgreSQL, Redis or load scenario
+was executed for this codec-only change; durable SQL/writer and runtime code
+are unchanged.
+L1 storage, clocks/expiry, version-floor lookup, Redis, fallback and bounded
+refresh/rebuild remain open, as do broader main implementation and external gates.
+Dedicated load execution remains deferred under 0094.

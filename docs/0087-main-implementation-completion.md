@@ -292,3 +292,12 @@ dependency inspection passed. The fifth member isolates future client/serializat
 work without changing existing runtime, HTTP or durable behavior. Physical cache
 storage, expiry, codec, Redis fallback and rebuild remain open; this does not close
 M0.08/M5.07 or the broader main checklist. Load execution remains deferred.
+
+
+The 0104 cache package now has exact hashed identities and bounded closed typed
+codecs, preserving all seven families, wide versions and timestamp precision.
+Eighteen consumer checks, workspace check/Clippy and four doctests passed. The
+serialization boundary stays in the optional member; core remains dependency-free.
+This completes encoding/identity foundations, not physical cache storage, expiry,
+Redis loss/fallback or rebuild. Those and remaining main implementation stay open;
+load execution remains deferred under 0094.
