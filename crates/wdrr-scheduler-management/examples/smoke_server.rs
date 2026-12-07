@@ -11,7 +11,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(support::reconciliation_router(&fixture.pool, true).reset_fallback())
         .merge(support::capacity_router(&fixture.pool, true).reset_fallback())
         .merge(support::eligibility_router(&fixture.pool).reset_fallback())
-        .merge(support::metrics_router(&fixture.pool).reset_fallback());
+        .merge(support::metrics_router(&fixture.pool).reset_fallback())
+        .merge(support::user_rate_router(&fixture.pool).reset_fallback());
     // Synthetic delivery observations exercise nonempty pages without executing
     // application handlers or publishing real events.
     for version in [1_i64, 3] {
@@ -55,6 +56,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("UPDATE scheduler_capacity SET pending_count=5")
         .execute(&fixture.pool)
         .await?;
+    // Three independent existing shared policies, with a retained synthetic anchor.
+    sqlx::query("INSERT INTO scheduler_user_rates (scope,namespace,tenant,provider,effective_user,start_interval_us,last_start_at,next_allowed_at) VALUES ('namespace','sample','','','user',1000,'2020-01-01 00:00:00+00','2020-01-01 00:00:00.001+00'), ('tenant','sample','tenant','','user',1000,'2020-01-01 00:00:00+00','2020-01-01 00:00:00.001+00'), ('provider','sample','tenant','provider','user',1000,'2020-01-01 00:00:00+00','2020-01-01 00:00:00.001+00')").execute(&fixture.pool).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     println!("http://{}", listener.local_addr()?);
     let (stop, shutdown) = tokio::sync::oneshot::channel();
@@ -67,6 +70,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = shutdown.await;
         })
         .await?;
+    let audit: (i64, i64, bool) = sqlx::query_as("SELECT count(*), count(DISTINCT user_rate_scope), bool_and(scope='user-rate' AND namespace='sample' AND effective_user='user' AND actor='authenticated-user-rate-actor' AND reason='maintenance' AND previous_user_interval_us=1000 AND corrected_user_interval_us=2000 AND previous_user_rate_version=1 AND corrected_user_rate_version=2 AND user_rate_last_start_at='2020-01-01 00:00:00+00'::timestamptz) FROM scheduler_audit WHERE action='user-rate-changed'").fetch_one(&fixture.pool).await?;
+    assert_eq!(
+        audit,
+        (3, 3, true),
+        "live shared-policy audit must reflect one authenticated change per exact key"
+    );
+    eprintln!("Verified three exact shared user-rate audits; repeats and denials added none.");
     drop(fixture);
     Ok(())
 }

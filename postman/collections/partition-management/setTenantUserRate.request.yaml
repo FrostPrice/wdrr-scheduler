@@ -6,4 +6,4 @@ auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{userRateOp
 headers: [{key: Content-Type, value: application/json}]
 body:
   type: json
-  content: "{\"reason\": \"maintenance\", \"start_interval_us\": \"1000\"}"
+  content: "{\"reason\": \"maintenance\", \"start_interval_us\": \"2000\"}"

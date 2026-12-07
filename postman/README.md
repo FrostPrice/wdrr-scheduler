@@ -3,8 +3,10 @@
 Rust DTOs and shared Utoipa/Axum registrations generate the OpenAPI 3.1 snapshot
 [`openapi.json`](../crates/wdrr-scheduler-management/openapi.json). Treat Rust as
 the edit source and regenerate both the snapshot and collection.
-The local v3 collection covers twenty-one operations, delivery continuation/empty
-pages, empty-queue diagnostics, the inspect/wake/repeat retry flow, scoped detect/repair/recheck flows, and fifty-eight rejection cases.
+The local v3 collection covers 31 operations through 164 requests, including
+delivery continuation/empty pages, empty-queue diagnostics, inspect/wake/repeat,
+scoped detect/repair/recheck, and exact shared user-rate workflows. It contains
+105 rejection cases and currently runs 718 assertions against the isolated fixture.
 Its shared assertions validate status, response schemas, non-cacheable JSON,
 Bearer challenges, and absence of payloads or mutation tokens.
 
@@ -117,3 +119,17 @@ HELP/TYPE metadata, unique finite samples, fixed aliases, explicit incomplete
 outbox state, held-queue eligibility, and zero local recovery observations in
 this fixture. The separate recovery_drills tests wire the same local counters to
 real recovery runners and verify transitions, failures, and timeouts.
+
+
+Shared user-rate workflows inspect, update from 1000 to 2000 microseconds, repeat
+and inspect again for namespace, tenant and provider user keys. They retain a
+synthetic start anchor, verify decimal policy versions, and reject reader writes,
+writer reads, partition/global credentials, forbidden or absent targets, actor
+spoofing and noncanonical intervals. Additional requests distinguish authorized
+oversized bodies (413), denied oversized bodies (403), missing credentials (401)
+and missing JSON content type (415). The server checks three exact-key audit
+records with the authenticated actor and actual before/after values on shutdown.
+Runtime-only `userRateReaderToken` and `userRateOperatorToken` are separate from
+all existing credentials; committed values remain empty. This is real loopback
+HTTP against disposable PostgreSQL, with cloud reporting disabled, not a mock
+or a load test.

@@ -1038,4 +1038,5 @@ requests and authenticated audit actors preserve the library's desired-state
 semantics. Six registered GET/PUT operations and fifteen constructor profiles now
 generate OpenAPI and base collection requests. Rust HTTP and PostgreSQL tests
 cover exact authority, closed bodies, desired-state receipts and audit. Live
-fixture workflows remain pending.
+fixture workflows now verify inspect/update/repeat and denial at each shared scope,
+plus exact authenticated audit after shutdown.

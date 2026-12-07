@@ -127,7 +127,7 @@ partition/global credentials and read-only grants cannot mutate shared policy.
 - [x] Claim/start/diagnostics integration and cross-partition contention tests.
 - [x] Known-abort retry, exhaustion/drop and competing policy/start tests.
 - [x] Independent opt-in HTTP permissions, DTOs, generated artifacts and Rust tests.
-- [ ] Live HTTP fixture and saved repeat/denial workflows.
+- [x] Live HTTP fixture and saved repeat/denial workflows.
 - [ ] Operations/upgrade guidance, regressions and milestone evidence.
 
 ## Consequences
@@ -174,4 +174,8 @@ authorization before malformed/oversized body parsing, closed bodies, canonical
 intervals, sanitized domain errors, read-only route exclusion and encoded identity.
 The PostgreSQL HTTP scenario checks all scopes, changed/no-op state, exact audit
 actor/target and absent rows without provisioning. Generated OpenAPI and base
-collection requests exist; live fixture integration remains pending.
+collection requests exist. The live loopback/PostgreSQL workflow now passes 164
+requests and 718 assertions, including exact shared inspect/update/repeat, grant
+separation, absent/forbidden keys, actor spoofing, invalid intervals and oversized
+body/media cases. Shutdown verifies exactly three authenticated exact-key audit
+changes; repeats and denials contribute none.

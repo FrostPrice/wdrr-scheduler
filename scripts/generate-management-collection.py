@@ -86,6 +86,8 @@ def generate(destination):
             body = operation.get("requestBody", {}).get("content", {}).get("application/json", {}).get("example")
             if body is not None:
                 body = dict(body)
+                if name in ("setNamespaceUserRate", "setTenantUserRate", "setProviderUserRate"):
+                    body["start_interval_us"] = "2000"
                 if name == "wakeRetry":
                     body["expected_transition_version"] = "{{retryTransitionVersion}}"
                 # Desired partition settings for the dedicated fixture.
@@ -273,6 +275,43 @@ def generate(destination):
         statuses[name]=status
     writer("missingMetricsBearer",133000,"GET","{{baseUrl}}/metrics",auth={"type":"noauth"})
     statuses["missingMetricsBearer"]=401
+    shared_base = "{{baseUrl}}/v1/user-rates/namespaces/{{namespace}}"
+    shared_body = {"start_interval_us":"2000", "reason":"maintenance"}
+    for index, (scope, suffix) in enumerate([
+        ("Namespace", "/users/{{effectiveUser}}"),
+        ("Tenant", "/tenants/{{tenant}}/users/{{effectiveUser}}"),
+        ("Provider", "/tenants/{{tenant}}/providers/{{provider}}/users/{{effectiveUser}}")
+    ]):
+        url = shared_base + suffix
+        for name, offset, method, body, token, status in [
+            ("repeat"+scope+"UserRate",0,"PUT",shared_body,"userRateOperatorToken",200),
+            ("reinspect"+scope+"UserRate",100,"GET",None,"userRateReaderToken",200),
+            ("readerCannotSet"+scope+"UserRate",200,"PUT",shared_body,"userRateReaderToken",403),
+            ("partitionCannotSet"+scope+"UserRate",300,"PUT",shared_body,"bearerToken",403),
+            ("globalCannotSet"+scope+"UserRate",400,"PUT",shared_body,"globalReaderToken",403),
+            ("writerCannotInspect"+scope+"UserRate",500,"GET",None,"userRateOperatorToken",403),
+            ("spoof"+scope+"UserRateActor",600,"PUT",dict(shared_body,actor="spoofed"),"userRateOperatorToken",400),
+            ("invalid"+scope+"UserRateInterval",700,"PUT",dict(shared_body,start_interval_us="01"),"userRateOperatorToken",400),
+        ]:
+            writer(name,146000+index*1000+offset,method,url,body,auth={"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]})
+            statuses[name]=status
+            if status == 200: names[name] = "RatePolicy" if method == "GET" else "RateOutcome"
+        for method in ["GET","PUT"]:
+            name = "missing"+scope+"UserRate"+method
+            token = "userRateReaderToken" if method == "GET" else "userRateOperatorToken"
+            writer(name,150000+index*1000+(0 if method == "GET" else 100),method,url.replace("{{effectiveUser}}","missing"),None if method == "GET" else shared_body,auth={"type":"bearer","credentials":[{"key":"token","value":"{{"+token+"}}"}]})
+            statuses[name]=404
+        name="forbidden"+scope+"UserRate"
+        writer(name,154000+index*100,"GET",url.replace("{{effectiveUser}}","forbidden"),auth={"type":"bearer","credentials":[{"key":"token","value":"{{userRateReaderToken}}"}]})
+        statuses[name]=403
+    for name, order, body, auth, status in [
+        ("oversizedNamespaceUserRate",155000,dict(shared_body,reason="x"*5000),{"type":"bearer","credentials":[{"key":"token","value":"{{userRateOperatorToken}}"}]},413),
+        ("deniedOversizedNamespaceUserRate",155100,dict(shared_body,reason="x"*5000),{"type":"bearer","credentials":[{"key":"token","value":"{{userRateReaderToken}}"}]},403),
+        ("missingBearerNamespaceUserRate",155200,dict(shared_body,reason="x"*5000),{"type":"noauth"},401),
+        ("unsupportedMediaNamespaceUserRate",155300,None,{"type":"bearer","credentials":[{"key":"token","value":"{{userRateOperatorToken}}"}]},415),
+    ]:
+        writer(name,order,"PUT",shared_base+"/users/{{effectiveUser}}",body,auth=auth)
+        statuses[name]=status
     code = "const definitions = " + json.dumps(schema(spec["components"]["schemas"]), indent=2) + ";\n"
     code += "const contracts = " + encode(names) + ";\nconst statuses = " + encode(statuses) + ";\n"
     code += '''const expected = statuses[pm.info.requestName] || 200;
@@ -471,6 +510,16 @@ if (pm.info.requestName === "repeatCapacityRepair") pm.test("global repair repea
   pm.expect(samples.wdrr_outbox_ready_deliveries).to.eql("0");
   pm.expect(samples['wdrr_recovery_observed_transitions_total{category="handoff"}']).to.eql("0");
   pm.expect(pm.response.text()).not.to.include('target="user"');
+});
+'''
+    code += r'''if (/^(inspect|set|repeat|reinspect)(Namespace|Tenant|Provider)UserRate$/.test(pm.info.requestName)) pm.test("shared policy flow retains anchor and expected desired state", () => {
+  const name=pm.info.requestName, body=pm.response.json();
+  const initial=name.startsWith("inspect"), repeat=name.startsWith("repeat");
+  const p=body.policy || body;
+  pm.expect(p.start_interval_us).to.eql(initial ? "1000" : "2000");
+  pm.expect(p.version).to.eql(initial ? "1" : "2");
+  pm.expect(p.last_authorized_start_at).to.eql("2020-01-01T00:00:00Z");
+  if (body.policy) pm.expect(body.outcome).to.eql(repeat ? "already_in_requested_state" : "changed");
 });
 '''
     variables = [{"key": k, "value": v} for k, v in {"userRateReaderToken":"", "userRateOperatorToken":"", "metricsToken":"", "capacityReaderToken":"", "capacityOperatorToken":"", "baseUrl": "http://127.0.0.1:3000", "bearerToken": "", "readerToken": "", "globalReaderToken": "", "outboxPagesToken": "", "outboxHealthToken": "", "outboxCreatedAt": "", "outboxDeliveryId": "", "namespace": "sample", "tenant": "tenant", "provider": "provider", "effectiveUser": "user", "jobId": "sample-job", "deliveryCursor": "", "retryTransitionVersion": "", "wokenReadyAt": ""}.items()]

@@ -108,8 +108,8 @@ Separate shared user-rate HTTP constructors now expose exact namespace/tenant/pr
 user policy inspection and explicitly enabled audited setters. Independent
 UserRateAuthorizer permissions receive the typed shared key; partition and global
 grants imply no access. Old policy versions fence unstarted claims for decline and
-redispatch. Read-only constructors exclude writes. Live fixture workflows remain
-in progress under decision 0102.
+redispatch. Read-only constructors exclude writes. Live fixture workflows verify exact-key inspect/update/repeat, independent grants,
+body boundaries and authenticated audit under decision 0102.
 Applications own provider-client timeouts, interpretation, and idempotency.
 ExecutionTiming::handler_timeout is the generic outer handler-future budget,
 not provider transport policy. Caught application timeouts return generic outcomes;

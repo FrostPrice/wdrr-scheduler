@@ -103,7 +103,7 @@ legacy start writers. Matching settings are no-ops. A separate read-only port
 inspects provider rate policy. Exact shared user-rate setters and inspection
 now follow decision 0102. Independent read-only and management HTTP constructors
 use `UserRateAuthorizer` with exact typed shared keys and inspect/set operations.
-Live workflow integration remains in progress.
+Live fixture workflows verify scope/permission separation and authenticated audit.
 Audited drain/resume now rejects new admission while accepted jobs continue
 through fenced preparation, claim, retry, and attempt start. Stopping drain
 cannot resume paused mode, and ordinary pause/resume still refuses draining.
