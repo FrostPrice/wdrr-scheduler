@@ -282,3 +282,8 @@ Pause/drain retries (0098) must revalidate mode after backoff: pause/resume neve
 changes draining; stop-drain never resumes paused. Entering drain can replace
 paused. A competing setter can make the request a no-op or change its audited
 before value. No aborted mode change may revoke leases, release quota or add audit.
+
+Provider rate retries (0099) cannot reconstruct last-start from an extended slot
+or pull committed slots forward. Retry uses max(fresh time, current slot, current
+last-start plus desired interval). A start during backoff must survive and bound
+the new slot. Only the committed change advances policy version and audit.

@@ -40,7 +40,7 @@ No schema, core port or HTTP changes, defaults or implicit runtime policy.
 
 ## Acceptance checklist
 
-- [ ] Rate retries retain anchor/slot conservatism, fresh database time, one
+- [x] Rate retries retain anchor/slot conservatism, fresh database time, one
   version/audit, no-op inspection/replay and original actor/reason.
 - [ ] Concurrency and unstarted retries preserve live reservations and unrelated
   state, version/audit once and revalidate current cap/concurrency/usage.

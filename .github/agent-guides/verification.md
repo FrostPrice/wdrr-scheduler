@@ -801,3 +801,9 @@ one current-state audit, live-work snapshots, exhaustion/nonretryable/legacy/dro
 and competing mode changes. Cover draining refusal, paused stop-drain refusal,
 enter-drain from paused and actual audited before/after values. Retain direct
 policy/drain, scheduling and authenticated management tests; no HTTP drift changes.
+
+Decision 0099 adds `provider_rate_retry_postgres`: retained anchor/slot, fresh
+database-time bound, one version/audit, exact rollback on exhaustion/nonretryable/
+legacy/domain/drop and competing setter/start/version-exhaustion races. The start
+race calls the actual attempt-start adapter after fixture gates are made due;
+verify its marker/rate state survives policy retry without another start.

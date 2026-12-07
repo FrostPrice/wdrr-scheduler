@@ -974,3 +974,7 @@ Decision [0099](0099-provider-policy-transaction-retry.md) specifies explicit
 known-abort retries for versioned provider policy setters, reloading rate anchors,
 limits, reservations and versions under the partition lock. Its acceptance
 checklist tracks implementation while preserving existing read-only inspection.
+
+Provider rate now implements 0099 explicit known-abort retry with fresh database
+time and current slot/last-start anchors. Original desired interval and audit
+identity survive retries; inspection remains a separate single read.

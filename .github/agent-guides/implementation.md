@@ -451,3 +451,8 @@ Partition mode `with_transaction_retry` (0098) applies to both pause and drain
 ports on the same repository. Reacquire the partition lock and recheck mode
 exclusions on each attempt. Keep original desired state/actor/reason, and audit
 actual current before/after values while preserving jobs and reservations.
+
+Provider rate `with_transaction_retry` (0099) retains the original desired
+interval and actor/reason. Reload current version, next slot and last-start
+anchor under the partition lock, using fresh database time. Keep inspection
+read-only/single-attempt and decode/config failures nonretryable.
