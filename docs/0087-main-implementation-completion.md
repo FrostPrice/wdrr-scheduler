@@ -103,3 +103,10 @@ worker/pool/outbox/recovery/retention tests and all-target Clippy pass. Core sta
 free of telemetry dependencies. This completes tracing instrumentation, while
 histograms, exporter wiring, dashboards and workload overhead validation remain
 open under the broader observability acceptance item.
+
+
+The [backoff package](0089-jittered-retry-backoff.md) now provides a validated pure
+capped equal-jitter policy and an opt-in live-worker decisions adapter, with
+application-owned randomness and unchanged durable retry checks. Public arithmetic,
+adapter delegation and PostgreSQL readiness/budget/deadline tests pass. Transaction
+deadlock retry and broader remaining policy controls are separate open work.

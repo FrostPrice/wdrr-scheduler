@@ -4,6 +4,7 @@
 //! Spans omit application arguments, identities, payloads and error bodies.
 //! Applications own subscriber/exporter installation; no global subscriber is set.
 
+mod backoff;
 mod dispatch;
 mod outbox;
 mod partition_pool;
@@ -11,6 +12,7 @@ mod partition_runner;
 mod recovery_runner;
 mod worker;
 
+pub use backoff::{BackoffDecisions, RetryJitterSource};
 pub use dispatch::{DispatchError, DispatchOutcome, PartitionDispatch};
 pub use outbox::{OutboxRunError, OutboxRunSettings, OutboxRunner};
 pub use partition_pool::{PartitionPool, PartitionPoolError};

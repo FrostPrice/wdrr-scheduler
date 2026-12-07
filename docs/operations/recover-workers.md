@@ -94,3 +94,28 @@ The [metrics and recovery drills](metrics-and-drills.md) exercise coordinator lo
 stalled handoffs, handler-budget exhaustion, publisher outages, and bounded recovery
 shutdown against disposable PostgreSQL fixtures. Deployment-specific rehearsals
 and restored external-effect reconciliation remain application owned.
+
+
+## Configure live retry backoff
+
+Applications may keep their own `WorkerDecisions::retry_delay` callback or
+explicitly wrap their event decisions in runtime `BackoffDecisions` (decision
+[0089](../0089-jittered-retry-backoff.md)). Construct core `RetryBackoff` with
+application-chosen positive initial and maximum ceilings and provide a
+`RetryJitterSource` that returns fresh application-owned fractions. Assign the
+adapter to `ClaimWorker::decisions`; no other worker constructor changes.
+
+The adapter delegates success/failure/cancellation events and replaces only the
+wrapped delay callback. It uses the started attempt number for capped exponential
+growth and equal jitter between the rounded-up half ceiling and full ceiling.
+Zero and `u64::MAX` select endpoints for deterministic tests; a fixed production
+source does not supply jitter. The source must be thread safe, quick,
+nonblocking and nonpanicking; keep application identities and mutation tokens
+out of randomness inputs exposed to diagnostics. No RNG is installed by core.
+
+The worker samples only for a reported retryable result with remaining attempt
+budget. A computed delay does not authorize execution: PostgreSQL rechecks lease,
+cancellation and business deadline. A refused delay retains the existing fenced
+recovery path. Handler-budget exhaustion still has no reported outcome and does
+not use this live retry adapter. Recovery batch delays remain application inputs.
+This policy does not retry PostgreSQL deadlocks or unknown provider outcomes.

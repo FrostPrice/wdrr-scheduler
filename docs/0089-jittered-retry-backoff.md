@@ -1,6 +1,6 @@
 # 0089 — Bounded jittered retry backoff
 
-Status: Core delay policy implemented; runtime adapter planned.
+Status: Implemented core policy and opt-in live-worker adapter.
 
 ## Context
 
@@ -44,11 +44,11 @@ applies to live worker retries, not an invented per-job recovery policy.
 
 - [x] Public core tests cover validation/rounding, jitter endpoints, capped growth,
   one-microsecond delays, large attempt numbers and overflow boundaries.
-- [ ] Runtime adapter tests verify event delegation and source usage without
+- [x] Runtime adapter tests verify event delegation and source usage without
   replacing application failure classification or durable retry checks.
-- [ ] Real PostgreSQL worker tests verify jitter endpoints reach the durable
+- [x] Real PostgreSQL worker tests verify jitter endpoints reach the durable
   readiness transition with FIFO, attempts, reservations and no terminal outbox.
-- [ ] Existing worker cancellation, exhausted budget and deadline behavior remain
+- [x] Existing worker cancellation, exhausted budget and deadline behavior remain
   covered; core stays free of randomness, clocks, SQL and async dependencies.
 - [ ] Update application wiring guidance and milestone evidence separately.
 

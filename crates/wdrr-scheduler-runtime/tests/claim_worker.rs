@@ -206,12 +206,21 @@ async fn run_with_policy(
     handler: &dyn JobHandler,
     retry_policy: RetryPolicy,
 ) -> Result<ClaimExecutionOutcome, Box<dyn std::error::Error>> {
+    run_with_decisions(fixture, claim, handler, retry_policy, &Decisions).await
+}
+
+async fn run_with_decisions(
+    fixture: &PostgresFixture,
+    claim: &ClaimedJob,
+    handler: &dyn JobHandler,
+    retry_policy: RetryPolicy,
+    decisions: &dyn WorkerDecisions,
+) -> Result<ClaimExecutionOutcome, Box<dyn std::error::Error>> {
     let start = PostgresAttemptStartRepository::new(fixture.pool.clone());
     let decline = PostgresDeclineRepository::new(fixture.pool.clone());
     let success = PostgresSuccessCompletionRepository::new(fixture.pool.clone());
     let failure = PostgresFailureCompletionRepository::new(fixture.pool.clone());
     let retry = PostgresRetryRepository::new(fixture.pool.clone());
-    let decisions = Decisions;
     let worker = ClaimWorker {
         start: &start,
         decline: &decline,
@@ -220,7 +229,7 @@ async fn run_with_policy(
         retry: &retry,
         cancellation: &failure,
         handler,
-        decisions: &decisions,
+        decisions,
         timing: timing(),
         retry_policy,
         outbox_limits: OutboxLimits::new(1024)?,
@@ -640,5 +649,137 @@ async fn application_timeout_can_report_terminal_before_handler_budget_expires()
     .await?;
     assert_eq!(row, ("failed".into(), 1, 0, 0, 2, 1));
     assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+struct JitterSample {
+    value: u64,
+    calls: AtomicUsize,
+}
+impl wdrr_scheduler_runtime::RetryJitterSource for JitterSample {
+    fn next_jitter(&self) -> u64 {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.value
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn live_backoff_jitter_endpoints_reach_durable_readiness_without_fifo_or_quota_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (sample, delay_us) in [(0, 1_000_000_i64), (u64::MAX, 2_000_000)] {
+        let fixture = PostgresFixture::start().await?;
+        let claim = seed_and_claim(&fixture).await?;
+        let handler = handler(
+            &fixture,
+            HandlerOutcome::Retryable {
+                code: ErrorCode::new("temporary")?,
+            },
+            false,
+        );
+        let jitter = JitterSample {
+            value: sample,
+            calls: AtomicUsize::new(0),
+        };
+        let decisions = wdrr_scheduler_runtime::BackoffDecisions {
+            events: &Decisions,
+            backoff: wdrr_scheduler_core::RetryBackoff::new(
+                Duration::from_secs(2),
+                Duration::from_secs(8),
+            )?,
+            jitter: &jitter,
+        };
+        let before: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(&fixture.pool)
+                .await?;
+        assert_eq!(
+            run_with_decisions(&fixture, &claim, &handler, RetryPolicy::new(2)?, &decisions)
+                .await?,
+            ClaimExecutionOutcome::Retried(wdrr_scheduler_core::RetryOutcome::Scheduled)
+        );
+        let after: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(&fixture.pool)
+                .await?;
+        let (state, attempts, token, ready): (String, i32, Option<String>, i64) = sqlx::query_as("SELECT state, previous_attempts, lease_token, (extract(epoch FROM ready_at) * 1000000)::bigint FROM scheduler_jobs WHERE job_id = 'job-1'").fetch_one(&fixture.pool).await?;
+        assert_eq!((state.as_str(), attempts, token), ("retry_wait", 1, None));
+        assert!(before + delay_us <= ready && ready <= after + delay_us);
+        let counts: (i64, i32, i32, Option<i64>, i64, i64) = sqlx::query_as("SELECT p.pending_count, p.in_flight, p.unstarted, q.head_sequence, q.pending_count, c.pending_count FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_capacity c").fetch_one(&fixture.pool).await?;
+        assert_eq!(counts, (2, 0, 0, Some(1), 2, 2));
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(events, 0);
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(jitter.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn live_backoff_preserves_exhausted_budget_and_deadline_refusal()
+-> Result<(), Box<dyn std::error::Error>> {
+    for exhausted in [true, false] {
+        let fixture = PostgresFixture::start().await?;
+        let claim = seed_and_claim(&fixture).await?;
+        let handler = handler(
+            &fixture,
+            HandlerOutcome::Retryable {
+                code: ErrorCode::new("temporary")?,
+            },
+            false,
+        );
+        let jitter = JitterSample {
+            value: u64::MAX,
+            calls: AtomicUsize::new(0),
+        };
+        let decisions = wdrr_scheduler_runtime::BackoffDecisions {
+            events: &Decisions,
+            backoff: wdrr_scheduler_core::RetryBackoff::new(
+                Duration::from_secs(14_400),
+                Duration::from_secs(14_400),
+            )?,
+            jitter: &jitter,
+        };
+        let outcome = run_with_decisions(
+            &fixture,
+            &claim,
+            &handler,
+            RetryPolicy::new(if exhausted { 1 } else { 2 })?,
+            &decisions,
+        )
+        .await?;
+        if exhausted {
+            assert!(matches!(outcome, ClaimExecutionOutcome::Failed(_)));
+        } else {
+            assert_eq!(
+                outcome,
+                ClaimExecutionOutcome::Retried(
+                    wdrr_scheduler_core::RetryOutcome::BusinessDeadlineElapsed
+                )
+            );
+        }
+        let (state, attempts, leased): (String, i32, bool) = sqlx::query_as("SELECT state, previous_attempts, lease_token IS NOT NULL FROM scheduler_jobs WHERE job_id = 'job-1'").fetch_one(&fixture.pool).await?;
+        assert_eq!(
+            (state.as_str(), attempts, leased),
+            (if exhausted { "failed" } else { "leased" }, 1, !exhausted)
+        );
+        let counts: (i64, i32, i32, Option<i64>, i64) = sqlx::query_as("SELECT p.pending_count, p.in_flight, p.unstarted, q.head_sequence, c.pending_count FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_capacity c").fetch_one(&fixture.pool).await?;
+        assert_eq!(
+            counts,
+            if exhausted {
+                (1, 0, 0, Some(2), 1)
+            } else {
+                (2, 1, 0, Some(1), 2)
+            }
+        );
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(events, i64::from(exhausted));
+        assert_eq!(jitter.calls.load(Ordering::SeqCst), usize::from(!exhausted));
+    }
     Ok(())
 }

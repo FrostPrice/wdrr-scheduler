@@ -344,3 +344,9 @@ explicit positive initial/maximum ceilings, a one-based started attempt and a
 caller-supplied fraction. Preserve conservative microsecond rounding, BIGINT
 bounds, constant-time saturation and the separation from `RetryPolicy` attempt
 budgets. Never infer retry authority or failure classification from the delay.
+
+Runtime `BackoffDecisions` optionally replaces just the wrapped retry-delay
+callback; delegate all event methods and their errors unchanged. The application
+owns `RetryJitterSource` and must supply nonblocking fresh samples. Preserve
+worker budget checks before sampling and PostgreSQL lease/cancellation/deadline
+validation afterward. Recovery batch delays remain independent explicit inputs.

@@ -110,6 +110,11 @@ not provider transport policy. Caught application timeouts return generic outcom
 missing handler results preserve started leases for safe recovery. The pre-release
 Rust accessor/error variant use handler naming; durable budgets and timing rules
 remain unchanged.
+Core RetryBackoff now supplies explicit capped exponential equal-jitter delays.
+The opt-in runtime BackoffDecisions adapter delegates event encoding while
+replacing only live retry-delay selection with application-owned jitter samples.
+Budgets, cancellation, deadlines and recovery delays retain their existing
+validation and ownership; no RNG or deployment defaults are installed.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

@@ -111,7 +111,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0088 | [Opt-in runtime tracing](0088-runtime-tracing.md) | Implemented | Application-owned subscribers and identity-free async runtime spans |
 
-| 0089 | [Bounded jittered retry backoff](0089-jittered-retry-backoff.md) | Planned | Pure capped delay policy and opt-in live-worker decisions adapter |
+| 0089 | [Bounded jittered retry backoff](0089-jittered-retry-backoff.md) | Implemented | Pure capped delay policy and opt-in live-worker decisions adapter |
 
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,

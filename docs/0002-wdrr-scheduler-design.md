@@ -458,8 +458,8 @@ number of attempts, including the first; timing, jitter, and failure
 classification remain application decisions. The implemented core
 [backoff helper](0089-jittered-retry-backoff.md) provides explicit capped
 exponential equal jitter without deployment defaults or hidden randomness. Its
-live-worker decisions adapter is planned; durable retry validation remains
-authoritative. Business expiry is checked at
+opt-in live-worker decisions adapter delegates event encoding and uses an
+application-owned jitter source; durable retry validation remains authoritative. Business expiry is checked at
 admission, claim, immediately before the provider call, and by a
 [bounded unleased-job reaper](0036-unleased-expiry.md). Leased expiry needs
 separate recovery because an external result may be uncertain.

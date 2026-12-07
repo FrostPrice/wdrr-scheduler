@@ -654,3 +654,14 @@ CI retains its default-feature workspace/database suite and adds explicit runtim
 tracing all-target compilation, capture and Clippy checks. Feature capture does
 not replace default-mode or PostgreSQL verification; hosted workflow execution
 must be inspected separately from matching local commands.
+
+
+Decision 0089 adds core `retry_backoff` public tests and runtime
+`backoff_decisions` delegation/source tests. Run the full core suite and runtime
+`claim_worker` binary with ignored PostgreSQL tests included. Its live-backoff
+cases exercise both fraction endpoints against database-time readiness bounds,
+FIFO/head and exact pending/reservation counts, plus exhausted-budget terminal
+failure without sampling and deadline refusal retaining the started lease.
+Retain cancellation, timeout, retry and success regressions. Run runtime doctests
+for the wiring example and all-feature Clippy/compilation; no HTTP or migration
+artifacts change. Core must remain free of RNG/clock/database dependencies.
