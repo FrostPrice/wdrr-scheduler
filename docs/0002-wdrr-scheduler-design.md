@@ -987,3 +987,7 @@ Decision [0100](0100-retry-wake-provisioning-transaction-retry.md) specifies
 explicit known-abort retries for observed-version retry wake and create-only
 partition/global provisioning. Original scope/version/configuration/audit inputs
 survive fresh checks; its acceptance checklist tracks implementation.
+
+Retry wake now implements 0100 explicit known-abort retry for scoped and unscoped
+commands. Original observed version/scope and audit identity survive discovery and
+fresh locked checks; only readiness and its committed audit can change.

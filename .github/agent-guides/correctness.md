@@ -293,3 +293,8 @@ and recheck the current unstarted floor. Unstarted retry rechecks concurrency
 and current usage, refusing a newly invalid/busy decrease. Never revoke leases,
 refund credit or release counters to make a requested limit fit. Audit actual
 current values/versions after competing setters; exhausted versions do not reset.
+
+Retry-wake retries (0100) keep expected version, identity and actor/reason fixed.
+Reload scope, head, state/cancellation and fresh time under normal locks. Competing
+wake can return AlreadyReady; claim/cancellation can make the old version stale.
+No aborted wake changes readiness, audit, FIFO/credit, rates, counters or leases.

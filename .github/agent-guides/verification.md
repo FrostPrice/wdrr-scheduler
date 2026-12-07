@@ -813,3 +813,9 @@ limits: one version/audit, reservations above a decreased ceiling, snapshots on
 exhaustion/nonretryable/legacy/domain/drop, competing/cross-policy limits, new
 usage and exhausted versions. Additional reservation rows are fixture controls,
 not production claim authority. Retain direct cap/policy/claim/management regressions.
+
+Decision 0100 extends `retry_wake_postgres` with scoped/unscoped known-abort retry,
+fresh readiness under paused/held gates, exact rollback on exhaustion/nonretryable/
+legacy/drop, scope/version/head/deadline controls and actual wake/claim/cancellation
+races. Identity/ordinal fixture edits exercise guards, not supported mutation APIs.
+Retain post-audit deadline rollback and scoped/flow/management regressions.

@@ -461,3 +461,8 @@ Provider concurrency/unstarted `with_transaction_retry` (0099) repeats original
 desired limits and actor/reason. Reload versions, limits and reservations under
 the partition lock. Only the targeted policy version changes once per committed
 actual change; inspection stays read-only without automatic retry.
+
+Retry wake `with_transaction_retry` (0100) retains exact original scope/job and
+observed lifecycle version. Repeat discovery and normal locked revalidation;
+never refresh the expected version or authorize another retry cycle. Preserve
+post-audit/write deadline guards and readiness-only mutation/audit semantics.

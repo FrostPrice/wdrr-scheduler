@@ -41,7 +41,7 @@ update semantics are introduced.
 
 ## Acceptance checklist
 
-- [ ] Scoped/unscoped wake retries commit one readiness/audit, preserve unrelated
+- [x] Scoped/unscoped wake retries commit one readiness/audit, preserve unrelated
   state and observed version, and cover scope/version/head/cancel/deadline races.
 - [ ] Partition/global creation retries commit one row/audit and retain matching/
   conflicting/no-op behavior through concurrent creators and live stored state.
