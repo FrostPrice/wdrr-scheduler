@@ -113,6 +113,9 @@ unused number when created. Numbers are never reused or changed.
 
 | 0089 | [Bounded jittered retry backoff](0089-jittered-retry-backoff.md) | Implemented | Pure capped delay policy and opt-in live-worker decisions adapter |
 
+Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
+separates existing library coverage, missing work and application-owned acceptance.
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.

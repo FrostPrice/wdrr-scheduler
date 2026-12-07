@@ -43,8 +43,10 @@ as dropping a single runner does. No provider cancellation is promised.
 
 ## Acceptance checklist
 
-- [ ] Reconcile every required Milestone 0–7 item against current implementation
+- [x] Reconcile every required Milestone 0–7 item against current implementation
   and evidence; distinguish library deliverables from application-owned gates.
+  See the [requirement inventory](implementation-status.md); its partial/missing
+  rows remain required work, not completed implementation.
 - [x] Add bounded concurrent runtime orchestration with public API validation,
   overlapping real workers, capacity/FIFO checks, graceful shutdown and draining
   after errors. Preserve the sequential runner API.
