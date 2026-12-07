@@ -735,3 +735,11 @@ after exhaustion/nonretryable/legacy/domain refusals, wrong scope, dropped backo
 and competing request/terminal receipt. Count fixture sequences separately from
 committed outbox/audit and counters. These injected SQLSTATEs are not engine
 deadlock-cycle or unknown-commit acceptance.
+
+The 0095 expiry conflict cases in `expiry_postgres` cover scoped/single receipts,
+rollback/exhaustion/legacy/domain/scope refusals and drop/lease/deadline/competing
+terminal races. Both global and partition passes fault only the second discovered
+candidate; inspect the first committed expiry during backoff and require it stays
+unchanged after later exhaustion. Retain application expiry, recovery runner,
+management lifecycle and shared retry regressions. Direct fixture marker/deadline
+updates exercise revalidation, not production claim or deadline-extension APIs.

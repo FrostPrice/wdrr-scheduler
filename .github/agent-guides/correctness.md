@@ -239,3 +239,8 @@ after backoff. An aborted terminalization releases no quota/lease and writes no
 outbox/audit. A competing request or cancellation returns the existing no-op or
 receipt outcome; no loop may replay provider execution. Scoped predicates remain
 in discovery and the locked lookup on every retry.
+
+Expiry retries (0095) retain the candidate identity and original event/audit
+inputs but reload locked state and database time. Earlier candidates in a bounded
+pass remain committed on later exhaustion. No-op receipt/leased/not-due/terminal
+outcomes stop retry normally; aborted candidates change no head/count/version.

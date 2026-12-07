@@ -412,3 +412,8 @@ Cancellation `with_transaction_retry` (0095) repeats discovery and the complete
 locked transaction with the original command/event/scope. Keep raw SQL errors
 through audit insertion, retain public sanitized errors and revalidate scope.
 Started work requests cancellation; only unstarted work terminalizes immediately.
+
+Expiry `with_transaction_retry` (0095) wraps only `expire_one`, shared by global,
+partition, job and scoped entry points. Discovery remains single-attempt; never
+wrap a bounded batch with retry because previous candidate commits survive errors.
+Revalidate discovered identity and due/unleased state with fresh database time.

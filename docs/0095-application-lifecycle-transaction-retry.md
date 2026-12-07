@@ -40,7 +40,7 @@ No schema, core port or HTTP contract changes.
 
 - [x] Cancellation tests cover pending, unstarted and started work, exact rollback,
   bounded exhaustion, nonretryable/legacy/domain errors, scoped refusals and races.
-- [ ] Expiry tests cover scoped/single and bounded global/partition paths, exact
+- [x] Expiry tests cover scoped/single and bounded global/partition paths, exact
   rollback, receipt replay, fresh revalidation, and earlier batch commits retained
   after a later candidate exhausts.
 - [ ] Cancellation/expiry and recovery regressions, all-feature checks and guides

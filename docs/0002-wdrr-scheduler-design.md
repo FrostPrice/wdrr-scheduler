@@ -921,3 +921,7 @@ batches must retain earlier commits without replaying a whole pass.
 Cancellation now implements decision 0095 through an explicit retry constructor;
 the legacy constructor remains single-attempt. Scoped and unscoped commands share
 the same known-abort transaction boundary and preserve started request semantics.
+
+Expiry now implements decision 0095 per candidate, including global/partition
+passes and scoped single-job commands. Discovery remains single-attempt; a later
+candidate failure retains earlier commits and never restarts the whole pass.
