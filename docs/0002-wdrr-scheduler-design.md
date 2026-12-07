@@ -407,7 +407,11 @@ All paths that update multiple entities follow one documented lock order:
 global capacity when needed, partition, scoped user-rate row when needed,
 user queue, then job. Paths starting with a job ID may read its immutable
 partition/user keys without a lock, acquire locks in order, and revalidate.
-Deadlocks and serialization conflicts are retried with bounded jitter. The
+Deadlocks and serialization conflicts require bounded jittered retry. The planned
+[admission integration](0090-bounded-admission-transaction-retry.md) retries only
+known transaction-abort SQLSTATEs under explicit policy; other durable writers
+remain pending integration. Connection errors and unknown commit outcomes do not
+authorize an automatic retry. The
 claim algorithm and coordinator lease can share the partition row; there is
 no need for a second independent leader service.
 
