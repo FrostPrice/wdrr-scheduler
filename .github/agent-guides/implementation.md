@@ -446,3 +446,8 @@ Queue hold/weight `with_transaction_retry` (0098) repeats the original desired
 value and trusted command under partition/queue locks. Preserve raw SQLSTATE for
 executed statements, but keep decode errors nonretryable even when legacy public
 errors say Unavailable. Reload weight maximum and current value on every attempt.
+
+Partition mode `with_transaction_retry` (0098) applies to both pause and drain
+ports on the same repository. Reacquire the partition lock and recheck mode
+exclusions on each attempt. Keep original desired state/actor/reason, and audit
+actual current before/after values while preserving jobs and reservations.

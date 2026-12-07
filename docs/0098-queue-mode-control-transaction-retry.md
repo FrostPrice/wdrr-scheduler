@@ -40,9 +40,9 @@ cover database waits and retry delays. No core port, schema or HTTP changes.
 
 - [x] Hold/release and weight retry exact mutations/audit once, preserve complete
   unrelated state, and keep no-op/missing/weight-maximum behavior.
-- [ ] Pause/resume and drain/resume retry exact mode/audit once, retain live leases,
+- [x] Pause/resume and drain/resume retry exact mode/audit once, retain live leases,
   and revalidate draining/paused exclusions after backoff.
-- [ ] All controls cover exhaustion/nonretryable/legacy/drop and competing setter
+- [x] All controls cover exhaustion/nonretryable/legacy/drop and competing setter
   races, including actual before/after audit and current maximum revalidation.
 - [ ] Existing direct controls, scheduling and authenticated management regressions,
   shared retry checks, workspace checks and guides/inventory record evidence.

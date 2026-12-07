@@ -795,3 +795,9 @@ fixtures, one committed hold/release or increase/decrease audit, exact rollback
 on exhaustion/nonretryable/legacy/drop, missing/over-maximum outcomes and competing
 setters/current-maximum revalidation. Fixture sequence attempts are independent
 of committed audit rows. Retain hold, policy and scheduling/management regressions.
+
+Decision 0098 adds `mode_control_retry_postgres` for both pause/drain ports with
+one current-state audit, live-work snapshots, exhaustion/nonretryable/legacy/drop
+and competing mode changes. Cover draining refusal, paused stop-drain refusal,
+enter-drain from paused and actual audited before/after values. Retain direct
+policy/drain, scheduling and authenticated management tests; no HTTP drift changes.

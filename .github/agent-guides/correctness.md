@@ -277,3 +277,8 @@ Queue control retries (0098) change only desired held/weight fields and audit.
 Keep FIFO, earned credit/funded visits, pending/lease counters, leases and rates
 unchanged. A competing setter can make retry a no-op; a changed weight maximum
 can refuse it. Audit actual locked before/after values, never aborted snapshots.
+
+Pause/drain retries (0098) must revalidate mode after backoff: pause/resume never
+changes draining; stop-drain never resumes paused. Entering drain can replace
+paused. A competing setter can make the request a no-op or change its audited
+before value. No aborted mode change may revoke leases, release quota or add audit.

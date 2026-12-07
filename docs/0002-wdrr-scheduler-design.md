@@ -965,3 +965,7 @@ acceptance checklist tracks implementation without changing HTTP permissions.
 Queue hold and weight now implement 0098 explicit known-abort retry with original
 desired values and audit identity. Fresh partition/queue locks revalidate current
 state and weight maximum; leases, FIFO, earned credit and rate state are retained.
+
+Partition pause and drain now share 0098 explicit known-abort retry through the
+mode repository. Fresh locked exclusions and actual before/after audit preserve
+accepted work, leases, counters and rate state after competing mode changes.
