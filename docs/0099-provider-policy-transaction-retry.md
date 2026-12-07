@@ -42,9 +42,9 @@ No schema, core port or HTTP changes, defaults or implicit runtime policy.
 
 - [x] Rate retries retain anchor/slot conservatism, fresh database time, one
   version/audit, no-op inspection/replay and original actor/reason.
-- [ ] Concurrency and unstarted retries preserve live reservations and unrelated
+- [x] Concurrency and unstarted retries preserve live reservations and unrelated
   state, version/audit once and revalidate current cap/concurrency/usage.
-- [ ] All three cover exhaustion/nonretryable/legacy/domain/drop and competing
+- [x] All three cover exhaustion/nonretryable/legacy/domain/drop and competing
   setters, including actual before-values and version exhaustion after backoff.
 - [ ] Direct rate/limit/scheduling/management and shared-loop regressions,
   all-feature checks, guides and milestone/inventory record verified evidence.

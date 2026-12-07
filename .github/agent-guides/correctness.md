@@ -287,3 +287,9 @@ Provider rate retries (0099) cannot reconstruct last-start from an extended slot
 or pull committed slots forward. Retry uses max(fresh time, current slot, current
 last-start plus desired interval). A start during backoff must survive and bound
 the new slot. Only the committed change advances policy version and audit.
+
+Capacity policy retries (0099) preserve reservations above decreased concurrency
+and recheck the current unstarted floor. Unstarted retry rechecks concurrency
+and current usage, refusing a newly invalid/busy decrease. Never revoke leases,
+refund credit or release counters to make a requested limit fit. Audit actual
+current values/versions after competing setters; exhausted versions do not reset.

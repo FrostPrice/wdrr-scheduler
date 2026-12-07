@@ -7,22 +7,43 @@ use wdrr_scheduler_core::{
     UnstartedCapacityRepository, UnstartedCapacitySnapshot as Snapshot,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 const COLUMNS: &str =
     "max_in_flight, max_unstarted, in_flight, unstarted, unstarted_capacity_version";
 
 #[derive(Clone)]
 pub struct PostgresUnstartedCapacityRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 impl PostgresUnstartedCapacityRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
     }
-    async fn set_inner(&self, command: &UnstartedCapacityCommand) -> Result<Outcome, Error> {
+
+    /// Retry confirmed aborts with the original desired policy and audit identity.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
+    }
+    async fn set_inner(
+        &self,
+        command: &UnstartedCapacityCommand,
+    ) -> Result<Outcome, TransactionFailure<Error>> {
         let maximum =
             i32::try_from(command.max_unstarted.get()).map_err(|_| Error::InvalidLimit)?;
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let sql = format!(
             "SELECT {COLUMNS} FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE"
         );
@@ -32,7 +53,7 @@ impl PostgresUnstartedCapacityRepository {
             .bind(key.provider.as_str())
             .fetch_optional(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
             return Ok(Outcome::NotFound);
         };
@@ -65,14 +86,14 @@ impl PostgresUnstartedCapacityRepository {
             .bind(version)
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let current = snapshot(&row)?;
         sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_unstarted_capacity, corrected_unstarted_capacity, previous_unstarted_capacity_version, corrected_unstarted_capacity_version) VALUES ($1, $2, $3, $4, 'unstarted-capacity-changed', $5, $6, $7, $8, $9)")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(i64::from(previous.max_unstarted.get()))
             .bind(i64::from(maximum)).bind(previous.version as i64).bind(version)
-            .execute(&mut *tx).await.map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(Outcome::Changed(current))
     }
 }
@@ -81,7 +102,14 @@ impl UnstartedCapacityRepository for PostgresUnstartedCapacityRepository {
         &'a self,
         command: &'a UnstartedCapacityCommand,
     ) -> UnstartedCapacityFuture<'a> {
-        Box::pin(self.set_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.set_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 impl UnstartedCapacityInspectionRepository for PostgresUnstartedCapacityRepository {

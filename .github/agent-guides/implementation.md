@@ -456,3 +456,8 @@ Provider rate `with_transaction_retry` (0099) retains the original desired
 interval and actor/reason. Reload current version, next slot and last-start
 anchor under the partition lock, using fresh database time. Keep inspection
 read-only/single-attempt and decode/config failures nonretryable.
+
+Provider concurrency/unstarted `with_transaction_retry` (0099) repeats original
+desired limits and actor/reason. Reload versions, limits and reservations under
+the partition lock. Only the targeted policy version changes once per committed
+actual change; inspection stays read-only without automatic retry.

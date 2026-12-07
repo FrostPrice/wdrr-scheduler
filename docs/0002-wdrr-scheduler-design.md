@@ -978,3 +978,7 @@ checklist tracks implementation while preserving existing read-only inspection.
 Provider rate now implements 0099 explicit known-abort retry with fresh database
 time and current slot/last-start anchors. Original desired interval and audit
 identity survive retries; inspection remains a separate single read.
+
+Provider concurrency and unstarted capacity now implement 0099 explicit known-
+abort retry under the partition lock. Current limits, usage and independent policy
+versions are reloaded; leases/counters remain intact through decreases/refusals.

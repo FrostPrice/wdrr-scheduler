@@ -807,3 +807,9 @@ database-time bound, one version/audit, exact rollback on exhaustion/nonretryabl
 legacy/domain/drop and competing setter/start/version-exhaustion races. The start
 race calls the actual attempt-start adapter after fixture gates are made due;
 verify its marker/rate state survives policy retry without another start.
+
+Decision 0099 adds `provider_capacity_retry_postgres` for concurrency and unstarted
+limits: one version/audit, reservations above a decreased ceiling, snapshots on
+exhaustion/nonretryable/legacy/domain/drop, competing/cross-policy limits, new
+usage and exhausted versions. Additional reservation rows are fixture controls,
+not production claim authority. Retain direct cap/policy/claim/management regressions.
