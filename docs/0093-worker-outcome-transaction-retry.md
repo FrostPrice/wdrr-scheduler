@@ -61,8 +61,9 @@ runtime worker after the application has already returned a result.
 
 ## Consequences
 
-Other application lifecycle commands, reapers, controls, publication and retention
-remain separate integrations. No schema, core port, application handler, runtime
+Application cancellation and per-candidate expiry now extend this pattern in
+[0095](0095-application-lifecycle-transaction-retry.md). Other reapers, controls,
+publication and retention remain separate integrations. No schema, core port, application handler, runtime
 constructor or HTTP contract changes. Injected SQLSTATE fixtures prove driver
 classification and transactional invariants, not actual network/engine-deadlock
 failure or deployment acceptance.

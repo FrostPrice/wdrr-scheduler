@@ -179,5 +179,24 @@ PostgreSQL time after each backoff. It does not select a second application dela
 or charge another job attempt. A cancellation, completed job, expired lease or
 insufficient deadline window may refuse retry after the wait; use the returned
 normal outcome rather than resetting state or replaying the handler. Other
-lifecycle/reaper/control/publication/retention adapters retain their current
-behavior pending separate integration.
+reaper/control/publication/retention adapters retain their current behavior
+pending separate integration.
+
+
+Application cancellation and expiry accept explicit transaction retry policies
+under [0095](../0095-application-lifecycle-transaction-retry.md), including scoped
+adapters supplied to the existing management lifecycle constructor. Keep the
+original authenticated command, actor/reason, encoded event and outbox limits.
+Configure operation deadlines to include database waits and bounded backoff;
+HTTP authorization still belongs to the application and precedes adapter calls.
+
+A cancellation may discover that an unstarted lease began during backoff and
+return Requested, preserving the live lease for worker acknowledgement/recovery.
+Expiry may return Leased, NotDue, AlreadyTerminal or the stored expiry receipt
+after a competing transition. Treat these as ordinary current-state outcomes.
+
+Expiry retries one candidate transaction only. Global and partition passes can
+commit earlier candidates before a later failure; an unavailable pass is not a
+rollback of the whole batch. Inspect current state or issue a new bounded pass
+through normal APIs. Do not replay external work or infer that a returned batch
+error undid already committed outbox intent. Discovery itself stays single-attempt.
