@@ -563,3 +563,12 @@ provider transport latency. New handler/outbox/retention spans instrument their
 bounded futures without entered guards across await; keep existing timing and
 failure policy unchanged. Install the metrics layer once per subscriber. SDK and
 exporter dependencies belong in examples/tests, not normal library dependencies.
+
+
+0106's `runtime_telemetry` example explicitly owns metrics/trace SDK providers,
+scoped subscriber, fixed synthetic resources, exporter timeouts/retry/queue choices,
+flush and shutdown. Keep SDK/OTLP/stdout/bridge dependencies dev-only. The example
+must call real runtime entry points through finite synthetic ports, not emit fake
+runtime spans or authorize jobs. Preserve sanitized teardown failures. Collector
+name/resource translation must match actual exposition and dashboard queries;
+management scrapes remain independently authenticated and application-configured.

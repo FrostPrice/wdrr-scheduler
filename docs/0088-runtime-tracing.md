@@ -57,5 +57,5 @@ and `wdrr.retention.pass`. They instrument their original timeout-bounded future
 and preserve outcome/timing behavior. The optional application-installed metrics
 layer counts closed lifetimes for six fixed operations without reading fields;
 long-lived run/pool spans are excluded. SDK observations do not imply durable
-success, provider timing or liveness. Exporter/dashboard examples remain separate
-work under that decision.
+success, provider timing or liveness. Runnable exporter/dashboard references are
+now implemented under that decision; deployment overhead remains separate.

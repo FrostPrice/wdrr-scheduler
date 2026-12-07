@@ -239,3 +239,10 @@ now compares PostgreSQL weighted claims, FIFO and credit with an independent
 finite-ring oracle and exercises integrated blockers, fencing, capacity and
 shared start rates. Synthetic timing captures document their measurement limits;
 representative workload and production SLO acceptance remain open.
+
+
+Optional runtime histograms and the application-owned stdout/OTLP exporter example
+are documented in the [telemetry reference](examples/telemetry/README.md). Its
+Collector/Prometheus/Grafana stack and two dashboards are validated with finite
+synthetic observations; applications still own authentication, hosting, resources,
+exporter policy and deployment acceptance.

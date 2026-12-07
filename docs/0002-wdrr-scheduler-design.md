@@ -851,8 +851,8 @@ unchanged; management drill tests use runtime as a dev-dependency. The full API
 contains 25 operations and thirteen profiles, including text metrics. Reproducible
 PostgreSQL/HTTP drills exercise takeover, stalled handoffs, uncertain provider
 execution, recovery timeout/shutdown, publisher retry, and read-only state
-preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
-histograms, dashboards, and other operational controls remain open.
+preservation. Deployment-specific chaos/restore validation and other operational controls remain
+open; 0106 implements runtime histograms and OpenTelemetry/dashboard references below.
 
 The default-disabled [runtime tracing feature](0088-runtime-tracing.md) adds fixed-name
 async operation spans without argument, identity, payload or error-body capture.
@@ -1024,13 +1024,13 @@ remain separate; this does not close the broader main implementation or load gat
 Decision [0102](0102-shared-user-rate-controls.md) defines the remaining shared
 user-rate control package: exact provider/tenant/namespace user targets, retained
 start anchors, versioned audited setters and claim/start compatibility. It is
-in progress. Public control ports and a replay-safe shared start-anchor migration
+implemented. Public control ports and a replay-safe shared start-anchor migration
 exist. Audited existing-row setters and inspection now use exact shared keys with
 optional known-abort retry. Claim/start and diagnostics retain initial version-one
 mismatch refusals but accept later audited versions; an old claim must decline
 and redispatch after a version change. Successful start persists the shared anchor
-with both slots and the marker. Independent HTTP controls and full acceptance
-remain in progress. Upgrade readers before enabling setters.
+with both slots and the marker. Independent HTTP controls and package acceptance
+are implemented below. Upgrade readers before enabling setters.
 
 
 The 0102 HTTP extension now has separate read-only and management constructors
@@ -1068,7 +1068,7 @@ projection package. An optional inward-dependent cache member isolates L1 and
 opt-in Redis dependencies, typed versioned policy/queue/health/wake observations,
 explicit cache provenance, bounded expiry/refresh and PostgreSQL fallback. Cache
 reads never become scheduler authority or implicit HTTP reads. Implementation is
-in progress. The optional member now supplies typed projection/source contracts
+complete within the documented cache boundary. The optional member now supplies typed projection/source contracts
 and bounded provisional candidate views. Serialization/hashing dependencies stay
 inside the optional member; bounded exact-key codecs now cover all seven families.
 L1 and opt-in Redis storage/expiry/fallback/refresh are now implemented below;
@@ -1078,9 +1078,8 @@ existing constructors install no cache.
 Decision [0105](0105-monotonic-clock-boundary.md) resolves the planned clock
 interface as a core monotonic elapsed-time port consumed by non-authoritative
 cache expiry. The optional cache supplies a standard local implementation;
-PostgreSQL scheduling/lease/rate/recovery time remains server-owned. Integration
-and regression evidence are in progress, not permission to inject local time into
-durable writers.
+PostgreSQL scheduling/lease/rate/recovery time remains server-owned. Cache integration
+and regression evidence are implemented; local time never enters durable writers.
 
 
 The 0104/0105 L1 implementation now provides explicit serialized-entry/capacity,
@@ -1139,5 +1138,17 @@ subscriber composition. Handler, outbox dispatch and retention pass now emit
 fixed skip-all spans around their original bounded futures. SDK tests cover all
 six actual operations, privacy, errors/drop/timeout counts and subscriber isolation.
 Feature-disabled scheduling and durable authority are preserved. Exporter,
-collector and dashboard examples remain in progress; no HTTP metrics route or
-production acceptance changes.
+collector and dashboard references are now implemented below; no HTTP metrics route
+or production acceptance changes.
+
+
+0106 now supplies a runnable application-owned stdout/OTLP example and pinned
+Collector/Prometheus/Grafana reference with two dashboards. Real wire validation
+confirms three closed dispatch observations/traces, cumulative count/buckets,
+resource-label translation, provisioned dashboards and all nineteen queries through
+Prometheus, plus Grafana datasource access. Management panels require a separate
+application-authenticated scrape and remain empty in the synthetic demo. The
+validator isolates ambient OTEL settings, checks sanitized exporter failure and
+cleans up a unique local project. All exporter/TLS/SDK/bridge dependencies remain
+dev-only; libraries install no globals. These are finite functional artifacts,
+not production workload, overhead, alert/SLO or deployment acceptance.

@@ -176,8 +176,8 @@ Async spans enter only during future polling and exit during awaits. Their
 elapsed lifetime still includes await time, polling delay and shutdown drain;
 it does not measure pure SQL work, provider transport latency or process
 liveness. Use the existing bounded gauges and recovery observations for their
-documented purposes. Exporter wiring, latency histograms, dashboards and
-representative overhead validation remain separate work under the roadmap.
+documented purposes. Decision 0106 now implements runtime histograms and exporter/
+dashboard references below. Representative overhead validation remains separate.
 
 Run the feature capture check with:
 
@@ -200,7 +200,8 @@ library provider, subscriber, exporter or global installation occurs. Install on
 metrics layer per subscriber. A missing/filtered subscriber can omit observations.
 SDK aggregation, temporality, export, fixed deployment resource attributes,
 transport budgets/TLS/credentials and flush/shutdown belong to the application.
-The SDK/exporter/dashboard reference workflow remains in progress under 0106.
+The runnable [SDK/exporter/dashboard reference](../../examples/telemetry/README.md)
+is implemented under 0106 and validated against the real local pipeline.
 
 The OpenTelemetry instrument `wdrr.runtime.span.duration` uses seconds and one
 fixed attribute `operation`: `partition_dispatch`, `worker_execute`, `handler`,
@@ -224,3 +225,33 @@ no constructor, route, scrape authorization or database observation changes.
 Keep reset-aware process identity and database sample completeness when combining
 views. Deployment overhead, useful bucket selection and alert thresholds require
 the later application workload/SLO validation; no production result is inferred.
+
+
+## Run the exporter and dashboard reference
+
+See [the reference workflow](../../examples/telemetry/README.md) for explicit
+stdout or OTLP commands and the pinned loopback-only Collector/Prometheus/Grafana
+stack. The finite example calls real dispatch entry points through synthetic
+ports and emits three closed spans, including an error result. It creates no jobs,
+provider calls, database or library globals. The application owns separate SDK
+providers, explicit buckets/resources/budgets, retry choice and best-effort full
+flush/shutdown after its future drains. SDK/exporter/bridge dependencies stay
+example-only. Stdout may print the same cumulative snapshot during flush and
+shutdown; do not add snapshots as independent counts.
+
+The runtime dashboard uses per-operation/process counts, reset-aware rates and
+elapsed-lifetime distributions. The management dashboard retains per-exporter
+series and visible sample completeness to avoid summing repeated durable gauges.
+Its empty panels in the demo are expected: applications must supply their own
+authorized management scrape and secret/TLS configuration. No existing global
+metrics permission is bypassed and no route contract changes.
+
+`python3 scripts/check-telemetry.py --docker` validates real OTLP metrics/traces,
+Prometheus count 3, bucket boundaries, resource-label conversion, both provisioned
+Grafana dashboards and every query/datasource. It also checks unavailable-exporter
+failure and removes only its unique disposable project. Initial Grafana migration
+uses a broad bounded readiness guard rather than an application startup promise.
+The manual local reference enables anonymous Viewer access on loopback and uses
+synthetic single-instance resource values. Replace those choices for application
+hosting; no representative overhead, alert threshold or production acceptance is
+established. Dedicated load execution remains deferred under 0094.

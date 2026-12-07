@@ -916,4 +916,17 @@ SDK/tracing capture tests, and selected real worker success, handler-budget reco
 and stalled-publication shutdown cases with telemetry enabled. The selected suite
 is not the full ignored/load suite. Deterministic load-profile input/order unit
 checks are functional; dedicated workload trials remain deferred under 0094.
-Exporter/dashboard validation remains separate until its artifacts are implemented.
+The exporter/dashboard reference is now validated by the workflow below.
+
+
+Run `python3 scripts/check-telemetry.py` for static reference checks, `--stdout`
+for actual local SDK exports, and `--docker` for the finite real pipeline. Docker
+mode validates unavailable-exporter teardown, Collector config, Prometheus config/
+exposition and exact count/buckets/resources, three exported traces, both Grafana
+provisioned dashboards, every PromQL expression and the live datasource proxy.
+It strips ambient OTEL fixture settings and uses unique ephemeral loopback projects
+with scoped cleanup. Preserve Prometheus `exported_job`/`exported_instance` resource
+mapping checks. Numeric bucket comparison accommodates canonical float spelling.
+Management panels correctly return no data until an application-authenticated
+scrape is supplied; do not fabricate populated state. Grafana first-start readiness
+is a bounded functional guard, not a deployment SLO. No load workload is executed.

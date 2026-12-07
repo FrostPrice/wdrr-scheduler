@@ -155,8 +155,11 @@ The optional runtime telemetry layer now records local span lifetimes for six
 fixed operations through an application-supplied Meter and explicit validated buckets.
 Handler, outbox dispatch and retention pass spans preserve async timing/privacy.
 No subscriber/exporter is installed by libraries, and closed spans are not durable
-success counts or provider latency. Exporter/dashboard examples remain in progress
-under 0106; existing authenticated metrics scrapes retain their bounded semantics.
+success counts or provider latency. The 0106 application example now exports
+stdout or OTLP metrics/traces with explicit budgets and teardown. A pinned local
+Collector/Prometheus/Grafana reference validates actual counts, buckets, labels,
+traces and both dashboards. Exporters remain dev/example-only. Existing authenticated
+management metrics are configured separately and retain their bounded semantics.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

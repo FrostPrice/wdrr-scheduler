@@ -96,3 +96,11 @@ API and tracing-subscriber to its normal graph and implies `tracing`. Core and
 PostgreSQL do not acquire these dependencies. SDK/exporter support is dev/example
 only. Keep independent default, tracing, telemetry and all-feature compile/test/
 Clippy gates; do not make application collector wiring a library global.
+
+
+The runtime exporter application remains a feature-required Cargo example; SDK,
+stdout, OTLP/HTTP/TLS and tracing bridge stay under dev-dependencies. The root
+`examples/telemetry/` directory contains reference deployment assets, not another
+Cargo member or application scheduler host. CI validates that local reference in
+its own job. Do not promote its synthetic identities, anonymous local Viewer or
+transport/resource budgets to application defaults.
