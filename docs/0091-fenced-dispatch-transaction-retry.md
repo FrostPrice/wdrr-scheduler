@@ -52,7 +52,7 @@ these loops. Admission behavior remains unchanged by the shared implementation.
   original token; stale authority/candidate and duplicate tokens do not retry.
 - [x] Nonretryable errors and legacy construction remain one attempt; drop or
   timeout during backoff leaves only the pre-operation durable state.
-- [ ] Run focused PostgreSQL regressions and durable runtime dispatch/pool checks;
+- [x] Run focused PostgreSQL regressions and durable runtime dispatch/pool checks;
   document injected SQLSTATE versus engine-generated conflict evidence precisely.
 
 ## Consequences

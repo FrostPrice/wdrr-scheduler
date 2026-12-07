@@ -189,6 +189,24 @@ integrations, wake hints and deployment acceptance remain open. The
 items, eight exit criteria and eight invariants without waiving missing work or
 application-owned gates.
 
+The [fenced dispatch transaction retry package](0091-fenced-dispatch-transaction-retry.md)
+now extends explicit known-abort retry to coordinator acquire/renew, bounded
+preparation and claim, with one private retry loop shared with admission. Renewal
+retains its fence; preparation reloads credit/cursor within the original budget;
+claim retains candidate/worker/token and rechecks every normal gate. Ten new
+PostgreSQL cases cover injected aborts, exact rollback/once-only state, exhaustion,
+nonretryable and legacy behavior, takeover/hold/pause revalidation, dropped
+backoff and the specific duplicate-token error. Existing coordinator/ring/claim/
+capacity regressions passed (18 PostgreSQL checks including those ten), as did
+19 runtime dispatch/oracle/pool checks (16 PostgreSQL scenarios and three unit
+checks). Admission's five conflict tests and classification unit check passed
+for the shared-loop extraction. Workspace all-target/all-feature compilation,
+Clippy, doctests, formatting, changed links and implementation hooks passed.
+Dispatch SQLSTATE injection is not engine deadlock-cycle evidence; the shared
+loop's actual engine serialization fixture is admission's. Attempt-start,
+lifecycle/control/publication/maintenance retry integrations and remaining
+roadmap acceptance stay open. No schema or HTTP contract changed.
+
 PostgreSQL [coordinator lease acquisition and renewal](0026-postgres-coordinator-lease.md)
 and [bounded ring preparation](0027-fenced-ring-preparation.md) are
 implemented. The [fenced claim transaction](0028-fenced-postgres-claim.md)
