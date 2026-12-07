@@ -43,7 +43,7 @@ remains independent and never authorizes a repair.
 
 ## Acceptance checklist
 
-- [ ] Head/atomic queue retry exact corrections and audit once, preserve unrelated
+- [x] Head/atomic queue retry exact corrections and audit once, preserve unrelated
   state and credit rules, and revalidate budget/count/sequence/policy refusals.
 - [ ] Partition/global retry fresh bounded counts under the right locks, preserve
   other scopes, and revalidate current limits/membership and actual before values.

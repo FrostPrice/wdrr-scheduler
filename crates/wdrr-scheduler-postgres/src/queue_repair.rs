@@ -6,22 +6,40 @@ use wdrr_scheduler_core::{
     QueueRepairRepository, QueueRepairValues,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresQueueRepairRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresQueueRepairRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed repair aborts with a fresh recount and the original budget.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn repair_inner(
         &self,
         command: &QueueRepairCommand,
-    ) -> Result<QueueRepairOutcome, QueueRepairError> {
+    ) -> Result<QueueRepairOutcome, TransactionFailure<QueueRepairError>> {
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         // All normal writers of the FIFO take the partition before the queue.
         // Holding both makes the bounded verification valid until commit.
         let partition = sqlx::query(
@@ -33,7 +51,7 @@ impl PostgresQueueRepairRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(QueueRepairOutcome::NotFound);
         };
@@ -41,7 +59,7 @@ impl PostgresQueueRepairRepository {
             .try_get("max_user_pending")
             .map_err(inconsistent)?;
         if max_pending <= 0 {
-            return Err(QueueRepairError::InconsistentState);
+            return Err(QueueRepairError::InconsistentState.into());
         }
         let queue = sqlx::query(
             "SELECT pending_count, head_sequence, next_sequence FROM scheduler_user_queues \
@@ -54,7 +72,7 @@ impl PostgresQueueRepairRepository {
         .bind(command.effective_user.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return Ok(QueueRepairOutcome::NotFound);
         };
@@ -75,17 +93,17 @@ impl PostgresQueueRepairRepository {
         .bind(i64::from(command.limit.get()) + 1)
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let observed_count: i64 = sampled.try_get("observed_count").map_err(inconsistent)?;
         let corrected: Option<i64> = sampled.try_get("observed_head").map_err(inconsistent)?;
         let previous_u64 = previous.map(sequence).transpose()?;
         let corrected_u64 = corrected.map(sequence).transpose()?;
         let tail: Option<i64> = sampled.try_get("observed_tail").map_err(inconsistent)?;
         if tail.is_some_and(|value| value >= next_sequence) {
-            return Err(QueueRepairError::InconsistentState);
+            return Err(QueueRepairError::InconsistentState.into());
         }
         if observed_count < 0 || observed_count > i64::from(command.limit.get()) + 1 {
-            return Err(QueueRepairError::InconsistentState);
+            return Err(QueueRepairError::InconsistentState.into());
         }
         if observed_count > i64::from(command.limit.get()) {
             return Ok(QueueRepairOutcome::Incomplete);
@@ -119,9 +137,9 @@ impl PostgresQueueRepairRepository {
         .bind(observed_count)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(QueueRepairError::InconsistentState);
+            return Err(QueueRepairError::InconsistentState.into());
         }
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, actor, action, \
@@ -140,8 +158,8 @@ impl PostgresQueueRepairRepository {
         .bind(observed_count)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(QueueRepairOutcome::Repaired {
             previous: previous_values,
             corrected: corrected_values,
@@ -151,7 +169,14 @@ impl PostgresQueueRepairRepository {
 
 impl QueueRepairRepository for PostgresQueueRepairRepository {
     fn repair_queue<'a>(&'a self, command: &'a QueueRepairCommand) -> QueueRepairFuture<'a> {
-        Box::pin(self.repair_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.repair_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 

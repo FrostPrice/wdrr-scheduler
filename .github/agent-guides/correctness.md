@@ -303,3 +303,8 @@ Provisioning retries (0100) cannot become configuration updates. An aborted
 creation leaves neither configuration nor audit; a competing matching creator
 returns AlreadyPresent and a different one returns the original conflict error.
 Preserve current runtime state and distinct partition/global audit scopes.
+
+Queue repair retries (0101) cannot widen a verification budget or repair allocator
+state. A competing repair/admission can make the original request incomplete or
+already correct. Audit actual locked before values; only a changed head clears
+credit/funded visit, while count-only atomic correction retains them.

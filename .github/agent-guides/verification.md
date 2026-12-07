@@ -825,3 +825,9 @@ known-abort states, exact rollback on exhaustion/nonretryable/legacy/drop, actor
 validation before closed-pool access, and matching/conflicting concurrent creators.
 Matching repeats preserve actual admitted jobs, counters, pause and coordinator
 state. Verify one target-scope creation audit and retain direct provisioning tests.
+
+Decision 0101 adds `queue_repair_retry_postgres` for head-only and atomic queue
+repair with exact audit/credit/live-work snapshots, exhaustion/nonretryable/legacy/
+drop and budget/policy/count/allocator refusals. Competing repair plus real
+admission must trigger fresh bounded recount; fixture drift edits exercise
+corruption handling rather than supported FIFO/allocator mutation APIs.

@@ -471,3 +471,8 @@ Partition/global provisioning `with_transaction_retry` (0100) validates the acto
 before database work and repeats the original validated create-only policy/limit.
 Keep insert/audit atomic and existing conflict comparison unchanged. Matching
 rows preserve usage/mode/coordinator/queues without another creation audit.
+
+Head/atomic queue repair `with_transaction_retry` (0101) preserves original scope,
+verification budget and actor/reason. Reacquire writer locks and recount after
+backoff; never reuse a prior correction. Retain head-only count equality and
+atomic queue credit rules, bounded/incomplete/policy/allocator refusals and no-op audit.

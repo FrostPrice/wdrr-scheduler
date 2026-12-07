@@ -1000,3 +1000,7 @@ Decision [0101](0101-audited-repair-transaction-retry.md) specifies explicit
 known-abort retries for audited repairs, retaining original scope/budget and
 fresh locked recounts. Its checklist tracks implementation and the production
 writer coverage audit; read-only reconciliation remains separate.
+
+Head-only and atomic queue repair now implement 0101 explicit known-abort retry
+with original scope/budget and fresh locked recounts. Actual before/after audit
+and head-change/count-only credit rules retain all unrelated scheduling state.
