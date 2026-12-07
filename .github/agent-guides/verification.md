@@ -951,3 +951,15 @@ passes, unchanged scheduling data, and existing receipt preservation. Inject
 40001/40P01 at audit/checkpoint writes to prove complete rollback/retry; unique
 violations and legacy single-attempt construction must not retry. These fixtures
 model an already frozen history; actual migration behavior stays in schema tests.
+
+Reporting delivery fixtures verify identity refusals before claiming, concurrent
+SKIP LOCKED claims, expired/stale/forged receipts, exactly one concurrent ack write,
+generation exhaustion without wrap, and late lower-ID commits after a higher-ID
+acknowledgement. Check the SQL's bounded-body result directly, byte-exact limit and
+oversized UTF-8 refusals with no receipt change. Parse representative JSON, compare
+its closed field set to the current catalog before adding a synthetic future
+private column, and verify wide decimal values, microseconds and identical replay
+across session timezone/DateStyle changes. Nonfinite/BC/five-digit years refuse
+without claiming. Inject both known-abort SQLSTATEs independently into claim/ack
+and prove rollback, single committed generation and nonretryable refusal. JSON
+parsing is test-only; production core/PostgreSQL dependencies stay unchanged.

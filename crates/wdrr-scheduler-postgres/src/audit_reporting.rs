@@ -1,8 +1,12 @@
 //! Reporting metadata is independent of scheduling locks and execution authority.
+use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row, postgres::PgRow};
+use std::num::NonZeroU16;
 use wdrr_scheduler_core::{
-    AuditBackfillLimit, AuditBackfillReport, AuditExportError, AuditExportIdentity, AuditId,
-    AuditReportingCommand, AuditReportingFuture, AuditReportingOutcome, AuditReportingRepository,
+    AuditAcknowledgement, AuditBackfillLimit, AuditBackfillReport, AuditDelivery, AuditExportError,
+    AuditExportIdentity, AuditExportLease, AuditExportRepository, AuditGeneration, AuditId,
+    AuditReceipt, AuditRecord, AuditRecordLimit, AuditReportingCommand, AuditReportingFuture,
+    AuditReportingOutcome, AuditReportingRepository,
 };
 
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
@@ -134,6 +138,160 @@ impl PostgresAuditReportingRepository {
             after: cursor(after)?,
             through: cursor(through)?,
             complete,
+        })
+    }
+
+    async fn claim_inner(
+        &self,
+        identity: &AuditExportIdentity,
+        lease: AuditExportLease,
+        limit: AuditRecordLimit,
+    ) -> Result<Option<AuditDelivery>, TransactionFailure<AuditExportError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        let state = sqlx::query(
+            "SELECT source_id,destination_id FROM scheduler_audit_reporting_state WHERE singleton",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?
+        .ok_or(AuditExportError::InconsistentState)?;
+        check_identity(&state, identity)?;
+        let id: Option<i64> = sqlx::query_scalar("SELECT audit_id FROM scheduler_audit_reporting_deliveries WHERE published_at IS NULL AND generation < 9223372036854775807 AND (lease_expires_at IS NULL OR lease_expires_at <= clock_timestamp()) ORDER BY audit_id FOR UPDATE SKIP LOCKED LIMIT 1")
+            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let audit_id = cursor(id)?.ok_or(AuditExportError::InconsistentState)?;
+        let row = sqlx::query(include_str!("audit_reporting/sql/record_v1.sql"))
+            .bind(id)
+            .bind(limit.get() as i64)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?
+            .ok_or(AuditExportError::InconsistentState)?;
+        if !row.try_get::<bool, _>("valid").map_err(inconsistent)? {
+            return Err(AuditExportError::InconsistentState.into());
+        }
+        let bytes: i64 = row.try_get("body_bytes").map_err(inconsistent)?;
+        if bytes > limit.get() as i64 {
+            return Err(AuditExportError::RecordTooLarge { audit_id }.into());
+        }
+        let body: String = row.try_get("body").map_err(inconsistent)?;
+        if bytes < 1 || bytes as usize != body.len() {
+            return Err(AuditExportError::InconsistentState.into());
+        }
+        let created_at: DateTime<Utc> = row.try_get("created_at").map_err(inconsistent)?;
+        let record = AuditRecord::new(
+            audit_id,
+            created_at.into(),
+            NonZeroU16::new(1).unwrap(),
+            body.into_bytes(),
+            limit,
+        )
+        .map_err(inconsistent)?;
+        // Install the lease after serialization; no application call occurs in
+        // this transaction. The byte-cap refusal above changes no receipt.
+        let receipt = sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET generation=generation+1,lease_expires_at=clock_timestamp()+$2::bigint*interval '1 microsecond' WHERE audit_id=$1 RETURNING generation,lease_expires_at")
+            .bind(id).bind(lease.duration().as_micros() as i64)
+            .fetch_one(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        let generation: i64 = receipt.try_get("generation").map_err(inconsistent)?;
+        let generation = AuditGeneration::new(u64::try_from(generation).map_err(inconsistent)?)
+            .map_err(inconsistent)?;
+        let expires: DateTime<Utc> = receipt.try_get("lease_expires_at").map_err(inconsistent)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
+        Ok(Some(AuditDelivery {
+            record,
+            receipt: AuditReceipt {
+                audit_id,
+                generation,
+            },
+            lease_expires_at: expires.into(),
+        }))
+    }
+
+    async fn acknowledge_inner(
+        &self,
+        identity: &AuditExportIdentity,
+        receipt: &AuditReceipt,
+    ) -> Result<AuditAcknowledgement, TransactionFailure<AuditExportError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        let state = sqlx::query(
+            "SELECT source_id,destination_id FROM scheduler_audit_reporting_state WHERE singleton",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?
+        .ok_or(AuditExportError::InconsistentState)?;
+        check_identity(&state, identity)?;
+        let row = sqlx::query("SELECT generation,published_at IS NOT NULL AS published FROM scheduler_audit_reporting_deliveries WHERE audit_id=$1 FOR UPDATE")
+            .bind(receipt.audit_id.get() as i64).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        let Some(row) = row else {
+            return Ok(AuditAcknowledgement::Stale);
+        };
+        let generation: i64 = row.try_get("generation").map_err(inconsistent)?;
+        if generation != receipt.generation.get() as i64 {
+            return Ok(AuditAcknowledgement::Stale);
+        }
+        if row.try_get::<bool, _>("published").map_err(inconsistent)? {
+            return Ok(AuditAcknowledgement::AlreadyAcknowledged);
+        }
+        let changed = sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET published_at=clock_timestamp(),lease_expires_at=NULL WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL AND lease_expires_at > clock_timestamp()")
+            .bind(receipt.audit_id.get() as i64).bind(receipt.generation.get() as i64)
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?.rows_affected();
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
+        Ok(if changed == 1 {
+            AuditAcknowledgement::Acknowledged
+        } else {
+            AuditAcknowledgement::Stale
+        })
+    }
+}
+
+impl AuditExportRepository for PostgresAuditReportingRepository {
+    fn backfill<'a>(
+        &'a self,
+        identity: &'a AuditExportIdentity,
+        limit: AuditBackfillLimit,
+    ) -> AuditReportingFuture<'a, AuditBackfillReport> {
+        Box::pin(PostgresAuditReportingRepository::backfill(
+            self, identity, limit,
+        ))
+    }
+    fn claim<'a>(
+        &'a self,
+        identity: &'a AuditExportIdentity,
+        lease: AuditExportLease,
+        limit: AuditRecordLimit,
+    ) -> AuditReportingFuture<'a, Option<AuditDelivery>> {
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.claim_inner(identity, lease, limit),
+                unavailable,
+            )
+            .await
+        })
+    }
+    fn acknowledge<'a>(
+        &'a self,
+        identity: &'a AuditExportIdentity,
+        receipt: &'a AuditReceipt,
+    ) -> AuditReportingFuture<'a, AuditAcknowledgement> {
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.acknowledge_inner(identity, receipt),
+                unavailable,
+            )
+            .await
         })
     }
 }

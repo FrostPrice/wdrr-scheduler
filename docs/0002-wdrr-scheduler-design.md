@@ -1172,6 +1172,11 @@ must coordinate writer grants and migration budgets before resuming old writers.
 Create-only source/destination binding now audits the caller and refuses retargeting.
 Bounded backfill serializes its frozen checkpoint, reads one bounded prefix plus
 lookahead, and inserts missing intents atomically without resetting receipts.
-Both adapters support explicit known-abort retry with original identity/limits.
-Claim/body/ack and external sink/runtime export remain in progress; no reporting
-delivery or zero-cost upgrade is yet claimed.
+All source adapters support explicit known-abort retry with original identity,
+limits or receipt. Claim locks one unpublished intent with SKIP LOCKED, suppresses
+oversized serialized data before transfer, and installs a database-time generation
+lease. Version-one JSON explicitly lists current audit columns; wide integers are
+decimal strings and finite UTC years 0001–9999 preserve microseconds. Unknown future
+columns are excluded. Ack requires the current live lease or returns the committed
+same-generation receipt without another write. External sink/runtime export remains
+in progress; no reporting delivery or zero-cost upgrade is yet claimed.

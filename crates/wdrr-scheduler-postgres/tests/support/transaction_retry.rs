@@ -38,13 +38,14 @@ pub async fn inject(
     state: &str,
     failures: u16,
 ) -> Result<(), sqlx::Error> {
-    let table = match stage {
-        "outbox" => "scheduler_outbox",
-        "audit" => "scheduler_audit",
+    let (table, event) = match stage {
+        "outbox" => ("scheduler_outbox", "INSERT"),
+        "audit" => ("scheduler_audit", "INSERT"),
+        "audit-reporting" => ("scheduler_audit_reporting_deliveries", "UPDATE"),
         _ => panic!("unknown synthetic fault stage"),
     };
     assert!(["40001", "40P01", "23505"].contains(&state));
-    sqlx::raw_sql(&format!("CREATE SEQUENCE outcome_retry_calls; CREATE FUNCTION outcome_retry_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('outcome_retry_calls') <= {failures} THEN RAISE EXCEPTION 'synthetic private database detail' USING ERRCODE = '{state}'; END IF; RETURN NEW; END $$; CREATE TRIGGER outcome_retry_fault BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION outcome_retry_fault()"))
+    sqlx::raw_sql(&format!("CREATE SEQUENCE outcome_retry_calls; CREATE FUNCTION outcome_retry_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('outcome_retry_calls') <= {failures} THEN RAISE EXCEPTION 'synthetic private database detail' USING ERRCODE = '{state}'; END IF; RETURN NEW; END $$; CREATE TRIGGER outcome_retry_fault BEFORE {event} ON {table} FOR EACH ROW EXECUTE FUNCTION outcome_retry_fault()"))
         .execute(&f.pool).await?;
     Ok(())
 }

@@ -109,6 +109,15 @@ microseconds in a canonical UTC representation. JSON generation and byte checks
 stay outside dependency-free core. Core carries bounded versioned UTF-8 bytes;
 source adapters own schema correctness and sinks own version support.
 
+The version-one allowlist is explicit in the adapter's
+[`record_v1.sql`](../crates/wdrr-scheduler-postgres/src/audit_reporting/sql/record_v1.sql).
+It emits a flat object containing numeric `schema_version: 1`, each current audit
+column by its stored name, decimal-string BIGINTs, nullable strings and UTC
+`YYYY-MM-DDTHH:MM:SS.ffffffZ` timestamps. Optional absent values remain JSON null.
+Timestamps must be finite with years 0001–9999; other values refuse without claiming.
+Session timezone/DateStyle do not change replay bytes. The SQL returns body length
+but suppresses bodies above the caller cap before transferring them to the adapter.
+
 The runtime performs bounded backfill and one claim/sink/ack opportunity per step.
 Earlier backfill commits survive later delivery errors; no whole pass is replayed
 as one database retry. Explicit record/backfill limits, lease, operation timeout,

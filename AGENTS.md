@@ -167,8 +167,11 @@ preserves progress and receipts. Capture is invoker-only and requires explicit
 writer grants before resume. Source audit remains retained, and no job authority
 is added. Create-only source/destination binding audits the authenticated caller,
 and bounded backfill advances its frozen checkpoint atomically while preserving
-receipts. Both offer explicit known-abort retries. Claim/body/ack and runtime
-export remain in progress; this foundation does not yet deliver to a reporting store.
+receipts. Claim now returns one bounded version-one allowlisted JSON record under
+a database-time generation lease. Acknowledgement refuses expired/stale receipts
+and repeats committed receipts without another write. All source writes offer
+explicit known-abort retries. Runtime/sink export remains in progress; the source
+adapter alone does not yet deliver to a reporting store.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

@@ -11,6 +11,7 @@ tokio = { version = "1.53.1", features = ["time"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros", "tls-rustls-ring"] }
 
 [dev-dependencies]
+serde_json = "1"
 testcontainers-modules = { version = "0.11.6", default-features = false, features = ["postgres"] }
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 log = "0.4.34"

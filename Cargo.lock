@@ -3278,6 +3278,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "log",
+ "serde_json",
  "sha2",
  "sqlx",
  "testcontainers-modules",

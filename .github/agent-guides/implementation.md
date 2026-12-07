@@ -579,8 +579,8 @@ logical source/destination identities and generation receipts. Core parses no JS
 and AuditRecord Debug omits content. Sink duplicates must compare immutable data
 and refuse conflicts. The schema now atomically captures new audits and freezes
 old history under a writer barrier. Create-only binding and bounded backfill now
-use the reporting singleton lock, independent of scheduling locks; claim/ack and
-runtime export remain in progress. Preserve invoker privileges, schema-qualified
+use the reporting singleton lock, independent of scheduling locks. Claim/ack now
+implement the core export port; runtime export remains in progress. Preserve invoker privileges, schema-qualified
 capture, transactional failure and the immutable historical checkpoint on replay.
 Do not turn audit IDs into a live advancing export cursor or call sinks under
 source writer locks. Reporting never authorizes execution or removes source audit.
@@ -590,3 +590,13 @@ retry. Retain the original actor/reason, identity and limit; recheck the binding
 and reload the checkpoint after each abort. SQL errors retain raw classification;
 decode/identity errors do not retry. Preserve captured/acknowledged intents through
 ON CONFLICT, keep lookahead unprocessed, and never reset or extend the frozen bound.
+
+Reporting claim/ack use independent known-abort transaction retries, never a sink
+retry. Claim checks identity, locks one unpublished row with SKIP LOCKED, serializes
+only `audit_reporting/sql/record_v1.sql`'s closed allowlist and installs its lease
+after serialization. Keep SQL byte-cap suppression before network transfer and
+refuse invalid timestamps or oversized data without a generation change. All
+BIGINT values are decimal strings; UTC timestamps have six fractional digits and
+years 0001–9999. Future columns require explicit versioned contract review. Ack
+retains the original receipt, locks its row and rechecks live database-time expiry;
+same-generation committed receipts repeat without another write.

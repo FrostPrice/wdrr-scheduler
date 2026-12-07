@@ -115,4 +115,7 @@ Later additions: decision [0102](0102-shared-user-rate-controls.md) adds the
 and one bounded historical backfill transaction each retry independently with
 the original command/identity/limit. The frozen checkpoint and binding are
 reloaded under their singleton lock; sink calls are never inside retry. Reporting
-claim/ack remain pending and are not covered by this implementation evidence yet.
+claim and acknowledgement now have separate transaction retry boundaries. Claim
+may reselect current eligible intent after a known abort; ack retains the original
+receipt and rechecks generation/expiry. Neither loop invokes a sink. Independent
+claim/ack injection fixtures prove rollback and refuse nonretryable errors.
