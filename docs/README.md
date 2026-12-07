@@ -127,7 +127,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0096 | [Lifecycle recovery transaction-conflict retry](0096-lifecycle-recovery-transaction-retry.md) | Implemented | Explicit per-candidate handoff, retry and terminal recovery retries |
 
-| 0097 | [Publication and retention transaction-conflict retry](0097-publication-retention-transaction-retry.md) | In progress | Independent outbox writes and atomic bounded retention pass retries |
+| 0097 | [Publication and retention transaction-conflict retry](0097-publication-retention-transaction-retry.md) | Implemented | Independent outbox writes and atomic bounded retention pass retries |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

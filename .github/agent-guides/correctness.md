@@ -227,7 +227,8 @@ fence, worker and token; reuse is allowed only inside the known-abort loop. Afte
 an unavailable result escapes, new dispatches still require fresh tokens. Preserve
 duplicate-token domain errors and never prepare a replacement head inside retry.
 Lifecycle recovery now also supports explicit per-candidate retry (0096);
-control/maintenance/publication integrations remain open. Live
+publication and atomic retention now also support explicit retry (0097).
+Administrative writer integrations remain open. Live
 retry keeps the job-attempt budget and application delay fixed, recomputes
 readiness from fresh database time, and releases the permit/audit once. Terminal retries preserve original event/attempt inputs and atomic
 FIFO/counter/outbox/audit transitions; they never replay the handler. Renewal

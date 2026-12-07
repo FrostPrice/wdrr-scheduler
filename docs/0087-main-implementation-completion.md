@@ -178,3 +178,13 @@ later-category exhaustion and a clean finishing pass. Selected functional suites
 and workspace checks pass as recorded in the milestone plan. Control/publication/
 retention retries and other inventory requirements remain open; load validation
 is still deferred under 0094.
+
+
+The [publication and retention retry extension](0097-publication-retention-transaction-retry.md)
+now retries outbox claim/ack writes independently without replaying the publisher,
+and whole atomic retention passes with fresh time and blocker checks. Functional
+fault/race fixtures preserve delivery fencing, complete scrub/audit rollback,
+original identity and committed-only reports; actual runner composition preserves
+shutdown and disabled-class boundaries. Selected checks and evidence are recorded
+in the milestone plan. Administrative writer retry integration and remaining
+inventory requirements stay open; load execution remains deferred under 0094.

@@ -489,6 +489,28 @@ Markdown links and hooks passed. Dedicated `retention_load_postgres` and
 wire-commit-loss or deployment failover acceptance. Control/publication/retention
 retry integrations and remaining main implementation inventory stay open.
 
+The [publication and retention retry package](0097-publication-retention-transaction-retry.md)
+adds explicit known-abort retry to independent outbox claim/ack writes and whole
+atomic bounded retention passes. Publisher I/O stays outside both outbox loops;
+ack retains delivery/generation and rechecks expiry/takeover. Retention keeps the
+original command while refreshing time/discovery/blockers, with all scrub/digest/
+audit writes committed together and only final committed counts/cursor returned.
+Ten new PostgreSQL tests cover one publisher call, rollback/exhaustion/nonretryable/
+legacy/domain/drop, takeover/expiry, multi-record atomicity, admission digest
+replay, competing/locked/new blockers and fresh age cutoff for both classes.
+Two actual runtime composition scenarios verify one publisher invocation through
+shutdown and one committed retention report with the other class disabled.
+The selected publication/retention/shared-loop suites passed 26 PostgreSQL cases
+plus the classification unit test. Feature-enabled runtime outbox/retention and
+management recovery drills passed ten PostgreSQL scenarios and five ordinary
+checks; default runtime compilation and the same five ordinary checks also passed.
+Workspace all-target/all-feature check and Clippy, two doctests, formatting,
+changed local Markdown links and hooks passed. No schema or HTTP artifacts
+changed. Dedicated `retention_load_postgres` and `dispatch_load_postgres` were not
+executed; load/storage acceptance remains deferred under 0094. Injected SQLSTATEs
+do not prove engine deadlock cycles or ambiguous wire commits. Administrative
+writer retry integration and remaining main implementation inventory stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted

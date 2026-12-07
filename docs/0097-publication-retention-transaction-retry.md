@@ -1,6 +1,6 @@
 # 0097 — Publication and retention transaction-conflict retry
 
-Status: Accepted; implementation in progress.
+Status: Implemented.
 
 ## Context
 
@@ -49,7 +49,7 @@ must cover database waits and backoff; total work is bounded by attempts × limi
 - [x] Both retention classes preserve atomic multi-record rollback, counters/cursor,
   actor/reason and eligibility through retry, exhaustion/nonretryable/legacy/domain,
   drop and competing maintenance/locked-prefix races.
-- [ ] Runtime composition and existing publication/retention/shared retry
+- [x] Runtime composition and existing publication/retention/shared retry
   regressions pass; guides, operations, inventory and milestone record evidence.
 
 ## Consequences
