@@ -9,7 +9,10 @@ use wdrr_scheduler_core::{
     RecoveredHandoff, TenantId, WorkerId,
 };
 
-use crate::decline::{PostgresDeclineRepository, ReleaseOutcome};
+use crate::{
+    TransactionRetryPolicy,
+    decline::{PostgresDeclineRepository, ReleaseOutcome},
+};
 
 #[derive(Clone)]
 pub struct PostgresHandoffRecoveryRepository {
@@ -21,6 +24,14 @@ impl PostgresHandoffRecoveryRepository {
     pub fn new(pool: PgPool) -> Self {
         Self {
             decline: PostgresDeclineRepository::new(pool.clone()),
+            pool,
+        }
+    }
+
+    /// Retry confirmed aborts per handoff release, preserving prior batch commits.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            decline: PostgresDeclineRepository::with_transaction_retry(pool.clone(), policy),
             pool,
         }
     }

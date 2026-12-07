@@ -743,3 +743,10 @@ candidate; inspect the first committed expiry during backoff and require it stay
 unchanged after later exhaustion. Retain application expiry, recovery runner,
 management lifecycle and shared retry regressions. Direct fixture marker/deadline
 updates exercise revalidation, not production claim or deadline-extension APIs.
+
+Decision 0096 adds `handoff_retry_postgres`: expired-only release, bounded credit
+refund/reservations/version/audit, full rollback on exhaustion/nonretryable/legacy/
+drop and revalidation of competing recovery, cancellation, marker/token/time state.
+Inspect the retained first-candidate commit when a second exhausts. Fixture SQL
+authority/time controls do not prove production start/claim authorization; retain
+the existing recovery and attempt-start regressions.

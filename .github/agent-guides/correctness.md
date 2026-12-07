@@ -244,3 +244,8 @@ Expiry retries (0095) retain the candidate identity and original event/audit
 inputs but reload locked state and database time. Earlier candidates in a bounded
 pass remain committed on later exhaustion. No-op receipt/leased/not-due/terminal
 outcomes stop retry normally; aborted candidates change no head/count/version.
+
+Handoff recovery retries (0096) preserve original candidate identity/token and
+normal writer lock order. Refund/reservations/version/audit commit once. A
+replaced token, started marker, cancellation or changed deadline/handoff timing
+after backoff is skipped. Earlier batch commits survive later exhaustion.

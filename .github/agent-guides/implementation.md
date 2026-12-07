@@ -417,3 +417,7 @@ Expiry `with_transaction_retry` (0095) wraps only `expire_one`, shared by global
 partition, job and scoped entry points. Discovery remains single-attempt; never
 wrap a bounded batch with retry because previous candidate commits survive errors.
 Revalidate discovered identity and due/unleased state with fresh database time.
+
+Handoff recovery `with_transaction_retry` (0096) configures its shared decline
+repository, including expired-only revalidation. Discovery and the bounded pass
+remain outside retry; never rescan or replay earlier candidate commits.

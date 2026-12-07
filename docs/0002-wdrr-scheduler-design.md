@@ -930,3 +930,7 @@ Decision [0096](0096-lifecycle-recovery-transaction-retry.md) specifies explicit
 per-candidate transaction retries for lifecycle recovery, retaining bounded pass
 partial commits, original token/reason inputs and fresh locked time/state checks.
 Its acceptance checklist tracks implementation; no runtime retry policy is implicit.
+
+Handoff recovery now implements explicit per-candidate known-abort retries under
+0096 through the shared decline transaction and its expired-only revalidation.
+Existing construction stays single-attempt; bounded discovery remains outside retry.
