@@ -103,9 +103,8 @@ outcome and audit rather than assuming the failed attempt's state was committed.
 Only the desired control value and one successful audit change. Earned credit,
 FIFO, capacity, rates and existing leases are preserved. An unavailable/unknown
 commit error does not authorize a database retry; inspect current state and use
-ordinary authorized desired-state operations to resolve it. Versioned provider
-policy, retry wake and repair retry integrations remain separate work. Load
-validation remains deferred under 0094.
+ordinary authorized desired-state operations to resolve it. Load validation
+remains deferred under 0094.
 
 
 ## Configure provider policy transaction retries
@@ -129,5 +128,24 @@ claims wait for capacity. Unstarted changes refuse values above current concurre
 or below current unstarted usage, including usage accepted during backoff. Inspect
 the returned current-state outcome instead of assuming the aborted attempt's
 limits still apply. These setters do not release leases/counters, alter FIFO or
-credit, change user rates, or resample application job retry policy. Retry-wake,
-provisioning and repair transaction retry integrations remain separate work.
+credit, change user rates, or resample application job retry policy. Audited
+repair transaction retry integration remains separate work.
+
+
+## Configure conditional retry-wake transaction retries
+
+`PostgresRetryWakeRepository::with_transaction_retry(pool, policy)` adds explicit
+known-abort retries under
+[0100](../0100-retry-wake-provisioning-transaction-retry.md), including the scoped
+port used by management. Keep exact-target authorization, the original observed
+lifecycle version, scope and trusted actor/reason. Include database waits/backoff
+in the application request budget; `new` remains single-attempt.
+
+The adapter never refreshes the expected version. It repeats discovery and locked
+scope/head/state/cancellation/deadline checks using fresh database time. Another
+wake can make the command AlreadyReady; a claim or cancellation can make its
+version stale. Inspect again before intentionally targeting a different cycle.
+Only readiness and one successful audit change: held/paused gates, FIFO/credit,
+attempts, counters and rate slots remain intact. Unknown commit errors do not
+qualify for automatic retry; resolve through normal authorized inspection and
+conditional commands without assuming an outcome or releasing reservations.

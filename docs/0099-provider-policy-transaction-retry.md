@@ -51,7 +51,9 @@ No schema, core port or HTTP changes, defaults or implicit runtime policy.
 
 ## Consequences
 
-Retry wake, provisioning and repairs remain separate retry integrations. This
-package does not add scoped-user rate mutation or deployment ranges. Injected
+Retry wake and provisioning extend this pattern in
+[0100](0100-retry-wake-provisioning-transaction-retry.md). Audited repairs remain
+a separate retry integration. This package does not add scoped-user rate mutation
+or deployment ranges. Injected
 SQLSTATE fixtures are not engine deadlock cycles or ambiguous wire-commit proof.
 Dedicated load execution remains deferred under 0094.

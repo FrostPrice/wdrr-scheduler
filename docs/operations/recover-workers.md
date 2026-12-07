@@ -143,8 +143,7 @@ Coordinator acquire/renew, ring preparation and claim also accept explicit
 composition time. A claim retains its candidate, fence and token only while the
 server has confirmed that each failed transaction aborted; after an unavailable
 result escapes, use a fresh token for a new dispatch. Backoff can outlive a fence,
-so normal stale/blocked outcomes remain expected. Other durable writers retain
-their current behavior pending separate integration.
+so normal stale/blocked outcomes remain expected.
 
 
 Worker attempt-start, unstarted decline and started lease-renewal repositories
@@ -178,9 +177,7 @@ retains the application's chosen delay and computes readiness using fresh
 PostgreSQL time after each backoff. It does not select a second application delay
 or charge another job attempt. A cancellation, completed job, expired lease or
 insufficient deadline window may refuse retry after the wait; use the returned
-normal outcome rather than resetting state or replaying the handler. Other
-control/publication/retention adapters retain their current behavior pending
-separate integration.
+normal outcome rather than resetting state or replaying the handler.
 
 
 Application cancellation and expiry accept explicit transaction retry policies
@@ -221,3 +218,22 @@ observations describe returned batch results, so a failed batch cannot provide
 an exact count of unreturned earlier commits. Inspect durable state or issue the
 next bounded pass normally. Do not reset counters, replay a handler, or treat a
 cycle error as an atomic rollback of all recovery work.
+
+
+## Configure create-only bootstrap retries
+
+`PostgresPartitionProvisioner` and `PostgresCapacityProvisioner` accept explicit
+`with_transaction_retry(pool, policy)` configuration under
+[0100](../0100-retry-wake-provisioning-transaction-retry.md). Applications own setup
+authorization, trusted bounded actor identity and operation deadlines. Actor
+validation precedes database work. Existing `new` remains single-attempt.
+
+Every confirmed-abort retry keeps the original validated initial policy/limit.
+Creation and its correctly scoped audit commit together once. A competing matching
+creator yields AlreadyPresent; a different current configuration yields the
+existing conflict error. Neither result resets admitted jobs, pending counts,
+queues, mode, coordinator or policy versions. An initial policy changed later
+through a supported control can conflict with an old bootstrap request: inspect
+and use the appropriate audited control rather than treating provisioning as an
+update. Unknown commit errors do not authorize automatic retries; ordinary
+create-only matching/conflict semantics still resolve repeated setup safely.
