@@ -52,11 +52,11 @@ alert thresholds or claim production acceptance.
 
 ## Acceptance checklist
 
-- [ ] Optional metrics layer, explicit validated buckets, exact fixed operations
+- [x] Optional metrics layer, explicit validated buckets, exact fixed operations
   and bounded privacy-preserving SDK observations.
-- [ ] Three async operation spans retain feature-disabled behavior, timeout/drop
+- [x] Three async operation spans retain feature-disabled behavior, timeout/drop
   semantics and existing scheduling paths.
-- [ ] Public runtime/SDK tests cover actual operation spans, errors/cancellation,
+- [x] Public runtime/SDK tests cover actual operation spans, errors/cancellation,
   boundaries, unrelated spans/fields, non-overlapping subscriber contexts and
   deterministic histogram counts/buckets without a global installation.
 - [ ] Runnable stdout/OTLP application examples and collector/dashboard artifacts
@@ -77,3 +77,28 @@ and [tracing subscriber Layer contract](https://docs.rs/tracing-subscriber/0.3.2
 Related: [0080](0080-operational-metrics-and-recovery-drills.md),
 [0088](0088-runtime-tracing.md), [active design](0002-wdrr-scheduler-design.md),
 [main inventory](implementation-status.md).
+
+
+## Current library evidence
+
+Contract `64d589a`, metrics layer `ec25a51`, bounded operation spans `3bb2bf5` and
+operating/CI guidance `d2d909c` implement the library slice. Eight SDK consumer
+checks verify exact bucket/count/attribute behavior, privacy from fields/events,
+all six actual runtime operations, error/drop/timeout observations, independent
+scoped subscribers and safe duplicate installation. Default runtime compilation
+excludes telemetry frameworks; SDK is dev-only and core remains dependency-free.
+
+Ordinary nextest runs passed 28 checks without features and 37 with telemetry,
+including existing tracing privacy capture. Both ordinary selections skipped 50
+ignored database/load tests. Two deterministic load-profile input/order unit
+checks are included in those ordinary totals; no load workload or dedicated
+ignored dispatch/retention trial ran. A separate bounded selection passed three
+real PostgreSQL regressions with telemetry enabled: worker success/outbox commit,
+handler-budget exhaustion preserving a started lease, and stalled-publication
+shutdown leaving the claim unacknowledged. This is not a full ignored-suite run.
+
+Workspace all-target/all-feature check and Clippy, three runtime doctests,
+formatting, production dependency audit, workflow YAML and changed Markdown links
+passed. Hosted CI is not claimed. Stdout/OTLP examples, collector/Prometheus/
+Grafana artifacts and their validation remain required before closing M5.05/0106.
+The broader main goal and deferred load/deployment acceptance remain open.

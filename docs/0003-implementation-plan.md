@@ -1467,3 +1467,24 @@ not final whole-project or hosted-CI acceptance. Reporting/history, telemetry/
 exporters/dashboards, hosting/deployment examples, explicit broader control scope
 and remaining functional coverage/final verification stay open. Dedicated load
 execution remains deferred under 0094; no production/SLO acceptance is claimed.
+
+
+The [0106 telemetry package](0106-runtime-telemetry-and-dashboards.md) now has its
+contract (`64d589a`), optional runtime OpenTelemetry metrics layer (`ec25a51`),
+three bounded async operation spans (`3bb2bf5`) and operating/CI guidance (`d2d909c`).
+Six fixed local span-lifetime distributions use an application Meter and explicit
+validated buckets; no fields, subscriber/exporter globals or durable authority are
+added. Eight SDK tests cover all six actual operations, privacy, exact counts/
+buckets, errors/drop/timeout and scoped subscriber isolation. SDK is dev-only;
+default runtime builds exclude telemetry frameworks and core remains dependency-free.
+
+Ordinary runtime nextest passed 28 checks without features and 37 with telemetry
+(50 ignored database/load cases skipped per mode). These totals include two pure
+load-profile parameter/order unit checks, not workload execution. A separate
+three-case PostgreSQL selection passed worker success, handler-budget recovery
+and stalled-publication shutdown with telemetry enabled. Workspace all-target/
+all-feature check and Clippy, three runtime doctests, default/dependency audits,
+formatting and workflow/documentation checks passed. No full ignored/load suite
+or hosted CI run is claimed. M5.05 remains partial until runnable exporter examples
+and collector/dashboard artifacts are implemented and validated; reporting,
+hosting, control-scope reconciliation and final main acceptance remain open.
