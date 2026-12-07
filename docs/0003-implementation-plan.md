@@ -1510,3 +1510,15 @@ workload-derived buckets, overhead and actual deployment acceptance remain open.
 No hosted CI or load workload is claimed. Reporting/history, reusable hosting,
 broader control-scope reconciliation, remaining functional gaps and final exact-
 commit whole-project verification remain required under the original main goal.
+
+The [0107 reporting package](0107-durable-audit-reporting.md) now supplies bounded
+core ports (`7cc3b78`), atomic capture and frozen-history upgrade (`0d36f07`), and
+audited create-only binding plus bounded backfill (`2b63ee9`). Five core consumer
+checks, six real PostgreSQL schema/upgrade/privilege fixtures, four writer fixtures
+and eight representative existing regressions pass. Known-abort injection proves
+binding/backfill rollback and bounded retry; receipts and scheduling data remain
+preserved. Core retains no normal dependencies. Targeted Clippy and commit hooks
+pass. The earlier completion refusal did not recur; its cause remains unconfirmed
+and its assertion now reports the exact outcome. M5.06 remains partial until
+claim/body/ack, actual sink/runtime export, examples and operations are complete.
+Main implementation remains active; user-deferred load validation is unchanged.

@@ -121,9 +121,9 @@ no default TTL, physical deletion, external-object erasure or audit pruning is a
 
 ## Acceptance checklist
 
-- [ ] Generic bounded core identities/records/receipts/ports and public consumer
+- [x] Generic bounded core identities/records/receipts/ports and public consumer
   tests, preserving the empty normal core dependency tree.
-- [ ] Forward replay-safe schema, atomic new-audit capture, frozen bounded backfill
+- [x] Forward replay-safe schema, atomic new-audit capture, frozen bounded backfill
   and writer privilege/upgrade contract with real PostgreSQL tests.
 - [ ] Audited create-only binding, bounded claim/body/ack, stale/expired/generation
   and identity refusals, optional known-abort retries and concurrency/replay tests.
@@ -131,6 +131,25 @@ no default TTL, physical deletion, external-object erasure or audit pruning is a
   behavior, with a real idempotent reporting-store fixture.
 - [ ] Runnable application example and runbooks for sink access, migration,
   failure/replay/restore, plus default/all-feature/CI/dependency evidence.
+
+## Foundation evidence
+
+Core contracts (`7cc3b78`) pass five public-consumer checks and retain an empty
+normal dependency tree. Capture schema (`0d36f07`) passes six real PostgreSQL
+fixtures for upgrade/replay, writer barrier, late repeatable-read insertion,
+reverse commit order, rollback, catalog constraints and restricted writer grants.
+Binding/backfill (`2b63ee9`) passes four writer fixtures with concurrent callers,
+identity refusals, empty history, bounded lookahead, receipt preservation and
+injected known-abort/nonretryable failures. Backfill changes no scheduling data.
+Targeted Clippy and commit format/Clippy hooks pass.
+
+Eight representative schema, audit-scope, provisioning, shared-rate, retention and
+completion regressions pass. An earlier completion run failed at second attempt
+start during concurrent compilation; the diagnostic assertion now includes its
+actual refusal (`06ae40e`). The failure did not recur in the eight-test rerun;
+its original cause remains unconfirmed. No load or full database suite is claimed.
+Claim/body/ack, actual sink delivery, runtime integration and operating evidence
+remain required; this foundation alone does not complete M5.06 or the main goal.
 
 ## Consequences and sources
 
