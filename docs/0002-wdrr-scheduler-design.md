@@ -1152,3 +1152,12 @@ validator isolates ambient OTEL settings, checks sanitized exporter failure and
 cleans up a unique local project. All exporter/TLS/SDK/bridge dependencies remain
 dev-only; libraries install no globals. These are finite functional artifacts,
 not production workload, overhead, alert/SLO or deployment acceptance.
+
+
+Decision [0107](0107-durable-audit-reporting.md) now defines M5.06 reporting via a
+separate audit delivery ledger and application-owned sink. Planned atomic capture
+and a frozen bounded historical backfill avoid sequence/commit-order gaps. New
+audit metadata writes and a migration writer barrier are intentional upgrade costs;
+no payload, audit pruning or execution authority is added. Explicit identity
+binding, fenced at-least-once export and idempotent conflict-refusing sink behavior
+are required. Implementation and real PostgreSQL/runtime evidence follow.
