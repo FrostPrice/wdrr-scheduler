@@ -72,3 +72,88 @@ async fn user_start_anchor_bootstraps_once_and_tracks_only_start_writes()
     assert!(trigger.contains("scheduler_track_legacy_user_start()"));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn shared_rate_audit_requires_exact_scope_and_changed_policy_and_replays()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    const INSERT: &str = "INSERT INTO scheduler_audit (scope, namespace, tenant, provider, effective_user, actor, action, reason, user_rate_scope, previous_user_interval_us, corrected_user_interval_us, previous_user_rate_version, corrected_user_rate_version, previous_user_next_slot_at, corrected_user_next_slot_at, user_rate_last_start_at) VALUES ('user-rate', 'sample', $1, $2, 'user', 'operator', 'user-rate-changed', 'tuning', $3, 1000000, 2000000, 1, 2, '2020-01-01 00:00:01+00', '2020-01-01 00:00:02+00', '2020-01-01 00:00:00+00')";
+    for (scope, tenant, provider) in [
+        ("provider", Some("tenant"), Some("provider")),
+        ("tenant", Some("tenant"), None),
+        ("namespace", None, None),
+    ] {
+        sqlx::query(INSERT)
+            .bind(tenant)
+            .bind(provider)
+            .bind(scope)
+            .execute(&f.pool)
+            .await?;
+    }
+    for (scope, tenant, provider) in [
+        (Some("provider"), None, Some("provider")),
+        (Some("provider"), Some("tenant"), None),
+        (Some("tenant"), Some("tenant"), Some("provider")),
+        (Some("namespace"), Some("tenant"), None),
+        (Some("invalid"), None, None),
+        (None, None, None),
+    ] {
+        assert!(
+            sqlx::query(INSERT)
+                .bind(tenant)
+                .bind(provider)
+                .bind(scope)
+                .execute(&f.pool)
+                .await
+                .is_err()
+        );
+    }
+    for change in [
+        "scope = 'partition'",
+        "effective_user = NULL",
+        "namespace = NULL",
+        "reason = NULL",
+        "job_id = 'job'",
+        "previous_user_interval_us = NULL",
+        "corrected_user_interval_us = 1000000",
+        "corrected_user_interval_us = 0",
+        "previous_user_rate_version = NULL",
+        "corrected_user_rate_version = 3",
+        "corrected_user_next_slot_at = NULL",
+        "corrected_user_next_slot_at = '2019-01-01 00:00:00+00'",
+        "action = 'other'",
+        "user_rate_scope = NULL",
+    ] {
+        let sql = format!("UPDATE scheduler_audit SET {change} WHERE user_rate_scope = 'provider'");
+        assert!(
+            sqlx::query(&sql).execute(&f.pool).await.is_err(),
+            "{change}"
+        );
+    }
+    sqlx::query("INSERT INTO scheduler_audit (scope, actor, action) VALUES ('global', 'operator', 'synthetic')").execute(&f.pool).await?;
+    let before: Vec<String> =
+        sqlx::query_scalar("SELECT to_jsonb(a)::text FROM scheduler_audit a ORDER BY audit_id")
+            .fetch_all(&f.pool)
+            .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261207141000_record_shared_user_rate_audit.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
+    migrate_postgres(&f.pool).await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT to_jsonb(a)::text FROM scheduler_audit a ORDER BY audit_id"
+        )
+        .fetch_all(&f.pool)
+        .await?,
+        before
+    );
+    let definitions: Vec<String> = sqlx::query_scalar("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'scheduler_audit'::regclass AND conname IN ('scheduler_audit_scope_check', 'scheduler_audit_user_rate_values_check') ORDER BY conname").fetch_all(&f.pool).await?;
+    assert_eq!(definitions.len(), 2);
+    assert!(definitions[0].contains("'user-rate'"));
+    assert!(definitions[1].contains("corrected_user_rate_version - previous_user_rate_version"));
+    Ok(())
+}
