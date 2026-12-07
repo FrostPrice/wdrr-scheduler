@@ -138,8 +138,8 @@ unused number when created. Numbers are never reused or changed.
 | 0101 | [Audited repair transaction-conflict retry](0101-audited-repair-transaction-retry.md) | Implemented | Fresh bounded repair recounts and production writer retry coverage audit |
 | 0102 | [Shared user-rate controls](0102-shared-user-rate-controls.md) | Implemented | Exact shared-target policy, start compatibility and independent HTTP authorization |
 | 0103 | [Bounded dispatch wake hints](0103-bounded-dispatch-wake-hints.md) | Implemented | Database-relative wake advice capped by authoritative polling |
-| 0104 | [Recoverable cache projections](0104-recoverable-cache-projections.md) | In progress | Optional bounded L1/Redis observations, fallback and exact-key rebuild |
-| 0105 | [Monotonic clock boundary](0105-monotonic-clock-boundary.md) | In progress | Local cache expiry clock without replacing PostgreSQL time |
+| 0104 | [Recoverable cache projections](0104-recoverable-cache-projections.md) | Implemented | Optional bounded L1/Redis observations, fallback, rebuild and explicit cached wake advice |
+| 0105 | [Monotonic clock boundary](0105-monotonic-clock-boundary.md) | Implemented | Local cache expiry clock without replacing PostgreSQL time |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

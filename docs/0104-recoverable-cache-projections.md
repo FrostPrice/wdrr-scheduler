@@ -1,6 +1,6 @@
 # 0104 — Recoverable non-authoritative cache projections
 
-Status: Accepted; implementation in progress.
+Status: Implemented; deployment sizing and load acceptance remain separate.
 
 ## Context
 
@@ -13,7 +13,7 @@ a second queue, WDRR ring, lease store or source of rate/capacity authority.
 ## Decision and dependency boundary
 
 Add an optional `wdrr-scheduler-cache` workspace member depending inward on core.
-Default features provide bounded L1 caching; an explicit `redis` feature will add
+Default features provide bounded L1 caching; an explicit `redis` feature adds
 L2. Neither core, PostgreSQL, runtime nor management depends on this member.
 Applications compose its repository-backed source from existing inspection ports.
 No source files move. This boundary isolates client/serialization dependencies,
@@ -94,7 +94,7 @@ boundaries. The deployment namespace is explicit, nonempty, NUL-free and at most
 255 bytes. Hashing uses the existing repository SHA-256 dependency; no credentials
 or raw identifiers appear in the storage key.
 
-The version-one envelope will contain required `schema`, `identity` and `value`
+The version-one envelope contains required `schema`, `identity` and `value`
 fields, with closed typed family data. Reject unknown/duplicate fields and unknown
 families/versions. Wide integer fields use canonical decimal strings; source
 `SystemTime` values use signed decimal nanoseconds from Unix epoch, preserving
@@ -110,8 +110,8 @@ helpers leave core without serialization derives/dependencies.
   behavior, source/error handling and bounded refresh tests.
 - [x] Versioned bounded codec and exact namespace/key/family validation.
 - [x] Opt-in Redis adapter with real expiry/loss/corruption/outage/rebuild tests.
-- [ ] Advisory wake integration retains 0103 polling/fencing under cache loss.
-- [ ] PostgreSQL composition, operations/upgrade guidance, CI/default/all-feature
+- [x] Advisory wake integration retains 0103 polling/fencing under cache loss.
+- [x] PostgreSQL composition, operations/upgrade guidance, CI/default/all-feature
   checks, dependency-boundary audit and milestone evidence.
 
 ## Consequences
@@ -167,8 +167,7 @@ checks and an external core clock test also passed. At the L1 checkpoint, the ca
 check and Clippy passed; the core normal dependency tree remains empty. Tokio
 source-read timers are isolated in the optional member. No PostgreSQL, Redis or
 load execution is claimed for L1-only validation. Redis integration evidence is
-recorded below; advisory wake integration, real PostgreSQL cache recovery and
-final cache acceptance remain pending.
+recorded below; final PostgreSQL/advisory integration evidence follows it.
 
 
 ## Redis integration contract
@@ -236,10 +235,9 @@ uncached. Three compiled examples, workspace all-target/all-feature check and
 Clippy, default library compile, format and workflow YAML parsing passed. Hosted
 CI execution is not claimed.
 
-The Redis rebuild fixtures use an explicit synthetic source. PostgreSQL-backed
-source composition/recovery and the opt-in advisory wake wrapper remain required
-before full 0104 acceptance. M0.08/M5.07 and the broader main implementation stay
-partial; dedicated load execution remains deferred under 0094.
+The initial Redis rebuild fixtures used an explicit synthetic source. Final
+PostgreSQL-backed source/recovery and advisory wake evidence now follows below.
+The broader main implementation remains open; load stays deferred under 0094.
 
 
 ## Cached advisory wake composition
@@ -267,3 +265,33 @@ fenced claim/start. These integration tests may depend on PostgreSQL/runtime as
 dev-dependencies of the optional cache member. No production reverse cache edge
 or implicit HTTP cache is permitted; default/Redis compile gates must still prove
 the production dependency boundary. Dedicated load execution remains deferred.
+
+
+## Final integration evidence
+
+The advisory contract (`84bd9f8`) and wrapper (`4655560`) preserve original
+database timestamps, exact partition/budget identity, incomplete/missing/error
+semantics and full-provenance observations. Real PostgreSQL/Redis checks
+(`a5fc25c`) compose all seven source families, preserve durable JSON state across
+cache reads/loss/rebuild, enforce known policy floors and retain source errors
+when both Redis and PostgreSQL are unavailable. Real held queues, non-head jobs,
+wrong coordinator fences and held attempt starts are refused despite stale ready
+advice. Correctly released/current FIFO work can claim and start only through the
+normal PostgreSQL ports; a repeat start returns AlreadyStarted.
+
+Continuous runtime composition (`c597fd0`) checks sequential and pooled runners
+with far-future L1/Redis advice and Redis loss. Both return to authoritative polling
+and shut down without leasing or starting the future head. The fixture's broad
+5-second guard is a functional deadlock check, not a latency/SLO measurement.
+Operations/conventions are updated in `1c326c4`; test-only PostgreSQL/runtime/SQLx
+edges do not enter production dependencies.
+
+The exact CI cache command passed locally: 50 checks across ten binaries, none
+skipped, two test threads, including ten Docker-backed Redis or compound
+PostgreSQL/Redis fixtures. Workspace all-target/all-feature check and Clippy,
+seven workspace doctests (four cache examples), independent default cache compile,
+production dependency/feature audit, format, changed Markdown links and workflow
+YAML parsing passed. Hosted CI and final whole-project validation remain separate.
+M0.08/M5.07 cache implementation is now present, and 0105's core clock boundary is
+consumed by real L1 expiry. No dedicated load fixture ran, and no workload/SLO,
+production performance or deployment acceptance is inferred from these checks.

@@ -301,3 +301,16 @@ serialization boundary stays in the optional member; core remains dependency-fre
 This completes encoding/identity foundations, not physical cache storage, expiry,
 Redis loss/fallback or rebuild. Those and remaining main implementation stay open;
 load execution remains deferred under 0094.
+
+
+The [0104 cache package](0104-recoverable-cache-projections.md) is now implemented:
+bounded L1/opt-in Redis, exact closed codecs, expiry/version-floor/source fallback,
+exact-key refresh and explicit cached wake advice. Real PostgreSQL/Redis fixtures
+preserve durable state, refuse stale-advice hold/FIFO/fence/start bypass and retain
+continuous runner/pool polling under far-future advice/loss. The 0105 clock port
+is consumed only for local cache residency. Fifty cache checks (ten Docker-backed
+fixtures), seven workspace doctests, workspace checks/Clippy, default/dependency
+boundaries and operating guidance passed locally. M0.08/M5.07 and the generic clock
+implementation are present. Broader controls, telemetry/reporting, deployment,
+functional gaps, final exact-commit validation and external acceptance remain
+tracked in the inventory; no goal completion or deferred load acceptance is implied.

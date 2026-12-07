@@ -1445,3 +1445,25 @@ M0.08/M5.07 still require PostgreSQL-backed cache recovery and the explicit cach
 advisory wake integration under 0104. Reporting/history, observability exports,
 hosting/deployment examples, remaining main-inventory checks and external acceptance
 remain open. Dedicated representative load execution stays deferred under 0094.
+
+
+The [0104 cache package](0104-recoverable-cache-projections.md) now completes its
+explicit advisory wrapper (`4655560`), real PostgreSQL/Redis source and gated
+execution checks (`a5fc25c`), continuous runner/pool composition (`c597fd0`) and
+operations (`1c326c4`). Stale advice cannot bypass current holds, FIFO, coordinator
+fences or attempt-start gates. All seven source families refill both layers
+without durable mutation; known version floors bypass old policy values and
+source errors remain errors. Far-future L1/Redis advice and Redis loss retain
+normal polling/shutdown without leasing future work. No authoritative or existing
+HTTP port silently acquires cache behavior; integration dependencies remain dev-only.
+
+The exact cache CI command passed locally: 50 checks across ten binaries, none
+skipped, two threads and ten Docker-backed Redis or compound PostgreSQL/Redis
+fixtures. Workspace all-target/all-feature check and Clippy, seven workspace
+doctests, independent default cache compile, dependency/feature audits, formatting,
+workflow parsing and changed documentation links passed. M0.08/M5.07 implementation
+is present; the inventory also records the completed 0105 clock boundary. This is
+not final whole-project or hosted-CI acceptance. Reporting/history, telemetry/
+exporters/dashboards, hosting/deployment examples, explicit broader control scope
+and remaining functional coverage/final verification stay open. Dedicated load
+execution remains deferred under 0094; no production/SLO acceptance is claimed.
