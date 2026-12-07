@@ -1122,3 +1122,12 @@ far-future cached advice and Redis loss while future work remains unleased.
 PostgreSQL/runtime/SQLx integration edges are dev-only; default cache dependencies
 exclude Redis and core retains no normal dependencies. This completes the cache
 implementation boundary, not broader main or deferred deployment/load acceptance.
+
+
+Decision [0106](0106-runtime-telemetry-and-dashboards.md) now defines the remaining
+M5.05 telemetry package: an opt-in application-installed OpenTelemetry metrics
+layer over six fixed bounded operation spans, explicit histogram buckets, and
+application-owned exporter/dashboard examples. Core and durable timing remain
+independent of telemetry. Span elapsed distributions describe local lifetimes,
+including dropped/error futures, not durable successes, provider transport times
+or liveness. Implementation and artifact validation follow.
