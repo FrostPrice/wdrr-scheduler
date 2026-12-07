@@ -119,6 +119,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0092 | [Worker handoff transaction-conflict retry](0092-worker-handoff-transaction-retry.md) | Implemented | Explicit known-abort retry for start, decline and renewal |
 
+| 0093 | [Worker outcome transaction-conflict retry](0093-worker-outcome-transaction-retry.md) | Planned | Explicit known-abort retry for terminal outcomes and live retry scheduling |
+
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
 
@@ -132,7 +134,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0093-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0094-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
