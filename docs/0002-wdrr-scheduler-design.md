@@ -1161,3 +1161,13 @@ audit metadata writes and a migration writer barrier are intentional upgrade cos
 no payload, audit pruning or execution authority is added. Explicit identity
 binding, fenced at-least-once export and idempotent conflict-refusing sink behavior
 are required. Implementation and real PostgreSQL/runtime evidence follow.
+
+
+The initial 0107 implementation now supplies core reporting contracts and a
+forward capture schema. New audit inserts create delivery intent in the same
+transaction; the trigger is invoker-only and binds its companion table to the
+audit table's schema. Upgrade/replay freezes existing history after a writer
+barrier without bulk fill and preserves source data/progress/receipts. Applications
+must coordinate writer grants and migration budgets before resuming old writers.
+Audited binding, bounded backfill/claim/body/ack and external sink/runtime export
+remain in progress; no reporting delivery or zero-cost upgrade is yet claimed.

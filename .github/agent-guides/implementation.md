@@ -572,3 +572,14 @@ must call real runtime entry points through finite synthetic ports, not emit fak
 runtime spans or authorize jobs. Preserve sanitized teardown failures. Collector
 name/resource translation must match actual exposition and dashboard queries;
 management scrapes remain independently authenticated and application-configured.
+
+
+0107's core reporting ports carry bounded versioned UTF-8 audit records, explicit
+logical source/destination identities and generation receipts. Core parses no JSON
+and AuditRecord Debug omits content. Sink duplicates must compare immutable data
+and refuse conflicts. The schema now atomically captures new audits and freezes
+old history under a writer barrier; configuration/backfill/claim/ack adapters and
+runtime export remain in progress. Preserve invoker privileges, schema-qualified
+capture, transactional failure and the immutable historical checkpoint on replay.
+Do not turn audit IDs into a live advancing export cursor or call sinks under
+source writer locks. Reporting never authorizes execution or removes source audit.

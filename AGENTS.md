@@ -160,6 +160,13 @@ stdout or OTLP metrics/traces with explicit budgets and teardown. A pinned local
 Collector/Prometheus/Grafana reference validates actual counts, buckets, labels,
 traces and both dashboards. Exporters remain dev/example-only. Existing authenticated
 management metrics are configured separately and retain their bounded semantics.
+The 0107 reporting foundation now defines bounded core delivery/sink ports and
+captures each new audit into a separate metadata ledger atomically. A transactional
+migration writer barrier freezes old history for future bounded backfill; replay
+preserves progress and receipts. Capture is invoker-only and requires explicit
+writer grants before resume. Source audit remains retained, and no job authority
+is added. Configuration/backfill/delivery adapters and runtime export remain in
+progress; this foundation does not yet deliver data to a reporting store.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

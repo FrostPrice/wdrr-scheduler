@@ -40,8 +40,8 @@ A failure rolls back the audit and its surrounding transition; it is never silen
 ignored. Capture is unconditional after upgrade, even without an active reporter.
 This intentional metadata write/storage cost avoids enablement races and is not
 claimed to have zero overhead. Old audit writers remain SQL-compatible but their
-database role must be granted the new trigger-required ledger privileges before
-upgrade. Use invoker privileges; no SECURITY DEFINER privilege escalation.
+database role must receive the new trigger-required ledger privileges before
+upgraded writers resume. Use invoker privileges; no SECURITY DEFINER privilege escalation.
 
 The migration takes a writer-conflicting audit-table lock before installing
 capture and freezing the greatest committed old audit ID. It stores that frozen

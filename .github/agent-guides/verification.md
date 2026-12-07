@@ -930,3 +930,16 @@ mapping checks. Numeric bucket comparison accommodates canonical float spelling.
 Management panels correctly return no data until an application-authenticated
 scrape is supplied; do not fabricate populated state. Grafana first-start readiness
 is a bounded functional guard, not a deployment SLO. No load workload is executed.
+
+
+0107 reporting foundation checks must preserve dependency-free core and redacted
+record Debug, explicit byte/backfill/lease bounds and typed sink refusals. Real
+schema fixtures cover fresh/repeated SQLx migration, explicit transactional DDL
+replay, no historical bulk fill, preserved checkpoints/receipts, reverse commit
+order, rolled-back capture and the actual pg_locks writer barrier. Verify a
+repeatable-read transaction predating migration still captures a later insert.
+The restricted-role test needs Docker or a CREATEROLE-capable dedicated test URL;
+it must prove missing ledger grants roll back audit, INSERT/SELECT(audit_id) allow
+capture, and receipt UPDATE is not granted. Exercise representative existing
+provisioning/shared-rate/terminal/retention writers after schema changes; these
+checks do not complete the future delivery/runner/sink package or load validation.

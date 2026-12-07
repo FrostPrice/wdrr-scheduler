@@ -1,0 +1,400 @@
+mod support {
+    pub mod postgres;
+}
+use std::{future::Future, pin::Pin};
+use support::postgres::PostgresFixture;
+use wdrr_scheduler_postgres::migrate_postgres;
+const VERSION: i64 = 20261207163821;
+const DDL: &str = include_str!("../migrations/20261207163821_record_audit_reporting_delivery.sql");
+// Use SQLx's public source extension rather than mutate its hidden Migrator fields.
+#[derive(Debug)]
+struct BeforeReporting;
+impl sqlx::migrate::MigrationSource<'static> for BeforeReporting {
+    fn resolve(
+        self,
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        Vec<sqlx::migrate::Migration>,
+                        Box<dyn std::error::Error + Send + Sync>,
+                    >,
+                > + Send
+                + 'static,
+        >,
+    > {
+        Box::pin(async {
+            Ok(sqlx::migrate!("./migrations")
+                .iter()
+                .filter(|m| m.version < VERSION)
+                .cloned()
+                .collect())
+        })
+    }
+}
+async fn before(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::migrate::Migrator::new(BeforeReporting)
+        .await?
+        .run(&f.pool)
+        .await?;
+    Ok(())
+}
+async fn audit<'a, E>(executor: E, label: &str) -> Result<i64, sqlx::Error>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar("INSERT INTO scheduler_audit (scope,actor,action) VALUES('global',$1,'synthetic-audit') RETURNING audit_id").bind(label).fetch_one(executor).await
+}
+async fn replay(f: &PostgresFixture) -> Result<(), sqlx::Error> {
+    let mut tx = f.pool.begin().await?;
+    sqlx::raw_sql(DDL).execute(&mut *tx).await?;
+    tx.commit().await
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn upgrade_freezes_old_prefix_without_bulk_backfill_and_replay_preserves_receipts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    before(&f).await?;
+    let first = audit(&f.pool, "old-first").await?;
+    let second = audit(&f.pool, "old-second").await?;
+    migrate_postgres(&f.pool).await?;
+    let state:(i64,i64,bool,Option<String>,Option<String>)=sqlx::query_as("SELECT backfill_through_audit_id,backfill_after_audit_id,backfill_complete,source_id,destination_id FROM scheduler_audit_reporting_state").fetch_one(&f.pool).await?;
+    assert_eq!(state, (second, 0, false, None, None));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scheduler_audit_reporting_deliveries")
+            .fetch_one(&f.pool)
+            .await?,
+        0
+    );
+    let current = audit(&f.pool, "new").await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<i64>>(
+            "SELECT array_agg(audit_id ORDER BY audit_id) FROM scheduler_audit_reporting_deliveries"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        [current]
+    );
+    // Simulate one committed bounded backfill and one acknowledged delivery.
+    sqlx::query("INSERT INTO scheduler_audit_reporting_deliveries(audit_id) VALUES($1)")
+        .bind(first)
+        .execute(&f.pool)
+        .await?;
+    sqlx::query("UPDATE scheduler_audit_reporting_state SET backfill_after_audit_id=$1,source_id='source',destination_id='reporting'").bind(first).execute(&f.pool).await?;
+    sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET generation=1,published_at=clock_timestamp() WHERE audit_id=$1").bind(current).execute(&f.pool).await?;
+    let before: Vec<String> = sqlx::query_scalar(
+        "SELECT to_jsonb(d)::text FROM scheduler_audit_reporting_deliveries d ORDER BY audit_id",
+    )
+    .fetch_all(&f.pool)
+    .await?;
+    replay(&f).await?;
+    migrate_postgres(&f.pool).await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<i64>>(
+            "SELECT array_agg(audit_id ORDER BY audit_id) FROM scheduler_audit"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        [first, second, current]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT backfill_through_audit_id FROM scheduler_audit_reporting_state"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        second
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT backfill_after_audit_id FROM scheduler_audit_reporting_state"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        first
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<String>>(
+            "SELECT array_agg(source_id||':'||destination_id) FROM scheduler_audit_reporting_state"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        ["source:reporting"]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT to_jsonb(d)::text FROM scheduler_audit_reporting_deliveries d ORDER BY audit_id"
+        )
+        .fetch_all(&f.pool)
+        .await?,
+        before
+    );
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn capture_is_atomic_survives_reverse_commit_order_and_rolls_back_with_audit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT backfill_complete FROM scheduler_audit_reporting_state"
+        )
+        .fetch_one(&f.pool)
+        .await?
+    );
+    let mut earlier = f.pool.begin().await?;
+    let low = audit(&mut *earlier, "late-commit").await?;
+    let high = audit(&f.pool, "early-commit").await?;
+    assert!(low < high);
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<i64>>(
+            "SELECT array_agg(audit_id ORDER BY audit_id) FROM scheduler_audit_reporting_deliveries"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        [high]
+    );
+    earlier.commit().await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<i64>>(
+            "SELECT array_agg(audit_id ORDER BY audit_id) FROM scheduler_audit_reporting_deliveries"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        [low, high]
+    );
+    let mut aborted = f.pool.begin().await?;
+    let rolled = audit(&mut *aborted, "aborted").await?;
+    aborted.rollback().await?;
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM scheduler_audit_reporting_deliveries WHERE audit_id=$1)"
+        )
+        .bind(rolled)
+        .fetch_one(&f.pool)
+        .await?
+    );
+    // Capture failure cannot commit its parent audit.
+    sqlx::raw_sql("CREATE FUNCTION reject_audit_reporting() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic capture failure'; END $$; CREATE TRIGGER reject_audit_reporting BEFORE INSERT ON scheduler_audit_reporting_deliveries FOR EACH ROW EXECUTE FUNCTION reject_audit_reporting()").execute(&f.pool).await?;
+    assert!(audit(&f.pool, "capture-failed").await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM scheduler_audit WHERE actor='capture-failed'"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        0
+    );
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn migration_barrier_waits_for_old_audit_writer_before_freezing_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    before(&f).await?;
+    let mut writer = f.pool.begin().await?;
+    let old = audit(&mut *writer, "old-in-flight").await?;
+    let pool = f.pool.clone();
+    let migration = tokio::spawn(async move { migrate_postgres(&pool).await });
+    // Verify the migration is blocked on the actual audit lock, not a sleep guess.
+    tokio::time::timeout(std::time::Duration::from_secs(5),async {
+        loop {
+            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='scheduler_audit'::regclass AND mode='ShareRowExclusiveLock' AND NOT granted)").fetch_one(&f.pool).await.unwrap();
+            if waiting {break;}
+            tokio::task::yield_now().await;
+        }
+    }).await?;
+    assert!(!migration.is_finished());
+    writer.commit().await?;
+    migration.await??;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT backfill_through_audit_id FROM scheduler_audit_reporting_state"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        old
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scheduler_audit_reporting_deliveries")
+            .fetch_one(&f.pool)
+            .await?,
+        0
+    );
+    let new = audit(&f.pool, "after-migration").await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<i64>>(
+            "SELECT array_agg(audit_id ORDER BY audit_id) FROM scheduler_audit_reporting_deliveries"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        [new]
+    );
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn schema_constraints_and_invoker_trigger_shape_are_enforced_without_policy_defaults()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    migrate_postgres(&f.pool).await?;
+    let id = audit(&f.pool, "operator").await?;
+    for statement in [
+        "UPDATE scheduler_audit_reporting_deliveries SET generation=-1",
+        "UPDATE scheduler_audit_reporting_deliveries SET lease_expires_at=clock_timestamp()",
+        "UPDATE scheduler_audit_reporting_deliveries SET published_at=clock_timestamp()",
+        "UPDATE scheduler_audit_reporting_deliveries SET generation=1,lease_expires_at='infinity'",
+        "UPDATE scheduler_audit_reporting_state SET source_id='source'",
+        "UPDATE scheduler_audit_reporting_state SET backfill_after_audit_id=1",
+        "INSERT INTO scheduler_audit_reporting_state(singleton,backfill_through_audit_id,backfill_complete) VALUES(false,0,true)",
+    ] {
+        assert!(
+            sqlx::query(statement).execute(&f.pool).await.is_err(),
+            "{statement}"
+        );
+    }
+    assert!(
+        sqlx::query("DELETE FROM scheduler_audit WHERE audit_id=$1")
+            .bind(id)
+            .execute(&f.pool)
+            .await
+            .is_err()
+    );
+    let trigger:String=sqlx::query_scalar("SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid='scheduler_audit'::regclass AND tgname='scheduler_audit_capture_reporting'").fetch_one(&f.pool).await?;
+    assert!(trigger.contains("AFTER INSERT"));
+    let definer:bool=sqlx::query_scalar("SELECT prosecdef FROM pg_proc WHERE oid='scheduler_capture_audit_reporting()'::regprocedure").fetch_one(&f.pool).await?;
+    assert!(!definer);
+    let valid:bool=sqlx::query_scalar("SELECT convalidated FROM pg_constraint WHERE conrelid='scheduler_audit'::regclass AND conname='scheduler_audit_reporting_configuration_check'").fetch_one(&f.pool).await?;
+    assert!(!valid);
+    assert!(sqlx::query("INSERT INTO scheduler_audit(scope,actor,action,reason) VALUES('global','operator','audit-reporting-configured','setup')").execute(&f.pool).await.is_err());
+    sqlx::query("INSERT INTO scheduler_audit(scope,actor,action,reason,reporting_source_id,reporting_destination_id) VALUES('global','operator','audit-reporting-configured','setup','source','reporting')").execute(&f.pool).await?;
+    assert!(sqlx::query("INSERT INTO scheduler_audit(scope,actor,action,reporting_source_id,reporting_destination_id) VALUES('global','operator','synthetic-audit','source','reporting')").execute(&f.pool).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn transaction_with_older_repeatable_read_snapshot_still_captures_a_later_insert()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    before(&f).await?;
+    let old = audit(&f.pool, "old").await?;
+    let mut writer = f.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *writer)
+        .await?;
+    // Establish the old data snapshot without holding an audit-table read lock
+    // that would itself prevent ALTER TABLE from completing.
+    sqlx::query("SELECT * FROM scheduler_capacity")
+        .fetch_all(&mut *writer)
+        .await?;
+    migrate_postgres(&f.pool).await?;
+    let new = audit(&mut *writer, "new-under-old-snapshot").await?;
+    writer.commit().await?;
+    assert!(new > old);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT backfill_through_audit_id FROM scheduler_audit_reporting_state"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        old
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<i64>>(
+            "SELECT array_agg(audit_id ORDER BY audit_id) FROM scheduler_audit_reporting_deliveries"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        [new]
+    );
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "requires Docker or a CREATEROLE-capable dedicated WDRR_TEST_DATABASE_URL"]
+async fn invoker_capture_requires_explicit_writer_grants_and_does_not_grant_receipt_updates()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    let role = format!("wdrr_audit_report_test_{}", std::process::id());
+    let schema: String = sqlx::query_scalar("SELECT current_schema()")
+        .fetch_one(&f.pool)
+        .await?;
+    let schema = format!("\"{}\"", schema.replace('"', "\"\""));
+    sqlx::query(&format!("CREATE ROLE {role} NOLOGIN"))
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(&format!("GRANT USAGE ON SCHEMA {schema} TO {role}"))
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(&format!("GRANT INSERT ON scheduler_audit TO {role}"))
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(&format!(
+        "GRANT USAGE ON SEQUENCE scheduler_audit_audit_id_seq TO {role}"
+    ))
+    .execute(&f.pool)
+    .await?;
+    let mut tx = f.pool.begin().await?;
+    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+        .execute(&mut *tx)
+        .await?;
+    let error=sqlx::query("INSERT INTO scheduler_audit(scope,actor,action) VALUES('global','restricted','synthetic-audit')").execute(&mut *tx).await.unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("42501")
+    );
+    assert!(
+        error
+            .as_database_error()
+            .unwrap()
+            .message()
+            .contains("scheduler_audit_reporting_deliveries")
+    );
+    tx.rollback().await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM scheduler_audit WHERE actor='restricted'"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        0
+    );
+    sqlx::query(&format!(
+        "GRANT INSERT ON scheduler_audit_reporting_deliveries TO {role}"
+    ))
+    .execute(&f.pool)
+    .await?;
+    sqlx::query(&format!(
+        "GRANT SELECT(audit_id) ON scheduler_audit_reporting_deliveries TO {role}"
+    ))
+    .execute(&f.pool)
+    .await?;
+    let mut tx = f.pool.begin().await?;
+    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO scheduler_audit(scope,actor,action) VALUES('global','restricted','synthetic-audit')").execute(&mut *tx).await?;
+    tx.commit().await?;
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM scheduler_audit_reporting_deliveries d JOIN scheduler_audit a USING(audit_id) WHERE a.actor='restricted'").fetch_one(&f.pool).await?,1);
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT has_table_privilege($1,'scheduler_audit_reporting_deliveries','UPDATE')"
+        )
+        .bind(&role)
+        .fetch_one(&f.pool)
+        .await?
+    );
+    sqlx::query(&format!("DROP OWNED BY {role}"))
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(&format!("DROP ROLE {role}"))
+        .execute(&f.pool)
+        .await?;
+    Ok(())
+}
