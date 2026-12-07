@@ -144,7 +144,7 @@ stay unchanged. Durable sink replay and application hosting remain separate chec
   tests, preserving the empty normal core dependency tree.
 - [x] Forward replay-safe schema, atomic new-audit capture, frozen bounded backfill
   and writer privilege/upgrade contract with real PostgreSQL tests.
-- [ ] Audited create-only binding, bounded claim/body/ack, stale/expired/generation
+- [x] Audited create-only binding, bounded claim/body/ack, stale/expired/generation
   and identity refusals, optional known-abort retries and concurrency/replay tests.
 - [ ] Explicit runtime/sink integration and stopped/timeout/error/response-loss
   behavior, with a real idempotent reporting-store fixture.
@@ -167,8 +167,21 @@ completion regressions pass. An earlier completion run failed at second attempt
 start during concurrent compilation; the diagnostic assertion now includes its
 actual refusal (`06ae40e`). The failure did not recur in the eight-test rerun;
 its original cause remains unconfirmed. No load or full database suite is claimed.
-Claim/body/ack, actual sink delivery, runtime integration and operating evidence
-remain required; this foundation alone does not complete M5.06 or the main goal.
+At that foundation commit, claim/body/ack, sink delivery, runtime integration and
+operating evidence remained open; later source/runtime evidence follows below.
+
+Source delivery (`ee1de0d`) and runtime orchestration (`f84e1cc`) now extend that
+foundation. All seventeen reporting PostgreSQL tests pass together: the six schema
+and four writer fixtures above plus seven delivery fixtures. Delivery coverage
+includes exact SQL byte suppression, UTF-8 bounds, canonical/allowlisted JSON,
+timezone-independent replay, generation/expiry/identity refusals, SKIP LOCKED,
+late lower-ID commits and independent claim/ack retry rollback. Eight runtime
+orchestration tests pass with default and all features. The all-feature privacy
+capture and eight existing telemetry tests pass, preserving six metric labels.
+PostgreSQL all-target Clippy, targeted all-feature runtime Clippy and commit hooks
+pass. The generic runner's sink remains an application port: a real idempotent
+store fixture, runnable application, operating/CI evidence and final workspace
+verification remain required. No actual reporting-store delivery is yet claimed.
 
 ## Consequences and sources
 

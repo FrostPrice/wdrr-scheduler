@@ -1522,3 +1522,13 @@ pass. The earlier completion refusal did not recur; its cause remains unconfirme
 and its assertion now reports the exact outcome. M5.06 remains partial until
 claim/body/ack, actual sink/runtime export, examples and operations are complete.
 Main implementation remains active; user-deferred load validation is unchanged.
+
+The 0107 source delivery adapter (`ee1de0d`) now implements closed version-one JSON
+serialization with pre-transfer byte caps, generation leases and fenced receipt
+acknowledgement. All seventeen reporting PostgreSQL fixtures pass together. The
+generic runtime reporter (`f84e1cc`) adds one timeout-bounded backfill/claim/sink/ack
+step and explicit busy/idle/retry polling with shutdown drain. Eight orchestration
+tests pass under default and all features, as do tracing privacy capture and the
+eight existing telemetry checks. Relevant Clippy and commit hooks pass. Durable
+sink acceptance/replay, the runnable application and operating/CI validation are
+still open; source/runtime ports alone do not complete M5.06 or the main goal.
