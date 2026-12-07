@@ -10,3 +10,13 @@ pub use source::{ProjectionRepositories, ProjectionSource};
 
 mod codec;
 pub use codec::{CacheCodecError, CacheEntryLimit, ProjectionCodec, ProjectionIdentity};
+
+mod settings;
+pub use settings::{
+    CacheSettingsError, MemoryCacheSettings, ProjectionBatchLimit, SystemMonotonicClock,
+};
+mod read;
+pub use read::{
+    CacheReadError, ProjectionOrigin, ProjectionRead, ProjectionRequest, RefreshFailure,
+    RefreshReport,
+};

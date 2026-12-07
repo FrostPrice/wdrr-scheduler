@@ -40,8 +40,8 @@ non-authoritative consumer without weakening the durable-time invariant.
 
 ## Acceptance checklist
 
-- [ ] Public object-safe core clock contract and external-consumer test.
-- [ ] Standard cache clock, explicit bounds and request/version-floor contracts.
+- [x] Public object-safe core clock contract and external-consumer test.
+- [x] Standard cache clock, explicit bounds and request/version-floor contracts.
 - [ ] L1 expiry, remaining residency, rollback/in-flight-fill and source timeout
   tests demonstrate the boundary in use.
 - [ ] Dependency/authority audit, operations and milestone evidence.

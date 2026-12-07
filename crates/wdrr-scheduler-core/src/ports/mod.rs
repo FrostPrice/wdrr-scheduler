@@ -205,3 +205,6 @@ pub use user_rate::{
 
 mod partition_wake;
 pub use partition_wake::{PartitionWakeHint, PartitionWakeInspectionRepository};
+
+mod clock;
+pub use clock::MonotonicClock;
