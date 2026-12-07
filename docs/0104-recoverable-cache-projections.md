@@ -1,0 +1,110 @@
+# 0104 — Recoverable non-authoritative cache projections
+
+Status: Accepted; implementation in progress.
+
+## Context
+
+M0.08 and M5.07 require recoverable cache projections, not merely a statement that
+Redis is optional. PostgreSQL already exposes bounded policy, health, queue-page
+and wake reads. Redis dependencies must not become mandatory for core, durable
+writers or runtimes. Cached observations can become stale and must never become
+a second queue, WDRR ring, lease store or source of rate/capacity authority.
+
+## Decision and dependency boundary
+
+Add an optional `wdrr-scheduler-cache` workspace member depending inward on core.
+Default features provide bounded L1 caching; an explicit `redis` feature will add
+L2. Neither core, PostgreSQL, runtime nor management depends on this member.
+Applications compose its repository-backed source from existing inspection ports.
+No source files move. This boundary isolates client/serialization dependencies,
+cache resource budgets and loss/rebuild tests from durable scheduling.
+
+Support seven exact projection keys: provider rate, scoped-user rate, provider
+concurrency, unstarted capacity, partition health, bounded active-queue page and
+bounded partition wake advice. Page cursors/limits and wake budgets participate
+in identity; shared user keys retain provider/tenant/namespace scope. Configuration
+covers the four already versioned policy controls. Initial application/provisioned
+scheduling constants remain PostgreSQL-validated and are not inferred from cache.
+
+Keep typed projection values and a separate provisional candidate-hint view of
+active-queue pages. Candidate hints contain locally ready, unheld pending/retry
+head identity and ring position at the page observation. They do not check shared
+rates, credit, handler budget or a coordinator fence, and are not `PreparedHead`.
+They cannot reorder or replace the strict persisted traversal. Queue summaries
+may expose stored diagnostic credit/counts; they cannot own or mutate that state.
+Read families have independent observations, never a cross-read atomic snapshot.
+
+## Bounds, clocks and freshness
+
+L1 has explicit positive entry capacity and TTL. Serialized entries have an
+explicit byte bound under a structural 1 MiB ceiling. Read/source/write timeouts
+and rebuild batch limits are explicit; no deployment defaults. Validate bounded
+vectors and exact key/family before cloning/encoding. A clock interface supplies
+local monotonic elapsed time for memory expiry and deterministic tests; durable
+readiness, slots and leases continue to use PostgreSQL time. Backward local clock
+observations invalidate memory entries. An application clock never authorizes work.
+
+Results expose PostgreSQL/L1/L2 provenance and remaining cache residency where
+applicable. TTL bounds cache residency, not current-state correctness or a global
+replication-lag SLO. Actual source observation times and durable policy versions
+remain visible. For versioned policy keys, a caller can require a positive minimum
+version: older cache entries are misses, and an older authoritative-source result
+is refused rather than presented as satisfying that floor. Matching versions do
+not prove that live counters or unrelated fields are current. Cache publication
+can race; no linearizable or monotonically current management view is promised.
+
+Do not silently install cached repositories behind existing HTTP inspection
+constructors. Applications authorize the exact scope before cache access and
+explicitly present stale-observation semantics in their own views. Only an
+explicit wake-source wrapper may implement the existing advisory wake port:
+0103 still bounds all waits by normal PostgreSQL polling and revalidates every
+claim/start. Redis advice never suppresses the authoritative walk.
+
+## Storage, fallback and rebuild
+
+Use a versioned bounded wire envelope with exact-key identity and typed decoding.
+Canonical length-preserving key encoding and a deployment-specific namespace
+separate databases/scopes/pages. Hash cache keys so raw user/job identities are
+not printed in Redis key names. This is not encryption or authorization; cached
+observations remain protected application data. Store no payload bodies,
+credentials, mutation tokens, audit actors or outbox bodies. Failures are sanitized.
+
+L2 uses atomic value/expiry operations and positive expiry. Missing, expired,
+wrong-key/family/version, malformed, oversized or unavailable cache entries fall
+back to the configured PostgreSQL-backed source. A cache outage/write failure
+cannot turn a successful source read into a scheduling/storage failure. Source
+errors are never fabricated as successful or empty data. Do not negative-cache
+absent keys. Memory/backend cleanup affects only this adapter's exact entries;
+never use Redis `KEYS`, unbounded `SCAN`, `FLUSHDB` or scheduler-state deletion.
+
+Explicit refresh/rebuild processes at most an application-supplied bounded list
+of exact keys, bypasses cache reads, and reloads source values sequentially. It
+preserves earlier cache-only refreshes if a later source fails and reports bounded
+progress. No durable writer/outbox transition is required to use or rebuild the
+cache. After loss, ordinary misses or explicit refresh reconstruct entries from
+PostgreSQL; operator Redis-key maintenance is not a recovery dependency.
+
+## Acceptance checklist
+
+- [ ] Optional member, exact typed keys/values/source and public consumer checks.
+- [ ] Monotonic clock, validated bounds, L1 expiry/eviction/provenance/version-floor
+  behavior, source/error handling and bounded refresh tests.
+- [ ] Versioned bounded codec and exact namespace/key/family validation.
+- [ ] Opt-in Redis adapter with real expiry/loss/corruption/outage/rebuild tests.
+- [ ] Advisory wake integration retains 0103 polling/fencing under cache loss.
+- [ ] PostgreSQL composition, operations/upgrade guidance, CI/default/all-feature
+  checks, dependency-boundary audit and milestone evidence.
+
+## Consequences
+
+The cache can reduce read traffic while all accepted work and scheduling state
+remain recoverable in PostgreSQL. Cache loss can increase reads or latency but
+cannot lose work or grant execution authority. This does not implement reporting
+history export, observability histograms, deployment acceptance or the rest of
+the main inventory. Dedicated load execution remains deferred under
+[0094](0094-main-implementation-before-load-validation.md).
+
+Related: [baseline cache responsibilities](0001-architecture-decisions.md#3-postgresql-and-redis-responsibilities),
+[workspace boundary](0023-cargo-workspace-boundaries.md),
+[wake advice](0103-bounded-dispatch-wake-hints.md),
+[active design](0002-wdrr-scheduler-design.md).

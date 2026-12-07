@@ -1061,3 +1061,11 @@ after the configured consecutive-continuation maximum. Earlier continuations
 still resume promptly without hint reads; reaching a scan bound never means idle
 or authorizes skipping the next fenced walk. The original pause deadline remains
 the upper bound.
+
+
+Decision [0104](0104-recoverable-cache-projections.md) defines the required cache
+projection package. An optional inward-dependent cache member isolates L1 and
+opt-in Redis dependencies, typed versioned policy/queue/health/wake observations,
+explicit cache provenance, bounded expiry/refresh and PostgreSQL fallback. Cache
+reads never become scheduler authority or implicit HTTP reads. Implementation is
+in progress; no cache adapter is claimed as installed by existing constructors.
