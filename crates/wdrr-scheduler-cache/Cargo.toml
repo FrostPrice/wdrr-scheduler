@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 tokio = { version = "1.53.1", features = ["time"] }
 
 [dev-dependencies]
+wdrr-scheduler-runtime = { path = "../wdrr-scheduler-runtime" }
 wdrr-scheduler-postgres = { path = "../wdrr-scheduler-postgres" }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls-ring"] }
 testcontainers-modules = { version = "0.11.6", default-features = false, features = ["redis", "postgres"] }

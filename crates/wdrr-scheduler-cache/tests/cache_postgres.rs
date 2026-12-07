@@ -368,3 +368,223 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
     );
     Ok(())
 }
+
+struct StopCoordinator {
+    inner: PostgresCoordinatorRepository,
+    stop: tokio::sync::watch::Sender<bool>,
+    calls: std::sync::atomic::AtomicUsize,
+    stop_after: usize,
+}
+impl CoordinatorRepository for StopCoordinator {
+    fn acquire<'a>(
+        &'a self,
+        partition: &'a PartitionKey,
+        owner: &'a CoordinatorId,
+        lease: Duration,
+    ) -> CoordinatorFuture<'a> {
+        Box::pin(async move {
+            if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == self.stop_after {
+                self.stop.send_replace(true);
+                return Ok(None);
+            }
+            self.inner.acquire(partition, owner, lease).await
+        })
+    }
+    fn renew<'a>(
+        &'a self,
+        partition: &'a PartitionKey,
+        owner: &'a CoordinatorId,
+        fence: SchedulerFence,
+        lease: Duration,
+    ) -> CoordinatorFuture<'a> {
+        self.inner.renew(partition, owner, fence, lease)
+    }
+}
+struct CountAdvice {
+    inner: CachedPartitionWakeRepository,
+    reads: std::sync::atomic::AtomicUsize,
+}
+impl PartitionWakeInspectionRepository for CountAdvice {
+    fn partition_wake_hint<'a>(
+        &'a self,
+        partition: &'a PartitionKey,
+        limit: EligibilityLimit,
+    ) -> InspectionFuture<'a, Option<PartitionWakeHint>> {
+        Box::pin(async move {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.partition_wake_hint(partition, limit).await
+        })
+    }
+}
+struct NeverHandler;
+impl JobHandler for NeverHandler {
+    fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
+        unreachable!("future FIFO head cannot execute from cached advice")
+    }
+}
+impl wdrr_scheduler_runtime::WorkerDecisions for NeverHandler {
+    fn success_event(&self, _: &StartedAttempt) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn failure_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn cancellation_event(
+        &self,
+        _: &StartedAttempt,
+        _: &ErrorCode,
+    ) -> Result<CompletionEvent, ErrorCode> {
+        unreachable!()
+    }
+    fn retry_delay(&self, _: &StartedAttempt, _: &ErrorCode) -> Result<Duration, ErrorCode> {
+        unreachable!()
+    }
+}
+struct Tokens(std::sync::atomic::AtomicUsize);
+impl wdrr_scheduler_runtime::LeaseTokenSource for Tokens {
+    fn next_token(&self) -> LeaseToken {
+        LeaseToken::new(format!(
+            "token-{}",
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ))
+        .unwrap()
+    }
+}
+#[tokio::test]
+#[ignore = "requires Docker for isolated PostgreSQL and Redis fixtures"]
+async fn continuous_runner_and_pool_keep_polling_under_far_future_cached_advice_and_redis_loss()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wdrr_scheduler_runtime::*;
+    let f = PostgresFixture::start().await?;
+    seed(&f).await?;
+    sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '10 minutes'")
+        .execute(&f.pool)
+        .await?;
+    let (redis, store) = redis().await;
+    let cache = cache(&f, store);
+    let cached = CachedPartitionWakeRepository::new(cache.clone());
+    let limit = EligibilityLimit::new(1)?;
+    let old = cached.observation(&key(), limit).await?;
+    let Some(ProjectionValue::Wake(old)) = old.value else {
+        panic!("missing wake observation")
+    };
+    assert!(
+        old.next_timed_opportunity_at
+            .unwrap()
+            .duration_since(old.observed_at)?
+            > Duration::from_secs(500)
+    );
+    // Both lanes must have a dispatch opportunity before the pool's stop marker.
+    for (pool_mode, l2_mode, outage) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, false, true),
+    ] {
+        if l2_mode || outage {
+            cache.clear();
+        }
+        if outage {
+            redis.stop().await?;
+        }
+        let (tx, mut rx) = tokio::sync::watch::channel(false);
+        let coordinator = StopCoordinator {
+            inner: PostgresCoordinatorRepository::new(f.pool.clone()),
+            stop: tx,
+            calls: AtomicUsize::new(0),
+            stop_after: if pool_mode { 3 } else { 2 },
+        };
+        let advice = CountAdvice {
+            inner: cached.clone(),
+            reads: AtomicUsize::new(0),
+        };
+        let hints = PartitionWakeHints::new(
+            &advice,
+            limit,
+            Duration::from_millis(100),
+            Duration::from_millis(1),
+        )?;
+        let ring = PostgresRingPreparationRepository::new(f.pool.clone());
+        let claims = PostgresClaimRepository::new(f.pool.clone());
+        let starts = PostgresAttemptStartRepository::new(f.pool.clone());
+        let declines = PostgresDeclineRepository::new(f.pool.clone());
+        let terminal = PostgresTerminalCompletionRepository::new(f.pool.clone());
+        let retry = PostgresRetryRepository::new(f.pool.clone());
+        let partition = key();
+        let owner = CoordinatorId::new("owner")?;
+        let worker = WorkerId::new("worker")?;
+        let other = WorkerId::new("other")?;
+        let tokens = Tokens(AtomicUsize::new(0));
+        let (timing, handoff) = timing();
+        let lane = |worker_id| PartitionRunner {
+            dispatch: PartitionDispatch {
+                coordinator: &coordinator,
+                ring: &ring,
+                claim: &claims,
+                partition: &partition,
+                owner: &owner,
+                coordinator_lease: Duration::from_secs(60),
+                visit_budget: NonZeroU16::new(1).unwrap(),
+                timing,
+                handoff,
+            },
+            worker: ClaimWorker {
+                start: &starts,
+                decline: &declines,
+                success: &terminal,
+                failure: &terminal,
+                retry: &retry,
+                cancellation: &terminal,
+                handler: &NeverHandler,
+                decisions: &NeverHandler,
+                timing,
+                retry_policy: RetryPolicy::new(2).unwrap(),
+                outbox_limits: OutboxLimits::new(16).unwrap(),
+            },
+            worker_id,
+            tokens: &tokens,
+            settings: PartitionRunSettings::new(
+                Duration::from_secs(1),
+                Duration::from_millis(50),
+                Duration::from_millis(20),
+                NonZeroU16::new(1).unwrap(),
+            )
+            .unwrap(),
+        };
+        // This is a broad functional deadlock/polling guard, not a latency SLO.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            if pool_mode {
+                PartitionPool::new(vec![lane(&worker), lane(&other)])
+                    .unwrap()
+                    .run_with_wake_hints(&mut rx, &hints)
+                    .await
+                    .unwrap();
+            } else {
+                lane(&worker)
+                    .run_with_wake_hints(&mut rx, &hints)
+                    .await
+                    .unwrap();
+            }
+        })
+        .await?;
+        assert_eq!(
+            coordinator.calls.load(Ordering::SeqCst),
+            coordinator.stop_after
+        );
+        assert!(advice.reads.load(Ordering::SeqCst) > 0);
+    }
+    let unauthorized: i64=sqlx::query_scalar("SELECT count(*) FROM scheduler_jobs WHERE lease_token IS NOT NULL OR previous_attempts <> 0").fetch_one(&f.pool).await?;
+    assert_eq!(unauthorized, 0);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT pending_count FROM scheduler_capacity")
+            .fetch_one(&f.pool)
+            .await?,
+        2
+    );
+    Ok(())
+}

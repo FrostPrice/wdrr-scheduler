@@ -2604,6 +2604,7 @@ dependencies = [
  "tokio",
  "wdrr-scheduler-core",
  "wdrr-scheduler-postgres",
+ "wdrr-scheduler-runtime",
 ]
 
 [[package]]
