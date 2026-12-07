@@ -344,8 +344,10 @@ The [bounded runtime dispatch step](0045-partition-dispatch-step.md) now joins
 lease acquisition, ring preparation, and one claim. It returns an explicit
 continuation when the visit budget ends or a provisional candidate changes;
 the [sequential partition runner](0046-sequential-partition-runner.md) now
-polls this step with one ready worker lane. The coordinator follows a bounded
-ring walk after the persisted cursor. The target design calls for a wake time
+polls this step with one ready worker lane. The planned opt-in
+[bounded lane pool](0087-main-implementation-completion.md) will supervise a fixed
+collection of these lanes, stop siblings after errors, and drain running workers.
+The coordinator follows a bounded ring walk after the persisted cursor. The target design calls for a wake time
 when a provider-wide ceiling blocks starts or no eligible work remains; the
 current runner uses configured polling delays and does not return wake hints.
 When shutdown is observed after a claim returns, the runner

@@ -1,0 +1,64 @@
+# 0087 — Main implementation completion
+
+Status: Accepted delivery checklist; implementation in progress.
+
+## Context
+
+The final implementation branch is `feat/main-implementation`. Existing durable
+adapters and finite validation fixtures do not establish completion of the
+[roadmap](0003-implementation-plan.md). This checklist tracks remaining work
+without treating production acceptance as a consequence of library tests.
+User authorization keeps related implementation on this branch with small,
+separate responsibility commits, overriding the usual separate-branch convention.
+
+## Decision
+
+Complete the reusable strict-mode scheduler and its supported operational
+workflows. Preserve PostgreSQL authority, current-token fencing, FIFO, bounded
+credit, shared rates, transactional outbox, audited controls and retained
+idempotency. Optional quarantine and partitioned scheduling remain governed by
+0083 and the roadmap, respectively.
+
+The first runtime addition is an opt-in bounded pool of existing partition runner
+lanes. Each lane has an identified ready worker, its existing dispatch/worker
+adapters, settings and token source. No lane claims again until its current worker
+returns. The pool polls a fixed nonempty collection concurrently without detached
+tasks or an intermediate job queue. PostgreSQL still serializes claim decisions.
+Lanes sharing a partition should share a coordinator identity to use its current
+lease; different identities retain normal lease contention and takeover semantics.
+Worker identities must be distinct within the pool. Tokens remain globally unique.
+
+Shutdown stops all lanes and drains running workers. A lane error stops new work
+in sibling lanes and drains them before returning the first observed error with
+its lane index. Dispatch already in progress completes or reaches its timeout;
+a returned unstarted claim follows the existing shutdown decline path. Dropping
+the pool future remains abrupt cancellation and requires durable recovery, just
+as dropping a single runner does. No provider cancellation is promised.
+
+## Acceptance checklist
+
+- [ ] Reconcile every required Milestone 0–7 item against current implementation
+  and evidence; distinguish library deliverables from application-owned gates.
+- [ ] Add bounded concurrent runtime orchestration with public API validation,
+  overlapping real workers, capacity/FIFO checks, graceful shutdown and draining
+  after errors. Preserve the sequential runner API.
+- [ ] Complete required remaining policy controls and their supported management
+  workflows with explicit permissions, audit, generated contracts and live checks.
+- [ ] Complete required observability, diagnostic and application integration
+  deliverables; document any optional accelerator boundaries explicitly.
+- [ ] Complete reusable deployment examples and operational validation tooling,
+  including bounded pools, identities and termination configuration.
+- [ ] Validate required maintenance and dispatch load/failure scenarios with
+  reproducible synthetic captures and explicit measurement limits.
+- [ ] Run full workspace/database verification, generated contract drift checks,
+  live HTTP workflows and documentation checks on the final implementation.
+- [ ] Record remaining application-owned profile/SLO, deployment chaos/restore,
+  provider canary and rollback acceptance evidence without inventing results.
+
+## Commit boundaries and consequences
+
+Commit contracts before behavior, behavior with meaningful Rust tests, changed
+live API workflows separately, and verified milestone evidence separately.
+Inspect each staged diff. Do not push without authorization. Keep checklist items
+open until their evidence has been inspected; this document does not declare any
+milestone or production cutover complete.

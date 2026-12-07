@@ -107,6 +107,8 @@ unused number when created. Numbers are never reused or changed.
 
 | 0086 | [Concurrent resilience drills](0086-concurrent-resilience-drills.md) | Implemented validation | Concurrent worker loss, coordinator takeover and scoped writer connection interruption |
 
+| 0087 | [Main implementation completion](0087-main-implementation-completion.md) | In progress | Final implementation checklist and bounded worker-pool contract |
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.
@@ -117,7 +119,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0087-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0088-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
