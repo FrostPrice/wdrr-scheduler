@@ -135,7 +135,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0100 | [Retry-wake and provisioning transaction-conflict retry](0100-retry-wake-provisioning-transaction-retry.md) | Implemented | Conditional wake and create-only partition/global setup retries |
 
-| 0101 | [Audited repair transaction-conflict retry](0101-audited-repair-transaction-retry.md) | In progress | Fresh bounded repair recounts and production writer retry coverage audit |
+| 0101 | [Audited repair transaction-conflict retry](0101-audited-repair-transaction-retry.md) | Implemented | Fresh bounded repair recounts and production writer retry coverage audit |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

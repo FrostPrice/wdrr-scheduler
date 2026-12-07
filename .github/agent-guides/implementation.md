@@ -481,3 +481,10 @@ Counter repair `with_transaction_retry` (0101) covers partition and global ports
 independently. Keep original scope/budget/audit inputs, reacquire the proper writer
 lock and recount after every abort. Retain current-limit refusals and mutate only
 the selected scope; read-only reconciliation remains outside retry configuration.
+
+Decision 0101 records the audited retry boundary for every current PostgreSQL
+application writer, including delegated recovery and inherent setup/dispatch APIs.
+When adding a durable writer or changing a boundary, update that coverage audit
+and preserve a deliberate retry contract, private SQLSTATE classification and
+meaningful rollback/race evidence. Read-only reconciliation/inspection and schema
+migration tooling remain outside this opt-in application-writer policy.

@@ -1009,3 +1009,10 @@ Partition/global counter repair now implements 0101 explicit known-abort retry
 with original budgets and fresh recounts under the normal writer locks. Refused
 or no-op recounts add no audit; correction and actual before/after audit commit
 once without changing other scopes or active job state.
+
+The 0101 source audit now traces explicit retry configuration through all current
+PostgreSQL application writer entry points, including delegated recovery, separate
+publication writes and atomic maintenance. Legacy constructors remain single-attempt;
+applications configure each adapter. Update the audit when adding a durable writer
+or changing a retry boundary. Read-only observation and schema migration tooling
+remain separate; this does not close the broader main implementation or load gates.
