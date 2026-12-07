@@ -956,3 +956,8 @@ original delivery/generation fences ack, including expiry/takeover after backoff
 Retention now implements 0097 explicit known-abort retry for the entire atomic
 bounded pass. Fresh database age/discovery and locked eligibility checks retain
 original command/audit inputs; only the committed pass contributes counts/cursor.
+
+Decision [0098](0098-queue-mode-control-transaction-retry.md) specifies explicit
+known-abort retries for queue hold/weight and partition pause/drain desired-state
+commands. Each retry reloads locked state and preserves scheduling metadata; its
+acceptance checklist tracks implementation without changing HTTP permissions.
