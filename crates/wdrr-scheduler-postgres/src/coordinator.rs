@@ -9,14 +9,28 @@ use wdrr_scheduler_core::{
     PartitionKey, SchedulerFence,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresCoordinatorRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresCoordinatorRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry only known transaction aborts, rechecking ownership and fence.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn transition(
@@ -26,17 +40,32 @@ impl PostgresCoordinatorRepository {
         expected_fence: Option<SchedulerFence>,
         duration: Duration,
     ) -> Result<Option<CoordinatorLease>, CoordinatorError> {
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.transition_inner(partition, owner, expected_fence, duration),
+            |_| CoordinatorError::Unavailable,
+        )
+        .await
+    }
+
+    async fn transition_inner(
+        &self,
+        partition: &PartitionKey,
+        owner: &CoordinatorId,
+        expected_fence: Option<SchedulerFence>,
+        duration: Duration,
+    ) -> Result<Option<CoordinatorLease>, TransactionFailure<CoordinatorError>> {
         let micros =
             i64::try_from(duration.as_micros()).map_err(|_| CoordinatorError::InvalidDuration)?;
         if micros == 0 || !duration.subsec_nanos().is_multiple_of(1000) {
-            return Err(CoordinatorError::InvalidDuration);
+            return Err(CoordinatorError::InvalidDuration.into());
         }
 
         let mut tx = self
             .pool
             .begin()
             .await
-            .map_err(|_| CoordinatorError::Unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let row = sqlx::query(
             "SELECT coordinator_owner, coordinator_expires_at, coordinator_fence \
              FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 \
@@ -47,7 +76,7 @@ impl PostgresCoordinatorRepository {
         .bind(partition.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| CoordinatorError::Unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else { return Ok(None) };
 
         // Read server time after the partition lock is held. A waiter must not
@@ -55,7 +84,7 @@ impl PostgresCoordinatorRepository {
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(|_| CoordinatorError::Unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let current_owner: Option<String> = row
             .try_get("coordinator_owner")
             .map_err(|_| CoordinatorError::Unavailable)?;
@@ -103,13 +132,11 @@ impl PostgresCoordinatorRepository {
         .bind(live)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| CoordinatorError::Unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(expires_at) = expires_at else {
             return Ok(None);
         };
-        tx.commit()
-            .await
-            .map_err(|_| CoordinatorError::Unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(Some(CoordinatorLease {
             fence,
             expires_at: expires_at.into(),

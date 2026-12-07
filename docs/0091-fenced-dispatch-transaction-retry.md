@@ -1,6 +1,6 @@
 # 0091 — Fenced dispatch transaction-conflict retry
 
-Status: Accepted contract; implementation planned.
+Status: Coordinator integration implemented; preparation and claim planned.
 
 ## Context
 
@@ -43,8 +43,8 @@ these loops. Admission behavior remains unchanged by the shared implementation.
 
 ## Acceptance checklist
 
-- [ ] Shared-loop refactor preserves all admission retry behavior.
-- [ ] Coordinator abort/retry/exhaustion preserves exact committed fence/owner;
+- [x] Shared-loop refactor preserves all admission retry behavior.
+- [x] Coordinator abort/retry/exhaustion preserves exact committed fence/owner;
   renewal revalidates authority after backoff.
 - [ ] Preparation abort/retry/exhaustion preserves bounded credit, funded phase,
   cursor and turn; no extra durable quantum is earned by aborted visits.

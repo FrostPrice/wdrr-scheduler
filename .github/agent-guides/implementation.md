@@ -359,3 +359,9 @@ known-abort classification, then sanitize through the existing AdmissionError
 surface. Tokio time is used only outside the failed transaction for bounded
 backoff; this adds no randomness or core dependency. Do not enable this policy
 on other writers without auditing their full transaction/replay semantics.
+
+
+Coordinator `with_transaction_retry` (0091) shares admission's known-abort loop
+and explicit policy. Both acquire and renew repeat their full transaction;
+renewal retains its expected fence. Recompute database time and durable owner
+under the row lock, and preserve the normal no-lease outcome after takeover.
