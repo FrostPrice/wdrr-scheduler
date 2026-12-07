@@ -1271,3 +1271,16 @@ ten dispatch retry and two ring cases. Workspace all-target/all-feature Clippy,
 two doctests, formatting and commit hooks passed. Injected aborts do not prove
 engine deadlock cycles or unknown wire commits. Dedicated load binaries were not
 executed under 0094; hosted CI and final exact-commit acceptance remain separate.
+
+
+The 0102 backoff coverage now includes competing same/different setters, current
+version exhaustion, and a real fenced start committed while a setter waits after
+a confirmed abort. Retry re-reads actual policy/anchor/slot, audits the correct
+before values, preserves the committed job/provider/queue state, or returns a
+no-op/refusal without adding audit. The selected setter/start binaries passed
+thirteen PostgreSQL scenarios; PostgreSQL all-target Clippy and commit hooks
+passed. The exact HTTP paths, two constructor/profile boundaries, independent
+shared-target authorizer and wire/error contract are now recorded before handler
+implementation. HTTP handlers, generated artifacts and live workflows remain
+pending. Load execution remains deferred under 0094; no hosted CI, engine deadlock
+or uncertain wire-commit acceptance is inferred from these fixtures.

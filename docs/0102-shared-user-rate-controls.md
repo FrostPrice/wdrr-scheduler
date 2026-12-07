@@ -156,7 +156,7 @@ Claim/start and shared queue/partition diagnostics now recognize explicitly upda
 versions while retaining version-one initial mismatch checks. A real two-partition
 fixture blocks old claims without mutation, declines them, claims again and races
 starts: exactly one shared slot is authorized with the current interval/anchor.
-HTTP and full operational/retry-race acceptance remain pending. Upgrade readers
+HTTP and final package acceptance remain pending. Upgrade readers
 before enabling policy mutation in a running deployment.
 
 The backoff race fixtures now re-read competing same/different desired state and

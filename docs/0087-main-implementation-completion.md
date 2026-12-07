@@ -240,3 +240,11 @@ Operations cover reader upgrades and wider exact authority. Selected PostgreSQL
 and workspace evidence is recorded in the milestone plan. HTTP/live workflows and
 remaining policy/start retry races are still pending; the broader checklist and
 load deferral remain unchanged.
+
+
+Shared user-rate backoff races now cover actual competing policy values and a
+real fenced start committed during retry delay, with correct retained anchor and
+audit before values. Thirteen setter/start PostgreSQL scenarios and PostgreSQL
+all-target Clippy passed. The HTTP contract now names exact paths, constructor
+profiles and independent permissions. Handler/artifact/live-workflow implementation
+remains open, alongside the rest of the main inventory and deferred load gates.
