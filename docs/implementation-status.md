@@ -1,7 +1,8 @@
 # Main implementation requirement inventory
 
 This inventory reconciles the active [roadmap](0003-implementation-plan.md) with
-source and test coverage inspected on `feat/main-implementation` at `aa2127e`.
+source and test coverage inspected on `feat/main-implementation`. The baseline
+inventory was recorded against `aa2127e`; subsequent capabilities are noted inline.
 It is an implementation inventory, not a release or production-readiness claim.
 `Present` means source and relevant test coverage exist; it does **not** mean the
 full final verification suite has run on the eventual release commit. `Partial`
@@ -88,7 +89,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.03 | Durable quantum/credit/debit/cursor with revalidation | Present: preparation/claim transactions and exact durable oracle tests. |
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Partial: leases exist; runtime dispatch exposes categories and configured polling delays, not an authoritative next-wake hint. |
-| M3.06 | Bounded jittered transaction-conflict retry and database time | Partial: durable code uses database time. SQLSTATE 40001/40P01 retry classification/loop is absent; unavailable errors are generally mapped to public storage errors. Live job backoff (0089) does not implement this. |
+| M3.06 | Bounded jittered transaction-conflict retry and database time | Partial: durable code uses database time. Explicit admission retry (0090) now privately classifies SQLSTATE 40001/40P01, with injected-abort and engine serialization tests. Other durable writers still lack this integration. Live job backoff (0089) is separate. |
 | M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Partial: generated finite oracle cases and durable races exist (0085/0086). Broader randomized failure/cache/load properties remain. |
 | M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures exist; missing retry/hints and deployment load acceptance prevent closure. |
 

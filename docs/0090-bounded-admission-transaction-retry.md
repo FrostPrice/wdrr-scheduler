@@ -1,6 +1,6 @@
 # 0090 — Bounded admission transaction-conflict retry
 
-Status: Accepted contract; implementation planned.
+Status: Implemented explicit admission integration.
 
 ## Context
 
@@ -41,13 +41,13 @@ conflict. No handler, event publisher or cache call occurs in the retry loop.
 
 ## Acceptance checklist
 
-- [ ] Private error classification preserves only the two known-abort SQLSTATEs;
+- [x] Private error classification preserves only the two known-abort SQLSTATEs;
   public admission error variants/codes and `new(pool)` behavior remain stable.
-- [ ] Configured admission retries, then commits once with exact FIFO/counters;
+- [x] Configured admission retries, then commits once with exact FIFO/counters;
   same-input repeat and conflicting input retain their existing semantics.
-- [ ] Exhaustion and nonretryable errors leave no partial quota/sequence/job
+- [x] Exhaustion and nonretryable errors leave no partial quota/sequence/job
   changes and consume no unnecessary jitter samples.
-- [ ] PostgreSQL tests distinguish injected SQLSTATE coverage from actual
+- [x] PostgreSQL tests distinguish injected SQLSTATE coverage from actual
   engine-generated serialization/deadlock coverage; do not claim network or
   unknown-commit recovery from either fixture.
 - [ ] Verify deadline/policy revalidation and cancellation during backoff;

@@ -113,7 +113,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0089 | [Bounded jittered retry backoff](0089-jittered-retry-backoff.md) | Implemented | Pure capped delay policy and opt-in live-worker decisions adapter |
 
-| 0090 | [Bounded admission transaction-conflict retry](0090-bounded-admission-transaction-retry.md) | Planned | Known-abort SQLSTATE classification and explicit admission retries |
+| 0090 | [Bounded admission transaction-conflict retry](0090-bounded-admission-transaction-retry.md) | Implemented | Known-abort SQLSTATE classification and explicit admission retries |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

@@ -7,6 +7,7 @@ edition = "2024"
 wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 sha2 = "0.10.9"
+tokio = { version = "1.53.1", features = ["time"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros", "tls-rustls-ring"] }
 
 [dev-dependencies]

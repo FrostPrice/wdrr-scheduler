@@ -211,3 +211,12 @@ counts add no audit. Preserve all queue/partition state and policy limits.
   identity/delivery history, and audit indefinitely. Repeated lifecycle commands
   must retain their original delivery identity. Future physical cleanup requires
   a separate design; scrubbing is not proof of filesystem/backup erasure.
+
+
+Transaction retries (0090) must retain SQLSTATE privately until the adapter can
+distinguish known-abort `40001`/`40P01` from unavailable or uncertain-commit errors.
+Only explicitly configured admission currently retries those aborts. Drop the old
+transaction before jitter/backoff and re-run normal locks, immutable-input and
+database-time policy/deadline checks. Never retry arbitrary storage errors or
+publish/call handlers in the transaction loop. Total attempts include the first;
+exhaustion consumes no extra jitter. Other writer integrations remain open.

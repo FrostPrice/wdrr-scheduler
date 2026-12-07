@@ -119,3 +119,22 @@ cancellation and business deadline. A refused delay retains the existing fenced
 recovery path. Handler-budget exhaustion still has no reported outcome and does
 not use this live retry adapter. Recovery batch delays remain application inputs.
 This policy does not retry PostgreSQL deadlocks or unknown provider outcomes.
+
+
+## Configure admission transaction-conflict retry
+
+PostgreSQL `PostgresAdmissionRepository::with_transaction_retry` (decision
+[0090](../0090-bounded-admission-transaction-retry.md)) accepts explicit total
+attempts, validated backoff ceilings and an application-owned
+`Arc<dyn TransactionRetryJitter>`. The existing `new(pool)` makes one attempt.
+Choose bounded values for the deployment and a quick, nonblocking, nonpanicking
+sample source. An enclosing application timeout can bound the entire admission
+future; dropping it during backoff starts no later transaction.
+
+The adapter repeats only PostgreSQL serialization/deadlock errors that state the
+transaction aborted. It rebuilds admission from original input and revalidates
+current policy/deadline under normal locks. It does not retry connection errors,
+statement timeouts, generic unavailable results or unknown commit outcomes.
+Resolve an uncertain admission by repeating the same job ID and immutable input
+through the normal idempotent API. No handler or publisher is called by retries.
+Other durable writers retain their current behavior pending separate integration.

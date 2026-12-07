@@ -112,3 +112,12 @@ capped equal-jitter policy and an opt-in live-worker decisions adapter, with
 application-owned randomness and unchanged durable retry checks. Public arithmetic,
 adapter delegation and PostgreSQL readiness/budget/deadline tests pass. Transaction
 deadlock retry and broader remaining policy controls are separate open work.
+
+
+The [admission transaction retry integration](0090-bounded-admission-transaction-retry.md)
+now retries only privately classified PostgreSQL known-abort errors under explicit
+attempt/backoff/source configuration. Legacy construction and sanitized errors
+are preserved. Injected-abort, exhaustion, nonretryable-error, dropped-backoff,
+revalidation and actual engine serialization fixtures pass. Other durable writer
+integrations remain open in the requirement inventory; this does not complete
+transaction retry across the scheduler.

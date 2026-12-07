@@ -665,3 +665,15 @@ failure without sampling and deadline refusal retaining the started lease.
 Retain cancellation, timeout, retry and success regressions. Run runtime doctests
 for the wiring example and all-feature Clippy/compilation; no HTTP or migration
 artifacts change. Core must remain free of RNG/clock/database dependencies.
+
+
+Decision 0090 adds PostgreSQL `admission_retry_postgres`. Enable its ignored tests
+for injected `40001`/`40P01` success/exhaustion, nonretryable SQLSTATEs, legacy
+construction, dropped backoff, policy/deadline revalidation and an actual engine
+serialization conflict. The latter holds global capacity until two named
+SERIALIZABLE transactions are observed waiting, then checks fresh retries and
+exact committed counters/sequences. Trigger-generated deadlock SQLSTATE coverage
+is not a real deadlock-cycle drill. Run the private classification unit test,
+existing admission and retention binaries, the public wiring doctest and workspace
+all-feature compilation/Clippy. No migration or HTTP artifacts change. Actual
+network/unknown-commit recovery is not established by these tests.

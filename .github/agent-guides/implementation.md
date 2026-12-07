@@ -350,3 +350,12 @@ callback; delegate all event methods and their errors unchanged. The application
 owns `RetryJitterSource` and must supply nonblocking fresh samples. Preserve
 worker budget checks before sampling and PostgreSQL lease/cancellation/deadline
 validation afterward. Recovery batch delays remain independent explicit inputs.
+
+
+PostgreSQL admission's `with_transaction_retry` constructor (0090) accepts an
+explicit total-attempt limit, core backoff and application-owned Arc jitter source.
+`new(pool)` still makes one attempt. Preserve private SQLx errors until the
+known-abort classification, then sanitize through the existing AdmissionError
+surface. Tokio time is used only outside the failed transaction for bounded
+backoff; this adds no randomness or core dependency. Do not enable this policy
+on other writers without auditing their full transaction/replay semantics.

@@ -10,6 +10,10 @@ use wdrr_scheduler_core::{
     NewJob,
 };
 
+use crate::transaction_retry::{
+    TransactionFailure, TransactionRetryPolicy, known_transaction_abort,
+};
+
 /// Applies the versioned scheduler schema to a dedicated PostgreSQL database.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(pool).await
@@ -20,17 +24,69 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
 #[derive(Clone)]
 pub struct PostgresAdmissionRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresAdmissionRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retries only known PostgreSQL transaction aborts under explicit limits.
+    /// Connection errors/unknown commits remain sanitized unavailable results.
+    ///
+    /// ```
+    /// use std::{num::NonZeroU16, sync::Arc};
+    /// use sqlx::PgPool;
+    /// use wdrr_scheduler_core::RetryBackoff;
+    /// use wdrr_scheduler_postgres::{
+    ///     PostgresAdmissionRepository, TransactionRetryJitter, TransactionRetryPolicy,
+    /// };
+    /// fn configure(
+    ///     pool: PgPool,
+    ///     max_attempts: NonZeroU16,
+    ///     backoff: RetryBackoff,
+    ///     jitter: Arc<dyn TransactionRetryJitter>,
+    /// ) -> PostgresAdmissionRepository {
+    ///     PostgresAdmissionRepository::with_transaction_retry(pool,
+    ///         TransactionRetryPolicy { max_attempts, backoff, jitter })
+    /// }
+    /// ```
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
+    }
+
+    async fn admit_with_retry(&self, job: &NewJob) -> Result<AdmissionOutcome, AdmissionError> {
+        let mut attempt = 1;
+        loop {
+            match self.admit_inner(job).await {
+                Ok(outcome) => return Ok(outcome),
+                Err(TransactionFailure::Domain(error)) => return Err(error),
+                Err(TransactionFailure::Storage(error)) => {
+                    if let Some(policy) = &self.transaction_retry
+                        && attempt < policy.max_attempts.get()
+                        && known_transaction_abort(&error)
+                    {
+                        policy.wait_after(attempt).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(unavailable(error));
+                }
+            }
+        }
     }
 }
 
 impl AdmissionRepository for PostgresAdmissionRepository {
     fn admit<'a>(&'a self, job: &'a NewJob) -> AdmissionFuture<'a> {
-        Box::pin(async move { self.admit_inner(job).await })
+        Box::pin(async move { self.admit_with_retry(job).await })
     }
 }
 
@@ -96,7 +152,7 @@ fn input_matches(row: &sqlx::postgres::PgRow, job: &NewJob) -> bool {
 async fn existing(
     tx: &mut Transaction<'_, Postgres>,
     job: &NewJob,
-) -> Result<Option<bool>, AdmissionError> {
+) -> Result<Option<bool>, TransactionFailure<AdmissionError>> {
     let row = sqlx::query(
         "SELECT namespace, tenant, provider, effective_user, original_user, \
          application_reference, cost, payload_kind, payload_version, payload_bytes, \
@@ -105,18 +161,25 @@ async fn existing(
     .bind(job.id.as_str())
     .fetch_optional(&mut **tx)
     .await
-    .map_err(unavailable)?;
+    .map_err(TransactionFailure::Storage)?;
     Ok(row.map(|row| input_matches(&row, job)))
 }
 
 impl PostgresAdmissionRepository {
-    async fn admit_inner(&self, job: &NewJob) -> Result<AdmissionOutcome, AdmissionError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+    async fn admit_inner(
+        &self,
+        job: &NewJob,
+    ) -> Result<AdmissionOutcome, TransactionFailure<AdmissionError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         if let Some(matches) = existing(&mut tx, job).await? {
             return if matches {
                 Ok(AdmissionOutcome::AlreadyPresent)
             } else {
-                Err(AdmissionError::ConflictingJobId)
+                Err(AdmissionError::ConflictingJobId.into())
             };
         }
 
@@ -128,13 +191,13 @@ impl PostgresAdmissionRepository {
         )
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?
+        .map_err(TransactionFailure::Storage)?
         .ok_or_else(|| rejected("capacity-not-configured"))?;
         if let Some(matches) = existing(&mut tx, job).await? {
             return if matches {
                 Ok(AdmissionOutcome::AlreadyPresent)
             } else {
-                Err(AdmissionError::ConflictingJobId)
+                Err(AdmissionError::ConflictingJobId.into())
             };
         }
 
@@ -148,23 +211,23 @@ impl PostgresAdmissionRepository {
         .bind(job.partition.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?
+        .map_err(TransactionFailure::Storage)?
         .ok_or_else(|| rejected("partition-not-configured"))?;
         if partition.get::<String, _>("mode") != "active" {
-            return Err(rejected("partition-not-active"));
+            return Err(rejected("partition-not-active").into());
         }
         if i64::from(job.cost.get()) > i64::from(partition.get::<i32, _>("max_job_cost")) {
-            return Err(rejected("cost-above-maximum"));
+            return Err(rejected("cost-above-maximum").into());
         }
         if let JobPayload::Inline { bytes, .. } = &job.payload
             && bytes.len() as u64 > partition.get::<i64, _>("max_inline_payload_bytes") as u64
         {
-            return Err(rejected("payload-too-large"));
+            return Err(rejected("payload-too-large").into());
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let expiry = database_timestamp(job.expires_at).ok_or_else(|| {
             if job.expires_at < UNIX_EPOCH {
                 AdmissionError::Expired
@@ -173,12 +236,12 @@ impl PostgresAdmissionRepository {
             }
         })?;
         if expiry <= now {
-            return Err(AdmissionError::Expired);
+            return Err(AdmissionError::Expired.into());
         }
         if capacity.get::<i64, _>("pending_count") >= capacity.get::<i64, _>("max_pending")
             || partition.get::<i64, _>("pending_count") >= partition.get::<i64, _>("max_pending")
         {
-            return Err(AdmissionError::CapacityExceeded);
+            return Err(AdmissionError::CapacityExceeded.into());
         }
 
         sqlx::query(
@@ -193,7 +256,7 @@ impl PostgresAdmissionRepository {
         .bind(partition.get::<i32, _>("default_weight"))
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let queue = sqlx::query(
             "SELECT next_sequence, pending_count, head_sequence FROM scheduler_user_queues \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
@@ -205,10 +268,10 @@ impl PostgresAdmissionRepository {
         .bind(job.effective_user.as_str())
         .fetch_one(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let queue_count: i64 = queue.get("pending_count");
         if queue_count >= partition.get::<i64, _>("max_user_pending") {
-            return Err(AdmissionError::CapacityExceeded);
+            return Err(AdmissionError::CapacityExceeded.into());
         }
         let sequence: i64 = queue.get("next_sequence");
         let next_sequence = sequence
@@ -251,7 +314,7 @@ impl PostgresAdmissionRepository {
         .bind(expiry)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "UPDATE scheduler_user_queues SET next_sequence = $5, pending_count = pending_count + 1, \
              head_sequence = COALESCE(head_sequence, $6) \
@@ -265,7 +328,7 @@ impl PostgresAdmissionRepository {
         .bind(sequence)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "UPDATE scheduler_partitions SET pending_count = pending_count + 1 \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3",
@@ -275,12 +338,12 @@ impl PostgresAdmissionRepository {
         .bind(job.partition.provider.as_str())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query("UPDATE scheduler_capacity SET pending_count = pending_count + 1 WHERE singleton = true")
             .execute(&mut *tx)
             .await
-            .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(AdmissionOutcome::Accepted)
     }
 }
