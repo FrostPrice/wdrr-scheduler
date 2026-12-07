@@ -781,3 +781,11 @@ removed bytes and continuation, admission replay, nonretryable/legacy/domain/dro
 snapshots, competing maintenance, locked/new blockers and fresh database age cutoff.
 Count fixture sequences separately from committed scrub audits. Run this functional
 binary while dedicated `retention_load_postgres` stays deferred under 0094.
+
+The configured 0097 runtime cases use real PostgreSQL adapters: `outbox_runner`
+retries claim or ack then honors publisher-requested shutdown after one accepted
+publish and committed acknowledgement. `retention_runner` returns one committed
+pass/report through an audit abort and stops without scrubbing the disabled class.
+Retain legacy failed-publisher/stalled-publish, cursor/timeout/shutdown tests and
+shared admission/classifier regressions. Run default compilation/settings and
+feature-enabled functional cases, workspace all-feature checks and doctests.
