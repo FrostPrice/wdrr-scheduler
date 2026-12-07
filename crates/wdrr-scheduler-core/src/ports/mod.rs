@@ -196,3 +196,9 @@ pub use retention::{
     RetentionBatch, RetentionClass, RetentionCommand, RetentionConfigError, RetentionCursor,
     RetentionError, RetentionFuture, RetentionLimit, RetentionRepository, RetentionWindow,
 };
+
+mod user_rate;
+pub use user_rate::{
+    UserRateCommand, UserRateError, UserRateFuture, UserRateInspectionRepository, UserRateOutcome,
+    UserRateRepository, UserRateSnapshot,
+};

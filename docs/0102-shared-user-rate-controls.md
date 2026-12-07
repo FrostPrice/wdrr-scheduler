@@ -65,7 +65,7 @@ workflows must cover all scopes, denial and repeated desired state.
 
 ## Acceptance checklist
 
-- [ ] Public typed update/inspection contracts and external-consumer tests.
+- [x] Public typed update/inspection contracts and external-consumer tests.
 - [ ] Replay-safe anchor/audit migration, catalog/backfill/legacy-start tests.
 - [ ] Audited setter/inspection with rollback, bounds, no-op and all scopes.
 - [ ] Claim/start/diagnostics integration and cross-partition contention tests.
