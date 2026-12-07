@@ -30,3 +30,6 @@ mod redis_store;
 pub use redis_store::{
     RedisCacheError, RedisCacheSettings, RedisProjectionEntry, RedisProjectionStore,
 };
+
+mod wake;
+pub use wake::CachedPartitionWakeRepository;
