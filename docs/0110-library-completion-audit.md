@@ -1,0 +1,70 @@
+# 0110 — Library completion audit and verification contract
+
+Status: Accepted audit scope; verification in progress.
+
+## Scope
+
+Apply [0109](0109-library-delivery-scope.md) to the existing roadmap without
+removing required scheduling semantics. Keep deployment/application acceptance
+outside library delivery and load/performance execution deferred under
+[0094](0094-main-implementation-before-load-validation.md).
+
+This audit distinguishes implemented behavior, a required coverage gap and final
+verification. Historical phrases such as “remaining job/policy controls” are not
+an unlimited feature list and do not establish absent implementation.
+
+## Required control surface
+
+The authoritative generated OpenAPI currently contains 31 operations: fifteen
+reads and sixteen mutations. Inspect `management/src/openapi.rs`, the registered
+router constructors and PostgreSQL implementations together, rather than treating
+the spec alone as implementation evidence.
+
+| Requirement | Existing implementation and evidence |
+| --- | --- |
+| Pause/resume and admission drain/resume | `partition_pause.rs`, management `controls.rs`, pause/drain PostgreSQL and HTTP tests (0060/0067/0071) |
+| Queue hold/release and weight | `queue_hold.rs`, `queue_weight.rs`, management controls and tests (0054/0060/0071) |
+| Provider interval, concurrency and unstarted cap | `provider_rate.rs`, `provider_concurrency.rs`, `unstarted_capacity.rs`, controls/tests (0065/0067/0068) |
+| Shared user interval at provider/tenant/namespace scope | `user_rate.rs`, independently authorized inspection/mutation routers and tests (0102) |
+| Scoped job cancellation, expiry and future-retry wake | Scoped PostgreSQL ports, management `lifecycle.rs`/`retry_wake.rs` and tests (0070/0073/0074) |
+| Queue/partition/global consistency checks and audited repair | PostgreSQL reconciliation/repair adapters, separate scoped/global permissions and tests (0076/0077) |
+| Partition/queue/job/delivery/eligibility diagnostics | Bounded inspection ports, SQL predicates, registered views and tests (0061/0064/0069/0072/0078) |
+| Global outbox observation and metrics | Independent authorizers, bounded observations, no publication authority (0075/0079) |
+
+No named baseline control above is missing. New terminal replay, bulk state edits,
+quota/timing mutation or publication-flag commands must not be invented to satisfy
+an unspecified TODO. They require their own accepted semantics and scope; this
+audit neither implements nor claims them. Quarantine remains optional under 0083.
+
+## Correctness and failure coverage
+
+Existing finite suites cover the independent WDRR oracle/generated inputs,
+overlapping workers, FIFO/capacity/rates, coordinator takeover, old-token refusal,
+connection/response loss, known-abort retry, cancellation/expiry races, outbox
+replay, retention concurrency and PostgreSQL/Redis fallback. Decisions 0084–0086
+and 0090–0107 identify the precise fault/model limits. Broader workload/SLO claims
+and unbounded random combinations are not inferred from those fixtures.
+
+One explicit roadmap item needs a composed regression: with provider concurrency
+and unstarted capacity both one, a lost unstarted or committed-start worker must
+retain capacity until normal recovery, then permit another ready user and FIFO
+successors to progress. Verify natural PostgreSQL time expiry, late-token refusal,
+attempt/rate semantics, once-only recovery, final counters and outbox. Existing
+concurrency-one worker tests prove isolated retention; other composed recovery
+drills use higher concurrency. Keep this regression in library tests, not a host.
+
+## Final acceptance evidence
+
+- Default and all-feature functional workspace suites, including PostgreSQL,
+  explicitly exclude `dispatch_load_postgres` and `retention_load_postgres`.
+- Validate Redis-feature PostgreSQL/cache composition with at most four containers;
+  retain two-slot reporting fixture weights and cache compound-fixture limits.
+- Check default/optional feature boundaries, empty core normal dependencies,
+  formatting, Clippy and doctests.
+- Check generated OpenAPI/collection drift and run the existing library management
+  HTTP fixture/collection; do not recreate the removed application host.
+- Inspect required finite failure/maintenance cases, public configuration/docs and
+  links, then update the inventory/checklist with actual results and limitations.
+
+No checklist item is closed by this contract alone. Record code/commit identity,
+commands, counts, exclusions, failures/fixes and unverified application/load gates.

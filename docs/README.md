@@ -144,6 +144,7 @@ unused number when created. Numbers are never reused or changed.
 | 0107 | [Durable audit reporting](0107-durable-audit-reporting.md) | Implemented reference | Atomic capture/backfill, fenced export, application-owned durable sink, runnable command and replay/CI checks |
 | 0108 | Removed hosting reference | Retired number | Application-hosting work removed at user request; no deployment assets are required |
 | 0109 | [Library delivery scope](0109-library-delivery-scope.md) | Accepted | Keep library implementation/verification; exclude application hosting and deployment completion gates |
+| 0110 | [Library completion audit](0110-library-completion-audit.md) | Audit in progress | Resolve named control scope, single-slot recovery coverage and final library verification |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
@@ -158,7 +159,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0110-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0111-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it
