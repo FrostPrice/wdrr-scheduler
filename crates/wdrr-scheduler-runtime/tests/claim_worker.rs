@@ -47,6 +47,238 @@ fn timing() -> ExecutionTiming {
     .unwrap()
 }
 
+// These composed regressions deliberately use natural database lease expiry.
+// The timeout below is a deadlock guard, not a recovery latency assertion.
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn single_slot_lost_handoff_recovers_other_user_and_fifo_successors()
+-> Result<(), Box<dyn std::error::Error>> {
+    single_slot_recovery(false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn single_slot_lost_started_worker_recovers_other_user_and_fifo_successors()
+-> Result<(), Box<dyn std::error::Error>> {
+    single_slot_recovery(true).await
+}
+
+struct RecordingSuccess(std::sync::Mutex<Vec<(String, u32)>>);
+
+impl JobHandler for RecordingSuccess {
+    fn execute<'a>(&'a self, attempt: &'a StartedAttempt) -> HandlerFuture<'a> {
+        Box::pin(async move {
+            self.0.lock().unwrap().push((
+                attempt.claim().job.id.as_str().to_owned(),
+                attempt.attempt_number().get(),
+            ));
+            HandlerOutcome::Succeeded
+        })
+    }
+}
+
+async fn single_slot_claim(
+    fixture: &PostgresFixture,
+    ordinal: u16,
+) -> Result<ClaimOutcome, Box<dyn std::error::Error>> {
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&key(), &owner, Duration::from_secs(30))
+        .await?
+        .expect("same owner can reacquire after natural expiry")
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    for _ in 0..8 {
+        if let RingPreparationOutcome::Candidate(head) = ring
+            .prepare(&key(), &owner, fence, NonZeroU16::new(3).unwrap())
+            .await?
+        {
+            return Ok(PostgresClaimRepository::new(fixture.pool.clone())
+                .claim(
+                    &key(),
+                    &owner,
+                    fence,
+                    &head,
+                    &WorkerId::new(format!("ready-{ordinal}"))?,
+                    &LeaseToken::new(format!("fresh-{ordinal}"))?,
+                    timing(),
+                    HandoffLimits::new(
+                        1,
+                        Duration::from_secs(2),
+                        Duration::from_millis(1),
+                        ProviderLimits::new(Duration::from_micros(1), 1)?,
+                        timing(),
+                    )?,
+                )
+                .await?);
+        }
+    }
+    panic!("ready user must become a candidate within bounded ring visits")
+}
+
+async fn single_slot_recovery(started: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{HandoffRecoveryRepository, StartedLeaseRecoveryRepository};
+    use wdrr_scheduler_postgres::{
+        PostgresHandoffRecoveryRepository, PostgresStartedLeaseRecoveryRepository,
+    };
+
+    let fixture = PostgresFixture::start().await?;
+    let lost = seed_and_claim(&fixture).await?;
+    let other = NewJob {
+        id: JobId::new("other-job")?,
+        partition: key(),
+        effective_user: EffectiveUserId::new("other-user")?,
+        original_user: None,
+        application_reference: ApplicationReferenceId::new("other-request")?,
+        cost: JobCost::new(1)?,
+        payload: JobPayload::Inline {
+            version: NonZeroU16::new(1).unwrap(),
+            bytes: vec![],
+        },
+        expires_at: SystemTime::now() + Duration::from_secs(3600),
+    };
+    assert_eq!(
+        PostgresAdmissionRepository::new(fixture.pool.clone())
+            .admit(&other)
+            .await?,
+        AdmissionOutcome::Accepted
+    );
+    if started {
+        assert!(matches!(
+            PostgresAttemptStartRepository::new(fixture.pool.clone())
+                .start(&lost)
+                .await?,
+            AttemptStartOutcome::Started(_)
+        ));
+    }
+    assert_eq!(
+        single_slot_claim(&fixture, 1).await?,
+        ClaimOutcome::CapacityUnavailable
+    );
+    let counters: (i32, i32, bool) = sqlx::query_as(
+        "SELECT in_flight, unstarted, provider_next_slot_at IS NOT NULL FROM scheduler_partitions",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(counters, (1, i32::from(!started), started));
+    let rate_sql = "SELECT provider_next_slot_at::text, \
+        (SELECT next_allowed_at::text FROM scheduler_user_rates WHERE effective_user = 'user') \
+        FROM scheduler_partitions";
+    let rate_slots: (Option<String>, Option<String>) =
+        sqlx::query_as(rate_sql).fetch_one(&fixture.pool).await?;
+    let handoffs = PostgresHandoffRecoveryRepository::new(fixture.pool.clone());
+    let leases = PostgresStartedLeaseRecoveryRepository::new(fixture.pool.clone());
+    let limit = NonZeroU16::new(1).unwrap();
+    let policy = RetryPolicy::new(2)?;
+    let delay = Duration::from_millis(10);
+    assert!(handoffs.recover_expired(limit).await?.recovered.is_empty());
+    assert!(
+        leases
+            .recover_expired(limit, policy, delay)
+            .await?
+            .retried
+            .is_empty()
+    );
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let recovered = if started {
+                leases.recover_expired(limit, policy, delay).await?.retried
+            } else {
+                handoffs
+                    .recover_expired(limit)
+                    .await?
+                    .recovered
+                    .into_iter()
+                    .map(|item| item.job_id)
+                    .collect()
+            };
+            if !recovered.is_empty() {
+                assert_eq!(recovered, vec![lost.job.id.clone()]);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await??;
+    assert!(handoffs.recover_expired(limit).await?.recovered.is_empty());
+    assert!(
+        leases
+            .recover_expired(limit, policy, delay)
+            .await?
+            .retried
+            .is_empty()
+    );
+    let recovered_slots: (Option<String>, Option<String>) =
+        sqlx::query_as(rate_sql).fetch_one(&fixture.pool).await?;
+    assert_eq!(
+        recovered_slots, rate_slots,
+        "recovery cannot charge or refund start slots"
+    );
+    let recovered_state: (String, i32, i32, i32, i64, i64, i64) = sqlx::query_as(
+        "SELECT j.state,j.previous_attempts,p.in_flight,p.unstarted,p.pending_count, \
+         q.pending_count,q.head_sequence FROM scheduler_jobs j \
+         JOIN scheduler_partitions p USING(namespace,tenant,provider) \
+         JOIN scheduler_user_queues q USING(namespace,tenant,provider,effective_user) \
+         WHERE j.job_id = 'job-1'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(
+        recovered_state,
+        (
+            if started { "retry_wait" } else { "pending" }.into(),
+            i32::from(started),
+            0,
+            0,
+            3,
+            2,
+            1,
+        )
+    );
+    let handler = RecordingSuccess(std::sync::Mutex::new(vec![]));
+    assert_eq!(
+        run_with_policy(&fixture, &lost, &handler, policy).await?,
+        ClaimExecutionOutcome::StaleLease
+    );
+    assert!(handler.0.lock().unwrap().is_empty());
+    // The full-capacity visit left the other user at the cursor. Recovery must
+    // not rewind it or allow the first user's successor to bypass its head.
+    for (ordinal, expected) in [(2, "other-job"), (3, "job-1"), (4, "job-2")] {
+        if ordinal == 3 {
+            tokio::time::sleep(delay).await;
+        }
+        let ClaimOutcome::Claimed(claim) = single_slot_claim(&fixture, ordinal).await? else {
+            panic!("recovered slot must permit progress")
+        };
+        assert_eq!(claim.job.id.as_str(), expected);
+        assert_ne!(claim.lease_token, lost.lease_token);
+        assert!(matches!(
+            run_with_policy(&fixture, &claim, &handler, policy).await?,
+            ClaimExecutionOutcome::Succeeded(_)
+        ));
+    }
+    assert_eq!(
+        *handler.0.lock().unwrap(),
+        vec![
+            ("other-job".into(), 1),
+            ("job-1".into(), if started { 2 } else { 1 }),
+            ("job-2".into(), 1)
+        ]
+    );
+    let final_counts: (i64, i32, i32, i64, i64, i64) = sqlx::query_as("SELECT p.pending_count,p.in_flight,p.unstarted,c.pending_count,(SELECT count(*) FROM scheduler_outbox),(SELECT count(*) FROM scheduler_jobs WHERE state = 'succeeded') FROM scheduler_partitions p CROSS JOIN scheduler_capacity c").fetch_one(&fixture.pool).await?;
+    assert_eq!(final_counts, (0, 0, 0, 0, 3, 3));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT sum(pending_count)::bigint FROM scheduler_user_queues"
+        )
+        .fetch_one(&fixture.pool)
+        .await?,
+        0
+    );
+    Ok(())
+}
+
 async fn seed_and_claim(
     fixture: &PostgresFixture,
 ) -> Result<ClaimedJob, Box<dyn std::error::Error>> {

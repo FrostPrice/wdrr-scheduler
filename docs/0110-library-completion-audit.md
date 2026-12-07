@@ -45,13 +45,26 @@ replay, retention concurrency and PostgreSQL/Redis fallback. Decisions 0084–00
 and 0090–0107 identify the precise fault/model limits. Broader workload/SLO claims
 and unbounded random combinations are not inferred from those fixtures.
 
-One explicit roadmap item needs a composed regression: with provider concurrency
+The audit identified one explicit roadmap item needing a composed regression:
+with provider concurrency
 and unstarted capacity both one, a lost unstarted or committed-start worker must
 retain capacity until normal recovery, then permit another ready user and FIFO
 successors to progress. Verify natural PostgreSQL time expiry, late-token refusal,
 attempt/rate semantics, once-only recovery, final counters and outbox. Existing
 concurrency-one worker tests prove isolated retention; other composed recovery
 drills use higher concurrency. Keep this regression in library tests, not a host.
+
+The two `claim_worker` regressions are now implemented and passed in a targeted
+real PostgreSQL run: `single_slot_lost_handoff_recovers_other_user_and_fifo_successors`
+and `single_slot_lost_started_worker_recovers_other_user_and_fifo_successors`.
+`cargo nextest run -p wdrr-scheduler-runtime --test claim_worker --run-ignored only
+--test-threads 2 -E 'test(single_slot_)'` ran two tests successfully (18 unrelated
+tests filtered out). The started case waits for the existing 30-second lease;
+the 60-second poll timeout guards deadlock rather than asserting a recovery SLO.
+Both check unchanged provider/user start slots, preserved head/attempt/pending
+state, once-only recovery, stale-token refusal, another user followed by FIFO
+successors, three successful handler calls/events and zero final reservations.
+This targeted evidence does not replace the final complete suite.
 
 ### Requirement-to-fixture audit
 
