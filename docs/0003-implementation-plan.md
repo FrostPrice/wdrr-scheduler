@@ -558,6 +558,21 @@ production vacuum capacity, failover/restore drills and approved SLOs remain ope
 
 ## Milestone 5 — operations and administration
 
+The [opt-in runtime tracing package](0088-runtime-tracing.md) now adds eight
+fixed-name async operation spans behind a default-disabled Cargo feature.
+Only configured pool lane count is recorded; application arguments, identities,
+tokens, payloads and error bodies are skipped. Applications own subscriber and
+exporter installation; no global subscriber, backend or telemetry connection is
+created. Default-mode runtime tests passed 15 checks (39 database/fixture tests
+remain explicitly ignored in that command). The feature capture passed, and 28
+feature-enabled worker/pool/outbox/recovery/retention checks passed, including 21
+PostgreSQL scenarios with no ignored tests in those selected binaries. Feature
+all-target compilation/Clippy, formatting, doctest checks, changed Markdown links,
+core dependency inspection and implementation hooks passed. CI now adds explicit
+feature compilation/capture/Clippy gates; hosted execution remains separate.
+Histograms, exporter wiring, dashboards and representative overhead validation
+remain open, so the broader observability and implementation checklist is partial.
+
 The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
 now provide application-authorized partition pause/resume and existing-queue
 weight changes. Pause preserves leases and lets started attempts finish; draining
