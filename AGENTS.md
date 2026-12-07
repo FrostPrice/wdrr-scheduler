@@ -179,7 +179,9 @@ ack, shutdown/timeout/task abort and conflicts without changing source schedulin
 state. A standalone trusted-operator command now explicitly migrates/configures
 the source, initializes the sink, runs one step or exports continuously with
 bounded pools/timeouts and SIGINT/SIGTERM drain. The application owns role grants
-and authorization. CI and final operating evidence remain in progress.
+and authorization. A disposable two-store command validator now verifies setup,
+binding, actual delivery, SIGTERM drain, sanitized refusals and immutable conflicts;
+CI runs it independently. Deployment acceptance remains application-owned.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

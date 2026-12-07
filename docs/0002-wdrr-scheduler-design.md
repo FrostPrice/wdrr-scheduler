@@ -1190,6 +1190,7 @@ are released before sink calls and source scheduling/audit data remain unchanged
 The standalone application example now owns explicit migrate/init/configure/once/
 run commands, role/configuration guidance and bounded pool/operation teardown.
 SIGINT/Unix SIGTERM request bounded drain; missing/invalid configuration refuses.
-It installs no library globals or HTTP permissions. Final operating/CI evidence
-remains in progress. No production durability, deferred-load acceptance or
-zero-cost upgrade is claimed.
+It installs no library globals or HTTP permissions. A disposable two-store command
+validator now checks real setup, binding, step/continuous delivery, SIGTERM drain,
+sanitized errors and conflict refusal through a separate CI job. No hosted CI,
+production durability, deferred-load acceptance or zero-cost upgrade is claimed.

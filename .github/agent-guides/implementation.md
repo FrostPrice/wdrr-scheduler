@@ -611,8 +611,8 @@ corruption/identity/size and sink conflict/version refusals return. Fixed skip_a
 reporting spans expose no identities/bodies and are not added to 0106's six metric
 labels. The application reference sink now lives under examples/support, outside
 normal library dependencies. Its separate-store fixtures prove durable acceptance
-and replay. The standalone command owns explicit startup and shutdown; final
-operating evidence remains in progress.
+and replay. The standalone command owns explicit startup and shutdown; its live
+workflow and independent CI job verify actual command composition.
 
 Keep the reference sink insert-or-compare: schema version, exact timestamp and
 opaque bytes must match under the stable source/audit-ID key. It must not UPDATE

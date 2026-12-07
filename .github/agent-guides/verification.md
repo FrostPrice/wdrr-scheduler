@@ -987,3 +987,13 @@ data remain unchanged, sink bytes/metadata survive and duplicate xmin is unchang
 Exercise post-commit response refusal, source ack failure, timeout/shutdown/task
 abort after acceptance, replay and immutable conflict refusal. Post-commit wrappers
 model uncertain responses; do not call them physical wire/failover evidence.
+
+`python3 scripts/check-audit-reporting.py --docker` is the exact independent CI
+command for the application reference. It must build and invoke the real executable,
+check specific invalid-setting refusals and sanitized output, initialize two
+disposable stores through normal commands, repeat migration/binding without resets,
+and verify actual step/continuous delivery, SIGTERM drain and immutable conflict
+refusal. Strip ambient application configuration, use loopback ephemeral ports
+and unique container names, and clean only owned resources even on failure. The
+separate audit-reporting-reference job supplements, rather than replaces, default
+Rust dual-store tests. These finite workflow budgets are not deployment/load SLOs.

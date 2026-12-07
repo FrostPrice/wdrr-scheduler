@@ -163,3 +163,37 @@ make previously exported IDs refer to different content. Applications must
 coordinate source and sink restore, logical identity and reconciliation before
 resuming; the example neither retargets nor repairs conflicting history. It
 provides at-least-once export, not exactly-once external execution.
+
+## Repeatable functional validation
+
+```sh
+python3 scripts/check-audit-reporting.py
+python3 scripts/check-audit-reporting.py --docker
+cargo nextest run -p wdrr-scheduler-runtime --test audit_reporting_postgres \
+  --run-ignored only --test-threads 4
+```
+
+The Python Docker workflow needs local Docker and Unix signals. It creates two
+uniquely named PostgreSQL 17 containers with loopback ephemeral ports, invokes the
+actual commands, checks repeated setup/binding, step/continuous delivery, SIGTERM,
+immutable conflict refusal and sanitized output, then removes only its containers.
+Its values are finite fixture budgets, not performance acceptance. It ignores
+ambient WDRR configuration and does not use application databases.
+
+Five Rust fixtures use real source/reporting stores, including actual pre-upgrade
+history, bounded-backfill progress surviving a failed sink response, no source
+locks during sink calls, duplicate tuple preservation, least-privilege roles,
+failed ack, timeout/shutdown/task abort after acceptance and conflict refusal.
+Post-commit response loss is modeled by a wrapper returning Unavailable after a
+real sink commit; this is not a wire-partition or physical failover drill. Tests
+use Docker unless separate disposable `WDRR_TEST_DATABASE_URL` and
+`WDRR_TEST_REPORTING_DATABASE_URL` are supplied. The role fixture additionally
+requires CREATEROLE. Do not point both URLs at the same database.
+
+The [nextest configuration](../../.config/nextest.toml) reserves two slots for
+each dual-store fixture, following nextest's
+[heavy-test configuration](https://www.nexte.st/docs/configuration/threads-required/).
+With four test slots, at most two such fixtures run concurrently. Cargo test lacks
+this weighting; use `--test-threads=2` for this binary. Deployment authorization,
+restore rehearsals and user-deferred load/storage/lag validation remain open
+application gates under [0094](../../docs/0094-main-implementation-before-load-validation.md).
