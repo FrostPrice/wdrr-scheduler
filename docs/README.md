@@ -115,7 +115,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0090 | [Bounded admission transaction-conflict retry](0090-bounded-admission-transaction-retry.md) | Implemented | Known-abort SQLSTATE classification and explicit admission retries |
 
-| 0091 | [Fenced dispatch transaction-conflict retry](0091-fenced-dispatch-transaction-retry.md) | Planned | Explicit known-abort retries for coordinator, preparation and claim |
+| 0091 | [Fenced dispatch transaction-conflict retry](0091-fenced-dispatch-transaction-retry.md) | Implemented | Explicit known-abort retries for coordinator, preparation and claim |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

@@ -13,14 +13,29 @@ use wdrr_scheduler_core::{
     WorkerId,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresClaimRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresClaimRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry known aborts with the original candidate, fence and lease token.
+    /// An unavailable result that escapes still requires a fresh dispatch token.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -34,11 +49,11 @@ impl PostgresClaimRepository {
         lease_token: &LeaseToken,
         timing: ExecutionTiming,
         handoff: HandoffLimits,
-    ) -> Result<ClaimOutcome, ClaimError> {
+    ) -> Result<ClaimOutcome, TransactionFailure<ClaimError>> {
         let lease_us = floor_micros(timing.lease_duration())?;
         let max_lease_us = floor_micros(timing.max_lease_lifetime())?;
         if lease_us <= 0 || max_lease_us < lease_us {
-            return Err(ClaimError::InvalidLimits);
+            return Err(ClaimError::InvalidLimits.into());
         }
         let handoff_us = exact_micros(handoff.handoff_timeout())?;
         let required_us = ceil_micros(handoff.handoff_timeout())?
@@ -46,10 +61,14 @@ impl PostgresClaimRepository {
             .and_then(|sum| sum.checked_add(ceil_micros(handoff.safety_margin()).ok()?))
             .ok_or(ClaimError::InvalidLimits)?;
         if required_us > lease_us {
-            return Err(ClaimError::InvalidLimits);
+            return Err(ClaimError::InvalidLimits.into());
         }
 
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let partition = sqlx::query(
             "SELECT mode, coordinator_owner, coordinator_fence, coordinator_expires_at, \
              base_quantum, max_weight, max_job_cost, max_deficit, user_rate_scope, \
@@ -64,14 +83,14 @@ impl PostgresClaimRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(ClaimOutcome::PartitionUnavailable);
         };
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let expiry: Option<DateTime<Utc>> = partition
             .try_get("coordinator_expires_at")
             .map_err(inconsistent)?;
@@ -97,7 +116,7 @@ impl PostgresClaimRepository {
             i32::try_from(handoff.max_unstarted()).map_err(|_| ClaimError::InvalidLimits)?;
         let stored_cap: i32 = partition.try_get("max_unstarted").map_err(inconsistent)?;
         if stored_cap <= 0 {
-            return Err(ClaimError::InconsistentState);
+            return Err(ClaimError::InconsistentState.into());
         }
         // Durable policy is the global ceiling; a smaller caller cap remains
         // conservative without requiring exact equality after a policy update.
@@ -125,7 +144,7 @@ impl PostgresClaimRepository {
             "provider" => (key.tenant.as_str(), key.provider.as_str()),
             "tenant" => (key.tenant.as_str(), ""),
             "namespace" => ("", ""),
-            _ => return Err(ClaimError::InconsistentState),
+            _ => return Err(ClaimError::InconsistentState.into()),
         };
         let rate = sqlx::query(
             "SELECT next_allowed_at, start_interval_us, policy_version \
@@ -140,7 +159,7 @@ impl PostgresClaimRepository {
         .bind(candidate.effective_user.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if rate
             .as_ref()
             .map(|row| row.try_get::<Option<DateTime<Utc>>, _>("next_allowed_at"))
@@ -159,7 +178,7 @@ impl PostgresClaimRepository {
                     .try_get::<i64, _>("user_start_interval_us")
                     .map_err(inconsistent)?
             {
-                return Err(ClaimError::InvalidLimits);
+                return Err(ClaimError::InvalidLimits.into());
             }
             rate.try_get::<i64, _>("policy_version")
                 .map_err(inconsistent)?
@@ -167,7 +186,7 @@ impl PostgresClaimRepository {
             1
         };
         if policy_version <= 0 {
-            return Err(ClaimError::InconsistentState);
+            return Err(ClaimError::InconsistentState.into());
         }
 
         let queue = sqlx::query(
@@ -181,7 +200,7 @@ impl PostgresClaimRepository {
         .bind(candidate.effective_user.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return Ok(ClaimOutcome::StaleCandidate);
         };
@@ -216,7 +235,7 @@ impl PostgresClaimRepository {
         .bind(sequence)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?
+        .map_err(TransactionFailure::Storage)?
         .ok_or(ClaimError::InconsistentState)?;
         let expires_at: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
         let required_end = now
@@ -319,7 +338,7 @@ impl PostgresClaimRepository {
         .bind(credit.funded_visit())
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let updated = sqlx::query(
             "UPDATE scheduler_jobs SET state = 'leased', lease_owner = $2, lease_token = $3, \
              claimed_at = $4, lease_expires_at = $5, handoff_expires_at = $6, \
@@ -373,7 +392,7 @@ impl PostgresClaimRepository {
         .bind(caller_cap)
         .execute(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
             return Ok(ClaimOutcome::StaleCoordinator);
         }
@@ -389,7 +408,7 @@ impl PostgresClaimRepository {
             )
             .map_err(|_| ClaimError::InconsistentState)?,
         };
-        tx.commit().await.map_err(unavailable)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(ClaimOutcome::Claimed(Box::new(claimed)))
     }
 }
@@ -406,15 +425,21 @@ impl ClaimRepository for PostgresClaimRepository {
         timing: ExecutionTiming,
         handoff: HandoffLimits,
     ) -> ClaimFuture<'a> {
-        Box::pin(self.claim_inner(
-            partition,
-            owner,
-            fence,
-            candidate,
-            worker,
-            lease_token,
-            timing,
-            handoff,
+        Box::pin(retry_transaction(
+            self.transaction_retry.as_ref(),
+            move || {
+                self.claim_inner(
+                    partition,
+                    owner,
+                    fence,
+                    candidate,
+                    worker,
+                    lease_token,
+                    timing,
+                    handoff,
+                )
+            },
+            unavailable,
         ))
     }
 }
@@ -425,13 +450,13 @@ fn unavailable(_: sqlx::Error) -> ClaimError {
 fn inconsistent(_: sqlx::Error) -> ClaimError {
     ClaimError::InconsistentState
 }
-fn job_update_error(error: sqlx::Error) -> ClaimError {
+fn job_update_error(error: sqlx::Error) -> TransactionFailure<ClaimError> {
     if let sqlx::Error::Database(ref database) = error
         && database.constraint() == Some("scheduler_jobs_unique_lease_token")
     {
-        ClaimError::DuplicateLeaseToken
+        ClaimError::DuplicateLeaseToken.into()
     } else {
-        ClaimError::Unavailable
+        TransactionFailure::Storage(error)
     }
 }
 fn positive_u32(value: i32) -> Result<u32, ClaimError> {
@@ -469,7 +494,7 @@ async fn next_ready_cost(
     candidate: &PreparedHead,
     sequence: i64,
     now: DateTime<Utc>,
-) -> Result<Option<JobCost>, ClaimError> {
+) -> Result<Option<JobCost>, TransactionFailure<ClaimError>> {
     let next = sqlx::query(
         "SELECT cost, state, ready_at, expires_at, cancellation_requested FROM scheduler_jobs \
          WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
@@ -482,7 +507,7 @@ async fn next_ready_cost(
     .bind(sequence)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(unavailable)?;
+    .map_err(TransactionFailure::Storage)?;
     let Some(next) = next else { return Ok(None) };
     if next.try_get::<&str, _>("state").map_err(inconsistent)? != "pending"
         || next
@@ -510,7 +535,7 @@ async fn active_position(
     key: &PartitionKey,
     position: i64,
     strict: bool,
-) -> Result<Option<i64>, ClaimError> {
+) -> Result<Option<i64>, TransactionFailure<ClaimError>> {
     let comparison = if strict { ">" } else { ">=" };
     let sql = format!(
         "SELECT ring_position FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
@@ -524,7 +549,7 @@ async fn active_position(
         .bind(position)
         .fetch_optional(&mut **tx)
         .await
-        .map_err(unavailable)
+        .map_err(TransactionFailure::Storage)
 }
 
 pub(crate) fn decode_job(

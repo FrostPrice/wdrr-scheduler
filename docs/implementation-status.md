@@ -89,7 +89,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.03 | Durable quantum/credit/debit/cursor with revalidation | Present: preparation/claim transactions and exact durable oracle tests. |
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Partial: leases exist; runtime dispatch exposes categories and configured polling delays, not an authoritative next-wake hint. |
-| M3.06 | Bounded jittered transaction-conflict retry and database time | Partial: durable code uses database time. Explicit admission retry (0090) now privately classifies SQLSTATE 40001/40P01, with injected-abort and engine serialization tests. Other durable writers still lack this integration. Live job backoff (0089) is separate. |
+| M3.06 | Bounded jittered transaction-conflict retry and database time | Partial: durable code uses database time. Explicit admission (0090) and coordinator/preparation/claim (0091) retries now privately classify SQLSTATE 40001/40P01. Admission has engine serialization coverage; dispatch uses injected-abort/state invariants. Attempt-start/lifecycle/control/maintenance/publication still lack integration. Live job backoff (0089) is separate. |
 | M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Partial: generated finite oracle cases and durable races exist (0085/0086). Broader randomized failure/cache/load properties remain. |
 | M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures exist; missing retry/hints and deployment load acceptance prevent closure. |
 

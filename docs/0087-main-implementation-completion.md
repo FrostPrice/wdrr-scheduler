@@ -121,3 +121,12 @@ are preserved. Injected-abort, exhaustion, nonretryable-error, dropped-backoff,
 revalidation and actual engine serialization fixtures pass. Other durable writer
 integrations remain open in the requirement inventory; this does not complete
 transaction retry across the scheduler.
+
+
+The [fenced dispatch retry extension](0091-fenced-dispatch-transaction-retry.md)
+adds explicit known-abort retry to coordinator acquire/renew, bounded preparation
+and claim. Original fences/candidates/tokens and visit budgets are revalidated;
+rollback tests verify no extra fence, quantum, debit or reservation. Takeover,
+hold/pause changes, dropped backoff and duplicate-token errors keep their normal
+outcomes. Admission shares the private loop without behavior changes. Later
+writer integrations remain open; this is not scheduler-wide retry completion.

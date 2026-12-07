@@ -56,7 +56,9 @@ conflict. No handler, event publisher or cache call occurs in the retry loop.
 ## Consequences
 
 This is the first adapter integration, not completion of transaction retry across
-all durable writers. Coordinator/claim/start/lifecycle/control/maintenance paths
-must receive their own semantic audit and integration tests before adoption.
+all durable writers. Decision [0091](0091-fenced-dispatch-transaction-retry.md) now
+adds coordinator, preparation and claim integration. Attempt-start, lifecycle,
+control, maintenance and publication paths still need their own semantic audit
+and integration tests before adoption.
 No schema or HTTP contract changes. Explicit opt-in keeps existing applications
 from receiving unconfigured latency or new implicit operation attempts.

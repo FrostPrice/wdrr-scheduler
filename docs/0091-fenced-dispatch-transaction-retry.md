@@ -1,6 +1,6 @@
 # 0091 — Fenced dispatch transaction-conflict retry
 
-Status: Coordinator and preparation implemented; claim planned.
+Status: Implemented coordinator, preparation and claim integration.
 
 ## Context
 
@@ -48,9 +48,9 @@ these loops. Admission behavior remains unchanged by the shared implementation.
   renewal revalidates authority after backoff.
 - [x] Preparation abort/retry/exhaustion preserves bounded credit, funded phase,
   cursor and turn; no extra durable quantum is earned by aborted visits.
-- [ ] Claim abort/retry/exhaustion preserves one debit/reservation/lease and the
+- [x] Claim abort/retry/exhaustion preserves one debit/reservation/lease and the
   original token; stale authority/candidate and duplicate tokens do not retry.
-- [ ] Nonretryable errors and legacy construction remain one attempt; drop or
+- [x] Nonretryable errors and legacy construction remain one attempt; drop or
   timeout during backoff leaves only the pre-operation durable state.
 - [ ] Run focused PostgreSQL regressions and durable runtime dispatch/pool checks;
   document injected SQLSTATE versus engine-generated conflict evidence precisely.

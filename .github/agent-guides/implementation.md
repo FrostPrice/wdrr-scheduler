@@ -371,3 +371,8 @@ original fence and visit budget after a known abort. Preserve rollback of all
 credit/funded/cursor changes and return normal stale/blocked outcomes without
 retry. Keep SQLSTATE through every SQL helper; pure decode/config failures remain
 nonretryable domain errors. No extra quantum is earned by an aborted visit.
+
+Claim `with_transaction_retry` (0091) retries only the original fenced request
+and revalidates all gates. Keep the named unique-token constraint as the public
+nonretryable DuplicateLeaseToken error, preserving raw SQLSTATE for other query
+failures until classification. This loop creates no attempt marker or rate charge.

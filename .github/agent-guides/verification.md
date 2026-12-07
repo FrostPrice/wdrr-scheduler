@@ -677,3 +677,16 @@ is not a real deadlock-cycle drill. Run the private classification unit test,
 existing admission and retention binaries, the public wiring doctest and workspace
 all-feature compilation/Clippy. No migration or HTTP artifacts change. Actual
 network/unknown-commit recovery is not established by these tests.
+
+
+Decision 0091 adds PostgreSQL `dispatch_retry_postgres`: ten ignored cases for
+coordinator/ring/claim abort retry and exact rollback, exhaustion, nonretryable
+errors, legacy construction, post-backoff takeover/hold/pause revalidation,
+dropped preparation/claim futures and specific duplicate-token refusal. Fixture
+triggers inject SQLSTATEs after credit/lease mutations but before commit; count
+committed state separately from nontransactional fixture attempt sequences.
+These dispatch fixtures do not manufacture an engine deadlock-cycle proof; the
+shared loop's actual serialization conflict is in `admission_retry_postgres`.
+Retain coordinator/ring/claim/capacity regressions plus runtime `dispatch_postgres`,
+`durable_dispatch_postgres` and `partition_runner`. Run all-feature workspace
+compilation/Clippy and formatting/links. No schema or HTTP artifacts change.

@@ -137,4 +137,11 @@ current policy/deadline under normal locks. It does not retry connection errors,
 statement timeouts, generic unavailable results or unknown commit outcomes.
 Resolve an uncertain admission by repeating the same job ID and immutable input
 through the normal idempotent API. No handler or publisher is called by retries.
-Other durable writers retain their current behavior pending separate integration.
+Coordinator acquire/renew, ring preparation and claim also accept explicit
+`with_transaction_retry(pool, policy)` configuration under
+[0091](../0091-fenced-dispatch-transaction-retry.md). Configure each adapter at
+composition time. A claim retains its candidate, fence and token only while the
+server has confirmed that each failed transaction aborted; after an unavailable
+result escapes, use a fresh token for a new dispatch. Backoff can outlive a fence,
+so normal stale/blocked outcomes remain expected. Other durable writers retain
+their current behavior pending separate integration.

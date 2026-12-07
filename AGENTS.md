@@ -115,10 +115,13 @@ The opt-in runtime BackoffDecisions adapter delegates event encoding while
 replacing only live retry-delay selection with application-owned jitter samples.
 Budgets, cancellation, deadlines and recovery delays retain their existing
 validation and ownership; no RNG or deployment defaults are installed.
-PostgreSQL admission now offers explicit bounded transaction-conflict retry.
+PostgreSQL admission, coordinator acquire/renew, ring preparation and claim now
+offer explicit bounded transaction-conflict retry.
 Only known-abort SQLSTATE 40001/40P01 qualifies; legacy construction, public errors
 and unknown-commit handling are preserved. Applications choose total attempts,
-backoff and jitter. Other durable writers await separate integration.
+backoff and jitter. Claim retries keep original candidates/fences/tokens and
+preparation retries keep visit budgets; all reload durable state. Attempt-start,
+lifecycle/control/maintenance/publication await separate integration.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
