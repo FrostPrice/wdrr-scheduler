@@ -995,3 +995,8 @@ fresh locked checks; only readiness and its committed audit can change.
 Partition/global provisioning now implements 0100 explicit known-abort retry,
 retaining create-only matching/conflict behavior, original validated configuration
 and actor, atomic creation/audit and all existing runtime state on repeats.
+
+Decision [0101](0101-audited-repair-transaction-retry.md) specifies explicit
+known-abort retries for audited repairs, retaining original scope/budget and
+fresh locked recounts. Its checklist tracks implementation and the production
+writer coverage audit; read-only reconciliation remains separate.
