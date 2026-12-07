@@ -382,3 +382,8 @@ Attempt-start `with_transaction_retry` (0092) retains the original claim and
 rechecks gates under normal locks after each known abort. Roll back marker,
 attempt count, provider anchor/slot and shared-user slot together. Never convert
 AlreadyStarted or an unavailable result into a fresh handler authorization.
+
+Decline `with_transaction_retry` (0092) wraps one full unstarted release, including
+bounded refund and audit, with original token revalidation. Keep the shared
+reaper-facing release signature typed and its existing construction single-
+attempt; never automatically replay a recovery batch with earlier commits.

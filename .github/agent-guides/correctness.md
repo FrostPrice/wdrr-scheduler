@@ -216,7 +216,7 @@ counts add no audit. Preserve all queue/partition state and policy limits.
 Transaction retries (0090) must retain SQLSTATE privately until the adapter can
 distinguish known-abort `40001`/`40P01` from unavailable or uncertain-commit errors.
 Explicitly configured admission, coordinator, ring preparation, claim and
-attempt-start adapters
+attempt-start and decline adapters
 currently retry those aborts. Coordinator renewal must retain and revalidate its original fence after
 backoff; aborted writes mint no fence. Drop the old
 transaction before jitter/backoff and re-run normal locks, immutable-input and
@@ -226,6 +226,6 @@ exhaustion consumes no extra jitter. A claim retry retains the original candidat
 fence, worker and token; reuse is allowed only inside the known-abort loop. After
 an unavailable result escapes, new dispatches still require fresh tokens. Preserve
 duplicate-token domain errors and never prepare a replacement head inside retry.
-Decline, renewal and lifecycle/control/maintenance/publication integrations remain
+Renewal and lifecycle/control/maintenance/publication integrations remain
 open. Attempt-start retries recheck all gates and charge only one committed
 marker/rate pair; AlreadyStarted is not another handler authorization.

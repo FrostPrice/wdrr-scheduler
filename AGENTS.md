@@ -122,7 +122,8 @@ Only known-abort SQLSTATE 40001/40P01 qualifies; legacy construction, public err
 and unknown-commit handling are preserved. Applications choose total attempts,
 backoff and jitter. Claim retries keep original candidates/fences/tokens and
 preparation retries keep visit budgets; all reload durable state. Start retries
-commit one marker/rate pair before handler authorization. Decline/renewal and
+commit one marker/rate pair before handler authorization. Decline retries release,
+refund and audit atomically once. Renewal and
 lifecycle/control/maintenance/publication await separate integration.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`

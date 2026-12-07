@@ -272,3 +272,166 @@ async fn attempt_start_backoff_rechecks_gates_and_drop_leaves_no_marker_or_slot_
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn decline_retry_releases_and_refunds_once_with_one_truncation_audit()
+-> Result<(), Box<dyn std::error::Error>> {
+    for truncated in [false, true] {
+        let (f, claim) = fixture(Duration::from_secs(20)).await?;
+        if truncated {
+            sqlx::query("UPDATE scheduler_partitions SET base_quantum = 1, max_job_cost = 1, max_deficit = 1").execute(&f.pool).await?;
+        }
+        inject(
+            &f,
+            if truncated { "audit" } else { "release" },
+            if truncated { "40P01" } else { "40001" },
+            1,
+        )
+        .await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresDeclineRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_micros(1)),
+        );
+        assert_eq!(
+            repository.decline(&claim).await?,
+            DeclineOutcome::Declined {
+                truncated_credit: u64::from(truncated)
+            }
+        );
+        let state: (String, bool, i32, i32, i64, i64, i32) = sqlx::query_as("SELECT j.state, j.lease_token IS NULL, p.in_flight, p.unstarted, q.deficit, j.transition_version, j.previous_attempts FROM scheduler_jobs j CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_user_queues q").fetch_one(&f.pool).await?;
+        assert_eq!(
+            state,
+            (
+                "pending".into(),
+                true,
+                0,
+                0,
+                if truncated { 1 } else { 2 },
+                2,
+                0
+            )
+        );
+        let audits: Vec<String> = sqlx::query_scalar(
+            "SELECT reason FROM scheduler_audit WHERE action = 'unstarted_decline'",
+        )
+        .fetch_all(&f.pool)
+        .await?;
+        assert_eq!(
+            audits,
+            vec![format!("truncated_credit={}", u8::from(truncated))]
+        );
+        let before = snapshot(&f).await?;
+        assert_eq!(
+            repository.decline(&claim).await?,
+            DeclineOutcome::StaleLease
+        );
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, 2);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn decline_exhaustion_nonretryable_and_legacy_roll_back_refund_release_and_audit()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (state, legacy, expected_calls, expected_samples) in [
+        ("40001", false, 3, 2),
+        ("23505", false, 1, 0),
+        ("40P01", true, 1, 0),
+    ] {
+        let (f, claim) = fixture(Duration::from_secs(20)).await?;
+        let before = snapshot(&f).await?;
+        inject(&f, "audit", state, 10).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = if legacy {
+            PostgresDeclineRepository::new(f.pool.clone())
+        } else {
+            PostgresDeclineRepository::with_transaction_retry(
+                f.pool.clone(),
+                policy(samples.clone(), 3, Duration::from_micros(1)),
+            )
+        };
+        assert_eq!(
+            repository.decline(&claim).await,
+            Err(DeclineError::Unavailable)
+        );
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, expected_calls);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), expected_samples);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn decline_rechecks_started_cancelled_and_released_work_after_backoff()
+-> Result<(), Box<dyn std::error::Error>> {
+    for race in ["drop", "start", "cancel", "release"] {
+        let (f, claim) = fixture(Duration::from_secs(20)).await?;
+        inject(&f, "audit", "40001", 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresDeclineRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_secs(3)),
+        );
+        let mut decline = repository.decline(&claim);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! { result = &mut decline => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
+        }).await?;
+        match race {
+            "start" => {
+                assert!(matches!(
+                    PostgresAttemptStartRepository::new(f.pool.clone())
+                        .start(&claim)
+                        .await?,
+                    AttemptStartOutcome::Started(_)
+                ));
+            }
+            "cancel" => {
+                let command = CancellationCommand {
+                    job_id: claim.job.id.clone(),
+                    actor: ActorId::new("operator")?,
+                    reason: ErrorCode::new("requested")?,
+                };
+                let event = CompletionEvent {
+                    event_type: EventType::new("job.cancelled")?,
+                    payload_version: NonZeroU16::new(1).unwrap(),
+                    body: vec![],
+                };
+                PostgresCancellationRepository::new(f.pool.clone())
+                    .cancel(&command, &event, OutboxLimits::new(1024)?)
+                    .await?;
+            }
+            "release" => {
+                assert!(matches!(
+                    PostgresDeclineRepository::new(f.pool.clone())
+                        .decline(&claim)
+                        .await?,
+                    DeclineOutcome::Declined { .. }
+                ));
+            }
+            "drop" => {}
+            _ => unreachable!(),
+        }
+        let before = snapshot(&f).await?;
+        if race == "drop" {
+            drop(decline);
+        } else {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), decline).await??,
+                if race == "start" {
+                    DeclineOutcome::AlreadyStarted
+                } else {
+                    DeclineOutcome::StaleLease
+                }
+            );
+        }
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
