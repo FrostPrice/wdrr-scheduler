@@ -1103,3 +1103,11 @@ cannot fabricate empty or successful source observations. No implicit HTTP cache
 or Redis execution authority is added. Seven real Redis fixtures verify storage,
 expiry, corruption, version floors, outage fallback and bounded rebuild from an
 explicit synthetic source. PostgreSQL-backed recovery evidence remains pending.
+
+
+The remaining 0104 integration contract now specifies an explicit cached wake
+wrapper: full-provenance observations remain available, while its advisory wake
+port preserves original PostgreSQL timestamps and typed source errors. Applications
+opt into 0103 hint-enabled runners; no authoritative port or existing constructor
+is replaced. Runtime polling caps and normal PostgreSQL claim/start checks remain
+required under stale/missing/unavailable caches. Real composition evidence follows.

@@ -240,3 +240,30 @@ The Redis rebuild fixtures use an explicit synthetic source. PostgreSQL-backed
 source composition/recovery and the opt-in advisory wake wrapper remain required
 before full 0104 acceptance. M0.08/M5.07 and the broader main implementation stay
 partial; dedicated load execution remains deferred under 0094.
+
+
+## Cached advisory wake composition
+
+`CachedPartitionWakeRepository` is an explicit wrapper around an application-owned
+`Arc<MemoryProjectionCache>`. Its observation method returns full cache provenance;
+its implementation of the existing advisory `PartitionWakeInspectionRepository`
+returns only the original typed wake snapshot. This intentional advisory-only
+projection does not implement authoritative ring, claim or start ports and is
+never installed by existing constructors. Applications opt in by supplying the
+wrapper to 0103 `PartitionWakeHints` and `run_with_wake_hints`.
+
+Preserve the original database observation/opportunity timestamps without
+advancing them with a process wall clock. Cached advice may be stale or miss a
+new gate/opportunity; 0103's original polling deadline, bounded read time, minimum
+yield and current PostgreSQL revalidation remain mandatory. Incomplete/no-time
+advice retains polling. Source absence stays absent, source inspection errors
+retain their typed meaning and source timeout maps to sanitized Unavailable.
+No cache absence or failure becomes execution authority or a fabricated hint.
+
+Functional acceptance must compose the public wrapper with runner/pool timing,
+shutdown and stale/error cases, then compose real PostgreSQL sources with L1/Redis
+loss, stale policy/queue observations, exact version floors, bounded refresh and
+fenced claim/start. These integration tests may depend on PostgreSQL/runtime as
+dev-dependencies of the optional cache member. No production reverse cache edge
+or implicit HTTP cache is permitted; default/Redis compile gates must still prove
+the production dependency boundary. Dedicated load execution remains deferred.
