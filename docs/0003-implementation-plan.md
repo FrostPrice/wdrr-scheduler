@@ -448,6 +448,25 @@ are functional fixtures, not wire/deadlock-cycle or performance acceptance. Load
 execution remains deferred under 0094. Other lifecycle/reaper/control/publication/
 retention retry integrations remain open; no schema or HTTP contract changed.
 
+The [application lifecycle transaction retry package](0095-application-lifecycle-transaction-retry.md)
+adds explicit known-abort retry to scoped/unscoped cancellation and per-candidate
+expiry. Cancellation preserves started requests and terminal receipts across
+aborts; expiry revalidates identity/state/deadline without replaying whole passes.
+Eight new PostgreSQL tests cover pending/retry/unstarted/started cancellation,
+receipt replay, exact snapshots on exhaustion/nonretryable/legacy/domain/scope
+refusals, drop and competing transitions, and global/partition second-candidate
+failure preserving the first commit. Fixture marker/deadline changes exercise
+revalidation, not production start/claim or deadline-extension APIs.
+The selected expiry/cancellation/scoped/shared-loop/outcome suites passed 32
+PostgreSQL tests plus the classification unit test. Runtime recovery passed its
+PostgreSQL scenario and settings unit test; management lifecycle passed nine
+PostgreSQL cases, including scope change during writer-lock waits. Workspace
+all-target/all-feature check and Clippy, two doctests, formatting, changed local
+Markdown links and hooks passed. No schema or HTTP contract changed. Dedicated
+`retention_load_postgres` and `dispatch_load_postgres` were not executed; load
+acceptance remains deferred under 0094. Other reaper/control/publication/retention
+retry integrations and remaining main implementation requirements stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted

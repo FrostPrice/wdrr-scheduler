@@ -123,7 +123,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0094 | [Main implementation before load validation](0094-main-implementation-before-load-validation.md) | Accepted | User-directed deferral of load execution and performance acceptance |
 
-| 0095 | [Application lifecycle transaction-conflict retry](0095-application-lifecycle-transaction-retry.md) | In progress | Explicit per-command cancellation and per-candidate expiry retries |
+| 0095 | [Application lifecycle transaction-conflict retry](0095-application-lifecycle-transaction-retry.md) | Implemented | Explicit per-command cancellation and per-candidate expiry retries |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

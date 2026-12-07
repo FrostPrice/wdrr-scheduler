@@ -156,3 +156,13 @@ once-only durable transitions without handler or delay-selection replay. The
 selected functional PostgreSQL/runtime suites and all-feature/documentation
 checks pass. Other lifecycle/reaper/control/publication/retention integration and
 remaining main functionality stay open; load execution is deferred under 0094.
+
+
+The [application lifecycle retry extension](0095-application-lifecycle-transaction-retry.md)
+now adds explicit known-abort retry to scoped/unscoped cancellation and individual
+expiry candidates. Fresh locked revalidation preserves started-request semantics,
+terminal receipts, FIFO/capacity and original audit/event inputs. Global/partition
+expiry passes retain earlier commits on later failure. Functional regression
+results are recorded in the milestone plan; other reaper/control/publication/
+retention integrations and remaining inventory requirements stay open. Load
+validation remains deferred under 0094.

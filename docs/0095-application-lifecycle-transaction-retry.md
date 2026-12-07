@@ -1,6 +1,6 @@
 # 0095 — Application lifecycle transaction-conflict retry
 
-Status: Accepted; implementation in progress.
+Status: Implemented.
 
 ## Context
 
@@ -43,7 +43,7 @@ No schema, core port or HTTP contract changes.
 - [x] Expiry tests cover scoped/single and bounded global/partition paths, exact
   rollback, receipt replay, fresh revalidation, and earlier batch commits retained
   after a later candidate exhausts.
-- [ ] Cancellation/expiry and recovery regressions, all-feature checks and guides
+- [x] Cancellation/expiry and recovery regressions, all-feature checks and guides
   record verified results. Load validation remains deferred under decision 0094.
 
 ## Consequences
