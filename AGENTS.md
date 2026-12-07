@@ -147,8 +147,10 @@ dependencies stay isolated from core. Its candidate view is provisional and neve
 replaces fenced traversal. L1 expiry, version-floor fallback and bounded refresh
 are implemented, along with opt-in exact-key Redis storage and L1/L2 fallback.
 Redis reads bound bodies before transfer and promotion preserves remaining expiry.
-Cached wake integration and PostgreSQL cache-recovery evidence remain in progress;
-no existing constructor installs cache.
+An explicit cached wake wrapper preserves original database timestamps and 0103
+polling limits. Real PostgreSQL/Redis fixtures verify source rebuild, state
+preservation, stale-advice refusal and continuous runner/pool polling under loss.
+No existing constructor installs cache.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

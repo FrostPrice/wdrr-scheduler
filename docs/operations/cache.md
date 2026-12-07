@@ -77,7 +77,26 @@ migration or durable restore depends on Redis contents. Do not treat cache
 maintenance as payload retention or erase durable audit/history.
 
 Run the cache crate's documented default/Redis checks against disposable fixtures.
-Current functional evidence covers real expiry, loss, corruption, reconnect and
-source fallback. PostgreSQL-backed cache recovery and cached advisory wake
-integration remain pending under decision 0104. Representative load validation is
+Current functional evidence covers real expiry, loss, corruption, reconnect,
+PostgreSQL source fallback/rebuild, and stale cached advice versus normal
+fenced FIFO/hold/start checks under decision 0104. Representative load validation is
 deferred under decision 0094 and must be completed with the application's profile.
+
+
+## Opt into wake advice
+
+Compose `CachedPartitionWakeRepository` over the application-owned cache, then
+supply it to `PartitionWakeHints` and the runner/pool's `run_with_wake_hints` entry
+point. Existing polling entry points stay unchanged. Authorize/configure the
+partition and exact read budget before composition. The wrapper's `observation`
+method exposes provenance; the core advisory interface intentionally returns
+only the original wake snapshot. It grants no claim/start permission.
+
+Keep explicit hint read timeout, minimum yield and normal idle delay. The runtime
+includes hint-read time in the original poll deadline and never extends that
+deadline, even if a cached opportunity is far in the future or Redis/source stalls.
+Cached timestamps are not advanced by a process clock; they describe their
+original database observation and can be stale. Missing/incomplete/error advice
+retains polling. Normal PostgreSQL dispatch rechecks every gate. Do not interpret
+cached complete advice as continuously eligible work or an instruction to skip
+new authoritative scans. Existing shutdown cancellation/draining rules apply.

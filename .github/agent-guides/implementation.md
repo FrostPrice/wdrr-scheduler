@@ -543,3 +543,12 @@ Connection acquisition/creation are bounded; discard failed/cancelled connection
 handles. No KEYS/SCAN/FLUSHDB, implicit HTTP caches, retries or background rebuild.
 Refresh counts a stored result once if either cache accepts it, and source absence
 removes only exact entries. Publication races grant no monotonic current view.
+
+
+The explicit `CachedPartitionWakeRepository` (0104) implements only advisory wake
+inspection. Preserve original database timestamps and typed source errors; source
+timeout maps to Unavailable. Its observation method retains provenance while the
+core advisory port intentionally omits it. Applications must explicitly compose
+0103 hint-enabled runners. Do not add authoritative interfaces or implicit HTTP
+caching. PostgreSQL/runtime/SQLx dependencies for real source/running integration
+remain dev-only in the cache crate; production graph stays inward on core.

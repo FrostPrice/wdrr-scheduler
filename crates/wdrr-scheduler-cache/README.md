@@ -3,8 +3,8 @@
 This optional member currently provides exact projection keys, typed values,
 repository-backed source composition, bounded provisional candidate views and
 working L1 storage with expiry, version floors, source fallback and bounded refresh.
-Opt-in Redis storage/composition is implemented; PostgreSQL-backed cache recovery
-and cached advisory wake integration remain in progress under [decision 0104](../../docs/0104-recoverable-cache-projections.md).
+Opt-in Redis storage/composition, PostgreSQL-backed recovery and explicit cached
+wake advice are implemented under [decision 0104](../../docs/0104-recoverable-cache-projections.md).
 Exact hashed storage identities now separate deployments/families/scopes/pages.
 The default build has no Redis client. Enable the `redis` feature to compose L2.
 
@@ -80,8 +80,8 @@ sequentially and reports attempted/stored/uncached/missing counts. Attempted
 includes a failed source request; earlier cache writes survive a later failure.
 Missing source rows remove only the exact local entry. Refresh is not an atomic
 snapshot, global enumeration or scheduler reconciliation. After cache loss,
-ordinary reads or refresh rebuild the L1. The Redis layer is explicitly composed as described below. A cached advisory wake
-adapter and real PostgreSQL cache-recovery fixture remain pending; existing runtime/HTTP constructors continue using their
+ordinary reads or refresh rebuild the L1. Redis and cached wake advice are explicitly
+composed as described below; existing runtime/HTTP constructors continue using their
 explicit supplied ports.
 
 
@@ -135,3 +135,30 @@ cargo clippy -p wdrr-scheduler-cache --all-targets --features redis -- -D warnin
 ```
 
 These are bounded functional fixtures, not representative workload validation.
+
+
+## Explicit cached wake advice
+
+`CachedPartitionWakeRepository::new(Arc<MemoryProjectionCache>)` implements only
+the advisory `PartitionWakeInspectionRepository`. Supply it explicitly to runtime
+`PartitionWakeHints` and `run_with_wake_hints` on a runner or pool. Its `observation`
+method retains `Source`/`Memory`/`Redis` provenance and remaining residency. The
+core wake port returns only the typed hint, as an intentional advisory exception
+to full-provenance reads. Original PostgreSQL observation/opportunity timestamps
+are unchanged; the wrapper does not advance them using process wall time.
+
+Stale hints can miss a new opportunity or changed blocker. Normal PostgreSQL
+polling still bounds every wait, including hint-read time. Incomplete/no-time
+hints and source errors retain polling. Typed source errors remain typed errors;
+a source timeout maps to `Unavailable`. No ring/claim/start port is implemented
+by this wrapper, and no existing authenticated inspection route becomes cached.
+Applications retain normal fence/token/hold/FIFO/rate/lease checks.
+
+Three integration fixtures compose PostgreSQL and Redis. They prove all seven
+source families can refill both layers without modifying durable state, policy
+floors bypass stale versions, outage falls back to source and source failure stays
+failure. Real holds/FIFO/fences/start checks refuse execution despite stale ready
+advice. Continuous sequential and pooled runners preserve polling/shutdown under
+far-future L1/Redis advice and Redis loss without leasing the future head. These
+use PostgreSQL/runtime only as dev-dependencies; production cache dependencies
+remain inward on core. They establish functional behavior, not a deployment SLO.

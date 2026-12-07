@@ -1091,7 +1091,7 @@ succeed uncached. Exact-key bounded sequential refresh preserves prior cache-onl
 progress on a later source failure. Clock rollback/clear invalidate old-generation
 fills. The core elapsed-clock port is consumed only for advisory cache residency;
 PostgreSQL still owns all durable scheduling time. Advisory cached wake
-composition and real PostgreSQL cache-recovery evidence remain pending. Existing
+composition and real PostgreSQL cache-recovery evidence are implemented below. Existing
 management/runtime constructors acquire no implicit cache behavior.
 
 
@@ -1102,7 +1102,7 @@ smaller remaining Redis/L1 residency. Cache failures remain source misses and
 cannot fabricate empty or successful source observations. No implicit HTTP cache
 or Redis execution authority is added. Seven real Redis fixtures verify storage,
 expiry, corruption, version floors, outage fallback and bounded rebuild from an
-explicit synthetic source. PostgreSQL-backed recovery evidence remains pending.
+explicit synthetic source. PostgreSQL-backed recovery evidence follows below.
 
 
 The remaining 0104 integration contract now specifies an explicit cached wake
@@ -1110,4 +1110,15 @@ wrapper: full-provenance observations remain available, while its advisory wake
 port preserves original PostgreSQL timestamps and typed source errors. Applications
 opt into 0103 hint-enabled runners; no authoritative port or existing constructor
 is replaced. Runtime polling caps and normal PostgreSQL claim/start checks remain
-required under stale/missing/unavailable caches. Real composition evidence follows.
+required under stale/missing/unavailable caches. The wrapper and real composition
+checks are now implemented.
+
+
+0104's real PostgreSQL/Redis integration now verifies all seven read families,
+cache loss/rebuild and known policy floors without durable mutation. Stale ready
+advice cannot bypass real queue holds, FIFO, coordinator fencing or attempt-start
+checks. Continuous runner and pool composition preserves polling/shutdown under
+far-future cached advice and Redis loss while future work remains unleased.
+PostgreSQL/runtime/SQLx integration edges are dev-only; default cache dependencies
+exclude Redis and core retains no normal dependencies. This completes the cache
+implementation boundary, not broader main or deferred deployment/load acceptance.

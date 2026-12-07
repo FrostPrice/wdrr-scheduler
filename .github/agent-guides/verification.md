@@ -889,6 +889,17 @@ expired/overlong/wrong-type data, corruption, minimum versions, L1 promotion TTL
 local/Redis exact-key loss, bounded rebuild and outage source fallback. A local
 silent TCP endpoint checks bounded handshake and absence of automatic retries.
 It needs local socket permission. Use a fixed-endpoint bounded CLIENT PAUSE for
-reconnect checks: Docker stop/start may remap ephemeral ports. Real PostgreSQL
-source composition and authoritative progress under cache loss remain separate
-acceptance evidence, as does user-deferred representative load validation.
+reconnect checks: Docker stop/start may remap ephemeral ports. Three additional PostgreSQL/Redis fixtures now verify source composition, exact
+loss/rebuild, durable-state preservation, version floors and gated authoritative
+progress under stale advice/loss. User-deferred load validation remains separate.
+
+
+The cache feature CI command includes three compound PostgreSQL/Redis fixtures;
+two test threads permit at most four simultaneous containers. All seven source
+families must round-trip/rebuild without durable writes. Real stale ready advice
+must fail current hold/FIFO/fence/start gates, and source failures must stay errors.
+Continuous sequential/pool runs must keep polling and shut down under far-future
+L1/Redis advice and Redis loss without leasing future work. Their broad timeout
+is a functional deadlock guard, not a latency SLO. Wrapper consumer tests retain
+exact limits/timestamps, provenance, incomplete/absent/error semantics and timeout
+mapping. Keep default library dependency audits separate from dev integrations.

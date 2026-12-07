@@ -345,3 +345,11 @@ only within its remaining expiry and the L1 TTL. A known policy-version floor is
 checked on every read layer, but does not certify current live counters. Cache
 loss/errors/invalid entries fall back to source; source failure stays failure.
 Rebuild/remove must touch only bounded exact keys and preserve durable state.
+
+
+Cached wake timestamps describe the original database observation; never advance
+them with application wall time or treat cache TTL as a new readiness age. 0103
+normal polling caps still include every wrapper/backend/source wait. Stale complete
+advice cannot bypass current hold/FIFO/fence/token/start checks; source errors or
+cache loss never suppress authoritative polling. Only explicit advisory port
+composition may intentionally omit full cache provenance.

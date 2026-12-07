@@ -83,3 +83,9 @@ The redis-rs client remains behind the default-disabled `redis` feature. Retain
 independent default/feature compile, fixture, doctest and Clippy checks. Applications compose PostgreSQL-backed source ports; neither
 runtime nor management silently acquires a cache. Candidate views remain distinct
 from `PreparedHead`, and cached policy/read metadata never grants execution.
+
+
+The optional cache member's real source/runner tests use PostgreSQL, runtime and
+SQLx as dev-dependencies only (0104). Keep those integration edges out of normal
+library dependencies; no production crate may acquire an implicit cache edge.
+Default library compile/dependency checks must exclude Redis, SQLx and runtime.
