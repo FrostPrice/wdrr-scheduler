@@ -7,3 +7,6 @@ mod projection;
 mod source;
 pub use projection::{CandidateHint, CandidateHints, ProjectionKey, ProjectionValue};
 pub use source::{ProjectionRepositories, ProjectionSource};
+
+mod codec;
+pub use codec::{CacheCodecError, ProjectionIdentity};

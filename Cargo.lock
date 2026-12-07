@@ -2531,6 +2531,8 @@ dependencies = [
 name = "wdrr-scheduler-cache"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "sha2",
  "wdrr-scheduler-core",
 ]
 

@@ -84,6 +84,25 @@ progress. No durable writer/outbox transition is required to use or rebuild the
 cache. After loss, ordinary misses or explicit refresh reconstruct entries from
 PostgreSQL; operator Redis-key maintenance is not a recovery dependency.
 
+## Version-one identity and encoding
+
+A storage key is `wdrr-cache:v1:<SHA-256 deployment namespace>:<SHA-256 key>`.
+The exact key is a canonical JSON array containing a version/family tag and
+ordered typed identity components, including shared-user scope and read bounds.
+Arrays avoid map-order feature differences and preserve opaque UTF-8 component
+boundaries. The deployment namespace is explicit, nonempty, NUL-free and at most
+255 bytes. Hashing uses the existing repository SHA-256 dependency; no credentials
+or raw identifiers appear in the storage key.
+
+The version-one envelope will contain required `schema`, `identity` and `value`
+fields, with closed typed family data. Reject unknown/duplicate fields and unknown
+families/versions. Wide integer fields use canonical decimal strings; source
+`SystemTime` values use signed decimal nanoseconds from Unix epoch, preserving
+pre-epoch and sub-microsecond observations. Rate intervals retain normalized
+microsecond strings. Entry limits are explicit positive bytes up to 1 MiB, applied
+before decoding and during bounded serialization. Optional-crate serialization
+helpers leave core without serialization derives/dependencies.
+
 ## Acceptance checklist
 
 - [x] Optional member, exact typed keys/values/source and public consumer checks.
@@ -119,3 +138,8 @@ Policy versions remain visible, while non-policy values expose no single policy
 version. Candidate derivation preserves the original page and excludes held,
 leased, future and expired heads. L1/Redis storage, clocks/expiry, wire envelope,
 fallback and rebuild remain pending; this foundation is not a working cache.
+
+Exact hashed projection identities are now implemented and tested against an
+independently computed digest vector, deployment/family/scope/cursor/budget
+separation, opaque UTF-8 boundaries and sanitized invalid-namespace errors. Value
+encoding and physical cache storage remain pending.

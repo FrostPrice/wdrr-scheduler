@@ -4,6 +4,7 @@ This optional member currently provides exact projection keys, typed values,
 repository-backed source composition and bounded provisional candidate views.
 L1 storage, expiry, version-floor lookup, wire encoding, Redis, fallback and
 rebuild are being implemented under [decision 0104](../../docs/0104-recoverable-cache-projections.md).
+Exact hashed storage identities now separate deployments/families/scopes/pages.
 It does not currently install or provide a Redis client/cache backend.
 
 `ProjectionRepositories` composes the existing PostgreSQL-backed inspection ports
@@ -22,5 +23,5 @@ observations and cannot be used as writable scheduling state.
 
 Applications authorize the exact target before loading projections and explicitly
 communicate stale-observation semantics. No existing management constructor,
-durable writer or runtime implicitly depends on this member. Its current normal
-dependency is only `wdrr-scheduler-core`.
+durable writer or runtime implicitly depends on this member. Serialization/hashing helpers are isolated here alongside the core dependency;
+core itself remains dependency-free. No Redis, SQLx or runtime client is installed.
