@@ -10,12 +10,7 @@ use wdrr_scheduler_core::{PartitionKey, UserRateKey};
 pub struct ProjectionIdentity(String);
 impl ProjectionIdentity {
     pub fn new(deployment_namespace: &str, key: &ProjectionKey) -> Result<Self, CacheCodecError> {
-        if deployment_namespace.is_empty()
-            || deployment_namespace.len() > 255
-            || deployment_namespace.contains('\0')
-        {
-            return Err(CacheCodecError::InvalidNamespace);
-        }
+        validate_namespace(deployment_namespace)?;
         let key = serde_json::to_vec(&canonical(key)).map_err(|_| CacheCodecError::Malformed)?;
         Ok(Self(format!(
             "wdrr-cache:v1:{:x}:{:x}",
@@ -75,5 +70,13 @@ fn canonical(key: &ProjectionKey) -> Value {
             partition: k,
             limit,
         } => json!(["v1", "wake", partition(k), limit.get()]),
+    }
+}
+
+pub(super) fn validate_namespace(namespace: &str) -> Result<(), CacheCodecError> {
+    if namespace.is_empty() || namespace.len() > 255 || namespace.contains('\0') {
+        Err(CacheCodecError::InvalidNamespace)
+    } else {
+        Ok(())
     }
 }

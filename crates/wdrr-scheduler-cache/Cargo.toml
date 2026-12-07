@@ -7,3 +7,4 @@ edition = "2024"
 wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
 serde_json = "1"
 sha2 = "0.10.9"
+serde = { version = "1", features = ["derive"] }

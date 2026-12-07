@@ -7,75 +7,8 @@ use std::{
 };
 use wdrr_scheduler_cache::*;
 use wdrr_scheduler_core::*;
-fn key() -> PartitionKey {
-    PartitionKey::new(
-        NamespaceId::new("sample").unwrap(),
-        TenantId::new("tenant").unwrap(),
-        ProviderId::new("provider").unwrap(),
-    )
-}
-fn ready_page() -> ActiveQueueSnapshot {
-    let observed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(10);
-    let mut queues = Vec::new();
-    for ordinal in 1..=6 {
-        queues.push(UserQueueSummary {
-            partition: key(),
-            effective_user: EffectiveUserId::new(format!("user-{ordinal}")).unwrap(),
-            ring_position: ordinal,
-            weight: Weight::new(1).unwrap(),
-            deficit: 2,
-            visit_funded: true,
-            pending_count: 1,
-            held: ordinal == 5,
-            head: Some(HeadJobSummary {
-                id: JobId::new(format!("job-{ordinal}")).unwrap(),
-                sequence: 1,
-                cost: JobCost::new(1).unwrap(),
-                state: match ordinal {
-                    2 => StoredJobState::RetryWait,
-                    4 => StoredJobState::Leased,
-                    _ => StoredJobState::Pending,
-                },
-                ready_at: SystemTime::UNIX_EPOCH
-                    + Duration::from_secs(if ordinal == 3 { 11 } else { 1 }),
-                expires_at: SystemTime::UNIX_EPOCH
-                    + Duration::from_secs(if ordinal == 6 { 10 } else { 20 }),
-            }),
-        });
-    }
-    ActiveQueueSnapshot {
-        observed_at,
-        queues,
-        next_after_ring_position: Some(6),
-    }
-}
-fn health(partition: PartitionKey) -> PartitionHealth {
-    PartitionHealth {
-        partition: PartitionSummary {
-            key: partition,
-            mode: PartitionMode::Active,
-            user_rate_scope: UserRateScope::ProviderOnly,
-            pending_count: 0,
-            max_pending: 10,
-            max_user_pending: 10,
-            in_flight: 0,
-            max_in_flight: 2,
-            unstarted: 0,
-            max_unstarted: 1,
-            coordinator_fence: None,
-            coordinator_expires_at: None,
-        },
-        observed_at: SystemTime::UNIX_EPOCH,
-        coordinator_owner: None,
-        coordinator_status: CoordinatorStatus::Unowned,
-        provider_start_interval: Duration::from_micros(1),
-        provider_next_slot_at: None,
-        provider_rate_version: 1,
-        provider_concurrency_version: 1,
-        unstarted_capacity_version: 1,
-        dispatch_blockers: vec![PartitionDispatchBlock::NoPendingWork],
-    }
-}
+mod support;
+use support::{health, key, ready_page};
 fn poll<T>(mut future: InspectionFuture<'_, T>) -> Result<T, InspectionError> {
     match future
         .as_mut()
@@ -236,7 +169,7 @@ fn projection_validation_rejects_wrong_families_scopes_limits_and_page_order() {
         page: ActiveQueuePage::new(None, 6).unwrap(),
     };
     let original = ready_page();
-    for scenario in 0..7 {
+    for scenario in 0..9 {
         let mut page = original.clone();
         match scenario {
             0 => page.queues.push(page.queues[0].clone()),
@@ -246,6 +179,11 @@ fn projection_validation_rejects_wrong_families_scopes_limits_and_page_order() {
             4 => page.queues[0].head.as_mut().unwrap().state = StoredJobState::Succeeded,
             5 => page.next_after_ring_position = Some(5),
             6 => page.queues[0].pending_count = 0,
+            7 => page.queues[1].effective_user = page.queues[0].effective_user.clone(),
+            8 => {
+                page.queues[1].head.as_mut().unwrap().id =
+                    page.queues[0].head.as_ref().unwrap().id.clone()
+            }
             _ => unreachable!(),
         }
         assert_eq!(

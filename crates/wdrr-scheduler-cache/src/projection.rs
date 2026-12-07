@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use wdrr_scheduler_core::*;
 
 /// Exact family/scope identity. Pages and sampling budgets are distinct keys.
@@ -84,7 +84,8 @@ impl ProjectionValue {
                     )
             }
             (ProjectionKey::PartitionHealth(key), Self::PartitionHealth(v)) => {
-                v.partition.key == *key
+                valid_health(key, v)
+                    && interval(v.provider_start_interval)
                     && version(v.provider_rate_version)
                     && version(v.provider_concurrency_version)
                     && version(v.unstarted_capacity_version)
@@ -171,7 +172,7 @@ fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueS
         return false;
     }
     let mut previous = request.after_ring_position().unwrap_or(0);
-    for queue in &page.queues {
+    for (index, queue) in page.queues.iter().enumerate() {
         if queue.partition != *key
             || queue.ring_position <= previous
             || queue.ring_position > i64::MAX as u64
@@ -193,6 +194,15 @@ fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueS
         {
             return false;
         }
+        if page.queues[..index].iter().any(|old| {
+            old.effective_user == queue.effective_user
+                || old
+                    .head
+                    .as_ref()
+                    .is_some_and(|old_head| old_head.id == head.id)
+        }) {
+            return false;
+        }
         previous = queue.ring_position;
     }
     page.next_after_ring_position.is_none_or(|cursor| {
@@ -200,4 +210,36 @@ fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueS
             && cursor == previous
             && page.queues.len() == usize::from(request.limit())
     })
+}
+
+fn interval(v: Duration) -> bool {
+    v.as_micros() > 0 && v.as_micros() <= i64::MAX as u128 && v.subsec_nanos().is_multiple_of(1000)
+}
+
+fn valid_health(key: &PartitionKey, v: &PartitionHealth) -> bool {
+    let p = &v.partition;
+    if p.key != *key
+        || p.pending_count > i64::MAX as u64
+        || p.max_pending == 0
+        || p.max_pending > i64::MAX as u64
+        || p.max_user_pending == 0
+        || p.max_user_pending > i64::MAX as u64
+        || !capacity(p.max_in_flight, p.max_unstarted, p.in_flight, p.unstarted)
+    {
+        return false;
+    }
+    match (
+        v.coordinator_status,
+        v.coordinator_owner.as_ref(),
+        p.coordinator_expires_at,
+    ) {
+        (CoordinatorStatus::Unowned, None, None) => true,
+        (CoordinatorStatus::Live, Some(_), Some(expiry)) => {
+            p.coordinator_fence.is_some() && expiry > v.observed_at
+        }
+        (CoordinatorStatus::Expired, Some(_), Some(expiry)) => {
+            p.coordinator_fence.is_some() && expiry <= v.observed_at
+        }
+        _ => false,
+    }
 }

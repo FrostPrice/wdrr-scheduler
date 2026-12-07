@@ -859,3 +859,14 @@ Run `partition_runner` real PostgreSQL cases through legacy and hint entry point
 including a future retry FIFO, worker waves, cross-partition progress and sibling
 drain after completion error. Retain tracing privacy/capture checks; no new span
 fields or global subscriber are needed. Dedicated load execution stays deferred.
+
+
+The 0104 cache codec checks must round-trip all seven families, all shared scopes,
+wide values above JavaScript's exact integer range, nullable and pre-epoch/
+sub-microsecond observations, modes/status/blockers and bounded queue pages.
+Check exact and over-limit encoding, over-limit rejection before parsing, closed
+and duplicate fields, wrong deployment/key/family, unsupported schema, canonical
+decimal fields and malformed projections. Preserve source page data and exclude
+payload/credential/mutation-token fields. Keep serialization in the optional
+member and inspect the core normal dependency tree. These checks do not prove
+cache expiry, Redis availability, fallback or rebuild; test those separately.

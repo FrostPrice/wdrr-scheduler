@@ -1069,6 +1069,7 @@ opt-in Redis dependencies, typed versioned policy/queue/health/wake observations
 explicit cache provenance, bounded expiry/refresh and PostgreSQL fallback. Cache
 reads never become scheduler authority or implicit HTTP reads. Implementation is
 in progress. The optional member now supplies typed projection/source contracts
-and bounded provisional candidate views with only a core dependency. L1/Redis
-storage, expiry, fallback and rebuild remain pending; no cache is installed by
-existing constructors.
+and bounded provisional candidate views. Serialization/hashing dependencies stay
+inside the optional member; bounded exact-key codecs now cover all seven families.
+L1/Redis storage, expiry, fallback and rebuild remain pending; existing constructors
+install no cache.

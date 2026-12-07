@@ -108,7 +108,7 @@ helpers leave core without serialization derives/dependencies.
 - [x] Optional member, exact typed keys/values/source and public consumer checks.
 - [ ] Monotonic clock, validated bounds, L1 expiry/eviction/provenance/version-floor
   behavior, source/error handling and bounded refresh tests.
-- [ ] Versioned bounded codec and exact namespace/key/family validation.
+- [x] Versioned bounded codec and exact namespace/key/family validation.
 - [ ] Opt-in Redis adapter with real expiry/loss/corruption/outage/rebuild tests.
 - [ ] Advisory wake integration retains 0103 polling/fencing under cache loss.
 - [ ] PostgreSQL composition, operations/upgrade guidance, CI/default/all-feature
@@ -142,4 +142,15 @@ fallback and rebuild remain pending; this foundation is not a working cache.
 Exact hashed projection identities are now implemented and tested against an
 independently computed digest vector, deployment/family/scope/cursor/budget
 separation, opaque UTF-8 boundaries and sanitized invalid-namespace errors. Value
-encoding and physical cache storage remain pending.
+encoding is now implemented; physical cache storage remains pending.
+
+The codec now round-trips all seven typed families through closed remote field
+definitions inside the optional member. It preserves signed nanosecond timestamps,
+nullable metadata and wide decimal policy/count fields, rejects unknown/duplicate
+fields, and revalidates exact family/scope/page/health/wake invariants on decode.
+Bounds apply before parsing and through a bounded writer, including exact-size
+boundary tests. Public codec examples compile. Eighteen consumer checks cover
+codec, identity and source behavior; physical storage/expiry/fallback remain open.
+The implementation uses [Serde remote derives](https://serde.rs/remote-derive.html)
+and the repository-pinned [SHA-256 API](https://docs.rs/sha2/0.10.9/sha2/), without
+adding serialization dependencies to core.

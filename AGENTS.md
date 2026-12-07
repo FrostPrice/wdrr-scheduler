@@ -140,9 +140,10 @@ monotonic waits capped by the original polling deadline, including hint-read tim
 Prompt continuations remain prompt; only an existing configured continuation pause
 can be shortened. Incomplete/error hints retain polling. Hint reads hold no writer
 transaction or local dispatch mutex; every job still requires normal fencing.
-The optional cache member now defines exact typed read projections and repository
-source composition under decision 0104, depending only on core. Its candidate view
-is provisional and never replaces fenced traversal. L1/Redis storage, expiry,
+The optional cache member now defines exact typed read projections, source
+composition and bounded exact-key codecs under decision 0104. Serialization/hash
+dependencies stay isolated from core. Its candidate view is provisional and never
+replaces fenced traversal. L1/Redis storage, expiry,
 fallback and rebuild remain in progress; no existing constructor installs cache.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`

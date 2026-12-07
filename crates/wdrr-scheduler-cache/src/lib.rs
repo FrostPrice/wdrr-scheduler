@@ -1,4 +1,4 @@
-//! Non-authoritative read projection contracts and repository composition.
+//! Non-authoritative read projections, repository composition and bounded codecs.
 //!
 //! Applications authorize the exact scope before reading projections. Values
 //! never grant scheduling or execution authority. Storage, expiry and Redis
@@ -9,4 +9,4 @@ pub use projection::{CandidateHint, CandidateHints, ProjectionKey, ProjectionVal
 pub use source::{ProjectionRepositories, ProjectionSource};
 
 mod codec;
-pub use codec::{CacheCodecError, ProjectionIdentity};
+pub use codec::{CacheCodecError, CacheEntryLimit, ProjectionCodec, ProjectionIdentity};
