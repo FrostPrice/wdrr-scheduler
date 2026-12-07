@@ -229,3 +229,14 @@ shared/delegated boundaries and exclusions. Selected repair/management/shared-lo
 and workspace evidence is recorded in the milestone plan. M3.06 is implemented;
 other main inventory and final verification requirements remain open. Load
 execution stays deferred under 0094.
+
+
+The [0102 shared user-rate package](0102-shared-user-rate-controls.md) now has
+exact-key public ports, anchor/audit migrations, audited existing-row setters and
+inspection with explicit retry, and claim/start/diagnostic compatibility. Finite
+cross-partition tests preserve shared slot serialization after stale claim decline;
+all scopes retain initial mismatch refusal and accept explicit later versions.
+Operations cover reader upgrades and wider exact authority. Selected PostgreSQL
+and workspace evidence is recorded in the milestone plan. HTTP/live workflows and
+remaining policy/start retry races are still pending; the broader checklist and
+load deferral remain unchanged.

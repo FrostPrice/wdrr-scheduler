@@ -1252,3 +1252,22 @@ never represented as exact global WDRR.
 Milestones 0–3 establish the correct scheduler. Milestones 4–6 make it
 operable in replicated production. Milestone 7 is the production gate.
 Milestone 8 is an optimization, not a prerequisite.
+
+
+The [shared user-rate package](0102-shared-user-rate-controls.md) now implements
+exact-key public ports, replay-safe last-start anchor and audit-scope migrations,
+and existing-row audited setters/inspection with opt-in known-abort retry. Claims,
+starts and shared diagnostics preserve initial version-one mismatch refusal and
+accept explicitly updated versions. Old claims refuse start without mutation,
+decline and redispatch; two partition starts serialize on one shared slot. All
+three scopes accept an explicit update after an initial mismatch. Operations
+explain reader upgrades, exact shared authority, conservative slots and uncertain
+outcomes. The independent HTTP/live workflow and remaining policy/start backoff
+races stay open; this is partial package progress, not milestone completion.
+
+Verification passed 32 selected PostgreSQL scenarios: four schema/anchor/audit,
+four setter/retry, seven attempt-start, one claim, four dispatch diagnostics,
+ten dispatch retry and two ring cases. Workspace all-target/all-feature Clippy,
+two doctests, formatting and commit hooks passed. Injected aborts do not prove
+engine deadlock cycles or unknown wire commits. Dedicated load binaries were not
+executed under 0094; hosted CI and final exact-commit acceptance remain separate.

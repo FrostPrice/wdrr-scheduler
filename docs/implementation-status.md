@@ -50,7 +50,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M0.06 | Independent provider rate/concurrency changes | Present: decisions 0065/0067/0068, policy ports, PostgreSQL audited updates and management controls. Final suite remains required. |
 | M0.07 | Dedicated PostgreSQL, pools, backups and test database strategy | Partial: disposable fixture and explicit test URL exist; runbooks assign hosting/restore to applications. Deployment provisioning, pool budgets and restore evidence absent. |
 | M0.08 | Cache boundaries and fallback/rebuild | Partial: active design requires non-authoritative L1/L2 and polling fallback. No cache projection/rebuild adapter or integration tests exist. |
-| M0.09 | Application lifecycle commands/events | Partial: scoped cancellation/expiry, retry wake and application event callbacks exist. The broad phrase “remaining job and policy controls” needs a concrete accepted scope, including the explicitly planned user-rate mutation. |
+| M0.09 | Application lifecycle commands/events | Partial: scoped cancellation/expiry, retry wake and application event callbacks exist. The broad phrase “remaining job and policy controls” needs a concrete accepted scope, with exact shared user-rate scope now defined in 0102 and its independent HTTP extension still pending. |
 | M0.10 | Retention windows/bounds/history/deduplication | Present library contract: 0084, independent explicit windows, bounded scrubbing, retained identity/digests/audit. Application window selection and representative storage acceptance remain gates. |
 | M0.11 | Throughput, latency, failover, queue-age, recovery and slot SLOs | Application gate: synthetic captures are available; no approved representative workload/SLO profile is supplied in the repository. |
 | M0.exit | Approved semantics/config/load profile/out-of-scope list | Partial: semantics and config contracts exist; numeric profile and operational acceptance are not closed. |
@@ -80,7 +80,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M2.03 | Bounded active/recovery/expiry/outbox/inspection indexes | Present: migrations and query-plan captures; representative workload validation remains required. |
 | M2.04 | Idempotent admission and exact user/provider/global quotas | Present: `admission.rs`, concurrent admission/conflict tests and retention digest retries. |
 | M2.05 | Resolve effective identity before transaction | Present interface boundary: `NewJob` already carries the resolved effective user. Application resolution is not implemented by the generic library. |
-| M2.06 | Persist modes, weights, rates, concurrency and limits | Present persisted fields/provisioning; dynamic user-rate mutation remains missing under M5. |
+| M2.06 | Persist modes, weights, rates, concurrency and limits | Present persisted fields/provisioning and 0102 existing-row shared user-rate updates; its HTTP controls and remaining acceptance stay under M5. |
 | M2.07 | Partition and user-queue inspection | Present: inspection/health/active-queue/dispatch ports and scoped HTTP reads. |
 | M2.08 | Application reference, expiry and lifecycle correlation | Present: job contracts/schema, stable job and transition/delivery IDs, inspection tests. |
 | M2.exit | Concurrent admission proof and representative plans | Partial: synthetic concurrent tests/plans exist. Final suite and approved representative profile remain. |
@@ -94,7 +94,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.03 | Durable quantum/credit/debit/cursor with revalidation | Present: preparation/claim transactions and exact durable oracle tests. |
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Partial: leases exist; runtime dispatch exposes categories and configured polling delays, not an authoritative next-wake hint. |
-| M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover every current PostgreSQL application writer (0090–0101). The [source coverage audit](0101-audited-repair-transaction-retry.md#production-writer-coverage-audit) traces all 31 writer/recovery modules, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
+| M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover the audited PostgreSQL application writers (0090–0101); the additive 0102 shared user-rate writer also exposes explicit retry and basic abort/exhaustion/drop coverage, with further policy/start races pending. The [source coverage audit](0101-audited-repair-transaction-retry.md#production-writer-coverage-audit) traces the 31 writer/recovery modules then present, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
 | M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Partial: generated finite oracle cases and durable races exist (0085/0086). Broader randomized failure/cache/load properties remain. |
 | M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures and complete application-writer retry integration exist; wake hints, final functional verification and deployment/load acceptance remain open. |
 
@@ -117,10 +117,10 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
-| M5.01 | Remaining authenticated job/policy controls | Partial: 25 generated operations and thirteen constructor profiles cover documented controls. User-rate mutation explicitly remains planned; further control scope must be named before claiming completion. |
+| M5.01 | Remaining authenticated job/policy controls | Partial: 25 generated operations and thirteen constructor profiles cover documented controls. 0102 shared user-rate library controls exist, while their independently authorized HTTP extension remains pending; further control scope must be named before claiming completion. |
 | M5.02 | Deployment validation of bounded eligibility/readiness | Application gate: bounded sampled reports/tests and query plans exist; representative eligibility/readiness workload acceptance absent. |
 | M5.03 | Head/depth/weight/deficit/blockers/quota/position diagnostics | Present bounded snapshots/pages through inspection/dispatch/eligibility adapters and management tests. Readouts are not execution authority or unbounded totals. |
-| M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Partial: listed provider/queue/lifecycle controls exist; shared user-rate updates are missing. Terminal replay/bulk retry are not silently assumed required or delivered. |
+| M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Partial: listed provider/queue/lifecycle controls exist; 0102 shared user-rate library updates now exist; independent HTTP/live workflows and remaining policy/start backoff races remain pending. Terminal replay/bulk retry are not silently assumed required or delivered. |
 | M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Partial: bounded Prometheus gauges/counters and optional async tracing exist. No application exporter example, runtime latency histograms or dashboard artifacts exist. |
 | M5.06 | Reporting store or read-replica audit/history delivery | Missing: durable audit exists, but no reporting export/projection adapter or bounded audited-history read workflow is implemented. |
 | M5.07 | Recoverable Redis configuration/hint/read projections | Missing: no Redis adapter/projection/rebuild implementation. PostgreSQL-only operation exists; that does not satisfy the named projection requirement. |
@@ -155,13 +155,13 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 ## Remaining execution order
 
-1. Implement bounded transaction-conflict retries, preserving SQLSTATE evidence
-   and retrying only failures known to have aborted, never arbitrary unavailable
-   or uncertain-commit outcomes. Exercise real PostgreSQL conflict exhaustion,
-   rollback and once-only state before expanding across durable writers.
-2. Define and implement the explicitly missing shared user-rate update contract,
-   including scope, mixed writers, durable slot anchors, version/audit and HTTP
-   authorization/live workflows. Enumerate any additional required job controls.
+1. Transaction-conflict integration is implemented and audited in 0090–0101.
+   Keep deliberate retry boundaries and SQLSTATE preservation when adding writers;
+   0102 shared-policy backoff races remain part of that package acceptance.
+2. Complete 0102 shared user-rate controls: existing-row setters, retained anchors,
+   audit scopes and claim/start compatibility now exist. Finish policy/start
+   backoff races, independent HTTP authorization and live workflows. Enumerate
+   any additional required job controls.
 3. Complete wake hints with authoritative polling fallback and a bounded cache
    projection/rebuild design; preserve strict cursor order and claim revalidation.
 4. Complete operational telemetry/exporter examples, histograms, dashboards and
