@@ -202,3 +202,6 @@ pub use user_rate::{
     UserRateCommand, UserRateError, UserRateFuture, UserRateInspectionRepository, UserRateOutcome,
     UserRateRepository, UserRateSnapshot,
 };
+
+mod partition_wake;
+pub use partition_wake::{PartitionWakeHint, PartitionWakeInspectionRepository};

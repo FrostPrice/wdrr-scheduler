@@ -58,7 +58,7 @@ durations and monotonic local waits.
 
 ## Acceptance checklist
 
-- [ ] Public object-safe hint port and external-consumer contract checks.
+- [x] Public object-safe hint port and external-consumer contract checks.
 - [ ] PostgreSQL bounded single-snapshot read, blockers/rates/deadline/sample
   semantics, lookahead, missing/empty and read-only preservation tests.
 - [ ] Runner hint timing, original polling cap, floor, timeout/error/malformed
