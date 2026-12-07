@@ -2,6 +2,12 @@
 
 Status: Active roadmap. Superseded by: none.
 
+Library delivery follows [0109](0109-library-delivery-scope.md). The concrete
+required-control and functional-coverage audit is recorded in
+[0110](0110-library-completion-audit.md); historical broad “remaining controls”
+phrases below are not additional unnamed feature requirements. Final verification
+remains open until the acceptance evidence is recorded.
+
 Current delivery sequence: the user-directed [0094](0094-main-implementation-before-load-validation.md)
 defers load-test execution and workload/performance acceptance until after main
 implementation. Required functional/race/failure/regression checks continue;

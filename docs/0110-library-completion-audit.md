@@ -53,6 +53,33 @@ attempt/rate semantics, once-only recovery, final counters and outbox. Existing
 concurrency-one worker tests prove isolated retention; other composed recovery
 drills use higher concurrency. Keep this regression in library tests, not a host.
 
+### Requirement-to-fixture audit
+
+These are inspected coverage boundaries, not fresh passing results. The final
+default/all-feature runs must exercise the applicable fixtures before acceptance.
+
+| Required property | Concrete evidence to run and inspect |
+| --- | --- |
+| Bounded credit, weighted/cost progress and scan continuation | Core `wdrr_reference` checks all 144 two-queue weight/cost combinations for 100 claims; runtime `durable_dispatch_postgres` compares an independent arithmetic oracle, default eight seeded generated cases and scan budgets 1–4. Hand-checked prefixes validate the oracle. |
+| FIFO and independent progress with overlapping workers/admission | Runtime `durable_dispatch_postgres`, `partition_runner` and `concurrent_resilience_postgres`; compare heads, leases, counters and terminal history, including reordered completion and drained queue reactivation. |
+| Coordinator takeover and stale job authority | PostgreSQL `coordinator_postgres`, claim/start/renewal tests and runtime takeover drills; takeover does not invalidate a live current-token completion. |
+| Shared rate and capacity ceilings | PostgreSQL attempt-start, provider concurrency/unstarted-cap, shared user-rate and claim-capacity tests; runtime cross-provider start contention and capacity-refusal oracle cases. |
+| Lost workers, timeout and shutdown | Runtime `claim_worker`, `recovery_runner`, `partition_runner` and concurrent resilience fixtures; the new single-slot cases compose natural expiry, stale-token refusal and all remaining FIFO work. |
+| Atomic terminal effects and competing commands | PostgreSQL completion, cancellation, expiry, retry and terminal-recovery fixtures, including rollback on outbox failure and idempotent concurrent repeats. |
+| Bounded conflict retry without duplicate durable effects | 0090–0102 writer/recovery fixtures, including real admission serialization conflict, both injected known-abort codes, exhaustion, drop and fresh-state races. Injected codes are not an engine deadlock-cycle proof. |
+| Uncertain publication and completion response | Outbox dispatcher/runner plus concurrent resilience fixtures; committed-response suppression is a port-level fault model, not physical wire acknowledgement loss. |
+| Retention safety and resumability | PostgreSQL `retention_postgres` and runtime `retention_runner`: bounded scrub, preserved active/unpublished work and identity, retries after scrub, competing writers and dropped passes. Dedicated retention load trials remain excluded. |
+| Cache loss, stale advice, fallback and rebuild | Cache `redis_store`, `redis_layers` and PostgreSQL composition fixtures: real Redis expiry/outage/exact-key loss, source errors, version floors, current fenced claim/start gates and continuous polling. |
+| Bounded observations, authentication and exact-scope authorization | Management router/PostgreSQL fixtures and saved live collection, with independent partition/job/global/outbox/capacity/metrics/shared-rate permissions and no read authority to execute. |
+| Optional observability and reporting integration | Runtime tracing/telemetry/reporting tests, two-store reporting fixtures and reference validators; finite local counters/exports do not establish production liveness, storage durability or latency SLOs. |
+
+M3.07's former “broader randomized failure/cache/load properties” does not name
+an additional functional invariant. Its required shares/FIFO/rates/deficit
+properties map to the finite reference/generated checks and composed races above;
+cache failure properties have their own real integration fixtures. This audit
+does not promise exhaustive interleavings or turn deferred load acceptance into
+a library gate.
+
 ## Final acceptance evidence
 
 - Default and all-feature functional workspace suites, including PostgreSQL,

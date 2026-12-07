@@ -99,7 +99,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Present: fenced leases and 0103 bounded database-time wake advice with explicit runner/pool integration. Complete-prefix hints combine readiness/shared slots; monotonic waits include read time and cannot extend normal polling. Prompt scans, fallback, shutdown, all-lane validation and lock independence have public-port/PG coverage. Cache projection/rebuild remains separate. |
 | M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover the audited PostgreSQL application writers (0090–0101); the additive 0102 shared user-rate writer also exposes explicit retry and known-abort, exhaustion/drop and competing policy/start race coverage. The [source coverage audit](0101-audited-repair-transaction-retry.md#production-writer-coverage-audit) traces the 31 writer/recovery modules then present, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
-| M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Partial: generated finite oracle cases and durable races exist (0085/0086). Broader randomized failure/cache/load properties remain. |
+| M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Present bounded coverage: core's 144-case weight/cost matrix, independent durable oracle and seeded generated cases, overlapping FIFO/capacity/rate races (0085/0086), plus real cache failure fixtures (0104). The concrete property map and limits are recorded in 0110; final suite remains required. Representative shares/load acceptance stays deferred. |
 | M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures and complete application-writer retry integration exist; final functional verification and deployment/load acceptance remain open. |
 
 ## Milestone 4: lifecycle and reliability
@@ -121,7 +121,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
-| M5.01 | Remaining authenticated job/policy controls | Partial: 31 generated operations and fifteen constructor profiles cover documented controls, including complete 0102 shared user-rate library/HTTP controls; further control scope must be named before claiming completion. |
+| M5.01 | Authenticated job/policy controls | Present implementation: the 0110 required-control map covers 31 generated operations and fifteen constructor profiles, including independently authorized shared user-rate controls (0102). Final permission/audit/generated/live-workflow checks remain required. |
 | M5.02 | Deployment validation of bounded eligibility/readiness | Application gate: bounded sampled reports/tests and query plans exist; representative eligibility/readiness workload acceptance absent. |
 | M5.03 | Head/depth/weight/deficit/blockers/quota/position diagnostics | Present bounded snapshots/pages through inspection/dispatch/eligibility adapters and management tests. Readouts are not execution authority or unbounded totals. |
 | M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Present for the listed provider/queue/lifecycle and bounded repair controls, including 0102 exact shared user-rate updates and independent live HTTP workflows. Terminal replay/bulk retry are not silently assumed required or delivered. |
@@ -163,8 +163,8 @@ identify what to inspect/run, not a claim of a fresh passing execution.
    Keep deliberate retry boundaries and SQLSTATE preservation when adding writers;
    0102 shared-policy backoff races now cover competing setters and a real start.
 2. Shared user-rate controls (0102) are implemented through library and independent
-   HTTP/live workflows. Enumerate any additional required job controls before
-   claiming the broader control scope complete.
+   HTTP/live workflows. Verify the concrete required-control map in 0110; do not
+   invent unnamed commands to close historical broad checklist wording.
 3. Wake hints (0103), bounded L1/Redis projections/recovery (0104), and the
    elapsed-clock boundary (0105) are implemented. Preserve exact cache identity,
    source errors, normal polling and current PostgreSQL claim/start authority.
