@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+scrape_configs:
+  - job_name: wdrr-runtime
+    static_configs:
+      - targets: [collector:8889]
+# Add the application's authenticated management /metrics endpoint separately,
+# using credentials/TLS from application-owned files or service discovery.
+# Do not copy credentials or real deployment targets into this public example.

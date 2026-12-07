@@ -1,0 +1,216 @@
+{
+  "uid": "wdrr-runtime",
+  "title": "WDRR runtime observations",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "tags": [
+    "wdrr",
+    "example"
+  ],
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "runtime_instance",
+        "label": "Runtime instance",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "wdrr-prometheus"
+        },
+        "query": "label_values(wdrr_runtime_span_duration_seconds_count, service_instance_id)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Interpretation",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Local closed-span lifetimes include waits, errors and dropped futures. Counts are not durable successes or provider calls. Nested worker/handler spans overlap. Missing data is not idle/healthy. No deployment SLO or alert threshold is supplied. The one-shot demo emits three dispatch observations; rates/quantiles may be absent until an application supplies ongoing samples."
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Observed closed spans (local, reset on restart)",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,service_instance_id) (wdrr_runtime_span_duration_seconds_count{service_instance_id=~\"$runtime_instance\"})",
+          "legendFormat": "{{operation}} / {{service_instance_id}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "p95 local span lifetime",
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,operation,service_instance_id) (rate(wdrr_runtime_span_duration_seconds_bucket{service_instance_id=~\"$runtime_instance\"}[$__rate_interval])))",
+          "legendFormat": "{{operation}} / {{service_instance_id}}",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Closed span observation rate",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,service_instance_id) (rate(wdrr_runtime_span_duration_seconds_count{service_instance_id=~\"$runtime_instance\"}[$__rate_interval]))",
+          "legendFormat": "{{operation}} / {{service_instance_id}}",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Mean local span lifetime",
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,service_instance_id) (rate(wdrr_runtime_span_duration_seconds_sum{service_instance_id=~\"$runtime_instance\"}[$__rate_interval])) / sum by (operation,service_instance_id) (rate(wdrr_runtime_span_duration_seconds_count{service_instance_id=~\"$runtime_instance\"}[$__rate_interval]))",
+          "legendFormat": "{{operation}} / {{service_instance_id}}",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "text",
+      "title": "Management observations are separate",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Add the application-authorized management scrape separately. Database gauges repeat the same durable state across exporters: deduplicate with max by deployment target alias rather than summing replicas. Eligibility/outbox completeness applies to each sampled prefix; incomplete counts do not describe the whole partition/backlog. Readiness age is not continuously eligible age. Recovery counters are process-local returned results and can omit committed transitions after errors/timeouts."
+      }
+    }
+  ]
+}

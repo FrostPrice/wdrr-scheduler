@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: WDRR example
+    orgId: 1
+    folder: WDRR
+    type: file
+    disableDeletion: false
+    editable: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards
