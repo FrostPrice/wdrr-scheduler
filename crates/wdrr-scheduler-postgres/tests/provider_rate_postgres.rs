@@ -156,9 +156,7 @@ async fn refusals_and_audit_failure_preserve_the_policy() -> Result<(), Box<dyn 
             .await,
         Err(ProviderRateError::InvalidInterval)
     );
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         repository
             .set_provider_rate(&command(Duration::from_secs(2)))

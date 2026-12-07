@@ -220,9 +220,7 @@ async fn audit_failure_rolls_back_readiness_and_storage_errors_are_sanitized()
     seed(&fixture).await?;
     let repo = PostgresRetryWakeRepository::new(fixture.pool.clone());
     let original = ready(&fixture).await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         repo.wake_retry(&command(1)).await,
         Err(RetryWakeError::Unavailable)

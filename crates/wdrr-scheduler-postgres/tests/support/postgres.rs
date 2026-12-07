@@ -16,6 +16,23 @@ pub struct PostgresFixture {
 }
 
 impl PostgresFixture {
+    /// Fail audit writes without removing schema dependencies or reporting
+    /// capture. Each caller owns a disposable fixture and verifies rollback.
+    #[allow(dead_code)] // This support module is also included by unrelated tests.
+    pub async fn reject_audit_inserts(&self) -> Result<(), sqlx::Error> {
+        sqlx::raw_sql(
+            "CREATE FUNCTION fixture_reject_audit_insert() RETURNS trigger \
+             LANGUAGE plpgsql AS $$ BEGIN \
+             RAISE EXCEPTION 'synthetic audit insert failure' USING ERRCODE = 'P0001'; \
+             END $$; \
+             CREATE TRIGGER fixture_reject_audit_insert BEFORE INSERT ON scheduler_audit \
+             FOR EACH ROW EXECUTE FUNCTION fixture_reject_audit_insert();",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn start() -> Result<Self, Box<dyn std::error::Error>> {
         let (url, container) = match std::env::var("WDRR_TEST_DATABASE_URL") {
             Ok(url) => (url, None),

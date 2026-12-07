@@ -952,6 +952,12 @@ passes, unchanged scheduling data, and existing receipt preservation. Inject
 violations and legacy single-attempt construction must not retry. These fixtures
 model an already frozen history; actual migration behavior stays in schema tests.
 
+Legacy audit-rollback fixtures must preserve the reporting foreign key and capture
+trigger. Use the shared PostgreSQL fixture's `reject_audit_inserts` fault instead
+of dropping `scheduler_audit`: table removal fails before the command under test
+once reporting is installed. Keep the original command-error and unchanged-state
+assertions; this helper models a refused audit write, not a missing database.
+
 Reporting delivery fixtures verify identity refusals before claiming, concurrent
 SKIP LOCKED claims, expired/stale/forged receipts, exactly one concurrent ack write,
 generation exhaustion without wrap, and late lower-ID commits after a higher-ID

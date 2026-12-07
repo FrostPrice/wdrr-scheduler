@@ -416,9 +416,7 @@ async fn audit_failure_rolls_back_both_counter_repairs() -> Result<(), Box<dyn s
     sqlx::query("UPDATE scheduler_capacity SET pending_count = 8")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     let repository = PostgresCounterRepairRepository::new(fixture.pool.clone());
     assert_eq!(
         repository

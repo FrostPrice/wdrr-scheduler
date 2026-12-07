@@ -132,9 +132,7 @@ async fn cap_refusals_and_audit_failure_leave_state_intact()
         .fetch_one(&fixture.pool)
         .await?;
     assert_eq!(audits, 0);
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         repo.set_unstarted_capacity(&command(3)).await,
         Err(UnstartedCapacityError::Unavailable)

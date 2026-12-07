@@ -95,6 +95,21 @@ a library gate.
 
 ## Final acceptance evidence
 
+The initial default functional baseline ran 600 tests: 588 passed and 12 failed.
+Every failure occurred in legacy fault setup that tried to drop `scheduler_audit`,
+which the 0107 reporting ledger now references. The command under test was never
+reached. Replacing all twelve drops with the shared fixture's insert-rejecting
+trigger preserves schema/capture and the original error/rollback assertions.
+The targeted rerun passed all eleven affected PostgreSQL tests across eight
+binaries and the management capacity HTTP test. No production schema, adapter or
+retry behavior changed. Fresh full-suite results remain required below.
+
+An all-feature compilation overlapped a commit hook's temporary unstaged-change
+stash and was explicitly stopped, along with its waiting verification batch.
+It is not acceptance evidence; full verification must use the stable committed
+fixture repair. The successful targeted single-slot and rollback runs above used
+their intended source trees.
+
 - Default and all-feature functional workspace suites, including PostgreSQL,
   explicitly exclude `dispatch_load_postgres` and `retention_load_postgres`.
 - Validate Redis-feature PostgreSQL/cache composition with at most four containers;

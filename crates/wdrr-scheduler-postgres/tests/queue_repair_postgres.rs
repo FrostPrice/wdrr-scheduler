@@ -178,9 +178,7 @@ async fn audit_failure_rolls_back_both_values() -> Result<(), Box<dyn std::error
     sqlx::query("UPDATE scheduler_user_queues SET pending_count = 1")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     let repository = PostgresQueueRepairRepository::new(fixture.pool.clone());
     assert_eq!(
         repository.repair_queue(&command(2)).await,

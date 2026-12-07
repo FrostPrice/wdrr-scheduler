@@ -346,9 +346,7 @@ async fn application_expiry_rolls_back_on_event_and_audit_errors()
             .await,
         Err(ExpiryError::BodyTooLarge)
     );
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         repository
             .expire_job(&command("job-1"), &event(), OutboxLimits::new(2)?)
