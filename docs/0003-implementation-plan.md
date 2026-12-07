@@ -574,6 +574,32 @@ load validation stays deferred under 0094. Injected SQLSTATEs are not engine
 deadlock-cycle or ambiguous wire-commit proof. Audited repair retry integration
 and remaining main inventory requirements stay open.
 
+The [audited repair retry package and writer coverage audit](0101-audited-repair-transaction-retry.md)
+adds explicit known-abort retry to head-only, atomic queue, partition and global
+repair. Every attempt reacquires the correct writer locks and recounts with the
+original verification budget. Actual correction/audit is atomic; head-change and
+count-only credit rules, incomplete/over-policy/count-mismatch/allocator refusals,
+no-ops and other scopes are preserved. Eight new PostgreSQL cases cover exact
+rollback through exhaustion/nonretryable/legacy/drop, actual changed drift,
+current policy and fresh membership after competing repair plus real admission.
+Fixture corruption is not a supported mutation API.
+The new repair binaries passed eight PostgreSQL cases; selected existing repair/
+reconciliation/shared-loop regressions passed 26 PostgreSQL scenarios plus the
+classification unit test. Management repair/reconciliation passed nine PostgreSQL
+scenarios and eleven ordinary HTTP checks. Workspace all-target/all-feature check
+and Clippy, two doctests, formatting, changed local Markdown links and hooks
+passed.
+The source audit at `e3e41c2` traces all 31 current writer/recovery modules from
+public entries to explicit loops or configured delegated writers, checks private
+SQLSTATE preservation and records per-candidate, separate publication and atomic
+maintenance boundaries. Read-only observation, bounded recovery/expiry discovery
+and migration tooling are explicit exclusions; legacy constructors stay single-
+attempt. M3.06 library implementation is now present. No core port, schema or HTTP
+artifacts changed. Dedicated `retention_load_postgres` and `dispatch_load_postgres`
+were not executed; load execution remains deferred under 0094. Injected SQLSTATEs
+are not engine deadlock-cycle or ambiguous wire-commit proof. Other main inventory,
+final functional verification and deployment acceptance remain open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted

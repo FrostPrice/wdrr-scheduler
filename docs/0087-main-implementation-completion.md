@@ -217,3 +217,15 @@ mutation, matching/conflicting creator semantics, audit scopes and admitted
 runtime state. Scoped/flow/management and shared-loop regression evidence is
 recorded in the milestone plan. Audited repair retry integration and remaining
 main inventory requirements stay open; load execution remains deferred under 0094.
+
+
+The [audited repair retry extension and writer audit](0101-audited-repair-transaction-retry.md)
+now completes explicit retry integration for current PostgreSQL application writers.
+Head/queue/partition/global repair recounts under normal locks with original budgets,
+no-op/refusal semantics and atomic actual correction/audit. Eight new fault/race
+cases preserve credit rules, leases/other scopes and fresh membership after real
+admission. The source audit traces all 31 writer/recovery modules, including
+shared/delegated boundaries and exclusions. Selected repair/management/shared-loop
+and workspace evidence is recorded in the milestone plan. M3.06 is implemented;
+other main inventory and final verification requirements remain open. Load
+execution stays deferred under 0094.
