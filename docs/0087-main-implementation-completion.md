@@ -45,7 +45,7 @@ as dropping a single runner does. No provider cancellation is promised.
 
 - [ ] Reconcile every required Milestone 0–7 item against current implementation
   and evidence; distinguish library deliverables from application-owned gates.
-- [ ] Add bounded concurrent runtime orchestration with public API validation,
+- [x] Add bounded concurrent runtime orchestration with public API validation,
   overlapping real workers, capacity/FIFO checks, graceful shutdown and draining
   after errors. Preserve the sequential runner API.
 - [ ] Complete required remaining policy controls and their supported management
@@ -87,6 +87,10 @@ error. The failed completion rolls back without losing its lease or FIFO head;
 the sibling commits success and four untouched successors stay pending. Removing
 the trigger allows original-attempt completion and matching receipt replay with
 no extra handler call. Partition/global counters and outbox totals remain exact.
-Cross-partition independence validation remains on the checklist. The fixture
-proves transaction rollback and pool supervision, not uncertain external outcomes
-or deployment failover.
+A third PostgreSQL scenario holds one partition's writer row lock and observes
+its coordinator query actually waiting on a PostgreSQL lock while another
+partition commits success. Shutdown before writer release leaves the delayed
+job pending without an attempt or lease. Exact per-partition/global counters
+and one outbox event confirm isolation and safe delayed handoff.
+These fixtures prove bounded runtime orchestration, transaction rollback and
+pool supervision, not uncertain external outcomes or deployment failover.

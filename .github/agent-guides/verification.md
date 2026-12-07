@@ -629,3 +629,11 @@ complete/replay the original attempt with identical receipt and no handler repla
 Check exact partition/global capacity and outbox totals. Synthetic supervisor
 tests independently exercise stop/error draining; neither fixture proves provider
 cancellation or deployment failover.
+
+
+The 0087 cross-partition pool scenario holds a real partition writer row lock.
+Require another partition to commit while `pg_stat_activity` confirms the first
+coordinator query is waiting on a lock. Its observation timeout is shorter than
+the blocked dispatch timeout, so serializing unrelated partitions cannot pass by
+merely timing out and retrying. Stop before releasing the writer, then verify no
+attempt/lease for the delayed job and exact partition/global/outbox counts.
