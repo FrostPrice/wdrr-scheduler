@@ -1,6 +1,6 @@
 # 0110 — Library completion audit and verification contract
 
-Status: Accepted audit scope; verification in progress.
+Status: Implemented and verified library completion; load/application gates remain external.
 
 ## Scope
 
@@ -9,7 +9,7 @@ removing required scheduling semantics. Keep deployment/application acceptance
 outside library delivery and load/performance execution deferred under
 [0094](0094-main-implementation-before-load-validation.md).
 
-This audit distinguishes implemented behavior, a required coverage gap and final
+This audit records implemented behavior, the closed coverage gaps and final
 verification. Historical phrases such as “remaining job/policy controls” are not
 an unlimited feature list and do not establish absent implementation.
 
@@ -68,8 +68,8 @@ This targeted evidence does not replace the final complete suite.
 
 ### Requirement-to-fixture audit
 
-These are inspected coverage boundaries, not fresh passing results. The final
-default/all-feature runs must exercise the applicable fixtures before acceptance.
+These coverage boundaries were matched against the applicable fixtures in the
+final default/all-feature runs below. Their finite fault/model limits remain.
 
 | Required property | Concrete evidence to run and inspect |
 | --- | --- |
@@ -102,7 +102,7 @@ reached. Replacing all twelve drops with the shared fixture's insert-rejecting
 trigger preserves schema/capture and the original error/rollback assertions.
 The targeted rerun passed all eleven affected PostgreSQL tests across eight
 binaries and the management capacity HTTP test. No production schema, adapter or
-retry behavior changed. Fresh full-suite results remain required below.
+retry behavior changed. Fresh full-suite results are recorded below.
 
 An all-feature compilation overlapped a commit hook's temporary unstaged-change
 stash and was explicitly stopped, along with its waiting verification batch.
@@ -121,7 +121,7 @@ calls before releasing readiness. The sequential fixture uses the same handshake
 and then retains a real database-time retry delay. Existing drain, FIFO, counter,
 replay and hint-read assertions remain. All nine affected integration tests passed
 with tracing enabled after this repair. Production runtime code is unchanged;
-repeat final verification against the committed fixture repair before completion.
+the final matrix below was repeated after committing this fixture repair.
 
 The subsequent `a3a480a` matrix passed all 22 stages, including 602 default,
 623 all-feature and 90 tracing-only tests. A final fixture audit then tightened
@@ -143,5 +143,86 @@ evidence must use the committed version of this coverage strengthening.
 - Inspect required finite failure/maintenance cases, public configuration/docs and
   links, then update the inventory/checklist with actual results and limitations.
 
-No checklist item is closed by this contract alone. Record code/commit identity,
-commands, counts, exclusions, failures/fixes and unverified application/load gates.
+The source/test audit and completed matrix below close the in-scope library
+checklist. Deferred load and application acceptance remain explicitly open.
+
+
+## Verified final matrix
+
+All 22 verification stages returned zero on clean implementation/test commit
+`66d8d79afce259f4b808f05285c81404e373d793`.
+The final documentation commit changes only Markdown; runtime,
+schema, tests, feature configuration, generated contracts and validation scripts
+remain identical to this verified commit. Local toolchain: Rust 1.97.1, Cargo
+1.97.0 and Postman CLI 1.75.0; PostgreSQL fixtures use disposable PostgreSQL 17.
+Hosted CI was not triggered, and no push, merge or publication was performed.
+
+| Gate | Verified result |
+| --- | --- |
+| Default workspace functional suite | 602 passed, zero failures; two load binaries filtered out. |
+| All-feature workspace functional suite | 623 passed, zero failures; includes real PostgreSQL/Redis composition and telemetry; two load binaries filtered out. |
+| Tracing-only runtime functional suite | 90 passed, zero failures; runtime dispatch load binary filtered out. |
+| Independent feature boundaries | Runtime library default/tracing/telemetry and cache library default/Redis all compile independently of dev-feature unification. |
+| Core dependency boundary | `cargo tree -p wdrr-scheduler-core --edges normal` contains only core itself: zero normal dependencies. |
+| Clippy | Workspace all-target checks pass with `-D warnings` in default and all-feature modes. |
+| Doctests | Workspace default: 6 passed; all-feature: 8 passed; tracing-only runtime: 2 passed. |
+| Format and patch hygiene | Workspace rustfmt check and `git diff --check` pass. |
+| OpenAPI/collection drift | Generated spec and local v3 collection checks pass; 31 operations and fifteen router profiles remain unchanged. |
+| Collection structure | 164 requests lint with zero errors and warnings. |
+| Live management HTTP | Real PostgreSQL/loopback fixture: 164 requests and 718 assertions pass; exact shared-rate audits verified, with no extra audits from repeats/denials. No cloud results published. |
+| Telemetry reference | Actual stdout SDK and finite OTLP/Collector/Prometheus/Grafana pipeline pass: exact count/buckets/resources, three traces, two dashboards and nineteen queries; unavailable-exporter teardown checked. |
+| Reporting reference | Actual independent source/reporting PostgreSQL stores pass CLI guard/setup/binding/delivery, immutable replay/conflict and SIGTERM checks. |
+| Documentation | All 83 inventory requirement IDs retained; local link targets checked across 127 active Markdown documents; application/deferred/optional work stays explicit. |
+
+The selected functional suites report no skipped tests. Filtered load binaries
+are excluded before execution and are not included in those selected counts.
+The matrix preserves reporting fixture weights and bounds Docker concurrency:
+workspace default/tracing use four test threads; the all-feature workspace uses
+two, including compound PostgreSQL/Redis fixtures. These are functional bounds,
+not workload, latency, recovery or durability SLO evidence.
+
+Reproduce the functional suites:
+
+```sh
+cargo nextest run --workspace --all-targets --run-ignored all --test-threads 4 --no-fail-fast -E 'not binary(dispatch_load_postgres) and not binary(retention_load_postgres)'
+cargo nextest run --workspace --all-targets --all-features --run-ignored all --test-threads 2 --no-fail-fast -E 'not binary(dispatch_load_postgres) and not binary(retention_load_postgres)'
+cargo nextest run -p wdrr-scheduler-runtime --all-targets --features tracing --run-ignored all --test-threads 4 --no-fail-fast -E 'not binary(dispatch_load_postgres)'
+```
+
+Reproduce the artifact and integration checks:
+
+```sh
+cargo run -p wdrr-scheduler-management --example export_openapi -- --check
+python3 scripts/generate-management-collection.py --check
+postman collection lint postman/collections/partition-management
+python3 scripts/check-management-contract.py
+python3 scripts/check-telemetry.py --stdout
+python3 scripts/check-telemetry.py --docker
+python3 scripts/check-audit-reporting.py --docker
+```
+
+Reproduce compiler/documentation boundaries:
+
+```sh
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --doc
+cargo test --workspace --doc --all-features
+cargo test -p wdrr-scheduler-runtime --doc --features tracing
+cargo check -p wdrr-scheduler-runtime --lib
+cargo check -p wdrr-scheduler-runtime --lib --features tracing
+cargo check -p wdrr-scheduler-runtime --lib --features telemetry
+cargo check -p wdrr-scheduler-cache --lib
+cargo check -p wdrr-scheduler-cache --lib --features redis
+cargo tree -p wdrr-scheduler-core --edges normal
+cargo fmt --all -- --check
+git diff --check
+```
+
+Representative load/performance/storage validation remains deferred under 0094.
+Applications still own operational profiles, provider clients/timeouts/idempotency,
+credentials, pools, hosting, deployment/failover/restore/canary/rollback acceptance
+and production approval under 0109. No application result, external exactly-once
+execution, production SLO or exhaustive-interleaving proof is inferred from these
+finite library checks. Optional quarantine/successor release and partitioned
+scheduling remain future capabilities rather than unfinished baseline work.

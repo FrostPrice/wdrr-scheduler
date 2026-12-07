@@ -33,12 +33,12 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 | ID | Requirement | Current evidence and remaining verification |
 | --- | --- | --- |
-| N1 | Shared durable queue, credit, rate and lease state | Present: postgres schema and admission/ring/claim/attempt-start modules; `durable_dispatch_postgres` compares durable state. Final multi-replica run required. |
-| N2 | One active fenced strict coordinator | Present: postgres `coordinator.rs`, `coordinator_postgres`, runtime takeover drills. Deployment churn remains a gate. |
+| N1 | Shared durable queue, credit, rate and lease state | Present: postgres schema and admission/ring/claim/attempt-start modules; `durable_dispatch_postgres` compares durable state. The final functional runs in 0110 include the finite multi-replica fixtures. |
+| N2 | One active fenced strict coordinator | Present: postgres `coordinator.rs`, `coordinator_postgres`, runtime takeover drills. Deployment churn acceptance is application-owned under 0109. |
 | N3 | Per-user/provider FIFO | Present: claim/completion/retry/recovery adapters; runtime pool and durable-dispatch tests check predecessor/head/sequence state. |
 | N4 | Current coordinator/job tokens authorize mutations | Present: claim, attempt-start, renewal and completion checks; takeover and old-token tests. |
 | N5 | Shared provider/user rate ceilings | Present: fenced provider/shared-user start checks, cross-partition scope tests and audited existing-row user-rate mutation with independent HTTP/live workflows (0102). |
-| N6 | Weights cannot bypass rate/concurrency ceilings | Present: ring credit separate from claim/start gates; durable-dispatch capacity/rate scenarios. Representative shares remain a gate. |
+| N6 | Weights cannot bypass rate/concurrency ceilings | Present: ring credit separate from claim/start gates; durable-dispatch capacity/rate scenarios. Representative share measurement is deferred under 0094. |
 | N7 | Terminal state, counters, head and outbox commit together | Present: lifecycle transactions and rollback/replay tests; pool completion-error fixture checks rollback and exact state. |
 | N8 | Cache/process/transport are not authority | Present: PostgreSQL execution remains authoritative. 0104 real PostgreSQL/Redis integration verifies stale/lost/unavailable cache fallback, durable-state preservation, held/FIFO/fence/start refusals and continuous runner/pool polling. Cached advice implements no authoritative port. |
 
@@ -47,17 +47,17 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
 | M0.01 | Fairness key and tenant isolation | Present: core `PartitionKey`, scoped rate keys; decisions 0001/0013/0016. Application identity mapping remains its boundary. |
-| M0.02 | Weight/quantum/cost/deficit/quota/retry/lease/handler bounds and defaults | Partial: validated core configuration/timing/backoff values and durable constraints exist. No universal deployment defaults; application profile must select and approve numbers. |
-| M0.03 | Visit semantics and benchmark-selected scan budget | Partial: pure WDRR/reference tests and durable oracle comparisons exist; representative scan-budget selection is not approved. |
-| M0.04 | FIFO/rate/fairness/start-flow guarantees and actual-start measurements | Partial: decisions 0013/0014/0017 define committed-claim fairness. Fixtures measure authorization/handler entry, not production network starts or approved slot utilization. |
-| M0.05 | Handoff/cap/margin numeric ranges and stalled-worker progress | Partial: `HandoffLimits`, decline/reaper/renewal tests and worker-loss drills exist. Deployment timing and concurrency-one acceptance remain. |
-| M0.06 | Independent provider rate/concurrency changes | Present: decisions 0065/0067/0068, policy ports, PostgreSQL audited updates and management controls. Final suite remains required. |
-| M0.07 | Dedicated PostgreSQL, pools, backups and test database strategy | Partial: disposable fixture and explicit test URL exist; runbooks assign hosting/restore to applications. Deployment provisioning, pool budgets and restore evidence absent. |
+| M0.02 | Weight/quantum/cost/deficit/quota/retry/lease/handler bounds and defaults | Present library contract: validated explicit core configuration/timing/backoff values and durable constraints. Applications select numeric profiles; the library supplies no universal deployment defaults. |
+| M0.03 | Visit semantics and benchmark-selected scan budget | Present library semantics: pure reference matrix and independent durable oracle/generated comparisons. Representative scan-budget tuning is deferred under 0094. |
+| M0.04 | FIFO/rate/fairness/start-flow guarantees and actual-start measurements | Present library guarantees: committed-claim fairness, FIFO and atomic start authorization (0013/0014/0017). Actual provider network-start timing and slot-utilization acceptance are application/deferred-load responsibilities. |
+| M0.05 | Handoff/cap/margin numeric ranges and stalled-worker progress | Present library contract and coverage: validated `HandoffLimits`, decline/reaper/renewal and worker-loss fixtures, plus both natural-expiry concurrency-one regressions in 0110. Applications choose operational timing values. |
+| M0.06 | Independent provider rate/concurrency changes | Present: decisions 0065/0067/0068, policy ports, PostgreSQL audited updates and management controls. Final functional verification is recorded in 0110. |
+| M0.07 | Dedicated PostgreSQL, pools, backups and test database strategy | Present library test strategy: disposable PostgreSQL fixtures and explicit test URL. Production deployment, pool budgets, backups and restore acceptance are application-owned under 0109. |
 | M0.08 | Cache boundaries and fallback/rebuild | Present: 0104 bounds typed L1/Redis projection identity, bytes, residency, operations and exact-key rebuild. Real PostgreSQL composition preserves state under loss/outage, enforces known versions and retains source errors. Cached advice cannot suppress 0103 polling or bypass fenced execution. Application sizing/performance remains an external gate. |
-| M0.09 | Application lifecycle commands/events | Present implementation: scoped cancellation/expiry, retry wake and application event callbacks. The required control surface is enumerated in 0110, including independently authorized shared user-rate controls at all three scopes (0102). Final functional/HTTP verification remains required; unnamed additional controls are not requirements. |
+| M0.09 | Application lifecycle commands/events | Present implementation: scoped cancellation/expiry, retry wake and application event callbacks. The required control surface is enumerated in 0110, including independently authorized shared user-rate controls at all three scopes (0102). Final functional and live HTTP verification is recorded in 0110; unnamed additional controls are not requirements. |
 | M0.10 | Retention windows/bounds/history/deduplication | Present library contract: 0084, independent explicit windows, bounded scrubbing, retained identity/digests/audit. Application window selection and representative storage acceptance remain gates. |
 | M0.11 | Throughput, latency, failover, queue-age, recovery and slot SLOs | Application gate: synthetic captures are available; no approved representative workload/SLO profile is supplied in the repository. |
-| M0.exit | Approved semantics/config/load profile/out-of-scope list | Partial: semantics and config contracts exist; numeric profile and operational acceptance are not closed. |
+| M0.exit | Approved semantics/config/load profile/out-of-scope list | Present library semantics, validated configuration and explicit 0083/0084/0094/0109 scope. Final local verification is recorded in 0110; workload profiles and operational approval remain external. |
 
 ## Milestone 1: contracts
 
@@ -69,11 +69,11 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M1.04 | Independent positive provider interval/concurrency values | Present: `ProviderLimits` and normalization/bounds tests. |
 | M1.05 | Handoff capacity and timing validation | Present: `HandoffLimits`, PostgreSQL claim/start enforcement and tests. |
 | M1.06 | Scoped-user interval precision and key scope | Present: `UserRateLimit`/`UserRateScope`, all-scope dispatch diagnostics and start contention coverage. |
-| M1.07 | Versioned inline/reference payloads and size/sensitivity limits | Partial: payload/outbox size checks and references exist; applications must enforce content sensitivity at encoding boundaries. |
+| M1.07 | Versioned inline/reference payloads and size/sensitivity limits | Present generic contracts: versioned inline/opaque-reference payloads and bounded payload/outbox validation. Applications own domain encoding and content sensitivity; the generic library does not inspect business payloads. |
 | M1.08 | Repository, handler, clock and outbox traits | Present: repository/handler/publisher ports and dependency-free core MonotonicClock (0105). Cache uses the clock for local expiry/regression generations; PostgreSQL remains the sole durable time authority. |
-| M1.09 | Structured errors, tracing, flags and validation | Present library slice: typed errors/config, optional runtime tracing (0088). Deployment exporter wiring and overhead remain M5 gates. |
+| M1.09 | Structured errors, tracing, flags and validation | Present library implementation: typed errors/configuration, default-disabled tracing (0088), optional telemetry/SDK integration (0106) and independently checked feature boundaries. Exporter resources/overhead remain application/deferred-load responsibilities. |
 | M1.10 | Local container-backed PostgreSQL tests | Present: shared disposable fixture and ignored integration tests, CI explicitly includes them. |
-| M1.exit | Reviewed public contracts/config and generic core | Partial acceptance: contracts compile in recorded local checks; final exact-commit checks/review still required. Core's normal dependency tree is empty. |
+| M1.exit | Reviewed public contracts/config and generic core | Library verification recorded in 0110: public contracts/configuration compile across supported features; core has no normal dependencies. No release or production approval is implied. |
 
 ## Milestone 2: persistence and admission
 
@@ -81,13 +81,13 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | --- | --- | --- |
 | M2.01 | All durable state/audit/outbox tables | Present: migrations and schema/upgrade tests. |
 | M2.02 | Lifecycle/counter/FIFO/policy constraints | Present: schema plus dedicated policy/retention schema tests. |
-| M2.03 | Bounded active/recovery/expiry/outbox/inspection indexes | Present: migrations and query-plan captures; representative workload validation remains required. |
+| M2.03 | Bounded active/recovery/expiry/outbox/inspection indexes | Present: migrations and query-plan captures; representative workload validation remains deferred under 0094. |
 | M2.04 | Idempotent admission and exact user/provider/global quotas | Present: `admission.rs`, concurrent admission/conflict tests and retention digest retries. |
 | M2.05 | Resolve effective identity before transaction | Present interface boundary: `NewJob` already carries the resolved effective user. Application resolution is not implemented by the generic library. |
-| M2.06 | Persist modes, weights, rates, concurrency and limits | Present persisted fields/provisioning and 0102 existing-row shared user-rate updates; its HTTP controls and remaining acceptance stay under M5. |
+| M2.06 | Persist modes, weights, rates, concurrency and limits | Present schema/provisioning and audited supported updates, including shared user-rate mutation (0102). The concrete management control map and final checks are recorded in 0110. |
 | M2.07 | Partition and user-queue inspection | Present: inspection/health/active-queue/dispatch ports and scoped HTTP reads. |
 | M2.08 | Application reference, expiry and lifecycle correlation | Present: job contracts/schema, stable job and transition/delivery IDs, inspection tests. |
-| M2.exit | Concurrent admission proof and representative plans | Partial: synthetic concurrent tests/plans exist. Final suite and approved representative profile remain. |
+| M2.exit | Concurrent admission proof and representative plans | Present finite concurrent admission/idempotency/quota proof and captured synthetic sparse/dense plans. Final functional verification is recorded in 0110; representative workload plans remain deferred under 0094. |
 
 ## Milestone 3: strict dispatch
 
@@ -99,8 +99,8 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Present: fenced leases and 0103 bounded database-time wake advice with explicit runner/pool integration. Complete-prefix hints combine readiness/shared slots; monotonic waits include read time and cannot extend normal polling. Prompt scans, fallback, shutdown, all-lane validation and lock independence have public-port/PG coverage. Cache projection/rebuild remains separate. |
 | M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover the audited PostgreSQL application writers (0090–0101); the additive 0102 shared user-rate writer also exposes explicit retry and known-abort, exhaustion/drop and competing policy/start race coverage. The [source coverage audit](0101-audited-repair-transaction-retry.md#production-writer-coverage-audit) traces the 31 writer/recovery modules then present, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
-| M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Present bounded coverage: core's 144-case weight/cost matrix, independent durable oracle and seeded generated cases, overlapping FIFO/capacity/rate races (0085/0086), plus real cache failure fixtures (0104). The concrete property map and limits are recorded in 0110; final suite remains required. Representative shares/load acceptance stays deferred. |
-| M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures and complete application-writer retry integration exist; final functional verification and deployment/load acceptance remain open. |
+| M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Present bounded coverage: core's 144-case weight/cost matrix, independent durable oracle and seeded generated cases, overlapping FIFO/capacity/rate races (0085/0086), plus real cache failure fixtures (0104). The concrete property map, limits and final functional verification are recorded in 0110. Representative shares/load acceptance stays deferred. |
+| M3.exit | Multi-replica strict behavior, unique leases and progress | Present finite library proof: concurrent coordinator/worker, takeover, unique-lease, capacity, rate and progress fixtures plus application-writer retry integration. Final runs are recorded in 0110; deployment/load acceptance remains external. |
 
 ## Milestone 4: lifecycle and reliability
 
@@ -113,23 +113,23 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M4.05 | Transport-neutral publisher/acknowledgement/idempotency guidance | Present: `OutboxPublisher`, fenced dispatch, polling runner and retry/stalled publisher tests. Actual transport/consumer deduplication remains application integration. |
 | M4.06 | Bounded reconciliation and audited scoped repair | Present: queue/partition/global check/repair ports, adapters, independent HTTP permissions and tests. |
 | M4.07 | Application-issued idempotent cancel/expiry and deadline reaper | Present: scoped and legacy ports, HTTP lifecycle constructors, worker/reaper races. |
-| M4.08 | Bounded retention preserving active work/history/deduplication | Present library slice: 0084 schema/adapter/runner and concurrent maintenance tests. Identity deletion/FK deletion is intentionally excluded; representative windows/storage validation remains required. |
+| M4.08 | Bounded retention preserving active work/history/deduplication | Present library slice: 0084 schema/adapter/runner and concurrent maintenance tests. Identity deletion/FK deletion is intentionally excluded; representative windows/storage validation remains deferred under 0094. |
 | M4.09 | Audited queue hold/release; optional quarantine excluded | Present: hold adapter/HTTP and tests. No requirement to add quarantine under 0083. |
-| M4.exit | Crash/outage/rate contention/retention concurrency acceptance | Partial: finite drills cover scoped failures and replay. Actual database failover, network uncertainty, provider side effects and representative maintenance acceptance remain gates. |
+| M4.exit | Crash/outage/rate contention/retention concurrency acceptance | Present finite library fault/race proof: worker loss before/after start, takeover, connection loss, response suppression, stale-token refusal, publisher outage/replay, rate contention and concurrent retention. Exact fixture limits are recorded in 0110. Physical database failover, external provider effects and representative maintenance acceptance are application/deferred-load gates. |
 
 ## Milestone 5: operations
 
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
-| M5.01 | Authenticated job/policy controls | Present implementation: the 0110 required-control map covers 31 generated operations and fifteen constructor profiles, including independently authorized shared user-rate controls (0102). Final permission/audit/generated/live-workflow checks remain required. |
+| M5.01 | Authenticated job/policy controls | Present implementation: the 0110 required-control map covers 31 generated operations and fifteen constructor profiles, including independently authorized shared user-rate controls (0102). Final permission/audit/generated/live-workflow checks are recorded in 0110 (164 requests, 718 assertions). |
 | M5.02 | Deployment validation of bounded eligibility/readiness | Application gate: bounded sampled reports/tests and query plans exist; representative eligibility/readiness workload acceptance absent. |
 | M5.03 | Head/depth/weight/deficit/blockers/quota/position diagnostics | Present bounded snapshots/pages through inspection/dispatch/eligibility adapters and management tests. Readouts are not execution authority or unbounded totals. |
 | M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Present for the listed provider/queue/lifecycle and bounded repair controls, including 0102 exact shared user-rate updates and independent live HTTP workflows. Terminal replay/bulk retry are not silently assumed required or delivered. |
 | M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Present reference implementation: bounded management Prometheus diagnostics, optional tracing and 0106 fixed-operation runtime histograms with explicit buckets and SDK/privacy/error/drop coverage. Application-owned stdout/OTLP metrics/traces example and pinned Collector/Prometheus/Grafana reference are wire-validated for counts, buckets/resources, three traces, two provisioned dashboards and nineteen queries. Actual deployment resources/authentication, workload-derived buckets/alerts and overhead remain application/deferred-load gates. |
 | M5.06 | Reporting store or read-replica audit/history delivery | Present reference implementation: 0107 core/source ports, atomic capture/backfill, bounded JSON generation leases/ack, generic reporter and separate application PostgreSQL sink. Five real dual-store fixtures verify immutable durable acceptance, least privileges, no source locks, ack/response/timeout/abort replay and conflicts. Runnable command, role/migration/restore runbook and independent two-store CLI/SIGTERM CI validator pass locally. Production sink access/durability/restore and deferred load/storage/lag acceptance remain application gates. |
 | M5.07 | Recoverable Redis configuration/hint/read projections | Present: 0104 optional bounded L1/Redis policy, candidate, management and wake projections with provenance, expiry, version floors, source fallback and exact-key refresh. Real PostgreSQL/Redis fixtures check state preservation and claim/start revalidation; continuous runners retain polling under far-future advice/loss. Deployment sizing/load remains separate. |
-| M5.08 | Application failover/outage/restore/shutdown drills | Partial: generic runbooks and finite library fixtures exist; application deployment rehearsals remain required. |
-| M5.exit | Supported diagnosis/remediation APIs and dashboards | Partial: API workflows and validated runtime/management dashboard references exist (0106). Broader control-scope reconciliation and application-authenticated deployments/exercises remain open; the synthetic demo does not establish production dashboard acceptance. |
+| M5.08 | Application failover/outage/restore/shutdown drills | Present library runbooks and finite recovery/shutdown/fault fixtures. Application-specific deployment/restore rehearsals are excluded from library delivery by 0109. |
+| M5.exit | Supported diagnosis/remediation APIs and dashboards | Present supported control/diagnostic APIs, runbooks and runtime/management dashboard references. Required scope is enumerated in 0110 with final local verification. Application-authenticated deployment and production dashboard acceptance remain application-owned. |
 
 ## Milestone 6: deployment and resilience
 
@@ -147,44 +147,34 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
-| M7.01 | Separate admission/claim/completion/maintenance/admin benchmarks | Partial: query-plan, dispatch and retention captures exist; complete separated operation benchmark acceptance at a representative profile is absent. |
-| M7.02 | Noisy/quiet/weights/costs/shared rates/long calls/quotas/readiness | Partial: reference/durable/worker/admission scenarios cover individual cases; representative integrated workload acceptance remains. |
-| M7.03 | Sparse/dense/stress populations/cache loss/lifecycle races | Partial: finite population captures, cache loss/outage/rebuild and durable lifecycle/race fixtures exist (0085/0086/0104). Representative sparse/dense/stress acceptance remains deferred and open. |
-| M7.04 | Retention under concurrent lifecycle/admission/publication | Partial: `retention_load_postgres` off/on trials, dropped-pass restart and instrumentation calibration exist. Representative storage/vacuum/retention-window acceptance remains. |
-| M7.05 | Lock/transaction/I/O/autovacuum/index/pool measurements | Partial: bounded lock samples, acquisition instrumentation and storage/statistics captures exist. Sampling limits do not prove production vacuum capacity or isolated latency causation. |
+| M7.01 | Separate admission/claim/completion/maintenance/admin benchmarks | Deferred under 0094: existing query-plan/dispatch/retention captures are retained; representative separated-operation benchmark acceptance is not claimed. |
+| M7.02 | Noisy/quiet/weights/costs/shared rates/long calls/quotas/readiness | Deferred integrated workload acceptance under 0094. Finite reference/durable/worker/admission correctness cases remain part of library verification in 0110. |
+| M7.03 | Sparse/dense/stress populations/cache loss/lifecycle races | Deferred representative population/stress acceptance under 0094. Finite cache-loss/outage/rebuild and lifecycle/race fixtures (0085/0086/0104) remain verified library requirements. |
+| M7.04 | Retention under concurrent lifecycle/admission/publication | Deferred representative retention/storage/vacuum/window acceptance under 0094. Existing load harness/captures are retained but not executed in final library verification; ordinary retention concurrency safety fixtures remain included. |
+| M7.05 | Lock/transaction/I/O/autovacuum/index/pool measurements | Deferred under 0094: existing synthetic instrumentation/captures do not establish production capacity or isolated latency causation. |
 | M7.06 | Isolated provider canary | Application gate: no provider integration/canary environment or acceptance result is supplied. |
-| M7.07 | Observed shares/queue age versus reference model | Partial: exact finite durable oracle traces exist; representative production shares/age and approved thresholds absent. |
-| M7.08 | Stop-admission rollback and durable/domain reconciliation | Partial: drain and bounded repair interfaces/runbooks exist; application domain reconciliation and rollback rehearsal absent. |
+| M7.07 | Observed shares/queue age versus reference model | Deferred representative shares/age and numeric-threshold acceptance under 0094. Exact finite oracle/property comparisons remain part of library correctness verification. |
+| M7.08 | Stop-admission rollback and durable/domain reconciliation | Present library drain and bounded repair interfaces/runbooks. Domain reconciliation, application rollback rehearsal and enablement approval are application-owned under 0109. |
 | M7.exit | Provider/SLO/rollback acceptance and approved enablement | Application gate: not achieved by library tests; no production approval is inferred from the implementation request. |
 
-## Remaining execution order
+## Library delivery and external follow-up
 
-1. Transaction-conflict integration is implemented and audited in 0090–0101.
-   Keep deliberate retry boundaries and SQLSTATE preservation when adding writers;
-   0102 shared-policy backoff races now cover competing setters and a real start.
-2. Shared user-rate controls (0102) are implemented through library and independent
-   HTTP/live workflows. Verify the concrete required-control map in 0110; do not
-   invent unnamed commands to close historical broad checklist wording.
-3. Wake hints (0103), bounded L1/Redis projections/recovery (0104), and the
-   elapsed-clock boundary (0105) are implemented. Preserve exact cache identity,
-   source errors, normal polling and current PostgreSQL claim/start authority.
-4. Telemetry/histogram/exporter/dashboard reference deliverables (0106) and bounded
-   audit/history reporting (0107) are implemented with independent application
-   access, retained source audit and actual reference sink/CLI validation. Preserve
-   source durability and keep production deployment/load acceptance separate.
-5. Complete library functional failure/race coverage where gaps remain, recording
-   exact fixture limits. Hosting/deployment/PgBouncer assets are application-owned
-   and excluded under 0109. Load execution/extensions are deferred
-   under 0094 to the later validation phase.
-6. Run final exact-commit workspace/default/all-feature/database functional tests,
-   doctest/Clippy/format/generated-artifact/live-HTTP/documentation checks, recording
-   dedicated load-binary exclusions. Inspect hosted CI separately; no push is
-   authorized by this checklist.
-7. In the later validation phase, obtain load/workload/SLO evidence. Keep provider,
-   deployment/restore/canary/rollback evidence and production approval tracked
-   independently for the gates above. Keep those requirements
-   open until actual results exist; do not replace them with synthetic claims.
+The implementation source/test tree verified in [0110](0110-library-completion-audit.md)
+is `66d8d79`. The final documentation commit changes no runtime, schema, test,
+feature, generated contract or validation-script input. The verification report
+records the supported-feature, PostgreSQL/Redis, live HTTP, reference integration,
+generated-artifact, lint, format, doctest and documentation evidence and limits.
 
-A source/test path or historical green run is not final acceptance. Update this
-inventory as each gap closes, retain the external gates, and audit the full
-original objective against the eventual current tree before declaring completion.
+- Preserve the known-abort retry boundaries, fresh locked state/time, caller
+  authority and stable idempotency identities when adding application writers.
+- Keep cache advice non-authoritative, bounded and recoverable; preserve source
+  errors, normal polling and current PostgreSQL claim/start gates.
+- Load/performance/storage/SLO execution remains deferred under 0094, including
+  both dedicated load binaries. Existing harnesses and historical captures remain.
+- Applications own profiles, providers, transport/idempotency, credentials,
+  hosting/pools, deployment/failover/restore/canary/rollback acceptance and
+  production approval. Those gates are open and are not library prerequisites.
+- Hosted CI was not triggered: no push, merge or publication was authorized or
+  performed. Local evidence does not claim hosted CI or production acceptance.
+- Quarantine/successor release (0083) and partitioned scheduling (Milestone 8)
+  remain optional future capabilities, not missing required library features.

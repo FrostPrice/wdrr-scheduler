@@ -1,6 +1,6 @@
 # 0002 — WDRR scheduler design
 
-Status: Active design, pending Milestone 0 decisions. Superseded by: none.
+Status: Active library design. Superseded by: none.
 
 ## Status and scope
 
@@ -31,10 +31,12 @@ publisher and executes one already claimed job through the handler and fenced
 outcome transitions. A sequential partition runner now polls bounded claim
 opportunities and executes them through one ready worker lane. An audited
 [queue hold adapter](0049-audited-user-queue-hold.md) can block and release one
-user FIFO. The optional management API now exposes the initial partition
-inspection and control operations under decision 0071. Product
-limits, service levels, WDRR edge cases, and the initial workload profile are
-to be finalized in [Milestone 0](0003-implementation-plan.md). The
+user FIFO. The optional management API now exposes partition
+inspection, diagnostics and supported controls through the 31-operation,
+fifteen-profile contract. Library semantics and structural limits are implemented;
+[0110](0110-library-completion-audit.md) records final verification. Applications
+choose operational values and service levels; representative workload validation
+remains deferred under [0094](0094-main-implementation-before-load-validation.md). The
 [architecture decisions](0001-architecture-decisions.md) record the agreed
 boundaries; the milestone plan tracks delivery.
 
@@ -840,10 +842,12 @@ samples but is not decoded or counted. Counts may overlap across blockers.
 Oldest sampled eligible readiness and age describe persisted readiness, not
 continuous eligibility; incomplete samples establish neither totals nor a global
 oldest head. Existing constructors retain their dependencies and capabilities.
-The full API now has 24 operations and twelve profiles. The
+At its introduction, this extension brought the API to 24 operations and twelve
+profiles; 0102 subsequently added the shared user-rate surface. The
 [operations runbooks](operations/README.md) document supported diagnosis and
-recovery, including application-owned hosting and restore boundaries. Metrics,
-automated recovery tooling, and unbounded aggregate totals remain open.
+recovery, including application-owned hosting and restore boundaries. Bounded
+metrics are implemented by 0080; unbounded aggregate totals are outside these
+observation contracts.
 
 [0080](0080-operational-metrics-and-recovery-drills.md) adds a separately authorized
 Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease
@@ -855,11 +859,13 @@ Saturating process counters are not exact durable totals: unreturned partial
 commits may be missing. Scrapes are all-or-error and omit absent oldest-age series.
 No user/job identities become labels. Production crate dependencies remain
 unchanged; management drill tests use runtime as a dev-dependency. The full API
-contains 25 operations and thirteen profiles, including text metrics. Reproducible
+now contains 31 operations and fifteen profiles, including text metrics and the
+0102 shared user-rate controls. Reproducible
 PostgreSQL/HTTP drills exercise takeover, stalled handoffs, uncertain provider
 execution, recovery timeout/shutdown, publisher retry, and read-only state
-preservation. Deployment-specific chaos/restore validation and other operational controls remain
-open; 0106 implements runtime histograms and OpenTelemetry/dashboard references below.
+preservation. Deployment-specific chaos/restore validation is application-owned;
+0110 enumerates the implemented required controls. Decision 0106 implements
+runtime histograms and OpenTelemetry/dashboard references below.
 
 The default-disabled [runtime tracing feature](0088-runtime-tracing.md) adds fixed-name
 async operation spans without argument, identity, payload or error-body capture.

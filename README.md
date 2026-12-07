@@ -1,9 +1,14 @@
 # WDRR Scheduler
 
-This repository is building a reusable, durable scheduler for provider work. It uses
+This repository provides a reusable, durable scheduler for provider work. It uses
 **weighted deficit round robin (WDRR)** over per-user FIFO queues, so an
 application can control both a user's maximum throughput and its relative
 priority under contention.
+
+The [main library implementation and local functional verification](docs/0110-library-completion-audit.md)
+are complete within the [library delivery scope](docs/0109-library-delivery-scope.md).
+Load/performance validation remains deferred under [0094](docs/0094-main-implementation-before-load-validation.md);
+applications own hosting, provider integration and production acceptance.
 
 The workspace has typed core contracts, a versioned PostgreSQL schema,
 idempotent admission, fenced WDRR preparation and claims, attempt start,
@@ -80,7 +85,7 @@ authority; PostgreSQL persists ring visits, claim debit, and leases.
 A PostgreSQL integration-test fixture exercises durable scheduling paths.
 Capacity and partition policy rows must be explicitly provisioned before
 admission. See the [ordered documentation index](docs/README.md) for the
-implemented slices and remaining milestones.
+implemented library capabilities and deferred validation milestones.
 
 Audited partition drain/resume stops new admission while accepted work continues.
 Versioned provider concurrency updates preserve existing leases when lowering

@@ -86,8 +86,9 @@ capacity authorizer. Partition/job and outbox permissions do not imply access.
 Incomplete checks include lookahead with null exact matches. Repair recounts
 under the singleton writer lock, audits authenticated actors and actual changes,
 and preserves other scheduling state. Repeats add no audit; incomplete or
-over-policy counts are refused. Other job mutations and broader tooling remain planned; operational metrics
-are described below.
+over-policy counts are refused. The required library control surface is enumerated
+in decision 0110; unspecified additional commands are not completion requirements.
+Operational metrics are described below.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
 checks; optional documentation profiles match the fifteen router constructors.

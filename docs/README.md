@@ -9,7 +9,7 @@ unused number when created. Numbers are never reused or changed.
 | --- | --- | --- | --- |
 | 0000 | [PostgreSQL fair queue proposal](archive/0000-postgres-fair-queue-scheduler-design.md) | Archived | Historical context only; not an implementation contract |
 | 0001 | [Architecture decisions](0001-architecture-decisions.md) | Active baseline | Agreed system boundaries and lifecycle policy |
-| 0002 | [WDRR scheduler design](0002-wdrr-scheduler-design.md) | Active design | Technical contract, with Milestone 0 decisions still open |
+| 0002 | [WDRR scheduler design](0002-wdrr-scheduler-design.md) | Active design | Implemented library contract; application profiles and deferred load validation remain external |
 | 0003 | [Implementation plan](0003-implementation-plan.md) | Active roadmap | Milestones, exit criteria, and delivery order |
 | 0004 | [Branching and release strategy](0004-branching-and-release-strategy.md) | Accepted | How milestone work reaches `main` and release tags |
 | 0005 | [Initial core contract choices](0005-core-contracts.md) | Accepted | Typed IDs, positive cost/weight, linear quantum, and versioned job input |
@@ -107,7 +107,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0086 | [Concurrent resilience drills](0086-concurrent-resilience-drills.md) | Implemented validation | Concurrent worker loss, coordinator takeover and scoped writer connection interruption |
 
-| 0087 | [Main implementation completion](0087-main-implementation-completion.md) | In progress | Final implementation checklist and bounded worker-pool contract |
+| 0087 | [Main implementation completion](0087-main-implementation-completion.md) | Library verified | Completed library checklist; load/application acceptance remains separate |
 
 | 0088 | [Opt-in runtime tracing](0088-runtime-tracing.md) | Implemented | Application-owned subscribers and identity-free async runtime spans |
 
@@ -144,7 +144,7 @@ unused number when created. Numbers are never reused or changed.
 | 0107 | [Durable audit reporting](0107-durable-audit-reporting.md) | Implemented reference | Atomic capture/backfill, fenced export, application-owned durable sink, runnable command and replay/CI checks |
 | 0108 | Removed hosting reference | Retired number | Application-hosting work removed at user request; no deployment assets are required |
 | 0109 | [Library delivery scope](0109-library-delivery-scope.md) | Accepted | Keep library implementation/verification; exclude application hosting and deployment completion gates |
-| 0110 | [Library completion audit](0110-library-completion-audit.md) | Audit in progress | Resolve named control scope, single-slot recovery coverage and final library verification |
+| 0110 | [Library completion audit](0110-library-completion-audit.md) | Library verified | Named control scope, single-slot recovery, fixture repairs and final verification evidence |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

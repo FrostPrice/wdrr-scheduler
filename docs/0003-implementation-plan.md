@@ -5,8 +5,10 @@ Status: Active roadmap. Superseded by: none.
 Library delivery follows [0109](0109-library-delivery-scope.md). The concrete
 required-control and functional-coverage audit is recorded in
 [0110](0110-library-completion-audit.md); historical broad “remaining controls”
-phrases below are not additional unnamed feature requirements. Final verification
-remains open until the acceptance evidence is recorded.
+phrases below are not additional unnamed feature requirements. Final local library
+verification is recorded in 0110. Capability progress paragraphs below retain
+historical evidence; the current requirement inventory separates library delivery
+from deferred load and application acceptance.
 
 Current delivery sequence: the user-directed [0094](0094-main-implementation-before-load-validation.md)
 defers load-test execution and workload/performance acceptance until after main
@@ -23,8 +25,8 @@ representative maintenance load/storage validation remains a cutover requirement
 Supported cancellation, business-deadline expiry, queue hold/release,
 idempotency, outbox, and lease/deletion safety remain required.
 
-Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
-scope keys, versioned job contracts, a bounded coordinator fence, a retry
+Historical capability progress: Milestone 1 has typed IDs, WDRR configuration
+bounds, user-rate scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
 execution timing bounds, provider and scoped-user rate-limit value contracts,
@@ -244,8 +246,9 @@ lease and expiry adapters. Wake hints remain open.
   all ordering and expiry decisions.
 - Add a deterministic reference model and property tests for WDRR share, FIFO,
   rate, and deficit invariants. The pure engine, small-ring tests and selected
-  durable comparisons in [0085](0085-durable-dispatch-validation.md) cover parts
-  of this contract; broader randomized/failure/load properties remain open.
+  durable comparisons in [0085](0085-durable-dispatch-validation.md) and the
+  generated/concurrent/cache cases mapped in 0110 cover the named library
+  properties. Representative workload/stress acceptance stays deferred under 0094.
 
 Exit criteria: concurrent multi-replica tests show one active coordinator per
 partition, no duplicate leases, exact strict-mode behavior, and no
@@ -1114,7 +1117,8 @@ checks, and changed Markdown link checks. HTTP contracts/live artifacts are
 unchanged, so no new live-workflow commit or repeat collection run was needed.
 Hosted CI remains separate from this local verification.
 
-- Extend authenticated HTTP tooling with remaining job and policy controls.
+- Provide the authenticated job/policy controls enumerated in 0110, with explicit
+  permissions, audit, generated contracts and live workflow verification.
 - Validate bounded eligibility/readiness observations against deployment workloads;
   global unbounded totals and continuous eligibility duration are not implemented.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
