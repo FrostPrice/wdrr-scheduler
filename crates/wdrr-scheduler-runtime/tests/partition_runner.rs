@@ -448,14 +448,27 @@ impl JobHandler for PoolHandler {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn pool_preserves_fifo_and_capacity_across_worker_waves_and_shutdown()
 -> Result<(), Box<dyn std::error::Error>> {
-    run_pool_case(false).await
+    run_pool_case(false, false).await
 }
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn pool_drains_sibling_after_postgres_completion_error_and_preserves_replay()
 -> Result<(), Box<dyn std::error::Error>> {
-    run_pool_case(true).await
+    run_pool_case(true, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn hint_enabled_pool_preserves_fifo_capacity_and_worker_waves()
+-> Result<(), Box<dyn std::error::Error>> {
+    run_pool_case(false, true).await
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn hint_enabled_pool_drains_after_completion_error() -> Result<(), Box<dyn std::error::Error>>
+{
+    run_pool_case(true, true).await
 }
 
 struct CompletionProbe<'a> {
@@ -486,7 +499,10 @@ impl SuccessCompletionRepository for CompletionProbe<'_> {
     }
 }
 
-async fn run_pool_case(error_mode: bool) -> Result<(), Box<dyn std::error::Error>> {
+async fn run_pool_case(
+    error_mode: bool,
+    use_hints: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
@@ -585,7 +601,7 @@ async fn run_pool_case(error_mode: bool) -> Result<(), Box<dyn std::error::Error
         tokens: &tokens,
         settings: PartitionRunSettings::new(
             Duration::from_secs(2),
-            Duration::from_millis(1),
+            Duration::from_millis(if use_hints { 500 } else { 1 }),
             Duration::from_millis(1),
             NonZeroU16::new(3).unwrap(),
         )
@@ -599,8 +615,31 @@ async fn run_pool_case(error_mode: bool) -> Result<(), Box<dyn std::error::Error
         Err(wdrr_scheduler_runtime::PartitionPoolError::DuplicateWorker)
     ));
     let pool = wdrr_scheduler_runtime::PartitionPool::new(worker_ids.iter().map(lane).collect())?;
+    let source = ObservedWakeHints {
+        inner: wdrr_scheduler_postgres::PostgresInspectionRepository::new(fixture.pool.clone()),
+        reads: AtomicUsize::new(0),
+    };
+    let hints = wdrr_scheduler_runtime::PartitionWakeHints::new(
+        &source,
+        wdrr_scheduler_core::EligibilityLimit::new(10)?,
+        Duration::from_millis(100),
+        Duration::from_millis(1),
+    )?;
+    if use_hints {
+        sqlx::query(
+            "UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '200 milliseconds'",
+        )
+        .execute(&fixture.pool)
+        .await?;
+    }
     if error_mode {
-        let run = pool.run(&mut stop_rx);
+        let run = async {
+            if use_hints {
+                pool.run_with_wake_hints(&mut stop_rx, &hints).await
+            } else {
+                pool.run(&mut stop_rx).await
+            }
+        };
         tokio::pin!(run);
         tokio::time::timeout(Duration::from_secs(10), async {
             tokio::select! {
@@ -703,9 +742,21 @@ async fn run_pool_case(error_mode: bool) -> Result<(), Box<dyn std::error::Error
             .await?;
         assert_eq!(events, 2);
         assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+        if use_hints {
+            assert!(source.reads.load(Ordering::SeqCst) > 0);
+        }
         return Ok(());
     }
-    tokio::time::timeout(Duration::from_secs(10), pool.run(&mut stop_rx)).await??;
+    if use_hints {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            pool.run_with_wake_hints(&mut stop_rx, &hints),
+        )
+        .await??;
+        assert!(source.reads.load(Ordering::SeqCst) > 0);
+    } else {
+        tokio::time::timeout(Duration::from_secs(10), pool.run(&mut stop_rx)).await??;
+    }
     assert_eq!(handler.calls.load(Ordering::SeqCst), 6);
     assert!(tokens.0.load(Ordering::SeqCst) >= 2);
     let completed: i64 =

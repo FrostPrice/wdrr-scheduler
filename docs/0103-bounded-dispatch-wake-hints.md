@@ -66,7 +66,7 @@ durations and monotonic local waits.
   semantics, lookahead, missing/empty and read-only preservation tests.
 - [x] Runner hint timing, original polling cap, floor, timeout/error/malformed
   fallback, shutdown and continuation regressions.
-- [ ] Pool integration preserves dispatch serialization and worker concurrency.
+- [x] Pool integration preserves dispatch serialization and worker concurrency.
 - [ ] Operations guidance, workspace checks and milestone evidence.
 
 ## Consequences
@@ -96,7 +96,12 @@ timeout, shutdown/closed channels and false stop updates. Public runner tests
 exercise eligible versus authority/capacity/error paths, earlier prompt scans,
 configured continuation yields, legacy polling and pre-dispatch validation. A
 real PostgreSQL future retry FIFO completes through the hint-enabled runner.
-Pool opt-in integration remains pending; legacy entry points retain polling.
+The pool now exposes the same opt-in source/settings, validates every lane before
+starting any work, and retains the existing supervisor/drain behavior. A stalled
+hint read does not retain the dispatch mutex: a sibling dispatch proceeds at the
+same monotonic instant. Real PostgreSQL cases retain FIFO/capacity/worker waves
+and completion-error sibling drain through both old and hint-enabled entry points.
+Legacy entry points retain polling.
 
 ## Continuation-yield refinement
 

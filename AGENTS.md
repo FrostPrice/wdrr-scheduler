@@ -135,6 +135,11 @@ completion now retries known aborts with original events and one atomic receipt.
 Live retry keeps original budgets/delay and FIFO/quotas/rates, using fresh database
 readiness with one permit release/audit. Other lifecycle/control/maintenance/
 publication await separate integration; handler timeout does not bound database retry waits.
+Opt-in runner/pool wake hints now use bounded read-only PostgreSQL advice and
+monotonic waits capped by the original polling deadline, including hint-read time.
+Prompt continuations remain prompt; only an existing configured continuation pause
+can be shortened. Incomplete/error hints retain polling. Hint reads hold no writer
+transaction or local dispatch mutex; every job still requires normal fencing.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

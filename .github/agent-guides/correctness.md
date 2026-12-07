@@ -327,3 +327,13 @@ the anchor and committed slot, increment once, and cannot create absent rows.
 Upgrade claim/start readers before enabling changes; old writers may refuse
 changed policies safely but do not ensure progress. Shared authority cannot be
 inferred from authorization for a single participating partition.
+
+
+Under [0103](../../docs/0103-bounded-dispatch-wake-hints.md), wake hints are read-only
+advice, never candidates. Keep each original monotonic polling deadline, including
+hint-read time; use only database-relative durations. Incomplete, malformed,
+missing and failed reads fall back to that deadline. Floors cannot extend it.
+Earlier `Continue` scans stay prompt; only an existing consecutive-scan yield may
+use a hint to shorten its configured pause. Never retain local dispatch locks or
+writer transactions during hint reads. Shutdown cancels reads/sleeps; pool lane
+validation precedes all dispatch. Preserve normal fences/claim/start revalidation.

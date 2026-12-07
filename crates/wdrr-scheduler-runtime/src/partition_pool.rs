@@ -4,7 +4,7 @@ use std::{future::Future, pin::Pin, task::Poll};
 
 use tokio::sync::{Mutex, watch};
 
-use crate::{PartitionRunError, PartitionRunner};
+use crate::{PartitionRunError, PartitionRunner, PartitionWakeHints};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartitionPoolError {
@@ -74,18 +74,41 @@ impl<'a> PartitionPool<'a> {
         })
     }
 
+    pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionPoolError> {
+        self.run_with_options(stop, None).await
+    }
+
+    /// Share bounded advice across lanes; every lane keeps its own polling cap.
+    /// Validate all lanes before any work begins. Reads occur outside dispatch locks.
+    pub async fn run_with_wake_hints(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        hints: &PartitionWakeHints<'_>,
+    ) -> Result<(), PartitionPoolError> {
+        for (index, lane) in self.lanes.iter().enumerate() {
+            lane.validate_options(Some(hints))
+                .map_err(|error| PartitionPoolError::Lane { index, error })?;
+        }
+        self.run_with_options(stop, Some(hints)).await
+    }
+
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "wdrr.pool.run", skip_all, fields(lanes = self.lanes.len()))
     )]
-    pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionPoolError> {
+    async fn run_with_options(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        hints: Option<&PartitionWakeHints<'_>>,
+    ) -> Result<(), PartitionPoolError> {
         let (shutdown, _) = watch::channel(false);
         let lanes = self.lanes.iter().enumerate().map(|(index, lane)| {
             let mut receiver = shutdown.subscribe();
             Box::pin(async move {
-                lane.run_with_dispatch_lock(
+                lane.run_with_options(
                     &mut receiver,
                     Some(&self.dispatch_locks[self.lane_locks[index]]),
+                    hints,
                 )
                 .await
                 .map_err(|error| PartitionPoolError::Lane { index, error })

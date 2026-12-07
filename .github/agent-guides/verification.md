@@ -847,3 +847,15 @@ connections must observe without waiting on partition/queue/job writer row locks
 and full stored snapshots must remain unchanged. Fixture lease/drift inputs do
 not authorize execution. Retain queue dispatch/eligibility regressions. Runtime
 integration must separately prove its polling deadline cap and bounded fallback.
+
+
+The 0103 runtime wake tests use Tokio test-time controls only as a dev feature.
+Exercise relative database timing, floor after read, original poll cap, timeout,
+malformed/incomplete/error fallback, false watch updates and shutdown/closed
+channels. Public-port runner tests must distinguish prompt continuations from an
+already configured yield and retain error/capacity retry behavior. A stalled
+hint cannot hold the pool dispatch lock; validate all lanes before starting.
+Run `partition_runner` real PostgreSQL cases through legacy and hint entry points,
+including a future retry FIFO, worker waves, cross-partition progress and sibling
+drain after completion error. Retain tracing privacy/capture checks; no new span
+fields or global subscriber are needed. Dedicated load execution stays deferred.

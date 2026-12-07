@@ -96,6 +96,19 @@ impl PartitionRunner<'_> {
         self.run_with_options(stop, dispatch_lock, None).await
     }
 
+    pub(crate) fn validate_options(
+        &self,
+        hints: Option<&PartitionWakeHints<'_>>,
+    ) -> Result<(), PartitionRunError> {
+        if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
+            return Err(PartitionRunError::InvalidTiming);
+        }
+        if let Some(hints) = hints {
+            hints.validate(self.settings.idle_delay)?;
+        }
+        Ok(())
+    }
+
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "wdrr.partition.run", skip_all)
@@ -106,12 +119,7 @@ impl PartitionRunner<'_> {
         dispatch_lock: Option<&Mutex<()>>,
         hints: Option<&PartitionWakeHints<'_>>,
     ) -> Result<(), PartitionRunError> {
-        if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
-            return Err(PartitionRunError::InvalidTiming);
-        }
-        if let Some(hints) = hints {
-            hints.validate(self.settings.idle_delay)?;
-        }
+        self.validate_options(hints)?;
         let mut continuations = 0_u16;
         loop {
             if *stop.borrow() || stop.has_changed().is_err() {

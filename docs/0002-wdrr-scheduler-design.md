@@ -350,10 +350,13 @@ collection of these lanes, stops siblings after errors, and drains running worke
 A local per-partition mutex serializes each pool's dispatch steps through claim;
 it ends before worker execution. It reduces local `SKIP LOCKED` contention without
 granting scheduling authority or replacing durable locks and fences.
-The coordinator follows a bounded ring walk after the persisted cursor. The
-target design calls for a wake time
-when a provider-wide ceiling blocks starts or no eligible work remains; the
-current runner uses configured polling delays and does not return wake hints.
+The coordinator follows a bounded ring walk after the persisted cursor.
+[Bounded wake advice](0103-bounded-dispatch-wake-hints.md) now provides database-time
+readiness/shared-slot observations through an independent read-only port. Opt-in
+runner/pool entry points can shorten idle, rate-blocked or configured continuation
+pauses while preserving each original polling deadline. Earlier continuations
+remain prompt; incomplete/error hints fall back to polling. Legacy entry points
+retain configured polling. Advice never selects a job or grants execution authority.
 When shutdown is observed after a claim returns, the runner
 [declines the unstarted handoff](0054-shutdown-after-claim.md) before exiting.
 If a batch finds no claimable queue, it persists its traversal position or
@@ -1048,8 +1051,9 @@ and opt-in monotonic runner waits capped by the original polling deadline.
 Incomplete/error/stale hints never suppress periodic fenced dispatch. The public
 port and bounded PostgreSQL observation now exist, reusing shared blocker rules
 without locks or mutation. The runner now offers explicit opt-in database-relative waits with timeout/floor
-and original polling deadline caps. Pool opt-in integration remains in progress;
-legacy entry points retain configured polling.
+and original polling deadline caps. Pools expose the same option, prevalidate all
+lanes and keep hint reads outside their dispatch mutexes. Legacy entry points
+retain configured polling.
 
 The 0103 runtime integration fixture clarifies that future-only FIFOs return
 `Continue`, not an empty active ring. Wake advice may shorten the existing pause

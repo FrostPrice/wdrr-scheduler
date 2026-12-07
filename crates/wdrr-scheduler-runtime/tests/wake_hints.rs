@@ -119,7 +119,10 @@ impl LeaseTokenSource for Tokens {
         LeaseToken::new(format!("token-{}", self.0.fetch_add(1, Ordering::SeqCst))).unwrap()
     }
 }
-struct Hint(AtomicUsize);
+struct Hint {
+    calls: AtomicUsize,
+    stall: bool,
+}
 impl PartitionWakeInspectionRepository for Hint {
     fn partition_wake_hint<'a>(
         &'a self,
@@ -128,7 +131,10 @@ impl PartitionWakeInspectionRepository for Hint {
     ) -> InspectionFuture<'a, Option<PartitionWakeHint>> {
         Box::pin(async move {
             assert_eq!(limit.get(), 2);
-            self.0.fetch_add(1, Ordering::SeqCst);
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.stall {
+                return std::future::pending().await;
+            }
             Ok(Some(PartitionWakeHint {
                 observed_at: SystemTime::UNIX_EPOCH,
                 sampled_count: 1,
@@ -174,6 +180,7 @@ async fn run(
     enabled: bool,
     floor: u64,
     continuations: u16,
+    pool_mode: bool,
 ) -> (Result<(), PartitionRunError>, usize, Vec<Instant>) {
     let (tx, mut rx) = watch::channel(false);
     let ports = DispatchPorts {
@@ -182,7 +189,10 @@ async fn run(
         calls: AtomicUsize::new(0),
         times: Mutex::default(),
     };
-    let hint = Hint(AtomicUsize::new(0));
+    let hint = Hint {
+        calls: AtomicUsize::new(0),
+        stall: pool_mode,
+    };
     let hints = PartitionWakeHints::new(
         &hint,
         EligibilityLimit::new(2).unwrap(),
@@ -204,7 +214,7 @@ async fn run(
         Duration::from_secs(60),
     )
     .unwrap();
-    let runner = PartitionRunner {
+    let lane = |worker_id| PartitionRunner {
         dispatch: PartitionDispatch {
             coordinator: &ports,
             ring: &ports,
@@ -236,24 +246,46 @@ async fn run(
             retry_policy: RetryPolicy::new(2).unwrap(),
             outbox_limits: OutboxLimits::new(16).unwrap(),
         },
-        worker_id: &worker,
+        worker_id,
         tokens: &tokens,
         settings: PartitionRunSettings::new(
             Duration::from_millis(5),
-            Duration::from_millis(100),
+            Duration::from_millis(if pool_mode && floor > 100 && worker_id == &worker {
+                200
+            } else {
+                100
+            }),
             Duration::from_millis(30),
             NonZeroU16::new(continuations).unwrap(),
         )
         .unwrap(),
     };
-    let result = if enabled {
-        runner.run_with_wake_hints(&mut rx, &hints).await
+    let result = if pool_mode {
+        let second = WorkerId::new("second-worker").unwrap();
+        let pool = PartitionPool::new(vec![lane(&worker), lane(&second)]).unwrap();
+        let result = if enabled {
+            pool.run_with_wake_hints(&mut rx, &hints).await
+        } else {
+            pool.run(&mut rx).await
+        };
+        result.map_err(|error| {
+            let PartitionPoolError::Lane { index, error } = error else {
+                panic!("unexpected pool error");
+            };
+            assert_eq!(index, 1);
+            error
+        })
     } else {
-        runner.run(&mut rx).await
+        let runner = lane(&worker);
+        if enabled {
+            runner.run_with_wake_hints(&mut rx, &hints).await
+        } else {
+            runner.run(&mut rx).await
+        }
     };
     (
         result,
-        hint.0.load(Ordering::SeqCst),
+        hint.calls.load(Ordering::SeqCst),
         ports.times.into_inner().unwrap(),
     )
 }
@@ -273,7 +305,7 @@ async fn idle_rate_and_configured_continuation_yields_consult_hints() {
         Mode::ClaimError,
         Mode::Timeout,
     ] {
-        let (result, calls, times) = run(mode, true, 2, 1).await;
+        let (result, calls, times) = run(mode, true, 2, 1, false).await;
         assert_eq!(result, Ok(()));
         assert_eq!(times.len(), 2);
         let eligible = matches!(
@@ -300,11 +332,11 @@ async fn idle_rate_and_configured_continuation_yields_consult_hints() {
 }
 #[tokio::test(start_paused = true)]
 async fn legacy_entry_keeps_polling_and_invalid_hint_floor_refuses_before_dispatch() {
-    let (result, calls, times) = run(Mode::Idle, false, 2, 1).await;
+    let (result, calls, times) = run(Mode::Idle, false, 2, 1, false).await;
     assert_eq!(result, Ok(()));
     assert_eq!(calls, 0);
     assert_eq!(times[1] - times[0], Duration::from_millis(100));
-    let (result, calls, times) = run(Mode::Idle, true, 101, 1).await;
+    let (result, calls, times) = run(Mode::Idle, true, 101, 1, false).await;
     assert_eq!(result, Err(PartitionRunError::InvalidTiming));
     assert_eq!(calls, 0);
     assert!(times.is_empty());
@@ -313,9 +345,29 @@ async fn legacy_entry_keeps_polling_and_invalid_hint_floor_refuses_before_dispat
 #[tokio::test(start_paused = true)]
 async fn earlier_continuations_resume_promptly_without_reading_hints() {
     for mode in [Mode::Continue, Mode::StaleCandidate] {
-        let (result, calls, times) = run(mode, true, 2, 3).await;
+        let (result, calls, times) = run(mode, true, 2, 3, false).await;
         assert_eq!(result, Ok(()));
         assert_eq!(calls, 0);
         assert_eq!(times[1] - times[0], Duration::ZERO);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn pool_releases_dispatch_lock_before_a_stalled_hint_and_drains_on_stop() {
+    let (result, calls, times) = run(Mode::Idle, true, 2, 1, true).await;
+    assert_eq!(result, Ok(()));
+    assert!(calls >= 1);
+    assert_eq!(times.len(), 2);
+    assert_eq!(
+        times[1] - times[0],
+        Duration::ZERO,
+        "sibling dispatch waited for hint I/O"
+    );
+}
+#[tokio::test(start_paused = true)]
+async fn pool_validates_every_lane_before_any_dispatch() {
+    let (result, calls, times) = run(Mode::Idle, true, 101, 1, true).await;
+    assert_eq!(result, Err(PartitionRunError::InvalidTiming));
+    assert_eq!(calls, 0);
+    assert!(times.is_empty());
 }

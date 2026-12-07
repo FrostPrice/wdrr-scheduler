@@ -147,7 +147,8 @@ a partition when concurrent dispatch is desired; distinct owners retain durable
 lease contention. Stop signals and lane errors drain sibling workers before
 returning. Dropping the run future requires durable recovery. Tokens remain
 application supplied and globally unique; no intermediate job queue is added.
-Wake hints remain unimplemented.
+Explicit 0103 runner/pool wake hints now shorten eligible waits without extending
+normal polling deadlines; legacy entry points retain configured polling.
 The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
 and required application authorization from core, PostgreSQL, and runtime. Its
 initial router implements the ten partition operations in decision 0071.
@@ -510,4 +511,8 @@ eligibility statement and shared blocker decoder; incomplete prefixes never
 produce a time hint. A complete prefix's hint combines readiness/shared slots,
 filters non-timed blockers and excludes opportunities at/after the deadline.
 It cannot select a WDRR candidate or authorize execution. Runtime integration
-remains in progress; preserve configured polling until explicitly enabled.
+requires explicit `PartitionWakeHints` and `run_with_wake_hints`; validate timeout,
+floor and budget, preserve the original monotonic polling cap including read time,
+and release dispatch locks before hint reads. Earlier continuation scans remain
+prompt; hints can shorten only their already configured consecutive-scan pause.
+Pools validate all lanes before starting. Preserve legacy polling entry points.
