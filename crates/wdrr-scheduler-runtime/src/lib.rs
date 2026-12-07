@@ -27,3 +27,8 @@ pub use retention::{RetentionRunError, RetentionRunSettings, RetentionRunner};
 
 mod wake_hints;
 pub use wake_hints::PartitionWakeHints;
+
+#[cfg(feature = "telemetry")]
+mod telemetry;
+#[cfg(feature = "telemetry")]
+pub use telemetry::{HistogramBoundsError, RuntimeHistogramBounds, RuntimeMetricsLayer};
