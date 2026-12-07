@@ -1169,5 +1169,9 @@ transaction; the trigger is invoker-only and binds its companion table to the
 audit table's schema. Upgrade/replay freezes existing history after a writer
 barrier without bulk fill and preserves source data/progress/receipts. Applications
 must coordinate writer grants and migration budgets before resuming old writers.
-Audited binding, bounded backfill/claim/body/ack and external sink/runtime export
-remain in progress; no reporting delivery or zero-cost upgrade is yet claimed.
+Create-only source/destination binding now audits the caller and refuses retargeting.
+Bounded backfill serializes its frozen checkpoint, reads one bounded prefix plus
+lookahead, and inserts missing intents atomically without resetting receipts.
+Both adapters support explicit known-abort retry with original identity/limits.
+Claim/body/ack and external sink/runtime export remain in progress; no reporting
+delivery or zero-cost upgrade is yet claimed.

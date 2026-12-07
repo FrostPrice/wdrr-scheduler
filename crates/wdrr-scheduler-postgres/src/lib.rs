@@ -2,6 +2,7 @@
 
 mod admission;
 mod attempt_start;
+mod audit_reporting;
 mod cancellation;
 mod capacity_provisioning;
 mod claim;
@@ -38,6 +39,7 @@ mod user_rate;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
+pub use audit_reporting::PostgresAuditReportingRepository;
 pub use cancellation::PostgresCancellationRepository;
 pub use capacity_provisioning::{GlobalCapacityProvision, PostgresCapacityProvisioner};
 pub use claim::PostgresClaimRepository;

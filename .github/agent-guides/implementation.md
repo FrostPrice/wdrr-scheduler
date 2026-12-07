@@ -578,8 +578,15 @@ management scrapes remain independently authenticated and application-configured
 logical source/destination identities and generation receipts. Core parses no JSON
 and AuditRecord Debug omits content. Sink duplicates must compare immutable data
 and refuse conflicts. The schema now atomically captures new audits and freezes
-old history under a writer barrier; configuration/backfill/claim/ack adapters and
+old history under a writer barrier. Create-only binding and bounded backfill now
+use the reporting singleton lock, independent of scheduling locks; claim/ack and
 runtime export remain in progress. Preserve invoker privileges, schema-qualified
 capture, transactional failure and the immutable historical checkpoint on replay.
 Do not turn audit IDs into a live advancing export cursor or call sinks under
 source writer locks. Reporting never authorizes execution or removes source audit.
+
+Reporting configuration and one backfill transaction support explicit known-abort
+retry. Retain the original actor/reason, identity and limit; recheck the binding
+and reload the checkpoint after each abort. SQL errors retain raw classification;
+decode/identity errors do not retry. Preserve captured/acknowledged intents through
+ON CONFLICT, keep lookahead unprocessed, and never reset or extend the frozen bound.

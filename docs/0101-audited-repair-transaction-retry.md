@@ -108,3 +108,11 @@ Evidence in the linked decisions includes rollback/race fixtures and a shared
 actual engine serialization conflict. It does not claim real engine deadlock
 cycles, wire acknowledgement loss, deployment failover or deferred load acceptance.
 Update this audit when adding another durable writer or changing its retry boundary.
+
+Later additions: decision [0102](0102-shared-user-rate-controls.md) adds the
+`user_rate` writer with an original desired-policy transaction. Decision
+[0107](0107-durable-audit-reporting.md) adds `audit_reporting`: create-only binding
+and one bounded historical backfill transaction each retry independently with
+the original command/identity/limit. The frozen checkpoint and binding are
+reloaded under their singleton lock; sink calls are never inside retry. Reporting
+claim/ack remain pending and are not covered by this implementation evidence yet.

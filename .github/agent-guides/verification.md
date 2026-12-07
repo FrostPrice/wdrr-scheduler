@@ -943,3 +943,11 @@ it must prove missing ledger grants roll back audit, INSERT/SELECT(audit_id) all
 capture, and receipt UPDATE is not granted. Exercise representative existing
 provisioning/shared-rate/terminal/retention writers after schema changes; these
 checks do not complete the future delivery/runner/sink package or load validation.
+
+The reporting writer fixtures additionally verify same-binding concurrency,
+source/destination conflict refusals, exact actor/reason audit and capture,
+unconfigured/empty-history behavior, bounded lookahead and concurrent checkpoint
+passes, unchanged scheduling data, and existing receipt preservation. Inject
+40001/40P01 at audit/checkpoint writes to prove complete rollback/retry; unique
+violations and legacy single-attempt construction must not retry. These fixtures
+model an already frozen history; actual migration behavior stays in schema tests.
