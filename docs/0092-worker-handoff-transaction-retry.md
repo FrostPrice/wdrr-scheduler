@@ -53,9 +53,9 @@ No provider call, event publication or business result is replayed by these loop
   fields/audit. A concurrent start or cancellation is revalidated after delay.
 - [x] Renewal abort/retry stays within stored lifetime; rollback/exhaustion and
   concurrent completion/expiry preserve exact state and normal outcomes.
-- [ ] Run focused PostgreSQL and runtime worker/recovery/pool regressions,
+- [x] Run focused PostgreSQL and runtime worker/recovery/pool regressions,
   shared-loop admission coverage and workspace feature/build/doc checks.
-- [ ] Update guides/inventory and record verified milestone evidence separately;
+- [x] Update guides/inventory and record verified milestone evidence separately;
   distinguish injected SQLSTATE coverage from real engine conflict drills.
 
 ## Consequences

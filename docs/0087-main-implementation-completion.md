@@ -130,3 +130,12 @@ rollback tests verify no extra fence, quantum, debit or reservation. Takeover,
 hold/pause changes, dropped backoff and duplicate-token errors keep their normal
 outcomes. Admission shares the private loop without behavior changes. Later
 writer integrations remain open; this is not scheduler-wide retry completion.
+
+
+The [worker handoff retry extension](0092-worker-handoff-transaction-retry.md)
+now covers explicit known-abort retry for start, decline and renewal. Snapshot
+fixtures and runtime tests preserve once-only marker/rates/refund/audit, stored
+lease lifetime and the handler authorization boundary through faults and races.
+The selected PostgreSQL/runtime suites, all-feature build/Clippy and documentation
+checks pass. Completion/job-retry/lifecycle/control/publication/retention retry
+integration and the other inventory requirements remain open.

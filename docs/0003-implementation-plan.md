@@ -406,6 +406,25 @@ all-feature compilation/Clippy, formatting, changed links and implementation
 hooks passed. No schema or HTTP contract changed. Recovery batch delay selection,
 transaction-deadlock retry and deployment-specific numeric acceptance remain open.
 
+The [worker handoff transaction retry package](0092-worker-handoff-transaction-retry.md)
+now adds explicit known-abort retry to attempt start, unstarted decline and
+started lease renewal. Starts commit one marker/rate pair before handler
+execution; decline releases/refunds/audits once; renewal retains the stored
+maximum lifetime. Original tokens and all normal gates are revalidated after
+backoff. Nine new PostgreSQL cases cover rollback/exhaustion/nonretryable/legacy
+behavior, dropped waits, changed start gates, cancellation/start/release races,
+and completion/expiry during renewal. A real ClaimWorker scenario verifies one
+handler call after committed retry and zero calls after exhaustion. The full
+selected PostgreSQL run passed 29 checks plus the classification unit test;
+25 feature-enabled runtime worker/recovery/pool/tracing checks also passed
+(including 22 PostgreSQL scenarios). Workspace all-target/all-feature compilation,
+Clippy, doctests, formatting, changed links and implementation hooks passed.
+Injected worker SQLSTATEs are not engine deadlock-cycle or unknown-commit proof.
+Application operation budgets must cover database/backoff waits; handler_timeout
+starts only after authorization. Completion/job retry and other lifecycle,
+control, publication and retention retry integrations remain open. No schema or
+HTTP contract changed.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
