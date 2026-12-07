@@ -137,6 +137,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0101 | [Audited repair transaction-conflict retry](0101-audited-repair-transaction-retry.md) | Implemented | Fresh bounded repair recounts and production writer retry coverage audit |
 | 0102 | [Shared user-rate controls](0102-shared-user-rate-controls.md) | Implemented | Exact shared-target policy, start compatibility and independent HTTP authorization |
+| 0103 | [Bounded dispatch wake hints](0103-bounded-dispatch-wake-hints.md) | In progress | Database-relative wake advice capped by authoritative polling |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
@@ -151,7 +152,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0103-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0104-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

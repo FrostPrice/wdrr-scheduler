@@ -1040,3 +1040,10 @@ generate OpenAPI and base collection requests. Rust HTTP and PostgreSQL tests
 cover exact authority, closed bodies, desired-state receipts and audit. Live
 fixture workflows now verify inspect/update/repeat and denial at each shared scope,
 plus exact authenticated audit after shutdown.
+
+
+Decision [0103](0103-bounded-dispatch-wake-hints.md) specifies the remaining wake
+hint package: one bounded PostgreSQL observation, explicit sample completeness
+and opt-in monotonic runner waits capped by the original polling deadline.
+Incomplete/error/stale hints never suppress periodic fenced dispatch. Implementation
+is in progress; current entry points retain configured polling.
