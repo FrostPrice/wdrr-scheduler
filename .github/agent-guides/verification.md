@@ -761,3 +761,10 @@ constructors, started/unstarted release, exhaustion/nonretryable/legacy/domain
 snapshots, token/lease/reason races, drop and second-candidate failure preserving
 the first terminal commit. Injected SQLSTATEs are not engine deadlock or unknown
 wire-commit proof. Retain all direct recovery binaries and runtime drills.
+
+The configured runtime `recovery_runner` scenario (0096) injects one abort in each
+of handoff, unleased expiry and insufficient-window categories. Require one final
+audit per category and exact outbox/counter state. Later-category exhaustion must
+retain prior category commits and the started lease; a later clean pass finishes
+only that job. Keep legacy continuous-run and settings tests. Use independent
+fixture sequences for attempts; they are not durable transition counts.
