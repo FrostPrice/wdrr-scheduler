@@ -77,7 +77,8 @@ core remains independent of telemetry frameworks and HTTP/database runtimes.
 
 Decision [0104](../../docs/0104-recoverable-cache-projections.md) adds the optional
 cache member without moving existing source or creating reverse dependencies.
-Its serialization/hashing dependencies stay inside this member alongside core.
+Its serialization/hashing and Tokio timer dependencies stay inside this member
+alongside core; core itself retains no normal dependencies.
 Keep future client dependencies isolated, with Redis explicitly opt-in, and retain independent default/
 feature checks. Applications compose PostgreSQL-backed source ports; neither
 runtime nor management silently acquires a cache. Candidate views remain distinct

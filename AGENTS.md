@@ -141,10 +141,12 @@ Prompt continuations remain prompt; only an existing configured continuation pau
 can be shortened. Incomplete/error hints retain polling. Hint reads hold no writer
 transaction or local dispatch mutex; every job still requires normal fencing.
 The optional cache member now defines exact typed read projections, source
-composition and bounded exact-key codecs under decision 0104. Serialization/hash
+composition, bounded exact-key codecs and bounded L1 caching under decisions
+0104/0105. Serialization/hash
 dependencies stay isolated from core. Its candidate view is provisional and never
-replaces fenced traversal. L1/Redis storage, expiry,
-fallback and rebuild remain in progress; no existing constructor installs cache.
+replaces fenced traversal. L1 expiry, version-floor fallback and bounded refresh
+are implemented. Redis storage and PostgreSQL cache-recovery evidence remain
+in progress; no existing constructor installs cache.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.

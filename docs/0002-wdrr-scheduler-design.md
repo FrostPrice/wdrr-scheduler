@@ -1081,3 +1081,15 @@ cache expiry. The optional cache supplies a standard local implementation;
 PostgreSQL scheduling/lease/rate/recovery time remains server-owned. Integration
 and regression evidence are in progress, not permission to inject local time into
 durable writers.
+
+
+The 0104/0105 L1 implementation now provides explicit serialized-entry/capacity,
+TTL and source-timeout budgets with local LRU, exact expiry and source/memory
+provenance. Minimum policy versions turn old cache entries into misses and refuse
+old source values. Missing rows are not cached; valid oversized source values
+succeed uncached. Exact-key bounded sequential refresh preserves prior cache-only
+progress on a later source failure. Clock rollback/clear invalidate old-generation
+fills. The core elapsed-clock port is consumed only for advisory cache residency;
+PostgreSQL still owns all durable scheduling time. Redis, advisory cached wake
+composition and real PostgreSQL cache-recovery evidence remain pending. Existing
+management/runtime constructors acquire no implicit cache behavior.

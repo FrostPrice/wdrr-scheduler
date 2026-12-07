@@ -522,3 +522,13 @@ floor and budget, preserve the original monotonic polling cap including read tim
 and release dispatch locks before hint reads. Earlier continuation scans remain
 prompt; hints can shorten only their already configured consecutive-scan pause.
 Pools validate all lanes before starting. Preserve legacy polling entry points.
+
+
+Decisions 0104/0105 add `MemoryProjectionCache` over explicit read-only sources.
+Keep serialized-body entry/capacity bounds, local LRU/expiry and source timeouts
+explicit. No mutex may span await; source errors must remain errors and valid
+oversized source values must succeed uncached. Keep clock generations across
+clear/regression so older fills cannot repopulate memory. Existing authenticated
+HTTP ports remain uncached unless an application explicitly changes composition.
+Core `MonotonicClock` supplies elapsed local residency only; SQL scheduling retains
+PostgreSQL time. No new library may install a runtime, clock or cache globally.

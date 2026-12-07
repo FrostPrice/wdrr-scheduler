@@ -870,3 +870,13 @@ decimal fields and malformed projections. Preserve source page data and exclude
 payload/credential/mutation-token fields. Keep serialization in the optional
 member and inspect the core normal dependency tree. These checks do not prove
 cache expiry, Redis availability, fallback or rebuild; test those separately.
+
+
+The 0104/0105 L1 checks additionally exercise exact expiry/remaining residency,
+LRU capacity, explicit loss, known-version floors, absence/errors/invalid sources,
+oversized uncached success, bounded partial refresh and source timeout/cancellation.
+Use deterministic injected elapsed clocks, paused Tokio time and notified in-flight
+reads for clear/regression generations. Test TTL addition overflow independently
+of wall time. Run cache doctests, default/all-feature workspace checks and Clippy;
+core's normal dependency tree must remain empty. L1 evidence does not substitute
+for real Redis expiry/outage/rebuild, PostgreSQL composition or deferred load work.
