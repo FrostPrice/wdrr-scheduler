@@ -365,3 +365,9 @@ Coordinator `with_transaction_retry` (0091) shares admission's known-abort loop
 and explicit policy. Both acquire and renew repeat their full transaction;
 renewal retains its expected fence. Recompute database time and durable owner
 under the row lock, and preserve the normal no-lease outcome after takeover.
+
+Ring preparation `with_transaction_retry` (0091) reloads durable state using the
+original fence and visit budget after a known abort. Preserve rollback of all
+credit/funded/cursor changes and return normal stale/blocked outcomes without
+retry. Keep SQLSTATE through every SQL helper; pure decode/config failures remain
+nonretryable domain errors. No extra quantum is earned by an aborted visit.

@@ -215,8 +215,8 @@ counts add no audit. Preserve all queue/partition state and policy limits.
 
 Transaction retries (0090) must retain SQLSTATE privately until the adapter can
 distinguish known-abort `40001`/`40P01` from unavailable or uncertain-commit errors.
-Explicitly configured admission and coordinator adapters currently retry those
-aborts. Coordinator renewal must retain and revalidate its original fence after
+Explicitly configured admission, coordinator and ring preparation adapters
+currently retry those aborts. Coordinator renewal must retain and revalidate its original fence after
 backoff; aborted writes mint no fence. Drop the old
 transaction before jitter/backoff and re-run normal locks, immutable-input and
 database-time policy/deadline checks. Never retry arbitrary storage errors or

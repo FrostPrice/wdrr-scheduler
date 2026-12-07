@@ -223,3 +223,147 @@ async fn coordinator_renewal_rechecks_takeover_after_aborted_write()
     assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
     Ok(())
 }
+
+async fn scheduling_snapshot(f: &PostgresFixture) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("SELECT row_to_json(s)::text FROM (SELECT p.ring_cursor, p.ring_turn, p.in_flight, p.unstarted, p.pending_count, p.provider_next_slot_at, q.deficit, q.visit_funded, q.head_sequence, q.pending_count AS queue_pending, j.state, j.lease_token, j.previous_attempts FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs j) s")
+        .fetch_one(&f.pool).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn preparation_retry_counts_only_committed_bounded_visits()
+-> Result<(), Box<dyn std::error::Error>> {
+    for state in ["40001", "40P01"] {
+        let f = fixture().await?;
+        let key = key();
+        let owner = CoordinatorId::new("owner")?;
+        let lease = PostgresCoordinatorRepository::new(f.pool.clone())
+            .acquire(&key, &owner, Duration::from_secs(30))
+            .await?
+            .unwrap();
+        sqlx::raw_sql(
+            "UPDATE scheduler_partitions SET base_quantum = 1; UPDATE scheduler_jobs SET cost = 2",
+        )
+        .execute(&f.pool)
+        .await?;
+        inject(&f, "ring_cursor", state, 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresRingPreparationRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_micros(1)),
+        );
+        let one = NonZeroU16::new(1).unwrap();
+        assert_eq!(
+            repository.prepare(&key, &owner, lease.fence, one).await?,
+            RingPreparationOutcome::Continue
+        );
+        let visit: (i64, bool, i64) = sqlx::query_as("SELECT q.deficit, q.visit_funded, p.ring_turn FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p").fetch_one(&f.pool).await?;
+        assert_eq!(visit, (1, false, 1));
+        assert_eq!(calls(&f).await?, 2);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+        let outcome = repository.prepare(&key, &owner, lease.fence, one).await?;
+        assert!(
+            matches!(outcome, RingPreparationOutcome::Candidate(ref head) if head.job_id.as_str() == "job")
+        );
+        let funded = scheduling_snapshot(&f).await?;
+        assert_eq!(
+            repository.prepare(&key, &owner, lease.fence, one).await?,
+            outcome
+        );
+        assert_eq!(scheduling_snapshot(&f).await?, funded);
+        let visit: (i64, bool, i64) = sqlx::query_as("SELECT q.deficit, q.visit_funded, p.ring_turn FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p").fetch_one(&f.pool).await?;
+        assert_eq!(visit, (2, true, 1));
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cursor()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (state, legacy, expected_calls, expected_samples) in [
+        ("40001", false, 3, 2),
+        ("23505", false, 1, 0),
+        ("40P01", true, 1, 0),
+    ] {
+        let f = fixture().await?;
+        let key = key();
+        let owner = CoordinatorId::new("owner")?;
+        let lease = PostgresCoordinatorRepository::new(f.pool.clone())
+            .acquire(&key, &owner, Duration::from_secs(30))
+            .await?
+            .unwrap();
+        let before = scheduling_snapshot(&f).await?;
+        inject(&f, "ring_cursor", state, 10).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = if legacy {
+            PostgresRingPreparationRepository::new(f.pool.clone())
+        } else {
+            PostgresRingPreparationRepository::with_transaction_retry(
+                f.pool.clone(),
+                policy(samples.clone(), 3, Duration::from_micros(1)),
+            )
+        };
+        assert_eq!(
+            repository
+                .prepare(&key, &owner, lease.fence, NonZeroU16::new(1).unwrap())
+                .await,
+            Err(RingPreparationError::Unavailable)
+        );
+        assert_eq!(scheduling_snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, expected_calls);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), expected_samples);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn preparation_drop_and_takeover_during_backoff_preserve_original_scheduling_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    for drop_during_backoff in [true, false] {
+        let f = fixture().await?;
+        let key = key();
+        let owner = CoordinatorId::new("owner")?;
+        let coordinator = PostgresCoordinatorRepository::new(f.pool.clone());
+        let lease = coordinator
+            .acquire(&key, &owner, Duration::from_secs(30))
+            .await?
+            .unwrap();
+        let before = scheduling_snapshot(&f).await?;
+        inject(&f, "ring_cursor", "40001", 1).await?;
+        let samples = Arc::new(Samples::default());
+        let repository = PostgresRingPreparationRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_secs(3)),
+        );
+        let mut prepare =
+            repository.prepare(&key, &owner, lease.fence, NonZeroU16::new(1).unwrap());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! { result = &mut prepare => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
+        }).await?;
+        if drop_during_backoff {
+            drop(prepare);
+        } else {
+            sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at = clock_timestamp() - interval '1 second'").execute(&f.pool).await?;
+            let new_lease = coordinator
+                .acquire(
+                    &key,
+                    &CoordinatorId::new("successor")?,
+                    Duration::from_secs(30),
+                )
+                .await?
+                .unwrap();
+            assert_eq!(new_lease.fence.get(), 2);
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), prepare).await??,
+                RingPreparationOutcome::StaleCoordinator
+            );
+        }
+        assert_eq!(scheduling_snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, 1);
+        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}

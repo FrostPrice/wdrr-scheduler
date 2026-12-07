@@ -10,14 +10,28 @@ use wdrr_scheduler_core::{
     RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit, Weight,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresRingPreparationRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresRingPreparationRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry known-aborted visits from durable state with the original fence/budget.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     async fn prepare_inner(
@@ -26,8 +40,12 @@ impl PostgresRingPreparationRepository {
         owner: &CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
-    ) -> Result<RingPreparationOutcome, RingPreparationError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+    ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let partition = sqlx::query(
             "SELECT mode, coordinator_owner, coordinator_fence, coordinator_expires_at, \
              base_quantum, max_weight, max_job_cost, max_deficit, user_rate_scope, \
@@ -40,15 +58,15 @@ impl PostgresRingPreparationRepository {
         .bind(key.provider.as_str())
         .fetch_optional(&mut *tx)
         .await
-        .map_err(unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
-            tx.rollback().await.map_err(unavailable)?;
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         };
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let expires_at: Option<DateTime<Utc>> = partition
             .try_get("coordinator_expires_at")
             .map_err(inconsistent)?;
@@ -64,14 +82,14 @@ impl PostgresRingPreparationRepository {
         {
             // Drop only queues SQLx rollback; release the row lock before a
             // current coordinator can immediately prepare on another connection.
-            tx.rollback().await.map_err(unavailable)?;
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::StaleCoordinator);
         }
         if !matches!(
             partition.try_get::<&str, _>("mode").map_err(inconsistent)?,
             "active" | "draining"
         ) {
-            tx.rollback().await.map_err(unavailable)?;
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
         let config = WdrConfig::new(
@@ -83,7 +101,7 @@ impl PostgresRingPreparationRepository {
         .map_err(|_| RingPreparationError::InconsistentState)?;
         let scope: &str = partition.try_get("user_rate_scope").map_err(inconsistent)?;
         if !matches!(scope, "provider" | "tenant" | "namespace") {
-            return Err(RingPreparationError::InconsistentState);
+            return Err(RingPreparationError::InconsistentState.into());
         }
         let mut cursor: Option<i64> = partition.try_get("ring_cursor").map_err(inconsistent)?;
         let mut turn: i64 = partition.try_get("ring_turn").map_err(inconsistent)?;
@@ -133,7 +151,7 @@ impl PostgresRingPreparationRepository {
             .bind(position)
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
             let weight = Weight::new(positive_u32(
                 queue.try_get("weight").map_err(inconsistent)?,
             )?)
@@ -163,7 +181,7 @@ impl PostgresRingPreparationRepository {
                 .bind(sequence)
                 .fetch_optional(&mut *tx)
                 .await
-                .map_err(unavailable)?
+                .map_err(TransactionFailure::Storage)?
                 .ok_or(RingPreparationError::InconsistentState)?
                 .into()
             } else {
@@ -229,7 +247,11 @@ impl RingPreparationRepository for PostgresRingPreparationRepository {
         fence: SchedulerFence,
         budget: NonZeroU16,
     ) -> RingPreparationFuture<'a> {
-        Box::pin(self.prepare_inner(partition, owner, fence, budget))
+        Box::pin(retry_transaction(
+            self.transaction_retry.as_ref(),
+            move || self.prepare_inner(partition, owner, fence, budget),
+            unavailable,
+        ))
     }
 }
 
@@ -291,7 +313,7 @@ async fn active_from(
     key: &PartitionKey,
     position: i64,
     strict: bool,
-) -> Result<Option<(i64, String)>, RingPreparationError> {
+) -> Result<Option<(i64, String)>, TransactionFailure<RingPreparationError>> {
     let comparison = if strict { ">" } else { ">=" };
     let sql = format!(
         "SELECT ring_position, effective_user FROM scheduler_user_queues \
@@ -306,14 +328,14 @@ async fn active_from(
         .bind(position)
         .fetch_optional(&mut **tx)
         .await
-        .map_err(unavailable)
+        .map_err(TransactionFailure::Storage)
 }
 
 async fn clear_visit(
     tx: &mut Transaction<'_, Postgres>,
     key: &PartitionKey,
     position: i64,
-) -> Result<(), RingPreparationError> {
+) -> Result<(), TransactionFailure<RingPreparationError>> {
     sqlx::query(
         "UPDATE scheduler_user_queues SET visit_funded = false \
                  WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND ring_position = $4",
@@ -324,7 +346,7 @@ async fn clear_visit(
     .bind(position)
     .execute(&mut **tx)
     .await
-    .map_err(unavailable)?;
+    .map_err(TransactionFailure::Storage)?;
     Ok(())
 }
 
@@ -333,7 +355,7 @@ async fn save_credit(
     key: &PartitionKey,
     position: i64,
     credit: WdrCredit,
-) -> Result<(), RingPreparationError> {
+) -> Result<(), TransactionFailure<RingPreparationError>> {
     sqlx::query(
         "UPDATE scheduler_user_queues SET deficit = $5, visit_funded = $6 \
                  WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND ring_position = $4",
@@ -346,7 +368,7 @@ async fn save_credit(
     .bind(credit.funded_visit())
     .execute(&mut **tx)
     .await
-    .map_err(unavailable)?;
+    .map_err(TransactionFailure::Storage)?;
     Ok(())
 }
 
@@ -357,7 +379,7 @@ async fn persist_cursor(
     fence: SchedulerFence,
     cursor: Option<i64>,
     turn: i64,
-) -> Result<bool, RingPreparationError> {
+) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let updated = sqlx::query(
         "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5 \
                  WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
@@ -373,7 +395,7 @@ async fn persist_cursor(
     .bind(fence.get() as i64)
     .execute(&mut **tx)
     .await
-    .map_err(unavailable)?;
+    .map_err(TransactionFailure::Storage)?;
     Ok(updated.rows_affected() == 1)
 }
 
@@ -385,13 +407,13 @@ async fn finish(
     cursor: Option<i64>,
     turn: i64,
     outcome: RingPreparationOutcome,
-) -> Result<RingPreparationOutcome, RingPreparationError> {
+) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
     // The lease may expire while a bounded walk holds the partition lock.
     // The final write rechecks it and rolls back all queue changes on failure.
     if !persist_cursor(&mut tx, key, owner, fence, cursor, turn).await? {
         return Ok(RingPreparationOutcome::StaleCoordinator);
     }
-    tx.commit().await.map_err(unavailable)?;
+    tx.commit().await.map_err(TransactionFailure::Storage)?;
     Ok(outcome)
 }
 
@@ -401,7 +423,7 @@ async fn user_rate_due(
     scope: &str,
     user: &str,
     now: DateTime<Utc>,
-) -> Result<bool, RingPreparationError> {
+) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let tenant = if scope == "namespace" {
         ""
     } else {
@@ -423,6 +445,6 @@ async fn user_rate_due(
     .bind(user)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(unavailable)?;
+    .map_err(TransactionFailure::Storage)?;
     Ok(due.flatten().is_none_or(|next| next <= now))
 }
