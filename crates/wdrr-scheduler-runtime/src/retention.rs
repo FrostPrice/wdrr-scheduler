@@ -109,17 +109,18 @@ impl<R: RetentionRepository> RetentionRunner<R> {
                 actor: self.actor.clone(),
                 reason: self.reason.clone(),
             };
-            let delay =
-                match time::timeout(self.settings.pass_timeout, self.repository.scrub(&command))
-                    .await
-                {
-                    Ok(Ok(batch)) => {
-                        cursors[current] = batch.next;
-                        self.settings.pass_delay
-                    }
-                    Ok(Err(RetentionError::Unavailable)) | Err(_) => self.settings.retry_delay,
-                    Ok(Err(error)) => return Err(RetentionRunError::Pass(error)),
-                };
+            let pass = time::timeout(self.settings.pass_timeout, self.repository.scrub(&command));
+            #[cfg(feature = "tracing")]
+            let pass =
+                tracing::Instrument::instrument(pass, tracing::info_span!("wdrr.retention.pass"));
+            let delay = match pass.await {
+                Ok(Ok(batch)) => {
+                    cursors[current] = batch.next;
+                    self.settings.pass_delay
+                }
+                Ok(Err(RetentionError::Unavailable)) | Err(_) => self.settings.retry_delay,
+                Ok(Err(error)) => return Err(RetentionRunError::Pass(error)),
+            };
             let sleep = time::sleep(delay);
             tokio::pin!(sleep);
             loop {

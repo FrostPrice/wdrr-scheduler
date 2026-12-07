@@ -90,11 +90,16 @@ impl OutboxRunner {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let result = time::timeout(
+            let dispatch = time::timeout(
                 self.settings.dispatch_timeout,
                 self.dispatcher.dispatch_one(publisher, self.settings.lease),
-            )
-            .await;
+            );
+            #[cfg(feature = "tracing")]
+            let dispatch = tracing::Instrument::instrument(
+                dispatch,
+                tracing::info_span!("wdrr.outbox.dispatch"),
+            );
+            let result = dispatch.await;
             let delay = match result {
                 Ok(Ok(OutboxDispatchOutcome::Published { .. })) => continue,
                 Ok(Ok(OutboxDispatchOutcome::Idle)) => self.settings.idle_delay,

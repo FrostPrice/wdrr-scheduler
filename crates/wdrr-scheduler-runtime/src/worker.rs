@@ -144,8 +144,13 @@ impl ClaimWorker<'_> {
         let handler_result = time::timeout(
             self.timing.handler_timeout(),
             self.handler.execute(&attempt),
-        )
-        .await;
+        );
+        #[cfg(feature = "tracing")]
+        let handler_result = tracing::Instrument::instrument(
+            handler_result,
+            tracing::info_span!("wdrr.worker.handler"),
+        );
+        let handler_result = handler_result.await;
         let Ok(handler_result) = handler_result else {
             return Ok(ClaimExecutionOutcome::HandlerTimedOut);
         };
