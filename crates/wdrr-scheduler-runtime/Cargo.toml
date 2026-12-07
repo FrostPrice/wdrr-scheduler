@@ -18,7 +18,14 @@ tokio = { version = "1.53.1", features = ["macros", "sync", "time"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"], optional = true }
 
 [dev-dependencies]
-opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "testing"] }
+opentelemetry-stdout = { version = "0.33.1", default-features = false, features = ["metrics", "trace"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["metrics", "trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace", "testing"] }
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls-ring"] }
 testcontainers-modules = { version = "0.11.6", default-features = false, features = ["postgres"] }
+
+[[example]]
+name = "runtime_telemetry"
+required-features = ["telemetry"]
