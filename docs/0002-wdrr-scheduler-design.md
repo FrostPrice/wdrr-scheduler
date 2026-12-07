@@ -943,3 +943,8 @@ All four terminal lifecycle recovery adapters now share decision 0096 per-candid
 known-abort retries through explicit constructors. Original reason/token/events
 and fresh locked revalidation preserve once-only FIFO, counters, outbox and audit,
 including unstarted reservation release for leased expiry/cancellation.
+
+Decision [0097](0097-publication-retention-transaction-retry.md) specifies explicit
+known-abort retry for independent outbox claim/ack writes and whole atomic bounded
+retention passes. The publisher stays outside retry. Its checklist tracks
+implementation and preserves delivery fencing and existing maintenance locks.
