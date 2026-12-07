@@ -320,6 +320,19 @@ was required. Hosted CI remains separate from the local verification record.
 
 ## Milestone 4 — worker lifecycle and reliability
 
+
+The opt-in [bounded partition pool](0087-main-implementation-completion.md) now
+supervises a fixed nonempty collection of existing runner lanes. Distinct worker
+identities are required; lanes sharing a partition can share a coordinator owner.
+Normal stop and lane errors signal all siblings and drain their existing work
+before returning, preserving the sequential runner and durable fencing paths.
+Four supervisor tests and all four partition-runner tests passed, including three
+real PostgreSQL scenarios. The new barrier scenario requires two started workers
+to overlap and verifies shutdown retains both terminal outbox intents and clears
+reservations. Runtime all-target Clippy and formatting pass. Broader pool FIFO,
+capacity and real-adapter error-drain cases remain open under 0087; this evidence
+does not close Milestone 4 or the full implementation checklist.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
