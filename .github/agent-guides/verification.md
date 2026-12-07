@@ -705,3 +705,18 @@ call after committed retry and zero calls on exhaustion. Retain all worker,
 recovery/pool and direct attempt-start tests, plus admission/dispatch retry
 regressions. Existing CI includes new ignored tests automatically; inspect its
 hosted result separately. No schema or HTTP workflow artifacts change.
+
+
+Decision 0093 adds six ignored PostgreSQL `outcome_retry_postgres` cases spanning
+success/failure/started-cancellation receipts, exhaustion/nonretryable/legacy/domain
+errors, full durable snapshots, cancellation/expiry/competing completion during
+backoff, and live retry readiness/FIFO/quotas/rates/audit. Count fixture-only
+nontransactional attempt sequences separately from committed state. Runtime
+`claim_worker` adds configured completion and live-retry cases: one handler result
+and one application delay selection must survive SQL retries/exhaustion. Retain
+completion/retry/cancellation and shared-loop admission tests, plus worker,
+recovery/pool and concurrent resilience response-loss drills. Run workspace
+all-feature compilation/Clippy/doctests and formatting/links. Injected SQLSTATEs
+and repository-port response suppression do not establish real engine-deadlock,
+wire acknowledgement loss or deployment failover acceptance. No schema or HTTP
+artifacts change.

@@ -59,6 +59,7 @@ these loops. Admission behavior remains unchanged by the shared implementation.
 
 This extends transaction retry to the dispatch authority path. Decision
 [0092](0092-worker-handoff-transaction-retry.md) subsequently adds attempt start,
-decline and renewal. Completion, job retry, lifecycle reapers, controls, publication
-and retention remain separate integrations in the requirement inventory.
+decline and renewal; [0093](0093-worker-outcome-transaction-retry.md) adds terminal
+completion and live job retry. Other lifecycle reapers, controls, publication and
+retention remain separate integrations in the requirement inventory.
 No schema, core port, runtime constructor or HTTP contract changes are required.

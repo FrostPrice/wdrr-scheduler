@@ -163,3 +163,21 @@ legitimately refuse an expired handoff, changed hold/rate/mode or cancellation;
 retain normal decline/recovery handling. An unavailable or already-started result
 never authorizes another handler call. Resolve durable state using existing
 inspection/idempotent APIs and safe recovery rather than guessing an outcome.
+
+
+Terminal completion (including success/failure aliases and started cancellation)
+and live retry scheduling accept the same explicit constructor under
+[0093](../0093-worker-outcome-transaction-retry.md). Preserve the original started
+attempt and encoded event when resolving completion; matching same-outcome
+repeats return the stored receipt. The adapter repeats only the aborted database
+transaction, never the handler or event encoder. Success still wins over a
+requested cancellation, while failure/acknowledgement retain their normal gates.
+
+Keep job-attempt budgets distinct from transaction-attempt limits. Live retry
+retains the application's chosen delay and computes readiness using fresh
+PostgreSQL time after each backoff. It does not select a second application delay
+or charge another job attempt. A cancellation, completed job, expired lease or
+insufficient deadline window may refuse retry after the wait; use the returned
+normal outcome rather than resetting state or replaying the handler. Other
+lifecycle/reaper/control/publication/retention adapters retain their current
+behavior pending separate integration.

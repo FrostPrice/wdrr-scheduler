@@ -458,7 +458,8 @@ resolve through the ordinary fenced outcome path. Missing handler results keep
 the started lease for safe recovery.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
-fenced transitions. The planned [worker outcome retry extension](0093-worker-outcome-transaction-retry.md)
+fenced transitions. The implemented
+[worker outcome retry extension](0093-worker-outcome-transaction-retry.md)
 adds explicit known-abort transaction retry without replaying handlers, event
 encoding or application delay selection; unknown commit outcomes remain errors.
 The job remains the queue head while leased or waiting to

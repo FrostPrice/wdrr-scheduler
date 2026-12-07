@@ -59,7 +59,8 @@ This is the first adapter integration, not completion of transaction retry acros
 all durable writers. Decision [0091](0091-fenced-dispatch-transaction-retry.md) now
 adds coordinator, preparation and claim integration;
 [0092](0092-worker-handoff-transaction-retry.md) adds attempt start, decline and
-renewal. Completion, job retry, lifecycle, control, maintenance and publication
-paths still need their own semantic audit and integration tests before adoption.
+renewal; [0093](0093-worker-outcome-transaction-retry.md) adds terminal completion
+and live job retry. Other lifecycle, control, maintenance and publication paths
+still need their own semantic audit and integration tests before adoption.
 No schema or HTTP contract changes. Explicit opt-in keeps existing applications
 from receiving unconfigured latency or new implicit operation attempts.

@@ -60,6 +60,8 @@ No provider call, event publication or business result is replayed by these loop
 
 ## Consequences
 
-This covers worker handoff operations, not terminal completion, job retry,
-lifecycle/reaper/control/publication/retention retry integration. No schema,
-application handler, core port, runtime constructor or HTTP contract changes.
+This covers worker handoff operations. Decision
+[0093](0093-worker-outcome-transaction-retry.md) adds terminal completion and live
+job retry. Other lifecycle/reaper/control/publication/retention retry integrations
+remain open. No schema, application handler, core port, runtime constructor or
+HTTP contract changes.

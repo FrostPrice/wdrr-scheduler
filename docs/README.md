@@ -119,7 +119,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0092 | [Worker handoff transaction-conflict retry](0092-worker-handoff-transaction-retry.md) | Implemented | Explicit known-abort retry for start, decline and renewal |
 
-| 0093 | [Worker outcome transaction-conflict retry](0093-worker-outcome-transaction-retry.md) | Planned | Explicit known-abort retry for terminal outcomes and live retry scheduling |
+| 0093 | [Worker outcome transaction-conflict retry](0093-worker-outcome-transaction-retry.md) | Implemented | Explicit known-abort retry for terminal outcomes and live retry scheduling |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.
