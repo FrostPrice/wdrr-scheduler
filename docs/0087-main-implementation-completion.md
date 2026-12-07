@@ -270,3 +270,16 @@ sample/time/deadline semantics and state preservation, including read-only acces
 under writer locks. The core consumer test, workspace Clippy and doctests passed.
 Runner/pool wait integration and its deadline/floor/shutdown tests remain open;
 this does not yet close M3.05 or the cache projection/rebuild requirements.
+
+
+The [0103 wake-hint package](0103-bounded-dispatch-wake-hints.md) now completes
+runner/pool integration and operational guidance. Explicit sources can shorten
+configured waits without extending polling deadlines, delaying earlier scans,
+holding dispatch locks or granting execution authority. The existing bounded
+continuation pause can use advice; the real retry fixture showed why that is
+needed without treating scan exhaustion as idle. Eight PostgreSQL scenarios,
+eighteen ordinary runtime checks, workspace Clippy and three doctests passed in
+final package checks. Operations document settings, query budgets and fallback.
+M3.05 implementation is present. Redis/cache rebuild, other main implementation
+requirements, final whole-project verification and user-deferred load/deployment
+acceptance remain open.

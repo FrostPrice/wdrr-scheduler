@@ -93,10 +93,10 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.02 | Persisted bounded active ring/cursor | Present: ring adapter, ring tests and scan-budget oracle comparisons. |
 | M3.03 | Durable quantum/credit/debit/cursor with revalidation | Present: preparation/claim transactions and exact durable oracle tests. |
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
-| M3.05 | Fenced leases and no-work wake hints | Partial: leases and 0103 bounded database-time wake advice exist. Complete-prefix hints combine readiness/shared slots and exclude non-timed blockers/deadline conflicts; runner/pool timing and bounded fallback integration remain open. |
+| M3.05 | Fenced leases and no-work wake hints | Present: fenced leases and 0103 bounded database-time wake advice with explicit runner/pool integration. Complete-prefix hints combine readiness/shared slots; monotonic waits include read time and cannot extend normal polling. Prompt scans, fallback, shutdown, all-lane validation and lock independence have public-port/PG coverage. Cache projection/rebuild remains separate. |
 | M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover the audited PostgreSQL application writers (0090–0101); the additive 0102 shared user-rate writer also exposes explicit retry and known-abort, exhaustion/drop and competing policy/start race coverage. The [source coverage audit](0101-audited-repair-transaction-retry.md#production-writer-coverage-audit) traces the 31 writer/recovery modules then present, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
 | M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Partial: generated finite oracle cases and durable races exist (0085/0086). Broader randomized failure/cache/load properties remain. |
-| M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures and complete application-writer retry integration exist; wake hints, final functional verification and deployment/load acceptance remain open. |
+| M3.exit | Multi-replica strict behavior, unique leases and progress | Partial: finite concurrency/takeover fixtures and complete application-writer retry integration exist; final functional verification and deployment/load acceptance remain open. |
 
 ## Milestone 4: lifecycle and reliability
 
@@ -161,9 +161,9 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 2. Shared user-rate controls (0102) are implemented through library and independent
    HTTP/live workflows. Enumerate any additional required job controls before
    claiming the broader control scope complete.
-3. Complete 0103 runner/pool wake-hint timing and polling fallback; public ports
-   and bounded PostgreSQL reads now exist. Then implement bounded cache projection/
-   rebuild while preserving strict cursor order and claim revalidation.
+3. Wake hints (0103) are implemented through runner/pool timing and polling
+   fallback. Implement bounded cache projection/rebuild while preserving strict
+   cursor order, periodic PostgreSQL scans and claim revalidation.
 4. Complete operational telemetry/exporter examples, histograms, dashboards and
    bounded audit/reporting workflows with independent permissions where exposed.
 5. Add reusable hosting/deployment/pool/PgBouncer/identity/shutdown examples and

@@ -1330,3 +1330,31 @@ expiry/lease gates and missing/empty cases were exercised. Workspace all-target/
 all-feature Clippy, two doctests, formatting and commit hooks passed. No schema or
 HTTP contract changed. This is partial 0103 implementation evidence; final main
 acceptance and user-deferred load execution remain open.
+
+
+The [0103 wake-hint package](0103-bounded-dispatch-wake-hints.md) now implements
+explicit runner/pool integration with validated read budget, sample limit and
+minimum delay. Relative database times map to monotonic local waits; read time,
+timeouts and floors never extend the original polling deadline. Missing,
+incomplete, malformed or failed hints retain that deadline. Successful idle/rate
+outcomes and the already configured consecutive-continuation pause may shorten
+waits; earlier continuation scans remain prompt. A real future retry fixture
+motivated this yield refinement without interpreting a scan bound as idle.
+Pool validation covers every lane before work begins. Hint reads occur outside
+local dispatch locks and writer transactions; the unchanged supervisor stops and
+drains siblings after shutdown/error. Existing entry points retain polling.
+
+Default-mode timing/public-runner checks and six PostgreSQL runner/pool scenarios
+passed during runner integration. Final tracing-enabled verification passed eight
+PostgreSQL scenarios and eighteen ordinary checks: eleven runtime unit cases,
+five public-port wake tests, one tracing capture and one settings test. Real
+fixtures cover future retry FIFO, worker waves/capacity, sibling completion-error
+drain, shutdown-after-claim and independent partition progress. Paused-clock
+fixtures cover exact configured wait choices, floor/read time, deadline caps,
+malformed/error/timeout fallback, stop changes and stalled-read lock independence.
+Workspace all-target/all-feature Clippy, three doctests (including public wake
+wiring), formatting, documentation links and hooks passed. No schema or HTTP
+artifact changed. M3.05 implementation is present; final whole-project exact-
+commit checks, Redis projections/rebuild, other inventory requirements and
+external acceptance remain open. Dedicated load execution stays deferred under
+0094; clock-controlled fixtures are functional tests, not deployment latency SLOs.
