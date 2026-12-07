@@ -129,7 +129,7 @@ or below current unstarted usage, including usage accepted during backoff. Inspe
 the returned current-state outcome instead of assuming the aborted attempt's
 limits still apply. These setters do not release leases/counters, alter FIFO or
 credit, change user rates, or resample application job retry policy. Audited
-repair transaction retry integration remains separate work.
+repair retry configuration is covered in the [repair workflow](reconcile-and-delivery.md#configure-audited-repair-transaction-retries).
 
 
 ## Configure conditional retry-wake transaction retries

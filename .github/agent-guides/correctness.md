@@ -228,7 +228,9 @@ an unavailable result escapes, new dispatches still require fresh tokens. Preser
 duplicate-token domain errors and never prepare a replacement head inside retry.
 Lifecycle recovery now also supports explicit per-candidate retry (0096);
 publication and atomic retention now also support explicit retry (0097).
-Administrative writer integrations remain open. Live
+Administrative writers now also support explicit retry (0098–0101); the
+[coverage audit](../../docs/0101-audited-repair-transaction-retry.md#production-writer-coverage-audit)
+traces every current application-writer entry and documents exclusions. Live
 retry keeps the job-attempt budget and application delay fixed, recomputes
 readiness from fresh database time, and releases the permit/audit once. Terminal retries preserve original event/attempt inputs and atomic
 FIFO/counter/outbox/audit transitions; they never replay the handler. Renewal

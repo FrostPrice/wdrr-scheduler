@@ -51,7 +51,8 @@ update semantics are introduced.
 
 ## Consequences
 
-Audited repair remains a separate retry integration. No schema, core port,
+Audited repairs extend this pattern in
+[0101](0101-audited-repair-transaction-retry.md). No schema, core port,
 HTTP or automatic runtime policy changes. Injected SQLSTATE fixtures are not real
 engine deadlock cycles or ambiguous wire-commit proof. Load validation remains
 deferred under 0094.
