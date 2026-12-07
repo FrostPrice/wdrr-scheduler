@@ -833,6 +833,10 @@ execution, recovery timeout/shutdown, publisher retry, and read-only state
 preservation. Deployment-specific chaos/restore validation, OpenTelemetry,
 histograms, dashboards, and other operational controls remain open.
 
+The planned [runtime tracing feature](0088-runtime-tracing.md) adds fixed-name
+async operation spans without argument, identity, payload or error-body capture.
+Applications own subscribers and exporters; span lifetime includes await time.
+
 [0081](0081-application-timeouts-and-handler-budget.md) clarifies application-owned
 provider timeouts and the scheduler's generic outer handler budget. The pre-release
 Rust accessor/validation variant now use handler naming. Argument order, durable
