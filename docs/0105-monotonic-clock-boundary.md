@@ -1,6 +1,6 @@
 # 0105 — Monotonic application clock boundary
 
-Status: Accepted; cache integration in progress.
+Status: Implemented for local cache residency.
 
 ## Context
 
@@ -42,10 +42,24 @@ non-authoritative consumer without weakening the durable-time invariant.
 
 - [x] Public object-safe core clock contract and external-consumer test.
 - [x] Standard cache clock, explicit bounds and request/version-floor contracts.
-- [ ] L1 expiry, remaining residency, rollback/in-flight-fill and source timeout
+- [x] L1 expiry, remaining residency, rollback/in-flight-fill and source timeout
   tests demonstrate the boundary in use.
-- [ ] Dependency/authority audit, operations and milestone evidence.
+- [x] Dependency/authority audit, operations and milestone evidence.
 
 Related: [cache projections](0104-recoverable-cache-projections.md),
 [correctness guide](../.github/agent-guides/correctness.md),
 [active design](0002-wdrr-scheduler-design.md).
+
+
+## Verification evidence
+
+Contract `1318b02` exposes the object-safe dependency-free port and validates
+explicit settings and policy requests. Implementation `bca4519` uses the supplied
+clock for L1 residency, with fourteen external behavior checks including backward
+readings, old in-flight fills, exact expiry, explicit clear, timeout/cancellation
+and overflow. Operating guidance is recorded in `782f8b1`. The source timeout uses
+Tokio time independently of injected readings. Core has no normal dependencies;
+no PostgreSQL writer accepts the port. Workspace all-target/all-feature checks and
+Clippy, 35 cache consumer checks, the core clock test and both compiled cache
+examples passed. This resolves M1.08's clock interface through a real consumer;
+it does not complete Redis/cache acceptance or deferred deployment/load gates.

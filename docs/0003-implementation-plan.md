@@ -1405,3 +1405,20 @@ are unchanged.
 L1 storage, clocks/expiry, version-floor lookup, Redis, fallback and bounded
 refresh/rebuild remain open, as do broader main implementation and external gates.
 Dedicated load execution remains deferred under 0094.
+
+
+The [0105 elapsed-clock boundary](0105-monotonic-clock-boundary.md) now resolves
+M1.08's clock interface through the real advisory L1 consumer. The dependency-free
+core port and cache settings/read contracts are in `1318b02`; bounded L1 storage,
+source fallback and refresh are in `bca4519`; operating guidance is in `782f8b1`.
+Local residency never replaces PostgreSQL scheduling time. The optional cache
+member now uses Tokio timers for cooperative source budgets without adding a
+core dependency or reverse cache edges. Fourteen L1 behavior checks, three
+settings/request checks, the external core clock test and two compiled cache
+examples passed; all cache consumer checks total 35. Workspace all-target/
+all-feature check and Clippy passed, and core's normal dependency tree is empty.
+
+M0.08/M5.07 remain partial: real Redis expiry/loss/corruption/outage/rebuild,
+advisory cached wake composition and PostgreSQL-backed cache recovery are still
+pending under 0104. Other main-inventory items and deployment acceptance remain
+open; dedicated load execution remains deferred by the user under 0094.

@@ -106,7 +106,7 @@ helpers leave core without serialization derives/dependencies.
 ## Acceptance checklist
 
 - [x] Optional member, exact typed keys/values/source and public consumer checks.
-- [ ] Monotonic clock, validated bounds, L1 expiry/eviction/provenance/version-floor
+- [x] Monotonic clock, validated bounds, L1 expiry/eviction/provenance/version-floor
   behavior, source/error handling and bounded refresh tests.
 - [x] Versioned bounded codec and exact namespace/key/family validation.
 - [ ] Opt-in Redis adapter with real expiry/loss/corruption/outage/rebuild tests.
@@ -130,19 +130,19 @@ Related: [baseline cache responsibilities](0001-architecture-decisions.md#3-post
 
 ## Current implementation evidence
 
-The optional member currently depends only on core. Public consumer tests exercise
+The initial source foundation depended only on core. Public consumer tests exercise
 all seven families, all user-rate scopes, exact page/wake budgets, missing/errors,
 bounded candidate selection and malformed scope/family/page/version data. Source
 composition invokes only existing read ports and preserves their errors/absence.
 Policy versions remain visible, while non-policy values expose no single policy
 version. Candidate derivation preserves the original page and excludes held,
-leased, future and expired heads. L1/Redis storage, clocks/expiry, wire envelope,
-fallback and rebuild remain pending; this foundation is not a working cache.
+leased, future and expired heads. At that boundary, physical cache behavior remained pending. L1 and bounded wire
+encoding are now implemented below; Redis remains pending.
 
 Exact hashed projection identities are now implemented and tested against an
 independently computed digest vector, deployment/family/scope/cursor/budget
 separation, opaque UTF-8 boundaries and sanitized invalid-namespace errors. Value
-encoding is now implemented; physical cache storage remains pending.
+encoding and L1 storage are now implemented; Redis remains pending.
 
 The codec now round-trips all seven typed families through closed remote field
 definitions inside the optional member. It preserves signed nanosecond timestamps,
@@ -150,7 +150,21 @@ nullable metadata and wide decimal policy/count fields, rejects unknown/duplicat
 fields, and revalidates exact family/scope/page/health/wake invariants on decode.
 Bounds apply before parsing and through a bounded writer, including exact-size
 boundary tests. Public codec examples compile. Eighteen consumer checks cover
-codec, identity and source behavior; physical storage/expiry/fallback remain open.
+codec, identity and source behavior at that boundary. L1 evidence follows below.
 The implementation uses [Serde remote derives](https://serde.rs/remote-derive.html)
 and the repository-pinned [SHA-256 API](https://docs.rs/sha2/0.10.9/sha2/), without
 adding serialization dependencies to core.
+
+
+The clock/settings contract (`1318b02`) and L1 implementation (`bca4519`) now add
+source/memory provenance, positive remaining residency, exact expiry, bounded LRU,
+known policy-version floors and sequential bounded refresh. Fourteen L1 consumer
+checks cover hits/misses, source errors/missing/invalid data, oversized uncached
+success, source timeout/cancellation, clock rollback/clear during in-flight reads,
+expiry arithmetic overflow and partial refresh. Three explicit settings/request
+checks and an external core clock test also passed. The cache suite now contains
+35 consumer checks and two compiled examples. Workspace all-target/all-feature
+check and Clippy passed; the core normal dependency tree remains empty. Tokio
+source-read timers are isolated in the optional member. No PostgreSQL, Redis or
+load execution is claimed for L1-only validation. Redis/advisory wake integration,
+real PostgreSQL cache recovery and final cache acceptance remain pending.
