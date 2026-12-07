@@ -166,3 +166,15 @@ expiry passes retain earlier commits on later failure. Functional regression
 results are recorded in the milestone plan; other reaper/control/publication/
 retention integrations and remaining inventory requirements stay open. Load
 validation remains deferred under 0094.
+
+
+The [lifecycle recovery retry extension](0096-lifecycle-recovery-transaction-retry.md)
+now configures per-candidate known-abort retry for all six recovery adapters.
+Handoff shares expired-only decline; started retry computes fresh readiness;
+terminal reasons share one locked transition without switching reason on retry.
+Snapshots and fault/race fixtures preserve refunds, FIFO/capacity, event/audit and
+earlier candidate/category commits. The configured runtime scenario also verifies
+later-category exhaustion and a clean finishing pass. Selected functional suites
+and workspace checks pass as recorded in the milestone plan. Control/publication/
+retention retries and other inventory requirements remain open; load validation
+is still deferred under 0094.

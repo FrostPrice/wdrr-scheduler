@@ -125,7 +125,7 @@ unused number when created. Numbers are never reused or changed.
 
 | 0095 | [Application lifecycle transaction-conflict retry](0095-application-lifecycle-transaction-retry.md) | Implemented | Explicit per-command cancellation and per-candidate expiry retries |
 
-| 0096 | [Lifecycle recovery transaction-conflict retry](0096-lifecycle-recovery-transaction-retry.md) | In progress | Explicit per-candidate handoff, retry and terminal recovery retries |
+| 0096 | [Lifecycle recovery transaction-conflict retry](0096-lifecycle-recovery-transaction-retry.md) | Implemented | Explicit per-candidate handoff, retry and terminal recovery retries |
 
 Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
 separates existing library coverage, missing work and application-owned acceptance.

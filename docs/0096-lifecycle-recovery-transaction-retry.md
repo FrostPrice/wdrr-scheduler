@@ -1,6 +1,6 @@
 # 0096 — Lifecycle recovery transaction-conflict retry
 
-Status: Accepted; implementation in progress.
+Status: Implemented.
 
 ## Context
 
@@ -45,7 +45,7 @@ switching to another terminal reason inside the same operation.
 - [x] All terminal reason constructors cover abort/retry, bounded exhaustion,
   nonretryable/legacy/domain refusal, unstarted reservation release, competing
   recovery/cancellation/token/deadline races and partial-batch retention.
-- [ ] Existing recovery and runtime regressions, shared retry checks, all-feature
+- [x] Existing recovery and runtime regressions, shared retry checks, all-feature
   compilation/Clippy/docs, guides and inventory record verified acceptance.
 
 ## Consequences

@@ -467,6 +467,28 @@ Markdown links and hooks passed. No schema or HTTP contract changed. Dedicated
 acceptance remains deferred under 0094. Other reaper/control/publication/retention
 retry integrations and remaining main implementation requirements stay open.
 
+The [lifecycle recovery retry package](0096-lifecycle-recovery-transaction-retry.md)
+now adds explicit per-candidate known-abort retry to handoff, started retry,
+exhausted budget, insufficient window, leased expiry and leased cancellation.
+Original tokens/reasons/events and fresh locked checks preserve exact refund,
+readiness, FIFO/capacity, version, outbox and audit. Discovery remains single-attempt;
+earlier candidates/categories survive later errors. Twelve new PostgreSQL tests
+cover rollback/exhaustion/nonretryable/legacy/domain/drop, token/time/reason races,
+started/unstarted reservation release and second-candidate failure. A configured
+RecoveryRunner case verifies category retry/exhaustion and later completion without
+replaying earlier category commits. Fixture SQL controls exercise revalidation,
+not production authority or deadline-extension commands.
+The selected direct/shared-loop suites passed 31 PostgreSQL checks plus the
+classification unit test. Feature-enabled runtime recovery, concurrent resilience,
+pool and management recovery drills passed 18 PostgreSQL scenarios and two
+ordinary checks. Default runtime recovery test compilation/settings, workspace
+all-target/all-feature check and Clippy, two doctests, formatting, changed local
+Markdown links and hooks passed. Dedicated `retention_load_postgres` and
+`dispatch_load_postgres` were not executed; load acceptance stays deferred under
+0094. Injected SQLSTATEs and response suppression are not engine deadlock-cycle,
+wire-commit-loss or deployment failover acceptance. Control/publication/retention
+retry integrations and remaining main implementation inventory stay open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
