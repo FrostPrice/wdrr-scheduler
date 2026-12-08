@@ -1144,14 +1144,35 @@ reconciliation and errors; their serialization and OpenAPI contract are unchange
 
 ### Acceptance checklist
 
-- Consolidate decision files and replace incremental milestone narration.
-- Update local links and explicit ID/heading anchors.
-- Keep library guarantees and deferred acceptance scope intact.
-- Verify module extraction with management tests and generated-contract drift checks.
-- Keep changes on the cleanup branch; do not push or merge.
+- [x] Consolidate decision files and replace incremental milestone narration.
+- [x] Update local links and explicit ID/heading anchors.
+- [x] Keep library guarantees and deferred acceptance scope intact.
+- [x] Verify module extraction with management tests and generated-contract drift checks.
+- [x] Keep changes on the cleanup branch; do not push or merge.
 
 ### Consequences
 
 Decision history remains detailed, but current readers start with the short
 navigation guide and active design. Topic collections can contain superseded
 statements; their recorded status and later amendments remain significant.
+
+### Verification evidence
+
+Cleanup validation on `refactor/repository-cleanup`:
+
+- `cargo test -p wdrr-scheduler-management --all-targets` passed the ordinary
+  management suite; database-dependent tests remained ignored.
+- `cargo clippy -p wdrr-scheduler-management --all-targets -- -D warnings` passed.
+- `cargo fmt --all -- --check` and `git diff --check` passed.
+- `cargo run -p wdrr-scheduler-management --example export_openapi -- --check`
+  and `python3 scripts/generate-management-collection.py --check` passed;
+  generated API artifacts remain unchanged.
+- Local Markdown target/anchor inspection found no broken links. Content
+  comparison against the branch base confirmed preservation of all 106 moved
+  decision records, ignoring heading depth and rewritten link destinations.
+- All 63 DTO declarations/implementations match the former module apart from
+  whitespace and module imports.
+
+This cleanup did not rerun PostgreSQL/Redis fixtures, live API workflows,
+full-workspace suites or load/performance/storage acceptance. It changes no
+scheduling transactions, migration contents or HTTP behavior.
