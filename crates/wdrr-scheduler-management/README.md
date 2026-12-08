@@ -1,7 +1,7 @@
 # WDRR Scheduler management adapter
 
 This optional crate exposes the initial partition API in
-[decision 0071](../../docs/0071-partition-management-http-api.md). It depends on
+[decision 0071](../../docs/decisions/management.md#decision-0071). It depends on
 core ports, Axum/Serde, and Utoipa documentation generation. Production
 dependencies do not include PostgreSQL or the worker runtime.
 
@@ -42,7 +42,7 @@ responses distinguish `woken` and `already_ready`; stale cycles and policy
 refusals return sanitized 409 codes. Existing constructors do not enable this
 mutation. Wake preserves FIFO, held/paused gates, leases, rates, counters, and
 outbox, and never authorizes provider execution or terminal replay. See
-[decision 0073](../../docs/0073-scoped-retry-wake-http.md).
+[decision 0073](../../docs/decisions/management.md#decision-0073).
 
 Serve or merge the returned Axum `Router` in the application. Configure TLS,
 request timeouts, connection/pool limits, and real authorization policy there.
@@ -76,7 +76,7 @@ CI runs both freshness checks. Edit DTOs/metadata for the API contract, and the
 Python scenario builder for workflow assertions; generated JSON/YAML are not edit
 sources. The migration preserves wire behavior and corrects the old schema's
 non-null head declaration for empty queues. See
-[decision 0074](../../docs/0074-code-generated-management-openapi.md).
+[decision 0074](../../docs/decisions/management.md#decision-0074).
 
 There is no bundled production listener or
 credential implementation. Snapshot responses remain observations; they never
@@ -116,7 +116,7 @@ Expiry returns `expired`/`already_expired` only for due unleased work; it refuse
 all leased jobs, including expired leases, which require lease-safe recovery.
 Not-due/leased/competing-terminal states return 409. Missing and wrong-scope jobs
 return 404 without lifecycle metadata. Repeats add no audit or terminal event.
-See [decision 0075](../../docs/0075-scoped-cancellation-and-expiry-http.md).
+See [decision 0075](../../docs/decisions/management.md#decision-0075).
 
 ## Global outbox diagnostics
 
@@ -156,7 +156,7 @@ oldest creation time, and sampled ready/claimed/exhausted counts. Incomplete
 counts describe an oldest prefix; zero ready count does not establish publisher
 idleness. Reads return body-free metadata, never claim generations or mutation
 tokens, and never authorize publication. See
-[decision 0076](../../docs/0076-global-outbox-http-diagnostics.md).
+[decision 0076](../../docs/decisions/management.md#decision-0076).
 
 ## Scoped reconciliation and repair
 
@@ -200,10 +200,10 @@ global capacity, changes policy, alters jobs/leases/rates, or writes outbox even
 The two new profiles are `PartitionReconciliation` (2 operations) and
 `PartitionReconciliationWithRepairs` (4); full documentation now has 21 operations
 across nine constructor profiles. See
-[decision 0077](../../docs/0077-scoped-reconciliation-and-repair-http.md).
+[decision 0077](../../docs/decisions/management.md#decision-0077).
 
 Global capacity checks and repair are separate opt-in capabilities under
-[0078](../../docs/0078-global-capacity-reconciliation-http.md).
+[0078](../../docs/decisions/management.md#decision-0078).
 `capacity_reconciliation_router` requires `CapacityAuthorizer` and
 `GlobalCapacityReconciliationRepository`; `_with_repairs` additionally requires
 `GlobalCapacityRepairRepository`. `CheckGlobalCapacity` and `RepairGlobalCapacity`

@@ -20,6 +20,7 @@ use wdrr_scheduler_runtime::*;
 #[derive(Default)]
 struct Observations {
     spans: Vec<String>,
+    targets: Vec<String>,
     fields: Vec<(String, String)>,
     entered: usize,
 }
@@ -41,6 +42,9 @@ impl Subscriber for Capture {
     fn new_span(&self, attributes: &Attributes<'_>) -> Id {
         let mut observations = self.0.lock().unwrap();
         observations.spans.push(attributes.metadata().name().into());
+        observations
+            .targets
+            .push(attributes.metadata().target().into());
         attributes.record(&mut Fields(&mut observations.fields));
         Id::from_u64(observations.spans.len() as u64)
     }
@@ -254,5 +258,17 @@ async fn operation_spans_skip_application_inputs_and_do_not_install_a_subscriber
         ]
     );
     assert_eq!(observations.fields, [("lanes".into(), "1".into())]);
+    assert_eq!(
+        observations.targets,
+        [
+            "wdrr_scheduler_runtime::partition_pool",
+            "wdrr_scheduler_runtime::partition_runner",
+            "wdrr_scheduler_runtime::outbox",
+            "wdrr_scheduler_runtime::worker",
+            "wdrr_scheduler_runtime::dispatch",
+            "wdrr_scheduler_runtime::audit_reporting",
+            "wdrr_scheduler_runtime::audit_reporting",
+        ]
+    );
     assert_eq!(observations.entered, 0);
 }

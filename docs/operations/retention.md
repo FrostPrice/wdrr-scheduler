@@ -1,6 +1,6 @@
 # Payload retention and bounded maintenance
 
-[Decision 0084](../0084-bounded-payload-retention.md) implements opt-in global
+[Decision 0084](../decisions/lifecycle.md#decision-0084) implements opt-in global
 payload scrubbing. Applications choose both windows; there is no default TTL or
 HTTP route. Authorize access to the maintenance repository separately from read
 and partition management access. One policy applies to the dedicated scheduler
@@ -123,7 +123,7 @@ between task restart and OS-process/database failover testing.
 
 `PostgresRetentionRepository::with_transaction_retry(pool, policy)` optionally
 retries a confirmed-aborted bounded pass under
-[0097](../0097-publication-retention-transaction-retry.md); `new` stays single-attempt.
+[0097](../decisions/retries.md#decision-0097); `new` stays single-attempt.
 Keep the original class/window/limit/cursor and trusted actor/reason across the
 operation. Include database waits and backoff in the runner pass timeout and
 application operation budget. Maximum candidate work is attempts × limit.

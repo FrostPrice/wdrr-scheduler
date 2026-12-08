@@ -57,10 +57,10 @@ pub(crate) fn registered_routes(profile: ManagementApiProfile) -> OpenApiRouter<
         profile,
         PartitionManagementWithJobControls | PartitionManagementWithJobLifecycle
     ) {
-        router = router.merge(crate::retry_wake::routes());
+        router = router.merge(crate::jobs::retry_wake::routes());
     }
     if profile == PartitionManagementWithJobLifecycle {
-        router = router.merge(crate::lifecycle::routes());
+        router = router.merge(crate::jobs::lifecycle::routes());
     }
     router
 }

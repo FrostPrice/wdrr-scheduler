@@ -8,15 +8,15 @@ It is an implementation inventory, not a release or production-readiness claim.
 full final verification suite has run on the eventual release commit. `Partial`
 means a named part remains incomplete. `Missing` identifies absent implementation.
 `Application gate` identifies consuming-application rollout responsibility, not a
-library completion gate. [0109](0109-library-delivery-scope.md) excludes standalone
+library completion gate. [0109](decisions/delivery.md#decision-0109) excludes standalone
 hosting/deployment assets and their validation from library delivery.
 
-The [branch checklist](0087-main-implementation-completion.md) remains authoritative
+The [branch checklist](decisions/delivery.md#decision-0087) remains authoritative
 for delivery tracking. Decisions 0083/0084 keep retention required and quarantine
 optional. Milestone 8 remains optional and measurement-gated. Required library
 semantics remain unchanged; application deployment requirements are excluded by
 0109. User-directed sequencing in
-[0094](0094-main-implementation-before-load-validation.md) defers load-test
+[0094](decisions/delivery.md#decision-0094) defers load-test
 execution and workload/performance/storage acceptance to a later phase. Rows
 below retain those production requirements as open; the deferred load gates do
 not block current main implementation delivery. Functional correctness, race,
@@ -28,13 +28,17 @@ management = `crates/wdrr-scheduler-management`, cache =
 `crates/wdrr-scheduler-cache`. Source modules are under `src/`;
 referenced test binaries are under that crate's `tests/`. Coverage references
 identify what to inspect/run, not a claim of a fresh passing execution.
+Related source modules now live in domain directories; see the
+[module map](../.github/agent-guides/implementation.md#module-organization).
+Test binary names are unchanged. The original verification record below refers
+to its recorded commit; cleanup verification is tracked separately in 0111.
 
 ## Required invariants
 
 | ID | Requirement | Current evidence and remaining verification |
 | --- | --- | --- |
 | N1 | Shared durable queue, credit, rate and lease state | Present: postgres schema and admission/ring/claim/attempt-start modules; `durable_dispatch_postgres` compares durable state. The final functional runs in 0110 include the finite multi-replica fixtures. |
-| N2 | One active fenced strict coordinator | Present: postgres `coordinator.rs`, `coordinator_postgres`, runtime takeover drills. Deployment churn acceptance is application-owned under 0109. |
+| N2 | One active fenced strict coordinator | Present: postgres `dispatch/coordinator.rs`, `coordinator_postgres`, runtime takeover drills. Deployment churn acceptance is application-owned under 0109. |
 | N3 | Per-user/provider FIFO | Present: claim/completion/retry/recovery adapters; runtime pool and durable-dispatch tests check predecessor/head/sequence state. |
 | N4 | Current coordinator/job tokens authorize mutations | Present: claim, attempt-start, renewal and completion checks; takeover and old-token tests. |
 | N5 | Shared provider/user rate ceilings | Present: fenced provider/shared-user start checks, cross-partition scope tests and audited existing-row user-rate mutation with independent HTTP/live workflows (0102). |
@@ -98,7 +102,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 | M3.03 | Durable quantum/credit/debit/cursor with revalidation | Present: preparation/claim transactions and exact durable oracle tests. |
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Present: fenced leases and 0103 bounded database-time wake advice with explicit runner/pool integration. Complete-prefix hints combine readiness/shared slots; monotonic waits include read time and cannot extend normal polling. Prompt scans, fallback, shutdown, all-lane validation and lock independence have public-port/PG coverage. Cache projection/rebuild remains separate. |
-| M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover the audited PostgreSQL application writers (0090–0101); the additive 0102 shared user-rate writer also exposes explicit retry and known-abort, exhaustion/drop and competing policy/start race coverage. The [source coverage audit](0101-audited-repair-transaction-retry.md#production-writer-coverage-audit) traces the 31 writer/recovery modules then present, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
+| M3.06 | Bounded jittered transaction-conflict retry and database time | Present: explicit bounded known-abort retries and application-owned jitter cover the audited PostgreSQL application writers (0090–0101); the additive 0102 shared user-rate writer also exposes explicit retry and known-abort, exhaustion/drop and competing policy/start race coverage. The [source coverage audit](decisions/retries.md#decision-0101-production-writer-coverage-audit) traces the 31 writer/recovery modules then present, per-operation boundaries and deliberate read/discovery/migration exclusions. Original authority/commands and fresh locked state/time are revalidated; rollback/race/runtime evidence is recorded per decision. Legacy constructors stay single-attempt. Admission includes a real engine serialization conflict; other injected SQLSTATEs are not engine deadlock-cycle or wire-commit-loss proof. Live job backoff (0089) is separate. |
 | M3.07 | Reference/property tests for shares/FIFO/rates/deficit | Present bounded coverage: core's 144-case weight/cost matrix, independent durable oracle and seeded generated cases, overlapping FIFO/capacity/rate races (0085/0086), plus real cache failure fixtures (0104). The concrete property map, limits and final functional verification are recorded in 0110. Representative shares/load acceptance stays deferred. |
 | M3.exit | Multi-replica strict behavior, unique leases and progress | Present finite library proof: concurrent coordinator/worker, takeover, unique-lease, capacity, rate and progress fixtures plus application-writer retry integration. Final runs are recorded in 0110; deployment/load acceptance remains external. |
 
@@ -159,7 +163,7 @@ identify what to inspect/run, not a claim of a fresh passing execution.
 
 ## Library delivery and external follow-up
 
-The implementation source/test tree verified in [0110](0110-library-completion-audit.md)
+The implementation source/test tree verified in [0110](decisions/delivery.md#decision-0110)
 is `66d8d79`. The final documentation commit changes no runtime, schema, test,
 feature, generated contract or validation-script input. The verification report
 records the supported-feature, PostgreSQL/Redis, live HTTP, reference integration,

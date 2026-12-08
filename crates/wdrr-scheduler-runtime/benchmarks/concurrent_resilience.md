@@ -1,6 +1,6 @@
 # Concurrent resilience fixtures
 
-Decision [0086](../../../docs/0086-concurrent-resilience-drills.md) adds five
+Decision [0086](../../../docs/decisions/delivery.md#decision-0086) adds five
 ignored integration drills to `concurrent_resilience_postgres`. Each refuses
 WDRR_TEST_DATABASE_URL and owns a disposable PostgreSQL 17 container. Each whole
 drill, including setup, has a 60-second timeout. Run:

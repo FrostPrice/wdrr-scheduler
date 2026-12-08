@@ -1,7 +1,7 @@
 # Bounded retention candidate plans
 
 Synthetic PostgreSQL 17 fixture capture for decision
-[0084](../../../docs/0084-bounded-payload-retention.md). Reproduce with:
+[0084](../../../docs/decisions/lifecycle.md#decision-0084). Reproduce with:
 
 ```sh
 cargo test -p wdrr-scheduler-postgres --test retention_postgres deep_candidate_pages_use_timestamp_id_index_bounds_with_generic_plans -- --ignored --nocapture

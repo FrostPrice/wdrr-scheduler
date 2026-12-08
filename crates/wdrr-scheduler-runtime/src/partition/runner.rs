@@ -1,0 +1,215 @@
+//! Sequential, stoppable partition claim and worker loop.
+
+use std::{num::NonZeroU16, time::Duration};
+
+use tokio::{
+    sync::{Mutex, watch},
+    time,
+};
+use wdrr_scheduler_core::{LeaseToken, WorkerId};
+
+use crate::{
+    ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch,
+    PartitionWakeHints,
+};
+
+/// The caller must return a fresh globally unique token on every call, even
+/// after a timed-out dispatch whose claim transaction may have committed.
+pub trait LeaseTokenSource: Send + Sync {
+    fn next_token(&self) -> LeaseToken;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartitionRunError {
+    InvalidTiming,
+    Dispatch(DispatchError),
+    Worker(ClaimExecutionError),
+}
+
+impl std::fmt::Display for PartitionRunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for PartitionRunError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartitionRunSettings {
+    dispatch_timeout: Duration,
+    idle_delay: Duration,
+    retry_delay: Duration,
+    max_continuations: NonZeroU16,
+}
+
+impl PartitionRunSettings {
+    pub fn new(
+        dispatch_timeout: Duration,
+        idle_delay: Duration,
+        retry_delay: Duration,
+        max_continuations: NonZeroU16,
+    ) -> Result<Self, PartitionRunError> {
+        if dispatch_timeout.is_zero() || idle_delay.is_zero() || retry_delay.is_zero() {
+            return Err(PartitionRunError::InvalidTiming);
+        }
+        Ok(Self {
+            dispatch_timeout,
+            idle_delay,
+            retry_delay,
+            max_continuations,
+        })
+    }
+}
+
+/// One worker lane. The next claim waits for the previous worker to return.
+/// Shutdown declines a claim whose handoff has not started, then waits for an
+/// already executing worker; its external call is bounded by
+/// `ClaimWorker`'s handler timeout, while database calls need operational
+/// connection/query timeouts from their adapter or pool configuration.
+pub struct PartitionRunner<'a> {
+    pub dispatch: PartitionDispatch<'a>,
+    pub worker: ClaimWorker<'a>,
+    pub worker_id: &'a WorkerId,
+    pub tokens: &'a dyn LeaseTokenSource,
+    pub settings: PartitionRunSettings,
+}
+
+impl PartitionRunner<'_> {
+    pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionRunError> {
+        self.run_with_dispatch_lock(stop, None).await
+    }
+
+    /// Optional hints only shorten eligible idle waits; periodic polling remains.
+    pub async fn run_with_wake_hints(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        hints: &PartitionWakeHints<'_>,
+    ) -> Result<(), PartitionRunError> {
+        self.run_with_options(stop, None, Some(hints)).await
+    }
+
+    pub(crate) async fn run_with_dispatch_lock(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        dispatch_lock: Option<&Mutex<()>>,
+    ) -> Result<(), PartitionRunError> {
+        self.run_with_options(stop, dispatch_lock, None).await
+    }
+
+    pub(crate) fn validate_options(
+        &self,
+        hints: Option<&PartitionWakeHints<'_>>,
+    ) -> Result<(), PartitionRunError> {
+        if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
+            return Err(PartitionRunError::InvalidTiming);
+        }
+        if let Some(hints) = hints {
+            hints.validate(self.settings.idle_delay)?;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(
+            target = "wdrr_scheduler_runtime::partition_runner",
+            name = "wdrr.partition.run",
+            skip_all
+        )
+    )]
+    pub(crate) async fn run_with_options(
+        &self,
+        stop: &mut watch::Receiver<bool>,
+        dispatch_lock: Option<&Mutex<()>>,
+        hints: Option<&PartitionWakeHints<'_>>,
+    ) -> Result<(), PartitionRunError> {
+        self.validate_options(hints)?;
+        let mut continuations = 0_u16;
+        loop {
+            if *stop.borrow() || stop.has_changed().is_err() {
+                return Ok(());
+            }
+            let token = self.tokens.next_token();
+            let result = time::timeout(self.settings.dispatch_timeout, async {
+                let _guard = match dispatch_lock {
+                    Some(lock) => Some(lock.lock().await),
+                    None => None,
+                };
+                self.dispatch.dispatch_once(self.worker_id, &token).await
+            })
+            .await;
+            let mut hint_eligible = matches!(
+                &result,
+                Ok(Ok(
+                    DispatchOutcome::NoActiveQueue | DispatchOutcome::RateUnavailable
+                ))
+            );
+            let delay = match result {
+                Ok(Ok(DispatchOutcome::Claimed(claim))) => {
+                    continuations = 0;
+                    if *stop.borrow() || stop.has_changed().is_err() {
+                        // A claim can commit while shutdown is requested.
+                        // Release its unstarted reservation before exiting;
+                        // cancellation or a stale token retains its normal
+                        // fenced recovery path.
+                        self.worker.decline.decline(&claim).await.map_err(|error| {
+                            PartitionRunError::Worker(ClaimExecutionError::Decline(error))
+                        })?;
+                        return Ok(());
+                    }
+                    self.worker
+                        .execute(&claim)
+                        .await
+                        .map_err(PartitionRunError::Worker)?;
+                    continue;
+                }
+                Ok(Ok(DispatchOutcome::Continue)) => {
+                    continuations += 1;
+                    if continuations < self.settings.max_continuations.get() {
+                        tokio::task::yield_now().await;
+                        continue;
+                    }
+                    continuations = 0;
+                    // Advice may shorten this already configured yield; the
+                    // bounded scan itself never establishes idle.
+                    hint_eligible = true;
+                    self.settings.idle_delay
+                }
+                Ok(Ok(DispatchOutcome::NoActiveQueue | DispatchOutcome::RateUnavailable)) => {
+                    continuations = 0;
+                    self.settings.idle_delay
+                }
+                Ok(Ok(
+                    DispatchOutcome::CoordinatorUnavailable
+                    | DispatchOutcome::StaleCoordinator
+                    | DispatchOutcome::PartitionUnavailable
+                    | DispatchOutcome::CapacityUnavailable,
+                ))
+                | Ok(Err(DispatchError::Coordinator(
+                    wdrr_scheduler_core::CoordinatorError::Unavailable,
+                )))
+                | Ok(Err(DispatchError::Preparation(
+                    wdrr_scheduler_core::RingPreparationError::Unavailable,
+                )))
+                | Ok(Err(DispatchError::Claim(wdrr_scheduler_core::ClaimError::Unavailable)))
+                | Err(_) => {
+                    continuations = 0;
+                    self.settings.retry_delay
+                }
+                Ok(Err(error)) => return Err(PartitionRunError::Dispatch(error)),
+            };
+            if hint_eligible && let Some(hints) = hints {
+                if hints.wait(self.dispatch.partition, delay, stop).await? {
+                    return Ok(());
+                }
+                continue;
+            }
+            tokio::select! {
+                _ = time::sleep(delay) => {},
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() { return Ok(()); }
+                }
+            }
+        }
+    }
+}

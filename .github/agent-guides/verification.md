@@ -30,9 +30,27 @@ version, plan nodes, filtered rows, and buffer counts. It does not replace a
 representative load profile or contention measurements.
 The [`Rust` workflow](../workflows/rust.yml) runs format, check, all unit and
 integration tests (including ignored PostgreSQL tests), doctests, and Clippy
-on pull requests targeting `main` and pushes to `main`. It restores Cargo
+on manual dispatch and pushes to `main` (including merges). Pull requests and
+feature-branch pushes do not automatically run hosted CI. Run the relevant
+checks locally while developing; dispatch the workflow when hosted verification
+is needed before a merge. It restores Cargo
 downloads and compiled dependency artifacts after selecting stable Rust;
-successful runs on `main` save the cache for later runs and pull requests.
+successful runs on `main` save the cache for later hosted runs.
+The `checks` job has a 30-minute overall timeout for cold compilation and the
+full sequential feature/test matrix. This is a CI execution budget, not a
+performance target or an increase to individual fixture timeouts. The two
+separate application-reference jobs retain their 15-minute limits.
+These are per-job budgets, not a total workflow usage cap.
+Use measured hosted step timings to reduce repeated compilation
+before increasing timeouts or adding parallel runner jobs.
+CI sets `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and
+`CARGO_INCREMENTAL=0` for all jobs to bound compiled-artifact disk usage.
+This removes debug information and incremental artifacts, while retaining
+debug assertions, overflow checks and the existing test/feature matrix.
+Local development profiles remain unchanged. The `v1-rust-compact` cache
+prefix isolates these artifacts from older, larger caches; change the prefix
+when deliberately invalidating the complete cache namespace. Always-run disk
+reports help distinguish compilation space failures from test failures.
 All tests still execute, including fresh PostgreSQL fixtures. Cache performance
 must be measured in GitHub Actions rather than inferred from local runs.
 The workflow does not measure production throughput. `cargo-nextest` is available in

@@ -3,8 +3,7 @@
 These are the detailed, tool-neutral working guides for this repository.
 `AGENTS.md` routes tasks here. `CLAUDE.md` and
 `.github/copilot-instructions.md` are compatibility pointers; they must not
-define separate policy. No repository-specific agent skill is needed while the
-project is still a scaffold.
+define separate policy. The guides apply to the implemented library workspace.
 
 | Guide | Use it for |
 | --- | --- |
@@ -21,6 +20,6 @@ proposals. Read the active design as the product contract.
 
 Update the relevant guide when an implementation convention changes. Keep
 guides about how to work; put product decisions and detailed algorithms in the
-active design. For material changes to a decision or guarantee, create the
-next numbered document and update the index. Check that links and commands
+active design. For material changes to a decision or guarantee, add the
+next numbered decision to its topic collection and update the index. Check that links and commands
 still match the repository after editing guidance.

@@ -1,18 +1,25 @@
 name: Rust
 
 on:
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
   push:
     branches: [main]
 
 permissions:
   contents: read
 
+env:
+  # Keep the many integration-test binaries within hosted-runner disk limits.
+  # These overrides leave local development profiles and test assertions intact.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Includes cold compilation and the full PostgreSQL/Redis feature matrix.
+    timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: stable
     steps:
@@ -24,6 +31,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust-compact
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         run: cargo +stable fmt --all -- --check
@@ -75,6 +83,11 @@ jobs:
         run: cargo +stable clippy -p wdrr-scheduler-cache --all-targets --features redis -- -D warnings
       - name: Clippy
         run: cargo +stable clippy --workspace --all-targets -- -D warnings
+      - name: Report disk usage
+        if: always()
+        run: |
+          df -h
+          du -sh target 2>/dev/null || true
   audit-reporting-reference:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -89,9 +102,15 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust-compact
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Verify actual two-store reporting command and shutdown
         run: python3 scripts/check-audit-reporting.py --docker
+      - name: Report disk usage
+        if: always()
+        run: |
+          df -h
+          du -sh target 2>/dev/null || true
   telemetry-reference:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -106,6 +125,12 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust-compact
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Validate stdout and real telemetry pipeline
         run: python3 scripts/check-telemetry.py --docker
+      - name: Report disk usage
+        if: always()
+        run: |
+          df -h
+          du -sh target 2>/dev/null || true

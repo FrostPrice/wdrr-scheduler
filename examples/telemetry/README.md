@@ -133,5 +133,5 @@ and [Grafana 13.3.2](https://github.com/grafana/grafana/releases/tag/v13.3.2).
 The [Collector exporter contract](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/exporter/prometheusexporter/README.md)
 defines name translation and resource-label selection. Applications own deployment
 upgrades, backend access/retention, overhead measurements and workload-derived
-buckets/alerts. See [0106](../../docs/0106-runtime-telemetry-and-dashboards.md)
+buckets/alerts. See [0106](../../docs/decisions/runtime.md#decision-0106)
 and the [metrics runbook](../../docs/operations/metrics-and-drills.md).

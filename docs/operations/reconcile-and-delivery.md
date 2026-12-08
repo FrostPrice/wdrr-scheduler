@@ -83,18 +83,18 @@
    downstream deduplication. Counter repair does not publish events or recreate
    missing application state.
 
-Related: [0057](../0057-scoped-counter-repair.md),
-[0058](../0058-atomic-user-queue-repair.md),
-[0076](../0076-global-outbox-http-diagnostics.md),
-[0077](../0077-scoped-reconciliation-and-repair-http.md), and
-[0078](../0078-global-capacity-reconciliation-http.md).
+Related: [0057](../decisions/operations.md#decision-0057),
+[0058](../decisions/operations.md#decision-0058),
+[0076](../decisions/management.md#decision-0076),
+[0077](../decisions/management.md#decision-0077), and
+[0078](../decisions/management.md#decision-0078).
 
 
 ## Configure publication transaction retries
 
 `PostgresOutboxDispatcher::with_transaction_retry(pool, policy)` optionally adds
 bounded retries for confirmed PostgreSQL aborts under
-[0097](../0097-publication-retention-transaction-retry.md). `new` stays single-attempt.
+[0097](../decisions/retries.md#decision-0097). `new` stays single-attempt.
 Applications supply total attempts, bounded backoff and a jitter source. Claim
 and acknowledgement use independent budgets; include both waits and publisher
 time in the runtime dispatch timeout and choose the publication lease accordingly.
@@ -112,7 +112,7 @@ committed claim until normal expiry, without another publish in that call.
 
 Head-only, atomic queue and counter repair repositories accept explicit
 `with_transaction_retry(pool, policy)` under
-[0101](../0101-audited-repair-transaction-retry.md). The counter repository covers
+[0101](../decisions/retries.md#decision-0101). The counter repository covers
 partition and global commands independently. Applications still authorize the exact
 repair target; global capacity permission is independent of partition/queue grants.
 `new` stays single-attempt. Include writer-lock waits and backoff in the application
@@ -130,5 +130,5 @@ retain them. Partition/global commands change only their own counters. Jobs,
 leases, rates, allocators, modes, other scopes and outbox remain intact. Unknown
 commit errors do not qualify for automatic retry; inspect/recount normally without
 assuming a correction was rolled back. The
-[writer coverage audit](../0101-audited-repair-transaction-retry.md#production-writer-coverage-audit)
+[writer coverage audit](../decisions/retries.md#decision-0101-production-writer-coverage-audit)
 records all current adapter boundaries and single-attempt exclusions.

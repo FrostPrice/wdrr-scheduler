@@ -4,7 +4,7 @@ This optional member currently provides exact projection keys, typed values,
 repository-backed source composition, bounded provisional candidate views and
 working L1 storage with expiry, version floors, source fallback and bounded refresh.
 Opt-in Redis storage/composition, PostgreSQL-backed recovery and explicit cached
-wake advice are implemented under [decision 0104](../../docs/0104-recoverable-cache-projections.md).
+wake advice are implemented under [decision 0104](../../docs/decisions/runtime.md#decision-0104).
 Exact hashed storage identities now separate deployments/families/scopes/pages.
 The default build has no Redis client. Enable the `redis` feature to compose L2.
 

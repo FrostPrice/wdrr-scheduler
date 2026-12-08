@@ -1,0 +1,447 @@
+//! Fenced worker attempt marker and atomic provider/user start-rate charge.
+
+use std::time::SystemTime;
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, Row};
+use wdrr_scheduler_core::{
+    AttemptStartBlock, AttemptStartError, AttemptStartFuture, AttemptStartOutcome,
+    AttemptStartRepository, ClaimedJob, JobCost, PreparedHead, StartedAttempt,
+};
+
+use crate::{
+    dispatch::decode_job,
+    transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
+};
+
+#[derive(Clone)]
+pub struct PostgresAttemptStartRepository {
+    pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
+}
+
+impl PostgresAttemptStartRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry only confirmed-aborted starts, retaining the original claim/token.
+    /// Unknown results never become authorization to call the handler again.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
+    }
+
+    async fn start_inner(
+        &self,
+        claim: &ClaimedJob,
+    ) -> Result<AttemptStartOutcome, TransactionFailure<AttemptStartError>> {
+        let key = &claim.job.partition;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        let partition = sqlx::query(
+            "SELECT mode, user_rate_scope, user_start_interval_us, \
+             provider_start_interval_us, provider_next_slot_at, unstarted \
+             FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+             FOR UPDATE",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        let Some(partition) = partition else {
+            return Ok(AttemptStartOutcome::StaleLease);
+        };
+        let mode: &str = partition.try_get("mode").map_err(inconsistent)?;
+        if !matches!(mode, "active" | "draining") {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::PartitionMode,
+            ));
+        }
+        let scope: &str = partition.try_get("user_rate_scope").map_err(inconsistent)?;
+        let (rate_tenant, rate_provider) = match scope {
+            "provider" => (key.tenant.as_str(), key.provider.as_str()),
+            "tenant" => (key.tenant.as_str(), ""),
+            "namespace" => ("", ""),
+            _ => return Err(AttemptStartError::InconsistentState.into()),
+        };
+        let initial_user_interval: i64 = partition
+            .try_get("user_start_interval_us")
+            .map_err(inconsistent)?;
+        let provider_interval: i64 = partition
+            .try_get("provider_start_interval_us")
+            .map_err(inconsistent)?;
+        if initial_user_interval <= 0 || provider_interval <= 0 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+
+        // Insert the absent scoped row before queue/job locks. A concurrent
+        // partition using the same scoped user serializes on this row.
+        sqlx::query(
+            "INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, \
+             effective_user, start_interval_us) VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (scope, namespace, tenant, provider, effective_user) DO NOTHING",
+        )
+        .bind(scope)
+        .bind(key.namespace.as_str())
+        .bind(rate_tenant)
+        .bind(rate_provider)
+        .bind(claim.job.effective_user.as_str())
+        .bind(initial_user_interval)
+        .execute(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        let rate = sqlx::query(
+            "SELECT start_interval_us, next_allowed_at, policy_version \
+             FROM scheduler_user_rates WHERE scope = $1 AND namespace = $2 AND tenant = $3 \
+             AND provider = $4 AND effective_user = $5 FOR UPDATE",
+        )
+        .bind(scope)
+        .bind(key.namespace.as_str())
+        .bind(rate_tenant)
+        .bind(rate_provider)
+        .bind(claim.job.effective_user.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        let user_interval: i64 = rate.try_get("start_interval_us").map_err(inconsistent)?;
+        if user_interval <= 0 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        let user_version: i64 = rate.try_get("policy_version").map_err(inconsistent)?;
+        if user_version <= 0 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        let queue = sqlx::query(
+            "SELECT head_sequence, pending_count, held FROM scheduler_user_queues \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
+             FOR UPDATE",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(claim.job.effective_user.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        let Some(queue) = queue else {
+            return Ok(AttemptStartOutcome::StaleLease);
+        };
+        let job = sqlx::query(
+            "SELECT job_id, namespace, tenant, provider, effective_user, user_sequence, state, \
+             lease_owner, lease_token, lease_expires_at, handoff_expires_at, expires_at, \
+             cancellation_requested, previous_attempts, attempt_started_at, start_budget_us, \
+             claim_rate_scope, claim_rate_policy_version, cost, original_user, \
+             application_reference, payload_kind, payload_version, payload_bytes, \
+             payload_reference \
+             FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
+        )
+        .bind(claim.job.id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        let Some(job) = job else {
+            return Ok(AttemptStartOutcome::StaleLease);
+        };
+        if job.try_get::<&str, _>("namespace").map_err(inconsistent)? != key.namespace.as_str()
+            || job.try_get::<&str, _>("tenant").map_err(inconsistent)? != key.tenant.as_str()
+            || job.try_get::<&str, _>("provider").map_err(inconsistent)? != key.provider.as_str()
+            || job
+                .try_get::<&str, _>("effective_user")
+                .map_err(inconsistent)?
+                != claim.job.effective_user.as_str()
+            || job.try_get::<&str, _>("state").map_err(inconsistent)? != "leased"
+            || job
+                .try_get::<Option<&str>, _>("lease_owner")
+                .map_err(inconsistent)?
+                != Some(claim.worker.as_str())
+            || job
+                .try_get::<Option<&str>, _>("lease_token")
+                .map_err(inconsistent)?
+                != Some(claim.lease_token.as_str())
+        {
+            return Ok(AttemptStartOutcome::StaleLease);
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("attempt_started_at")
+            .map_err(inconsistent)?
+            .is_some()
+        {
+            return Ok(AttemptStartOutcome::AlreadyStarted);
+        }
+        let cost = u32::try_from(job.try_get::<i32, _>("cost").map_err(inconsistent)?)
+            .ok()
+            .and_then(|value| JobCost::new(value).ok())
+            .ok_or(AttemptStartError::InconsistentState)?;
+        let stored_job = decode_job(
+            &job,
+            key,
+            &PreparedHead {
+                effective_user: claim.job.effective_user.clone(),
+                job_id: claim.job.id.clone(),
+            },
+            cost,
+            job.try_get("expires_at").map_err(inconsistent)?,
+        )
+        .map_err(|_| AttemptStartError::InconsistentState)?;
+        if stored_job != claim.job {
+            return Ok(AttemptStartOutcome::StaleLease);
+        }
+        if job
+            .try_get::<i32, _>("previous_attempts")
+            .map_err(inconsistent)?
+            != i32::try_from(claim.previous_attempts)
+                .map_err(|_| AttemptStartError::InconsistentState)?
+            || job
+                .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
+                .map_err(inconsistent)?
+                .map(SystemTime::from)
+                != Some(claim.lease_expires_at)
+            || job
+                .try_get::<Option<DateTime<Utc>>, _>("handoff_expires_at")
+                .map_err(inconsistent)?
+                .map(SystemTime::from)
+                != Some(claim.handoff_expires_at)
+            || SystemTime::from(
+                job.try_get::<DateTime<Utc>, _>("expires_at")
+                    .map_err(inconsistent)?,
+            ) != claim.job.expires_at
+            || queue
+                .try_get::<Option<i64>, _>("head_sequence")
+                .map_err(inconsistent)?
+                != Some(
+                    job.try_get::<i64, _>("user_sequence")
+                        .map_err(inconsistent)?,
+                )
+            || queue
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+        {
+            return Ok(AttemptStartOutcome::StaleLease);
+        }
+        let budget: i64 = job
+            .try_get::<Option<i64>, _>("start_budget_us")
+            .map_err(inconsistent)?
+            .ok_or(AttemptStartError::InconsistentState)?;
+        if budget <= 0 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        let deadline_budget = chrono::Duration::microseconds(budget);
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        let required_end = now
+            .checked_add_signed(deadline_budget)
+            .ok_or(AttemptStartError::InconsistentState)?;
+        if queue.try_get::<bool, _>("held").map_err(inconsistent)? {
+            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::QueueHeld));
+        }
+        if job
+            .try_get::<bool, _>("cancellation_requested")
+            .map_err(inconsistent)?
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::Cancellation,
+            ));
+        }
+        if job
+            .try_get::<DateTime<Utc>, _>("expires_at")
+            .map_err(inconsistent)?
+            <= required_end
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::BusinessDeadline,
+            ));
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("handoff_expires_at")
+            .map_err(inconsistent)?
+            .is_none_or(|expiry| expiry <= now)
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::HandoffExpired,
+            ));
+        }
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
+            .map_err(inconsistent)?
+            .is_none_or(|expiry| expiry <= required_end)
+        {
+            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
+        }
+        if job
+            .try_get::<Option<&str>, _>("claim_rate_scope")
+            .map_err(inconsistent)?
+            != Some(scope)
+            || job
+                .try_get::<Option<i64>, _>("claim_rate_policy_version")
+                .map_err(inconsistent)?
+                != Some(
+                    rate.try_get::<i64, _>("policy_version")
+                        .map_err(inconsistent)?,
+                )
+            || (user_version == 1 && user_interval != initial_user_interval)
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::PolicyChanged,
+            ));
+        }
+        if partition
+            .try_get::<Option<DateTime<Utc>>, _>("provider_next_slot_at")
+            .map_err(inconsistent)?
+            .is_some_and(|due| due > now)
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::ProviderRate,
+            ));
+        }
+        if rate
+            .try_get::<Option<DateTime<Utc>>, _>("next_allowed_at")
+            .map_err(inconsistent)?
+            .is_some_and(|due| due > now)
+        {
+            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate));
+        }
+        if job
+            .try_get::<i32, _>("previous_attempts")
+            .map_err(inconsistent)?
+            == i32::MAX
+            || partition
+                .try_get::<i32, _>("unstarted")
+                .map_err(inconsistent)?
+                <= 0
+        {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        // This final job write checks the live clock again. A blocked result
+        // drops the transaction, rolling back any provisional rate-row insert.
+        let marker: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "UPDATE scheduler_jobs SET attempt_started_at = clock_timestamp(), \
+             previous_attempts = previous_attempts + 1 \
+             WHERE job_id = $1 AND state = 'leased' AND lease_token = $2 \
+             AND lease_owner = $3 AND attempt_started_at IS NULL \
+             AND handoff_expires_at > clock_timestamp() \
+             AND lease_expires_at > clock_timestamp() + ($4::bigint * interval '1 microsecond') \
+             AND expires_at > clock_timestamp() + ($4::bigint * interval '1 microsecond') \
+             AND NOT cancellation_requested RETURNING attempt_started_at",
+        )
+        .bind(claim.job.id.as_str())
+        .bind(claim.lease_token.as_str())
+        .bind(claim.worker.as_str())
+        .bind(budget)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        let Some(marker) = marker else {
+            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
+        };
+        // A trigger or slow database write can delay this transaction beyond
+        // the WHERE-clause clock checks. Recheck after the write and roll it
+        // back if the handoff or remaining lease budget was exhausted.
+        let post_write_now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        let rate_anchor = post_write_now.max(marker);
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("handoff_expires_at")
+            .map_err(inconsistent)?
+            .is_none_or(|expiry| expiry <= rate_anchor)
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::HandoffExpired,
+            ));
+        }
+        let marker_budget_end = rate_anchor
+            .checked_add_signed(deadline_budget)
+            .ok_or(AttemptStartError::InconsistentState)?;
+        if job
+            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
+            .map_err(inconsistent)?
+            .is_none_or(|expiry| expiry <= marker_budget_end)
+        {
+            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
+        }
+        if job
+            .try_get::<DateTime<Utc>, _>("expires_at")
+            .map_err(inconsistent)?
+            <= marker_budget_end
+        {
+            return Ok(AttemptStartOutcome::Blocked(
+                AttemptStartBlock::BusinessDeadline,
+            ));
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_partitions SET unstarted = unstarted - 1, \
+             provider_last_start_at = $4, \
+             provider_next_slot_at = GREATEST($4, \
+                 COALESCE(provider_next_slot_at, $4)) + \
+                 ($5::bigint * interval '1 microsecond') \
+             WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND unstarted > 0",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(rate_anchor)
+        .bind(provider_interval)
+        .execute(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        if updated.rows_affected() != 1 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        let updated = sqlx::query(
+            "UPDATE scheduler_user_rates SET last_start_at = $6, next_allowed_at = GREATEST($6, \
+                 COALESCE(next_allowed_at, $6)) + ($7::bigint * interval '1 microsecond') \
+             WHERE scope = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 \
+             AND effective_user = $5",
+        )
+        .bind(scope)
+        .bind(key.namespace.as_str())
+        .bind(rate_tenant)
+        .bind(rate_provider)
+        .bind(claim.job.effective_user.as_str())
+        .bind(rate_anchor)
+        .bind(user_interval)
+        .execute(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        if updated.rows_affected() != 1 {
+            return Err(AttemptStartError::InconsistentState.into());
+        }
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
+        let started = StartedAttempt::from_committed_start(claim.clone())
+            .map_err(|_| AttemptStartError::InconsistentState)?;
+        Ok(AttemptStartOutcome::Started(Box::new(started)))
+    }
+}
+
+impl AttemptStartRepository for PostgresAttemptStartRepository {
+    fn start<'a>(&'a self, claim: &'a ClaimedJob) -> AttemptStartFuture<'a> {
+        Box::pin(retry_transaction(
+            self.transaction_retry.as_ref(),
+            move || self.start_inner(claim),
+            unavailable,
+        ))
+    }
+}
+
+fn unavailable(_: sqlx::Error) -> AttemptStartError {
+    AttemptStartError::Unavailable
+}
+
+fn inconsistent(_: sqlx::Error) -> AttemptStartError {
+    AttemptStartError::InconsistentState
+}

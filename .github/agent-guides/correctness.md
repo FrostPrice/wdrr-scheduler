@@ -22,7 +22,7 @@ Milestone 0 and record the decision before coding around it.
   locks, then commit its debit and cursor movement with the lease. Advancing a
   cursor clears its funded-visit phase; a blocked queue keeps bounded residual
   deficit without earning another quantum. See
-  [decision 0020](../../docs/0020-pure-wdrr-decision-engine.md).
+  [decision 0020](../../docs/decisions/contracts.md#decision-0020).
 - A claim must lock and verify the current coordinator fence and recheck head,
   deadline, prospective rate, cost, and concurrency before committing a job
   lease. Existing job leases remain valid after coordinator takeover and are
@@ -33,7 +33,7 @@ Milestone 0 and record the decision before coding around it.
   Retry or a queue hold blocks only that FIFO. Continue promptly past an
   ineligible user while another is ready; a bounded scan cannot report idle
   merely because its budget ended. Provider partitions make progress
-  independently. See the accepted [flow policy](../../docs/0013-work-conserving-provider-flow.md).
+  independently. See the accepted [flow policy](../../docs/decisions/contracts.md#decision-0013).
 
 ## Transaction boundaries
 
@@ -68,9 +68,9 @@ Milestone 0 and record the decision before coding around it.
   does not release the provider concurrency permit. Expired leases before and
   after attempt start have different retry implications. An uncertain
   external result remains an at-least-once risk.
-  Follow [decision 0014](../../docs/0014-provider-rate-and-concurrency.md)
+  Follow [decision 0014](../../docs/decisions/contracts.md#decision-0014)
   and the accepted
-  [0017 handoff policy](../../docs/0017-unstarted-lease-handoff-proposal.md).
+  [0017 handoff policy](../../docs/decisions/contracts.md#decision-0017).
   Decline an unstarted lease promptly if its slot or mode changed, refund only
   its bounded WDRR cost under the current cap, audit truncation, and release
   reservations once. A late worker must fail the token check. Numeric limits
@@ -229,7 +229,7 @@ duplicate-token domain errors and never prepare a replacement head inside retry.
 Lifecycle recovery now also supports explicit per-candidate retry (0096);
 publication and atomic retention now also support explicit retry (0097).
 Administrative writers now also support explicit retry (0098–0101); the
-[coverage audit](../../docs/0101-audited-repair-transaction-retry.md#production-writer-coverage-audit)
+[coverage audit](../../docs/decisions/retries.md#decision-0101-production-writer-coverage-audit)
 traces every current application-writer entry and documents exclusions. Live
 retry keeps the job-attempt budget and application delay fixed, recomputes
 readiness from fresh database time, and releases the permit/audit once. Terminal retries preserve original event/attempt inputs and atomic
@@ -317,7 +317,7 @@ refuse incomplete/over-policy counts, even for deliberately lowered concurrency.
 Only actual selected-scope correction/audit commits; other scopes and jobs stay intact.
 
 
-Under [0102](../../docs/0102-shared-user-rate-controls.md), shared user-rate setters
+Under [0102](../../docs/decisions/operations.md#decision-0102), shared user-rate setters
 lock only the exact existing rate row and audit its provider/tenant/namespace key.
 Never acquire a partition lock after that row lock. Preserve version-one initial
 interval mismatch checks; later policy versions supersede partition defaults.
@@ -329,7 +329,7 @@ changed policies safely but do not ensure progress. Shared authority cannot be
 inferred from authorization for a single participating partition.
 
 
-Under [0103](../../docs/0103-bounded-dispatch-wake-hints.md), wake hints are read-only
+Under [0103](../../docs/decisions/runtime.md#decision-0103), wake hints are read-only
 advice, never candidates. Keep each original monotonic polling deadline, including
 hint-read time; use only database-relative durations. Incomplete, malformed,
 missing and failed reads fall back to that deadline. Floors cannot extend it.

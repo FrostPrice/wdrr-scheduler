@@ -1,6 +1,6 @@
 # Durable dispatch validation and synthetic baseline
 
-Decision [0085](../../../docs/0085-durable-dispatch-validation.md) validates
+Decision [0085](../../../docs/decisions/delivery.md#decision-0085) validates
 committed claims and durable state using real PostgreSQL adapters plus an
 independent finite-FIFO arithmetic oracle. It adds no production scheduler mode,
 worker-pool API or service-level default.

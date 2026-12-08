@@ -1,7 +1,7 @@
 # Branching and release guide for agents
 
-Follow [decision 0004](../../docs/0004-branching-and-release-strategy.md),
-as amended by [decision 0066](../../docs/0066-capability-branch-scope.md).
+Follow [decision 0004](../../docs/decisions/delivery.md#decision-0004),
+as amended by [decision 0066](../../docs/decisions/delivery.md#decision-0066).
 This guide turns that decision into a procedure for repository work. Do not
 assume CI, branch protection, or deployment automation already exists; inspect
 the repository and hosting settings when those facts matter.
@@ -96,14 +96,16 @@ Keep independent operational purposes separate as required by decision 0066.
   do not present a contract-only slice as an implemented runtime capability.
 - Run the relevant checks from the [verification guide](verification.md).
   Add database or failure tests when the change affects durable scheduling.
-- The Rust workflow is configured to check pull requests into `main` and
-  pushes to `main`. Review its result before merge; do not assume branch
-  protection requires it until repository settings have been verified.
+- Run relevant checks locally before merge. The Rust workflow supports manual
+  dispatch for hosted verification and runs automatically on pushes to `main`,
+  including merges; pull requests do not trigger it. Review any requested manual
+  run before merge, and the `main` run afterward. Do not assume branch protection
+  requires it until repository settings have been verified.
 - Merge reviewed, passing work into `main`. Keep unfinished code safe and
   disabled by default when it is merged before a milestone is complete.
-- For a numbered document, check the IDs already on `main` before merge.
+- For a numbered decision, check the IDs already on `main` before merge.
   Resolve collisions in the PR and update the index and cross-links. Preserve
-  the numbers of documents already merged.
+  the IDs of decisions already merged; new records live in the topic collections.
 - Do not create or merge a milestone-wide branch merely to collect unrelated
   features. Do not force-push `main` or rewrite published release tags.
 

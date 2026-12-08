@@ -1,89 +1,29 @@
 # 0002 — WDRR scheduler design
 
-Status: Active library design. Superseded by: none.
+Status: Active library design.
 
 ## Status and scope
 
-The deliverable is a library, as clarified in
-[0109](0109-library-delivery-scope.md). Application hosting/deployment assets and
-rollout acceptance do not block library completion. The interfaces and durable
-correctness requirements below remain authoritative.
+This document defines the library contract. PostgreSQL owns durable scheduling;
+applications supply handlers, publishers, authorization, provider clients and hosting.
+The workspace contains core, PostgreSQL, runtime, management and cache crates.
 
-This is the active technical design for the WDRR scheduler workspace. It now
-contains typed core contracts, structural configuration validation including
-independent provider and scoped-user rate limits and bounded handoff timing,
-and application handler and outbox publisher interfaces. The public contract
-separates unstarted claims from started handler attempts. The repository has
-pure queue-local WDRR credit decisions, a reference ring test, and a
-PostgreSQL schema, admission transaction, read-only inspection queries,
-fenced ring preparation, a fenced claim transaction, fenced attempt start,
-prompt prestart decline, expired unstarted handoff recovery, post-start lease
-renewal, fenced success and terminal-failure completion with outbox events,
-bounded expiry of unleased and leased jobs, bounded retry recovery for expired
-started leases with remaining budget, and terminal recovery for exhausted
-attempts. Application cancellation now terminalizes unleased and unstarted
-leased jobs or records a durable request on started leases; a bounded reaper
-terminalizes requested leases after expiry. A live started worker can also
-acknowledge a request after a non-success result; confirmed success wins. A
-live started attempt can schedule a fenced retry.
-A runtime crate continuously polls the durable outbox through an application
-publisher and executes one already claimed job through the handler and fenced
-outcome transitions. A sequential partition runner now polls bounded claim
-opportunities and executes them through one ready worker lane. An audited
-[queue hold adapter](0049-audited-user-queue-hold.md) can block and release one
-user FIFO. The optional management API now exposes partition
-inspection, diagnostics and supported controls through the 31-operation,
-fifteen-profile contract. Library semantics and structural limits are implemented;
-[0110](0110-library-completion-audit.md) records final verification. Applications
-choose operational values and service levels; representative workload validation
-remains deferred under [0094](0094-main-implementation-before-load-validation.md). The
-[architecture decisions](0001-architecture-decisions.md) record the agreed
-boundaries; the milestone plan tracks delivery.
+The [implementation inventory](implementation-status.md) maps requirements to
+source and tests. The [completion audit](decisions/delivery.md#decision-0110)
+records functional verification. [0109](decisions/delivery.md#decision-0109)
+excludes application deployment from library completion;
+[0094](decisions/delivery.md#decision-0094) defers representative load,
+performance and storage acceptance. Read the [roadmap](0003-implementation-plan.md)
+for delivery status and the [decision index](decisions/README.md) for rationale.
+Documentation organization follows [0111](decisions/delivery.md#decision-0111).
 
-The virtual workspace root contains five members. `wdrr-scheduler-core`
-exports contracts and pure policy from private `model/`, `policy/`, and
-`ports/` modules. `wdrr-scheduler-postgres` exports durable adapters and
-depends on core. Core integration tests exercise public contracts; they do
-not validate durable scheduling behavior. PostgreSQL integration tests run
-from the database crate against a container or a supplied test database.
-`wdrr-scheduler-runtime` owns the Tokio outbox loop and single-claim worker
-execution and depends on the core and PostgreSQL crates.
-The repository prefers cargo-nextest for local and CI test execution, with
-`cargo test` as a local fallback and for doctests. This runner choice does not
-change scheduler behavior or test isolation requirements.
-CI caches Cargo downloads and compiled dependencies, with successful `main`
-runs saving the cache and pull requests restoring it. Every test still runs
-with the same fixture isolation.
-The [first admission slice](0021-postgres-admission-schema.md) tests the
-migration, concurrent retries, FIFO, and quotas. Claim integration tests cover
-fencing, capacity, rate revalidation, and concurrent contenders. Bounded synthetic
-retention and durable-dispatch comparisons now exist; representative workload
-and cutover validation remain open.
-
-The repository is a five-package Cargo workspace. The optional management crate
-isolates HTTP/JSON dependencies and application authorization; see
-[0071](0071-partition-management-http-api.md). The
-[workspace decisions](0023-cargo-workspace-boundaries.md) and
-[0043](0043-outbox-runner.md) record the acyclic core, PostgreSQL, and runtime
-graph. This packaging does not
-alter fairness or authority guarantees. The
-[workspace evolution guide](../.github/agent-guides/workspace.md) gives
-criteria for future members.
-
-The scheduler is a reusable work queue. Applications provide stable job IDs,
-effective user identities, provider names, deadlines, payloads or payload
-references, and handlers. They retain ownership of their business state.
-
-Branch delivery follows [0066](0066-capability-branch-scope.md): complete related
-implementation outcomes as one capability package with an acceptance checklist,
-while preserving small buildable commits and milestone exit criteria. Follow
-recent comparable capability history for commit boundaries: contract first,
-implementation with Rust tests and generated OpenAPI second, live API workflows
-third when applicable, and verified milestone progress last. The
-[branching guide](../.github/agent-guides/branching.md) records this procedure;
-branch scope does not justify combining these review layers. Related outcomes may extend an open
-branch and its acceptance checklist before one merge; completing a single
-adapter or HTTP extension does not require closing the capability package.
+Internal modules group queue operations, partition policy, dispatch, lifecycle,
+recovery and outbox contracts/adapters. Runtime partition orchestration and
+worker execution have separate groups; management job routes and conversions
+share a job module. Public crate-root imports, feature boundaries, tracing
+targets and scheduling transactions retain their contracts. See the
+[module organization guide](../.github/agent-guides/implementation.md#module-organization)
+for the current source layout.
 
 ## Guarantees and limits
 
@@ -96,9 +36,9 @@ adapter or HTTP extension does not require closing the capability package.
 - Provider start rate, provider concurrency, and a configurable user rate scope
   are separate ceilings. Weight controls relative service *under contention*;
   it cannot override a ceiling. The accepted
-  [rate/concurrency policy](0014-provider-rate-and-concurrency.md) authorizes
+  [rate/concurrency policy](decisions/contracts.md#decision-0014) authorizes
   rate at fenced attempt start, while claim reserves in-flight capacity. The
-  [provider limits value contract](0015-provider-limits-value-contract.md)
+  [provider limits value contract](decisions/contracts.md#decision-0015)
   validates a start interval and maximum leased reservations. The claim and
   attempt-start adapters enforce the respective durable ceilings.
 - Strict mode is work-conserving among eligible user queues: one user's hold,
@@ -108,7 +48,7 @@ adapter or HTTP extension does not require closing the capability package.
 - Exact strict WDRR orders committed claim decisions. Failed handoffs may make
   actual provider calls start in a different order; fenced attempt-start
   authorizations enforce rate ceilings, not perfectly timed network starts.
-  The [bounded handoff policy](0017-unstarted-lease-handoff-proposal.md)
+  The [bounded handoff policy](decisions/contracts.md#decision-0017)
   defines the accepted fairness and recovery boundary.
 - There is at most one leased head per user queue in the initial version. A
   retry-waiting or leased head blocks later jobs in that queue, but cannot block
@@ -149,7 +89,7 @@ strict partition has one serialized claim decision stream.
 
 Each container has an ephemeral instance ID. A coordinator obtains a short
 database lease on a partition. Takeover increases a monotonic scheduler fence.
-The [fence value contract](0006-fence-and-retry-contracts.md) bounds its
+The [fence value contract](decisions/contracts.md#decision-0006) bounds its
 generation to a positive PostgreSQL `BIGINT`; only the durable partition
 lease transition advances it.
 The claim transaction locks and verifies the partition row, owner, fence, and
@@ -157,9 +97,9 @@ expiry before changing WDRR or provider state. A former owner cannot claim
 after takeover. Existing job leases remain valid independently of coordinator
 leadership; their unique job lease tokens fence completion and renewal. A
 Kubernetes leader lease may reduce contention but cannot replace these checks.
-The PostgreSQL [coordinator lease adapter](0026-postgres-coordinator-lease.md)
+The PostgreSQL [coordinator lease adapter](decisions/postgres.md#decision-0026)
 acquires and renews the partition lease. The
-[fenced claim adapter](0028-fenced-postgres-claim.md) rechecks its owner, fence,
+[fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner, fence,
 and expiry before and after creating an unstarted lease.
 
 ## Partition and rate scopes
@@ -177,7 +117,7 @@ The user rate key is configured separately from the fairness partition:
 | `tenant_global` | Namespace, tenant, effective user |
 | `namespace_global` | Namespace, effective user |
 
-The [user-rate value contract](0016-user-rate-limit-value-contract.md)
+The [user-rate value contract](decisions/contracts.md#decision-0016)
 validates a positive start interval with the same conservative precision as
 the provider interval; the selected scope determines which durable rate key
 will share that value. No current code persists or enforces these ceilings.
@@ -194,7 +134,7 @@ Disabling admission alone does not erase or cancel already accepted jobs.
 The following is a logical view. The first versioned migration now creates
 these entities for admission and reserves fields for later transitions. The
 implemented schema and transaction choices are recorded in
-[decision 0021](0021-postgres-admission-schema.md). Later Milestone 2 and 3
+[decision 0021](decisions/postgres.md#decision-0021). Later Milestone 2 and 3
 work may add constraints and indexes while preserving the invariants.
 
 | Entity | Essential state | Access pattern |
@@ -213,23 +153,23 @@ pending job from carrying a live lease, negative counters or deficits, invalid
 costs, and invalid deadlines. Head metadata is denormalized only when updated
 atomically with the underlying job transition. Bounded reconciliation verifies
 it against the lowest active FIFO sequence.
-The implemented [queue reconciliation check](0052-bounded-queue-reconciliation.md)
+The implemented [queue reconciliation check](decisions/operations.md#decision-0052)
 compares one queue's stored head and pending count against a capped sample of
 active jobs in one database snapshot. It reports an incomplete count when the
 sample budget is exhausted. The
-[partition reconciliation check](0055-bounded-partition-reconciliation.md)
+[partition reconciliation check](decisions/operations.md#decision-0055)
 compares one partition's pending, in-flight, and unstarted counters with a
-capped active-job sample. The [global capacity check](0056-bounded-global-capacity-reconciliation.md)
+capped active-job sample. The [global capacity check](decisions/operations.md#decision-0056)
 compares the singleton pending count with active jobs across partitions.
-The [scoped head repair](0053-scoped-fifo-head-repair.md) now corrects one
+The [scoped head repair](decisions/operations.md#decision-0053) now corrects one
 queue's stored head after a bounded exact count confirms that its pending
 counter is sound. It resets WDRR credit and audits the change.
-The [scoped counter repair](0057-scoped-counter-repair.md) corrects one
+The [scoped counter repair](decisions/operations.md#decision-0057) corrects one
 partition's pending and lease counters, or global pending capacity, after an
 exact bounded recount under the normal writer lock. It refuses incomplete
 samples or counts exceeding current limits and audits before/after values in
 the correction transaction.
-The [atomic user-queue repair](0058-atomic-user-queue-repair.md) now corrects
+The [atomic user-queue repair](decisions/operations.md#decision-0058) now corrects
 one FIFO head and pending count together after an exact bounded recount under
 partition and queue locks. Head changes reset WDRR credit; counter-only changes
 preserve it. Partition and global counters require separate repair commands.
@@ -242,7 +182,7 @@ vacuum, retention, or index pressure makes it useful.
 The [synthetic query-plan fixture](../crates/wdrr-scheduler-postgres/benchmarks/README.md)
 captures current admission and inspection reads and a candidate ring lookup.
 Its first sparse run exposed a global-ring index scan over inactive rows.
-[Decision 0027](0027-fenced-ring-preparation.md) scopes ring-position
+[Decision 0027](decisions/postgres.md#decision-0027) scopes ring-position
 uniqueness to each partition and implements a fenced, bounded preparation
 walk; the measured lookup now selects the partial active-ring index. Validate
 the eventual claim query under representative workloads before relying on
@@ -263,7 +203,7 @@ FIFO sequence, inserts the job, increments exact pending counters, and updates
 the head if the queue was empty. A new active queue joins the ring at its tail
 with bounded initial deficit. Commit precedes any optional wake-up hint.
 
-The [admission repository boundary](0011-admission-repository-boundary.md)
+The [admission repository boundary](decisions/contracts.md#decision-0011)
 distinguishes a newly accepted job, an identical retained retry, and a
 conflicting reuse of a job ID. A connection failure near commit may leave the
 result uncertain; the application retries with the same ID to resolve it.
@@ -280,15 +220,15 @@ checks, configuration mutation, and lifecycle transitions remain
 Milestone 2 or later work.
 
 The PostgreSQL adapter now provides [create-only partition
-provisioning](0024-partition-policy-provisioning.md) with explicit validated
+provisioning](decisions/postgres.md#decision-0024) with explicit validated
 limits and a transactional audit entry. A matching retry leaves existing
-runtime state intact. [Global capacity provisioning](0025-global-capacity-provisioning.md)
+runtime state intact. [Global capacity provisioning](decisions/postgres.md#decision-0025)
 now creates the singleton limit with a global audit entry and the same
 create-only retry behavior. Authenticated policy changes remain separate work.
 
 ## WDRR claim policy
 
-[0085](0085-durable-dispatch-validation.md) now implements a test-only comparison
+[0085](decisions/delivery.md#decision-0085) now implements a test-only comparison
 of durable claims with an independent finite-FIFO oracle, checking job order,
 heads, credit, funded visits and counters. Integrated cases cover blockers,
 coordinator contention/takeover, provider capacity/rate and cross-provider shared
@@ -316,7 +256,7 @@ no production SLO or new runtime scheduling behavior.
 
 Each queue has a bounded positive weight and quantum, and each job has a
 bounded positive cost. Quantum is a policy function of weight and a base
-quantum. The [initial core contract](0005-core-contracts.md) uses
+quantum. The [initial core contract](decisions/contracts.md#decision-0005) uses
 `base_quantum × weight`. The maximum deficit must cover both the maximum
 quantum and maximum admitted job cost; otherwise a large head could remain
 impossible to schedule.
@@ -330,7 +270,7 @@ weight two to provide roughly twice the opportunities of weight one when costs
 are equal and both queues remain backlogged. The durable visit phase prevents
 adding quantum twice while the cursor is retained.
 
-The [pure decision engine](0020-pure-wdrr-decision-engine.md) implements these
+The [pure decision engine](decisions/contracts.md#decision-0020) implements these
 queue-local credit transitions and deterministic reference scenarios. Its
 `Affordable` result is not a durable claim or provider-call authorization.
 
@@ -339,33 +279,33 @@ reached, and no queue hold. A candidate claim additionally requires provider
 concurrency and a prospective provider/user rate opportunity; rate eligibility
 is rechecked and charged only at fenced attempt start. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
-or retry readiness. [Due retry resumption](0063-due-retry-resumption.md) now
+or retry readiness. [Due retry resumption](decisions/postgres.md#decision-0063) now
 accepts `retry_wait` heads directly in preparation and fenced claim once
 `ready_at` is reached, without a separate promotion transaction. The accepted
-[work-conserving policy](0013-work-conserving-provider-flow.md) skips a
+[work-conserving policy](decisions/contracts.md#decision-0013) skips a
 temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.
 An empty queue resets its deficit and rejoins at the ring tail on new work.
 
-The [bounded runtime dispatch step](0045-partition-dispatch-step.md) now joins
+The [bounded runtime dispatch step](decisions/runtime.md#decision-0045) now joins
 lease acquisition, ring preparation, and one claim. It returns an explicit
 continuation when the visit budget ends or a provisional candidate changes;
-the [sequential partition runner](0046-sequential-partition-runner.md) now
+the [sequential partition runner](decisions/runtime.md#decision-0046) now
 polls this step with one ready worker lane. The opt-in
-[bounded lane pool](0087-main-implementation-completion.md) supervises a fixed
+[bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
 collection of these lanes, stops siblings after errors, and drains running workers.
 A local per-partition mutex serializes each pool's dispatch steps through claim;
 it ends before worker execution. It reduces local `SKIP LOCKED` contention without
 granting scheduling authority or replacing durable locks and fences.
 The coordinator follows a bounded ring walk after the persisted cursor.
-[Bounded wake advice](0103-bounded-dispatch-wake-hints.md) now provides database-time
+[Bounded wake advice](decisions/runtime.md#decision-0103) now provides database-time
 readiness/shared-slot observations through an independent read-only port. Opt-in
 runner/pool entry points can shorten idle, rate-blocked or configured continuation
 pauses while preserving each original polling deadline. Earlier continuations
 remain prompt; incomplete/error hints fall back to polling. Legacy entry points
 retain configured polling. Advice never selects a job or grants execution authority.
 When shutdown is observed after a claim returns, the runner
-[declines the unstarted handoff](0054-shutdown-after-claim.md) before exiting.
+[declines the unstarted handoff](decisions/lifecycle.md#decision-0054) before exiting.
 If a batch finds no claimable queue, it persists its traversal position or
 continues promptly in later batches; exhausting a
 fixed scan bound alone never means idle. While provider-wide rate or
@@ -375,12 +315,12 @@ but must revalidate it at the actual claim and attempt start, and cannot build
 unlimited credit.
 Redis may supply wake hints but cannot reorder the strict cursor or suppress
 the periodic authoritative PostgreSQL walk.
-The bounded [PostgreSQL preparation walk](0027-fenced-ring-preparation.md)
+The bounded [PostgreSQL preparation walk](decisions/postgres.md#decision-0027)
 persists cursor, turn, and queue visit credit under the coordinator fence. It
 returns a provisional candidate. The separate
-[claim transaction](0028-fenced-postgres-claim.md) revalidates that candidate,
+[claim transaction](decisions/postgres.md#decision-0028) revalidates that candidate,
 debits credit, reserves provider capacity, and creates an unstarted lease.
-The separate [attempt-start transaction](0029-fenced-attempt-start.md) checks
+The separate [attempt-start transaction](decisions/postgres.md#decision-0029) checks
 the live lease and charges both rate slots before returning a handler input.
 
 Exact long-run weighted share is conditional: queues must stay backlogged and
@@ -406,11 +346,11 @@ provider start-rate slots: these are checked and advanced
 at fenced attempt start. It performs no provider call, cache request, identity
 lookup, or external publish while holding locks. The bound and recovery policy
 for unstarted leases follows the accepted
-[bounded handoff policy](0017-unstarted-lease-handoff-proposal.md): a ready
+[bounded handoff policy](decisions/contracts.md#decision-0017): a ready
 worker, a cap on unstarted claims, a short nonrenewable handoff deadline, and
 fenced decline/refund if attempt start cannot proceed. Milestone 0 still must
 choose and validate operational ranges before deployment. The
-[handoff limits value contract](0018-handoff-limits-value-contract.md) checks
+[handoff limits value contract](decisions/contracts.md#decision-0018) checks
 the cap and initial lease budget only; it does not enforce a runtime deadline.
 
 All paths that update multiple entities follow one documented lock order:
@@ -418,9 +358,9 @@ global capacity when needed, partition, scoped user-rate row when needed,
 user queue, then job. Paths starting with a job ID may read its immutable
 partition/user keys without a lock, acquire locks in order, and revalidate.
 Deadlocks and serialization conflicts require bounded jittered retry. The explicit
-[admission integration](0090-bounded-admission-transaction-retry.md) retries only
+[admission integration](decisions/retries.md#decision-0090) retries only
 known transaction-abort SQLSTATEs under explicit policy. The implemented
-[fenced dispatch extension](0091-fenced-dispatch-transaction-retry.md) covers
+[fenced dispatch extension](decisions/retries.md#decision-0091) covers
 coordinator, preparation and claim with original-input revalidation; other durable
 writers remain pending integration. Connection errors and unknown commit outcomes do not
 authorize an automatic retry. The
@@ -433,16 +373,16 @@ spacing. A successful attempt start advances each configured slot from
 configuration change must not create an accidental catch-up burst. Provider
 in-flight counts *leased reservations*, including the interval before the
 worker marks an external attempt started; every lease exit decrements it once.
-The [attempt-start adapter](0029-fenced-attempt-start.md) now records the
+The [attempt-start adapter](decisions/postgres.md#decision-0029) now records the
 marker and advances both rate clocks. Prompt prestart decline releases the
 claim without charging either rate clock. Successful completion now releases
 capacity and records an outbox event; other lifecycle outcomes remain open.
 
 ## Worker lifecycle and failure recovery
 
-The [application handler boundary](0007-application-handler-boundary.md)
+The [application handler boundary](decisions/contracts.md#decision-0007)
 separates the provider attempt result from the scheduler's durable outcome.
-The [claim/attempt contract](0019-claim-and-attempt-boundary-contract.md)
+The [claim/attempt contract](decisions/contracts.md#decision-0019)
 distinguishes the unstarted `ClaimedJob` from the `StartedAttempt` passed to
 the handler. The worker receives a job lease and token. Immediately before an
 external call, it performs a short fenced transaction to check cancellation
@@ -451,12 +391,12 @@ advance both rate slots, increment `attempt_count`, and record attempt start.
 Only after that commit does it construct the handler input. The outer
 handler timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
-[execution timing contract](0010-execution-timing-contract.md) validates this
+[execution timing contract](decisions/contracts.md#decision-0010) validates this
 ordering without choosing numeric defaults; the single-claim
-[runtime worker](0044-claimed-job-execution.md) enforces the handler timeout,
+[runtime worker](decisions/runtime.md#decision-0044) enforces the handler timeout,
 while PostgreSQL uses database time for deadlines. The application handler
 should pass `job_id` as a provider idempotency key when supported. The implemented
-[worker handoff retry extension](0092-worker-handoff-transaction-retry.md) repeats
+[worker handoff retry extension](decisions/retries.md#decision-0092) repeats
 only confirmed-aborted start, decline or renewal transactions under explicit
 limits, retaining original tokens and durable timing/rate checks. Unknown commit
 results never authorize a handler replay.
@@ -469,7 +409,7 @@ the started lease for safe recovery.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
 fenced transitions. The implemented
-[worker outcome retry extension](0093-worker-outcome-transaction-retry.md)
+[worker outcome retry extension](decisions/retries.md#decision-0093)
 adds explicit known-abort transaction retry without replaying handlers, event
 encoding or application delay selection; unknown commit outcomes remain errors.
 The job remains the queue head while leased or waiting to
@@ -477,38 +417,38 @@ retry. A terminal transition advances the head to the next active sequence,
 updates quota and in-flight counters exactly once, and inserts the lifecycle
 event in the outbox in the same transaction. Transient failure keeps the same
 head with bounded jittered backoff. The current
-[retry value contract](0006-fence-and-retry-contracts.md) only bounds the
+[retry value contract](decisions/contracts.md#decision-0006) only bounds the
 number of attempts, including the first; timing, jitter, and failure
 classification remain application decisions. The implemented core
-[backoff helper](0089-jittered-retry-backoff.md) provides explicit capped
+[backoff helper](decisions/lifecycle.md#decision-0089) provides explicit capped
 exponential equal jitter without deployment defaults or hidden randomness. Its
 opt-in live-worker decisions adapter delegates event encoding and uses an
 application-owned jitter source; durable retry validation remains authoritative. Business expiry is checked at
 admission, claim, immediately before the provider call, and by a
-[bounded unleased-job reaper](0036-unleased-expiry.md). Leased expiry needs
+[bounded unleased-job reaper](decisions/lifecycle.md#decision-0036). Leased expiry needs
 separate recovery because an external result may be uncertain.
-The [started-lease retry recovery slice](0037-started-lease-retry-recovery.md)
+The [started-lease retry recovery slice](decisions/lifecycle.md#decision-0037)
 releases an expired attempt's permit and retains the FIFO head when a caller's
 positive retry delay fits before the deadline and the attempt budget permits
-another start. The [exhausted-lease recovery slice](0038-exhausted-started-lease-recovery.md)
+another start. The [exhausted-lease recovery slice](decisions/lifecycle.md#decision-0038)
 terminalizes an expired started lease when its attempt budget is spent. The
-[insufficient-window recovery slice](0048-insufficient-retry-window-recovery.md)
+[insufficient-window recovery slice](decisions/lifecycle.md#decision-0048)
 terminalizes an expired started lease with remaining budget when the chosen
 retry delay cannot fit before its business deadline. The
-[leased-deadline expiry slice](0039-leased-deadline-expiry.md) terminalizes a
+[leased-deadline expiry slice](decisions/lifecycle.md#decision-0039) terminalizes a
 job only after both its business deadline and worker lease have elapsed.
-The [application cancellation slice](0040-application-cancellation-request.md)
+The [application cancellation slice](decisions/lifecycle.md#decision-0040)
 terminalizes unleased jobs and records a durable request for leased jobs;
-the [leased cancellation reaper](0041-leased-cancellation-recovery.md)
+the [leased cancellation reaper](decisions/lifecycle.md#decision-0041)
 terminalizes requested jobs after the worker lease expires, even when their
 business deadline has elapsed.
-The [continuous recovery runner](0047-continuous-recovery-runner.md) now polls
+The [continuous recovery runner](decisions/runtime.md#decision-0047) now polls
 these bounded reapers; each PostgreSQL transaction still owns its eligibility,
 lease fence, counters, and outbox transition.
 
-The [worker retry slice](0042-worker-retry.md) releases a live started lease
+The [worker retry slice](decisions/lifecycle.md#decision-0042) releases a live started lease
 after a retryable result while retaining the head and pending quota.
-The [single-claim runtime worker](0044-claimed-job-execution.md) calls the
+The [single-claim runtime worker](decisions/runtime.md#decision-0044) calls the
 handler only after durable attempt start and routes its result through the
 fenced completion or retry adapters. A timeout leaves the lease to recovery.
 
@@ -530,7 +470,7 @@ policy. Bounded maintenance jobs recover expired leases, advance expired
 heads, verify head/counter drift, and retry outbox publication. Repairs are
 scoped and repeatable; no unbounded full-table repair runs in the claim path.
 
-The [application and partition expiry commands](0059-application-and-partition-expiry.md)
+The [application and partition expiry commands](decisions/lifecycle.md#decision-0059)
 now enforce a persisted deadline for one job or a bounded set of due jobs in
 one partition. Both record the caller's actor and reason and share the reaper's
 atomic FIFO, counter, and outbox transition. Leased work remains with lease-safe
@@ -545,14 +485,14 @@ Commands carry stable job identity and authenticated actor/reason through the
 supported interfaces. Queue hold/release remains an implemented audited control
 that preserves FIFO, pending quota, and existing leases.
 
-Under [0083](0083-required-retention-optional-quarantine.md), retention and safe
+Under [0083](decisions/lifecycle.md#decision-0083), retention and safe
 cleanup/scrubbing are required maintenance. The bounded payload-scrubbing
-capability is now implemented under [0084](0084-bounded-payload-retention.md).
+capability is now implemented under [0084](decisions/lifecycle.md#decision-0084).
 Application policies must define eligibility/windows for terminal data, payloads,
 published delivery history, and audit treatment; bounded maintenance must preserve
 active/leased work, unpublished intent, and required idempotency/reconciliation
 records. Business-deadline expiry remains a separate active lifecycle operation.
-[0084](0084-bounded-payload-retention.md) provides opt-in global bounded passes
+[0084](decisions/lifecycle.md#decision-0084) provides opt-in global bounded passes
 and a stoppable runtime with separate application-configured terminal-payload and
 published-body windows. Identity, immutable/lifecycle metadata, delivery history
 and audit remain indefinitely. SHA-256 content comparison explicitly replaces
@@ -571,7 +511,7 @@ of concurrent admission, cancellation, admission retries, publication and bounde
 maintenance. The [harness and captures](../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md)
 report operation latency, scrub accounting, WAL and relation size with protected
 state/history/idempotency checks. These observations under
-[0084](0084-bounded-payload-retention.md) do not select production SLOs or replace
+[0084](decisions/lifecycle.md#decision-0084) do not select production SLOs or replace
 representative maintenance-under-load cutover acceptance.
 The test-only extension adds deterministic entropy modes, alternating repeated
 trials, paced/settling runs, actual SQLx acquisition observations, bounded sampled
@@ -590,30 +530,30 @@ horizon and publication/history relationships. No supported API may raw-delete
 active or leased work.
 
 For cancellation, the implemented
-[prompt unstarted transition](0050-prompt-unstarted-cancellation.md) terminalizes
+[prompt unstarted transition](decisions/lifecycle.md#decision-0050) terminalizes
 a claimed job if no attempt marker has committed. A started lease still receives
 a durable request and retains its reservation until the live worker
-[acknowledges it](0051-started-cancellation-acknowledgement.md) after a
+[acknowledges it](decisions/lifecycle.md#decision-0051) after a
 non-success result or the lease-safe reaper runs. A confirmed success remains
 a success and the earlier request remains audited.
 
 ## Integration, cache, and operations
 
 The core exposes a transport-neutral transactional outbox. The
-[publisher boundary](0008-outbox-publisher-boundary.md) carries stable delivery
+[publisher boundary](decisions/contracts.md#decision-0008) carries stable delivery
 IDs and opaque versioned event bodies. An application-supplied
 `OutboxPublisher` sends outside the database transaction. After transport
 acceptance, a separate durable step marks publication; uncertain deliveries
 retry with the same ID, and consumers apply events idempotently. A terminal
 completion repository validates new event bodies against the configured
-[outbox size limit](0009-outbox-body-limit-contract.md) before insertion;
+[outbox size limit](decisions/contracts.md#decision-0009) before insertion;
 already committed events remain publishable if the limit changes. The scheduler
 uses PostgreSQL polling and may use `NOTIFY` or another best-effort wake-up
 mechanism; a wake-up is never a work
-record. The [outbox dispatch adapter](0035-fenced-outbox-publication.md)
+record. The [outbox dispatch adapter](decisions/lifecycle.md#decision-0035)
 uses a database claim lease and generation fence so transport calls happen
 outside transactions and stale publishers cannot acknowledge newer claims.
-The [outbox runtime](0043-outbox-runner.md) supplies a stoppable, bounded
+The [outbox runtime](decisions/runtime.md#decision-0043) supplies a stoppable, bounded
 polling loop with caller-configured delays and no bundled transport.
 
 L1 process memory may cache parsed policy and brief read results. L2 Redis may
@@ -632,7 +572,7 @@ its own audited transition if introduced. Metrics use provider
 and result labels; arbitrary user IDs stay in authenticated queries and
 bounded traces. Sensitive payloads and credentials stay out of logs/metrics.
 
-The [audited pause and weight controls](0060-audited-pause-and-weight-controls.md)
+The [audited pause and weight controls](decisions/operations.md#decision-0060)
 now let an authorized application pause/resume an active or paused partition and
 change an existing queue's weight within its current maximum. Pause retains
 leases and lets started workers finish; new admission, claim, and attempt start
@@ -642,14 +582,14 @@ at the next unfunded eligible visit. Both mutations audit before/after values
 atomically. The authenticated partition router now exposes these setters under
 0071; other policy changes remain planned.
 
-The current [inspection slice](0022-read-only-inspection.md) provides bounded
+The current [inspection slice](decisions/postgres.md#decision-0022) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
 inconsistent. Application-authorized partition HTTP reads are provided by 0071;
 bounded partition eligibility diagnostics are provided by 0078. Administrative
 adapters are exposed separately from this read-only port.
 
-The [job and delivery inspection ports](0061-job-and-delivery-inspection.md)
+The [job and delivery inspection ports](decisions/operations.md#decision-0061)
 now expose a job's stored lifecycle and lease metadata and bounded per-job outbox
 history. Reads return neither payload bodies nor mutation tokens, use one
 statement snapshot per call, and work with read-only database transactions.
@@ -658,14 +598,14 @@ and claim states are observations at database time; they never authorize a
 provider call or outbox acknowledgement. Scoped job/delivery HTTP routes are now
 provided by 0072; applications must still authorize direct job-ID-only port access.
 
-The [bounded outbox backlog diagnostics](0062-bounded-outbox-backlog-diagnostics.md)
+The [bounded outbox backlog diagnostics](decisions/operations.md#decision-0062)
 now add global unpublished pages ordered by creation timestamp and delivery ID,
 plus a capped health sample of the oldest unpublished prefix. Health reports
 completeness and sample-only ready, claimed, and exhausted counts. Incomplete
 samples cannot establish a global total or publisher idleness. Both ports use
 statement snapshots and the existing backlog index without claiming deliveries.
 
-The [queue dispatch diagnostic snapshot](0064-queue-dispatch-diagnostics.md)
+The [queue dispatch diagnostic snapshot](decisions/operations.md#decision-0064)
 now combines the stored queue/head, partition ceilings, and resolved shared
 user-rate state in one read-only statement. It reports simultaneous observed
 blockers, timing, and credit metadata without granting credit or authorizing a
@@ -673,7 +613,7 @@ claim. No blockers does not establish coordinator/cursor authority or sufficient
 execution budget. The partition router exposes this snapshot under 0071; broader
 eligibility counts are provided by 0078 with explicit sample completeness.
 
-The [provider start-rate control](0065-audited-provider-rate-updates.md) now
+The [provider start-rate control](decisions/operations.md#decision-0065) now
 updates one partition's interval with a durable version and atomic before/after
 audit. It preserves both the committed next slot and the last-start-plus-new-
 interval bound, including across repeated changes and downtime. Successful
@@ -685,7 +625,7 @@ by 0067. The partition router exposes these controls under 0071; user-rate
 mutation is provided by 0102 at provider, tenant and namespace scope with
 independent authorization.
 
-The [partition operational controls](0067-partition-operational-controls.md)
+The [partition operational controls](decisions/operations.md#decision-0067)
 now add audited drain/resume and versioned provider concurrency updates. Drain
 rejects new admission while existing FIFO work, retries, and reserved attempts
 continue through normal fences and rate checks. Pause/resume still refuses
@@ -702,7 +642,7 @@ The partition router exposes these controls under 0071; independently authorized
 user-rate mutation is provided by 0102. Unstarted-cap mutation is implemented
 separately by 0068.
 
-[Audited unstarted capacity control](0068-unstarted-capacity-control.md) now
+[Audited unstarted capacity control](decisions/operations.md#decision-0068) now
 versions and audits handoff-cap changes under the partition lock. It refuses a
 cap above current concurrency or below current unstarted reservations, preserving
 all existing leases. Read-only inspection exposes the policy version and counts.
@@ -712,7 +652,7 @@ a lower caller cap remains conservative after a stored increase until refreshed.
 Older claim writers reject a mismatch and may stop until reconfigured/upgraded.
 Timing, rates, FIFO, and WDRR credit are unaffected by the cap setter.
 
-[Partition operational diagnostics](0069-partition-operational-diagnostics.md)
+[Partition operational diagnostics](decisions/operations.md#decision-0069)
 now expose point health observations and bounded active-queue pages through the
 PostgreSQL inspection adapter. Health combines stored mode, counts, rate slot,
 policy versions, and coordinator owner/live/expired state in one statement.
@@ -726,7 +666,7 @@ partitions differ from empty pages; membership can change between pages. No
 payloads or mutation tokens are returned. Management HTTP is supplied by 0071, bounded aggregate eligibility/readiness by
 0079, and bounded operational metrics by 0080.
 
-[Audited retry wake](0070-audited-retry-wake.md) now shortens a future delay for
+[Audited retry wake](decisions/operations.md#decision-0070) now shortens a future delay for
 one unleased `retry_wait` head under partition, queue, and job locks. The command
 requires the observed lifecycle transition version and refuses stale versions,
 other states, non-head work, cancellation, and elapsed deadlines. A matching
@@ -738,7 +678,7 @@ remain intact. Claims and later retry transitions advance the normal lifecycle
 version, rejecting older commands. This is an application-authorized delay
 override, not terminal replay or provider execution authorization.
 
-[0071](0071-partition-management-http-api.md) implements the initial transport
+[0071](decisions/management.md#decision-0071) implements the initial transport
 slice in an optional Axum crate. Applications supply exact operation/target
 Bearer authorization and the authenticated audit actor. Three read routes expose
 partition health, bounded active queues, and queue dispatch; seven desired-state
@@ -751,7 +691,7 @@ Later extensions 0072–0080 add scoped job operations, global reads/repairs, an
 metrics. Production identity/hosting and broader operational tooling remain
 application-owned or separate work.
 
-[0072](0072-scoped-job-management-inspection.md) now adds opt-in job and delivery
+[0072](decisions/management.md#decision-0072) now adds opt-in job and delivery
 HTTP inspection. The application authorizes the validated partition/user/job and
 specific read operation before repository access. A separate scoped core port
 applies all identity predicates inside PostgreSQL; it never performs a global
@@ -764,7 +704,7 @@ Existing router constructors keep their partition-only requirements; `_with_jobs
 constructors explicitly inject the scoped adapter. `ManagementTarget` gains an
 optional job ID, requiring pre-release literal constructors to supply it.
 
-[0073](0073-scoped-retry-wake-http.md) now adds opt-in audited retry wake over
+[0073](decisions/management.md#decision-0073) now adds opt-in audited retry wake over
 HTTP. A distinct permission authorizes the exact partition/user/job before body
 parsing. The scoped core command requires the inspected positive lifecycle
 version, authenticated actor, and reason. PostgreSQL constrains routing discovery
@@ -777,7 +717,7 @@ rates, counters, leases, held/paused gates, and outbox are preserved. The
 repositories; existing constructors expose no new mutation. Live collection
 checks cover inspect/wake/repeat/stale behavior and denied/invalid requests.
 
-[0074](0074-code-generated-management-openapi.md) now makes typed HTTP DTOs,
+[0074](decisions/management.md#decision-0074) now makes typed HTTP DTOs,
 request parameters, endpoint metadata, and shared Utoipa/Axum registration the
 documentation source of truth. The OpenAPI 3.1 JSON file and local collection are
 deterministic generated artifacts checked for drift in CI. Public router
@@ -789,7 +729,7 @@ queue heads for existing empty-queue responses. Live schema/flow assertions and
 Rust behavioral tests remain required; generated schemas do not authorize or
 validate scheduling decisions.
 
-[0075](0075-scoped-cancellation-and-expiry-http.md) adds a separate opt-in HTTP
+[0075](decisions/management.md#decision-0075) adds a separate opt-in HTTP
 lifecycle constructor and sixth documentation profile, bringing the full API to
 15 operations. Cancellation and expiry have distinct exact-target permissions
 before body parsing and authoritative scope predicates at PostgreSQL discovery
@@ -801,7 +741,7 @@ unleased job and refuses all leases. Matching repeats retain delivery identity
 without new audit/events. These current-job commands have no version precondition;
 existing constructors and retry-wake behavior retain their capabilities.
 
-[0076](0076-global-outbox-http-diagnostics.md) adds a standalone opt-in global
+[0076](decisions/management.md#decision-0076) adds a standalone opt-in global
 outbox HTTP router with its own authorizer and independent page/health operations.
 Partition/job grants never confer global access. Bounded unpublished pages retain
 paired microsecond timestamp/ID continuation without rounding; a full-page cursor
@@ -811,7 +751,7 @@ proof. Neither read changes durable state or authorizes publication. The full
 OpenAPI document includes 17 operations, while seven constructor profiles preserve
 explicit capabilities. Applications choose router composition and hosting.
 
-[0077](0077-scoped-reconciliation-and-repair-http.md) adds separate read-only and
+[0077](decisions/management.md#decision-0077) adds separate read-only and
 repair-enabled queue/partition reconciliation constructors with independent
 exact-scope permissions before parsing. Checks preserve bounded limit-plus-one
 observations, null exact counter matches when incomplete, and decimal-string
@@ -823,7 +763,7 @@ rules; partition repair does not change global capacity, queue state, policies,
 leases, rates, jobs, or outbox. The full document now covers 21 operations and
 nine constructor profiles; earlier constructors retain their capabilities.
 
-[0078](0078-global-capacity-reconciliation-http.md) adds separate read-only and
+[0078](decisions/management.md#decision-0078) adds separate read-only and
 repair-enabled global capacity constructors. Independent global check/repair
 permissions through `CapacityAuthorizer` precede parsing and repository access;
 partition/job and outbox grants imply neither. Checks preserve bounded lookahead
@@ -833,7 +773,7 @@ add no audit; incomplete and over-policy counts are refused. Only global pending
 capacity changes, preserving all other scheduling state. The full generated API
 now has 23 operations and eleven profiles; existing profiles retain their routes.
 
-[0079](0079-bounded-partition-eligibility-diagnostics.md) adds a bounded aggregate
+[0079](decisions/operations.md#decision-0079) adds a bounded aggregate
 eligibility port, one-statement PostgreSQL adapter, and standalone opt-in HTTP
 router with independent exact-partition `InspectEligibility` authorization.
 An ordered prefix of positive-pending queues is classified using the same
@@ -849,7 +789,7 @@ recovery, including application-owned hosting and restore boundaries. Bounded
 metrics are implemented by 0080; unbounded aggregate totals are outside these
 observation contracts.
 
-[0080](0080-operational-metrics-and-recovery-drills.md) adds a separately authorized
+[0080](decisions/runtime.md#decision-0080) adds a separately authorized
 Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease
 gauges, explicit sampled eligibility/outbox completeness, independent observation
 timestamps, and local recovery counters. The core observation port receives only
@@ -867,17 +807,17 @@ preservation. Deployment-specific chaos/restore validation is application-owned;
 0110 enumerates the implemented required controls. Decision 0106 implements
 runtime histograms and OpenTelemetry/dashboard references below.
 
-The default-disabled [runtime tracing feature](0088-runtime-tracing.md) adds fixed-name
+The default-disabled [runtime tracing feature](decisions/runtime.md#decision-0088) adds fixed-name
 async operation spans without argument, identity, payload or error-body capture.
 Applications own subscribers and exporters; span lifetime includes await time.
 
-[0081](0081-application-timeouts-and-handler-budget.md) clarifies application-owned
+[0081](decisions/lifecycle.md#decision-0081) clarifies application-owned
 provider timeouts and the scheduler's generic outer handler budget. The pre-release
 Rust accessor/validation variant now use handler naming. Argument order, durable
 budgets, timing arithmetic, HTTP contracts, and runtime semantics remain unchanged.
 Application timeout classification and outer handler exhaustion have separate tests.
 
-[0086](0086-concurrent-resilience-drills.md) adds bounded concurrent resilience
+[0086](decisions/delivery.md#decision-0086) adds bounded concurrent resilience
 fixtures for lost started workers, coordinator takeover and one named writer
 connection terminated before admission commit. They verify natural lease-safe
 retry, stale authority refusal, current-token completion and exact FIFO/counters/
@@ -895,6 +835,13 @@ model both sides of storage uncertainty at the port boundary; they do not inject
 an actual PostgreSQL protocol acknowledgement loss or database failover.
 
 ## Capacity and validation
+
+Hosted verification runs on manual dispatch and pushes to `main`, including
+merges. Development and pull-request validation normally run locally.
+CI uses compact development/test artifacts without debug information or
+incremental compilation, while preserving assertions and the verification
+matrix. This affects build storage only; application and local development
+profiles remain unchanged. See the [verification guide](../.github/agent-guides/verification.md).
 
 Capacity planning must use measured workload inputs rather than total
 registered users or daily averages. Measure provider-bound fraction and
@@ -929,7 +876,7 @@ shards and allocate provider permits. WDRR remains exact within a shard;
 cross-shard service and burst bounds must be documented and measured. This is
 Milestone 8, not part of the initial strict contract.
 
-Decision [0095](0095-application-lifecycle-transaction-retry.md) specifies explicit
+Decision [0095](decisions/retries.md#decision-0095) specifies explicit
 known-abort retries for application cancellation and individual expiry
 transactions. Implementation and acceptance are tracked in that decision; expiry
 batches must retain earlier commits without replaying a whole pass.
@@ -942,7 +889,7 @@ Expiry now implements decision 0095 per candidate, including global/partition
 passes and scoped single-job commands. Discovery remains single-attempt; a later
 candidate failure retains earlier commits and never restarts the whole pass.
 
-Decision [0096](0096-lifecycle-recovery-transaction-retry.md) specifies explicit
+Decision [0096](decisions/retries.md#decision-0096) specifies explicit
 per-candidate transaction retries for lifecycle recovery, retaining bounded pass
 partial commits, original token/reason inputs and fresh locked time/state checks.
 Its acceptance checklist tracks implementation; no runtime retry policy is implicit.
@@ -960,7 +907,7 @@ known-abort retries through explicit constructors. Original reason/token/events
 and fresh locked revalidation preserve once-only FIFO, counters, outbox and audit,
 including unstarted reservation release for leased expiry/cancellation.
 
-Decision [0097](0097-publication-retention-transaction-retry.md) specifies explicit
+Decision [0097](decisions/retries.md#decision-0097) specifies explicit
 known-abort retry for independent outbox claim/ack writes and whole atomic bounded
 retention passes. The publisher stays outside retry. Its checklist tracks
 implementation and preserves delivery fencing and existing maintenance locks.
@@ -973,7 +920,7 @@ Retention now implements 0097 explicit known-abort retry for the entire atomic
 bounded pass. Fresh database age/discovery and locked eligibility checks retain
 original command/audit inputs; only the committed pass contributes counts/cursor.
 
-Decision [0098](0098-queue-mode-control-transaction-retry.md) specifies explicit
+Decision [0098](decisions/retries.md#decision-0098) specifies explicit
 known-abort retries for queue hold/weight and partition pause/drain desired-state
 commands. Each retry reloads locked state and preserves scheduling metadata; its
 acceptance checklist tracks implementation without changing HTTP permissions.
@@ -986,7 +933,7 @@ Partition pause and drain now share 0098 explicit known-abort retry through the
 mode repository. Fresh locked exclusions and actual before/after audit preserve
 accepted work, leases, counters and rate state after competing mode changes.
 
-Decision [0099](0099-provider-policy-transaction-retry.md) specifies explicit
+Decision [0099](decisions/retries.md#decision-0099) specifies explicit
 known-abort retries for versioned provider policy setters, reloading rate anchors,
 limits, reservations and versions under the partition lock. Its acceptance
 checklist tracks implementation while preserving existing read-only inspection.
@@ -999,7 +946,7 @@ Provider concurrency and unstarted capacity now implement 0099 explicit known-
 abort retry under the partition lock. Current limits, usage and independent policy
 versions are reloaded; leases/counters remain intact through decreases/refusals.
 
-Decision [0100](0100-retry-wake-provisioning-transaction-retry.md) specifies
+Decision [0100](decisions/retries.md#decision-0100) specifies
 explicit known-abort retries for observed-version retry wake and create-only
 partition/global provisioning. Original scope/version/configuration/audit inputs
 survive fresh checks; its acceptance checklist tracks implementation.
@@ -1012,7 +959,7 @@ Partition/global provisioning now implements 0100 explicit known-abort retry,
 retaining create-only matching/conflict behavior, original validated configuration
 and actor, atomic creation/audit and all existing runtime state on repeats.
 
-Decision [0101](0101-audited-repair-transaction-retry.md) specifies explicit
+Decision [0101](decisions/retries.md#decision-0101) specifies explicit
 known-abort retries for audited repairs, retaining original scope/budget and
 fresh locked recounts. Its checklist tracks implementation and the production
 writer coverage audit; read-only reconciliation remains separate.
@@ -1034,7 +981,7 @@ or changing a retry boundary. Read-only observation and schema migration tooling
 remain separate; this does not close the broader main implementation or load gates.
 
 
-Decision [0102](0102-shared-user-rate-controls.md) defines the remaining shared
+Decision [0102](decisions/operations.md#decision-0102) defines the remaining shared
 user-rate control package: exact provider/tenant/namespace user targets, retained
 start anchors, versioned audited setters and claim/start compatibility. It is
 implemented. Public control ports and a replay-safe shared start-anchor migration
@@ -1058,7 +1005,7 @@ fixture workflows now verify inspect/update/repeat and denial at each shared sco
 plus exact authenticated audit after shutdown.
 
 
-Decision [0103](0103-bounded-dispatch-wake-hints.md) specifies the remaining wake
+Decision [0103](decisions/runtime.md#decision-0103) specifies the remaining wake
 hint package: one bounded PostgreSQL observation, explicit sample completeness
 and opt-in monotonic runner waits capped by the original polling deadline.
 Incomplete/error/stale hints never suppress periodic fenced dispatch. The public
@@ -1076,7 +1023,7 @@ or authorizes skipping the next fenced walk. The original pause deadline remains
 the upper bound.
 
 
-Decision [0104](0104-recoverable-cache-projections.md) defines the required cache
+Decision [0104](decisions/runtime.md#decision-0104) defines the required cache
 projection package. An optional inward-dependent cache member isolates L1 and
 opt-in Redis dependencies, typed versioned policy/queue/health/wake observations,
 explicit cache provenance, bounded expiry/refresh and PostgreSQL fallback. Cache
@@ -1088,7 +1035,7 @@ L1 and opt-in Redis storage/expiry/fallback/refresh are now implemented below;
 existing constructors install no cache.
 
 
-Decision [0105](0105-monotonic-clock-boundary.md) resolves the planned clock
+Decision [0105](decisions/runtime.md#decision-0105) resolves the planned clock
 interface as a core monotonic elapsed-time port consumed by non-authoritative
 cache expiry. The optional cache supplies a standard local implementation;
 PostgreSQL scheduling/lease/rate/recovery time remains server-owned. Cache integration
@@ -1136,7 +1083,7 @@ exclude Redis and core retains no normal dependencies. This completes the cache
 implementation boundary, not broader main or deferred deployment/load acceptance.
 
 
-Decision [0106](0106-runtime-telemetry-and-dashboards.md) now defines the remaining
+Decision [0106](decisions/runtime.md#decision-0106) now defines the remaining
 M5.05 telemetry package: an opt-in application-installed OpenTelemetry metrics
 layer over six fixed bounded operation spans, explicit histogram buckets, and
 application-owned exporter/dashboard examples. Core and durable timing remain
@@ -1167,7 +1114,7 @@ dev-only; libraries install no globals. These are finite functional artifacts,
 not production workload, overhead, alert/SLO or deployment acceptance.
 
 
-Decision [0107](0107-durable-audit-reporting.md) now defines M5.06 reporting via a
+Decision [0107](decisions/runtime.md#decision-0107) now defines M5.06 reporting via a
 separate audit delivery ledger and application-owned sink. Planned atomic capture
 and a frozen bounded historical backfill avoid sequence/commit-order gaps. New
 audit metadata writes and a migration writer barrier are intentional upgrade costs;
