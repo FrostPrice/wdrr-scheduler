@@ -836,6 +836,8 @@ an actual PostgreSQL protocol acknowledgement loss or database failover.
 
 ## Capacity and validation
 
+Hosted verification runs on manual dispatch and pushes to `main`, including
+merges. Development and pull-request validation normally run locally.
 CI uses compact development/test artifacts without debug information or
 incremental compilation, while preserving assertions and the verification
 matrix. This affects build storage only; application and local development

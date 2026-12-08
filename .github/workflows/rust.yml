@@ -1,18 +1,12 @@
 name: Rust
 
 on:
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
   push:
     branches: [main]
 
 permissions:
   contents: read
-
-concurrency:
-  # Replace obsolete PR runs; push runs have unique groups and are retained.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 
 env:
   # Keep the many integration-test binaries within hosted-runner disk limits.

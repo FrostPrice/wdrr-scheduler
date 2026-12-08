@@ -96,9 +96,11 @@ Keep independent operational purposes separate as required by decision 0066.
   do not present a contract-only slice as an implemented runtime capability.
 - Run the relevant checks from the [verification guide](verification.md).
   Add database or failure tests when the change affects durable scheduling.
-- The Rust workflow is configured to check pull requests into `main` and
-  pushes to `main`. Review its result before merge; do not assume branch
-  protection requires it until repository settings have been verified.
+- Run relevant checks locally before merge. The Rust workflow supports manual
+  dispatch for hosted verification and runs automatically on pushes to `main`,
+  including merges; pull requests do not trigger it. Review any requested manual
+  run before merge, and the `main` run afterward. Do not assume branch protection
+  requires it until repository settings have been verified.
 - Merge reviewed, passing work into `main`. Keep unfinished code safe and
   disabled by default when it is merged before a milestone is complete.
 - For a numbered decision, check the IDs already on `main` before merge.
