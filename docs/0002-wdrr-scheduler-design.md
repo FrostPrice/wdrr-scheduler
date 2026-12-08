@@ -836,6 +836,11 @@ an actual PostgreSQL protocol acknowledgement loss or database failover.
 
 ## Capacity and validation
 
+CI uses compact development/test artifacts without debug information or
+incremental compilation, while preserving assertions and the verification
+matrix. This affects build storage only; application and local development
+profiles remain unchanged. See the [verification guide](../.github/agent-guides/verification.md).
+
 Capacity planning must use measured workload inputs rather than total
 registered users or daily averages. Measure provider-bound fraction and
 1/5/15-minute peaks, active queues per partition, job size, stored history volume, and

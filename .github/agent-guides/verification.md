@@ -33,6 +33,14 @@ integration tests (including ignored PostgreSQL tests), doctests, and Clippy
 on pull requests targeting `main` and pushes to `main`. It restores Cargo
 downloads and compiled dependency artifacts after selecting stable Rust;
 successful runs on `main` save the cache for later runs and pull requests.
+CI sets `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and
+`CARGO_INCREMENTAL=0` for all jobs to bound compiled-artifact disk usage.
+This removes debug information and incremental artifacts, while retaining
+debug assertions, overflow checks and the existing test/feature matrix.
+Local development profiles remain unchanged. The `v1-rust-compact` cache
+prefix isolates these artifacts from older, larger caches; change the prefix
+when deliberately invalidating the complete cache namespace. Always-run disk
+reports help distinguish compilation space failures from test failures.
 All tests still execute, including fresh PostgreSQL fixtures. Cache performance
 must be measured in GitHub Actions rather than inferred from local runs.
 The workflow does not measure production throughput. `cargo-nextest` is available in
