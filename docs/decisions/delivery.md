@@ -906,11 +906,11 @@ the spec alone as implementation evidence.
 
 | Requirement | Existing implementation and evidence |
 | --- | --- |
-| Pause/resume and admission drain/resume | `partition_pause.rs`, management `controls.rs`, pause/drain PostgreSQL and HTTP tests (0060/0067/0071) |
-| Queue hold/release and weight | `queue_hold.rs`, `queue_weight.rs`, management controls and tests (0054/0060/0071) |
-| Provider interval, concurrency and unstarted cap | `provider_rate.rs`, `provider_concurrency.rs`, `unstarted_capacity.rs`, controls/tests (0065/0067/0068) |
+| Pause/resume and admission drain/resume | `partition/mode.rs`, management `controls.rs`, pause/drain PostgreSQL and HTTP tests (0060/0067/0071) |
+| Queue hold/release and weight | `queue/hold.rs`, `queue/weight.rs`, management controls and tests (0054/0060/0071) |
+| Provider interval, concurrency and unstarted cap | `partition/rate.rs`, `partition/concurrency.rs`, `partition/unstarted_capacity.rs`, controls/tests (0065/0067/0068) |
 | Shared user interval at provider/tenant/namespace scope | `user_rate.rs`, independently authorized inspection/mutation routers and tests (0102) |
-| Scoped job cancellation, expiry and future-retry wake | Scoped PostgreSQL ports, management `lifecycle.rs`/`retry_wake.rs` and tests (0070/0073/0074) |
+| Scoped job cancellation, expiry and future-retry wake | Scoped PostgreSQL ports, management `jobs/lifecycle.rs`/`jobs/retry_wake.rs` and tests (0070/0073/0074) |
 | Queue/partition/global consistency checks and audited repair | PostgreSQL reconciliation/repair adapters, separate scoped/global permissions and tests (0076/0077) |
 | Partition/queue/job/delivery/eligibility diagnostics | Bounded inspection ports, SQL predicates, registered views and tests (0061/0064/0069/0072/0078) |
 | Global outbox observation and metrics | Independent authorizers, bounded observations, no publication authority (0075/0079) |
@@ -1176,3 +1176,62 @@ Cleanup validation on `refactor/repository-cleanup`:
 This cleanup did not rerun PostgreSQL/Redis fixtures, live API workflows,
 full-workspace suites or load/performance/storage acceptance. It changes no
 scheduling transactions, migration contents or HTTP behavior.
+
+### Domain module follow-up
+
+The workspace review found related operations scattered across flat module
+lists. Queue controls now have a queue directory, with similarly cohesive
+partition, dispatch, lifecycle, recovery and outbox groups in core ports and
+PostgreSQL. Runtime groups partition orchestration and worker execution;
+management groups scoped job routes and conversions. Cache already has compact,
+separate responsibilities and a codec directory, so no extra nesting is needed.
+Shared reconciliation, policy result types and user rates retain their broader scope.
+
+This follow-up is an internal organization change. Public crate-root imports,
+SQL transactions and migrations, router constructors, generated HTTP contracts,
+feature gates and fixed tracing targets must remain unchanged. No new crates,
+dependencies or scheduling abstractions are introduced.
+
+Acceptance checklist:
+
+- [x] Group queue hold, weight, repair and head repair under a queue module.
+- [x] Apply justified groupings after reviewing all five workspace members.
+- [x] Preserve public exports, implementation bodies, embedded SQL and tracing targets.
+- [x] Update current module conventions, design and source references.
+- [x] Verify default/all-feature builds, workspace tests, doctests, lints and API drift.
+- [x] Run representative queue PostgreSQL fixtures; keep load acceptance deferred.
+- [x] Keep local coherent commits on the cleanup branch without pushing or merging.
+
+Source review confirmed the existing implementation bodies in 72 moved files
+match the baseline apart from imports and explicit tracing metadata. The mixed
+policy-control file was split into unchanged queue-weight, partition-mode and
+shared-result declarations. Crate-root export names match the baseline in all
+five members (core 329, PostgreSQL 47, runtime 34, management 46, cache 26).
+The tracing regression additionally asserts the original operation targets.
+
+Follow-up verification (implementation commit `a16cf22`):
+
+- Default and all-feature `cargo check --workspace --all-targets` passed.
+- `cargo nextest run --workspace --all-targets --all-features`: 248 passed,
+  383 ignored/skipped. A sandbox-denied loopback listener interrupted the first
+  attempt; the complete rerun with local socket access passed.
+- Default runtime library, `claim_worker`, `partition_runner` and `wake_hints`:
+  17 passed, 28 ignored/skipped.
+- `cargo test --workspace --doc --all-features`: eight doctests passed.
+- Queue PostgreSQL coverage: 31 distinct fixtures passed across
+  `queue_hold_postgres`, `policy_control_postgres`, `head_repair_postgres`,
+  `queue_repair_postgres`, `queue_control_retry_postgres` and
+  `queue_repair_retry_postgres`. The initial four-thread run passed 13 cases,
+  then three container-startup timeouts interrupted it before 15 other cases
+  ran. After compilation finished, those three and the 15 unrun cases passed
+  with `--test-threads 1`; no fixture or timeout settings were changed.
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`,
+  formatting, staged/working diff whitespace checks, generated OpenAPI and
+  collection checks, and static telemetry-reference validation passed.
+- Local Markdown links/anchors and fully qualified moved source references
+  resolve. Source audit confirms unchanged implementation bodies and public
+  export names; no migrations, SQL, Cargo manifests or generated API files changed.
+
+Dedicated load/performance/storage acceptance remains deferred under 0094.
+This follow-up does not rerun the full ignored PostgreSQL/Redis matrix, live
+HTTP workflows or application telemetry/reporting deployment references.
