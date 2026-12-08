@@ -9,6 +9,10 @@ requirements and their source/test evidence. The
 [completion audit](decisions/delivery.md#decision-0110) records the verified
 library matrix and named control surface.
 
+Repository cleanup groups related implementation modules while preserving the
+library contract. Its acceptance checklist and verification are maintained in
+[0111](decisions/delivery.md#decision-0111).
+
 ## Milestones
 
 | Milestone | Delivered outcome | Remaining acceptance |

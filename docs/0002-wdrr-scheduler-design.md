@@ -17,6 +17,14 @@ performance and storage acceptance. Read the [roadmap](0003-implementation-plan.
 for delivery status and the [decision index](decisions/README.md) for rationale.
 Documentation organization follows [0111](decisions/delivery.md#decision-0111).
 
+Internal modules group queue operations, partition policy, dispatch, lifecycle,
+recovery and outbox contracts/adapters. Runtime partition orchestration and
+worker execution have separate groups; management job routes and conversions
+share a job module. Public crate-root imports, feature boundaries, tracing
+targets and scheduling transactions retain their contracts. See the
+[module organization guide](../.github/agent-guides/implementation.md#module-organization)
+for the current source layout.
+
 ## Guarantees and limits
 
 - Strict weighted deficit round robin (WDRR) operates independently per

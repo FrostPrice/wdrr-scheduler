@@ -11,7 +11,7 @@ use wdrr_scheduler_core::{
 
 use crate::{
     TransactionRetryPolicy,
-    decline::{PostgresDeclineRepository, ReleaseOutcome},
+    dispatch::decline::{PostgresDeclineRepository, ReleaseOutcome},
 };
 
 #[derive(Clone)]

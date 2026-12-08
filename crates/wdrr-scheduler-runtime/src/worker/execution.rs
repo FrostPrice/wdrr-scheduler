@@ -96,7 +96,11 @@ pub struct ClaimWorker<'a> {
 impl ClaimWorker<'_> {
     #[cfg_attr(
         feature = "tracing",
-        tracing::instrument(name = "wdrr.worker.execute", skip_all)
+        tracing::instrument(
+            target = "wdrr_scheduler_runtime::worker",
+            name = "wdrr.worker.execute",
+            skip_all
+        )
     )]
     pub async fn execute(
         &self,
@@ -148,7 +152,7 @@ impl ClaimWorker<'_> {
         #[cfg(feature = "tracing")]
         let handler_result = tracing::Instrument::instrument(
             handler_result,
-            tracing::info_span!("wdrr.worker.handler"),
+            tracing::info_span!(target: "wdrr_scheduler_runtime::worker", "wdrr.worker.handler"),
         );
         let handler_result = handler_result.await;
         let Ok(handler_result) = handler_result else {

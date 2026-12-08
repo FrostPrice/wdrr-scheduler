@@ -770,25 +770,25 @@ Constructor presence alone was not accepted as evidence of call-path coverage.
 | Modules | Mutating entries | Confirmed retry boundary | Decision/evidence |
 | --- | --- | --- | --- |
 | `admission` | `admit` | Full original admission transaction | [0090](#decision-0090) |
-| `coordinator` | `acquire`, `renew` | Shared transition retains optional expected fence | [0091](#decision-0091) |
-| `ring`, `claim` | `prepare`, `claim` | Full original budget/candidate/fence/token transaction | [0091](#decision-0091) |
-| `attempt_start`, `decline`, `lease_renewal` | `start`, `decline`, `renew` | Full token/claim/attempt transaction; decline's shared release retains expired-only flag | [0092](#decision-0092) |
-| `completion` | Success, failure, started cancellation `acknowledge` | Shared terminal transaction; aliases and public outcome/error mappings follow classification | [0093](#decision-0093) |
-| `retry` | `schedule_retry` | Original attempt/budget/delay; fresh readiness | [0093](#decision-0093) |
-| `cancellation` | `cancel`, `cancel_scoped` | Original command and optional scope discovery/transaction | [0095](#decision-0095) |
-| `expiry` | Global/partition passes and scoped/unscoped job expiry | One candidate transaction; discovery/pass stays outside | [0095](#decision-0095) |
-| `handoff_recovery` | `recover_expired` | Constructor forwards policy to decline; each release revalidates expired-only authority | [0096](#decision-0096) |
-| `started_lease_recovery` | `recover_expired` | One candidate transaction with original delay | [0096](#decision-0096) |
-| `exhausted_lease_recovery` | `fail_exhausted` and shared terminal reasons | One candidate terminal transaction | [0096](#decision-0096) |
-| `leased_expiry`, `leased_cancellation_recovery`, `insufficient_window_recovery` | Deadline, cancellation, insufficient-window passes | Constructors forward policy to shared exhausted-lease writer; reason stays fixed | [0096](#decision-0096) |
-| `outbox_dispatch` | `dispatch_one` | Independent single-statement claim/ack loops; publisher outside both | [0097](#decision-0097) |
+| `dispatch/coordinator` | `acquire`, `renew` | Shared transition retains optional expected fence | [0091](#decision-0091) |
+| `dispatch/ring`, `dispatch/claim` | `prepare`, `dispatch/claim` | Full original budget/candidate/fence/token transaction | [0091](#decision-0091) |
+| `dispatch/attempt_start`, `dispatch/decline`, `dispatch/lease_renewal` | `start`, `dispatch/decline`, `renew` | Full token/claim/attempt transaction; decline's shared release retains expired-only flag | [0092](#decision-0092) |
+| `lifecycle/completion` | Success, failure, started cancellation `acknowledge` | Shared terminal transaction; aliases and public outcome/error mappings follow classification | [0093](#decision-0093) |
+| `lifecycle/retry` | `schedule_retry` | Original attempt/budget/delay; fresh readiness | [0093](#decision-0093) |
+| `lifecycle/cancellation` | `cancel`, `cancel_scoped` | Original command and optional scope discovery/transaction | [0095](#decision-0095) |
+| `lifecycle/expiry` | Global/partition passes and scoped/unscoped job expiry | One candidate transaction; discovery/pass stays outside | [0095](#decision-0095) |
+| `recovery/handoff` | `recover_expired` | Constructor forwards policy to decline; each release revalidates expired-only authority | [0096](#decision-0096) |
+| `recovery/started_lease` | `recover_expired` | One candidate transaction with original delay | [0096](#decision-0096) |
+| `recovery/exhausted_lease` | `fail_exhausted` and shared terminal reasons | One candidate terminal transaction | [0096](#decision-0096) |
+| `recovery/expiry`, `recovery/cancellation`, `recovery/insufficient_window` | Deadline, cancellation, insufficient-window passes | Constructors forward policy to shared exhausted-lease writer; reason stays fixed | [0096](#decision-0096) |
+| `outbox/dispatch` | `dispatch_one` | Independent single-statement claim/ack loops; publisher outside both | [0097](#decision-0097) |
 | `retention` | `scrub` | Whole atomic bounded pass | [0097](#decision-0097) |
-| `queue_hold`, `queue_weight` | `set_held`, `set_weight` | Full desired-state transaction | [0098](#decision-0098) |
-| `partition_pause` | `set_paused`, `set_draining` | Separate original command transactions on the same configured repository | [0098](#decision-0098) |
-| `provider_rate`, `provider_concurrency`, `unstarted_capacity` | Rate, concurrency and handoff-cap setters | Full original desired policy transaction; inspections excluded | [0099](#decision-0099) |
-| `retry_wake` | `wake_retry`, `wake_scoped_retry` | Original observed-version command and optional scope | [0100](#decision-0100) |
+| `queue/hold`, `queue/weight` | `set_held`, `set_weight` | Full desired-state transaction | [0098](#decision-0098) |
+| `partition/mode` | `set_paused`, `set_draining` | Separate original command transactions on the same configured repository | [0098](#decision-0098) |
+| `partition/rate`, `partition/concurrency`, `partition/unstarted_capacity` | Rate, concurrency and handoff-cap setters | Full original desired policy transaction; inspections excluded | [0099](#decision-0099) |
+| `lifecycle/retry_wake` | `wake_retry`, `wake_scoped_retry` | Original observed-version command and optional scope | [0100](#decision-0100) |
 | `provisioning`, `capacity_provisioning` | `provision` | Full create-only transaction after actor validation | [0100](#decision-0100) |
-| `head_repair`, `queue_repair` | `repair_head`, `repair_queue` | Full locked recount/correction/audit with original budget | This decision; `queue_repair_retry_postgres` |
+| `queue/head_repair`, `queue/repair` | `repair_head`, `repair_queue` | Full locked recount/correction/audit with original budget | This decision; `queue_repair_retry_postgres` |
 | `counter_repair` | Partition/global repair | Separate full recount/correction/audit transactions | This decision; `counter_repair_retry_postgres` |
 
 Executed SQL inside retry boundaries retains raw errors as

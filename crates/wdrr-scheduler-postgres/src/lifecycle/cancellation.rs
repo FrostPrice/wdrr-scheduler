@@ -8,7 +8,7 @@ use wdrr_scheduler_core::{
 };
 
 use crate::{
-    outbox_delivery::delivery_id,
+    outbox::delivery_id,
     transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
 };
 

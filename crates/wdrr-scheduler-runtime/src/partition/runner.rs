@@ -111,7 +111,11 @@ impl PartitionRunner<'_> {
 
     #[cfg_attr(
         feature = "tracing",
-        tracing::instrument(name = "wdrr.partition.run", skip_all)
+        tracing::instrument(
+            target = "wdrr_scheduler_runtime::partition_runner",
+            name = "wdrr.partition.run",
+            skip_all
+        )
     )]
     pub(crate) async fn run_with_options(
         &self,

@@ -4,7 +4,7 @@ use crate::{
     auth::bearer_credential,
     dto,
     error::ApiError,
-    job_views,
+    jobs::views as job_views,
     router::finish,
     views::{optional_time, timestamp},
 };

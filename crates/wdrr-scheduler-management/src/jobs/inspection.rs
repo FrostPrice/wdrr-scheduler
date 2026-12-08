@@ -2,7 +2,7 @@ use crate::parameters::JobPath;
 use crate::{
     ManagementOperation, dto,
     error::ApiError,
-    job_views,
+    jobs::views as job_views,
     router::{ApiState, AuthorizedPartition, positive_integer},
 };
 use axum::{

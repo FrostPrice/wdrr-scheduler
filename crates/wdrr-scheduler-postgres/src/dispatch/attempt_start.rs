@@ -10,7 +10,7 @@ use wdrr_scheduler_core::{
 };
 
 use crate::{
-    claim::decode_job,
+    dispatch::decode_job,
     transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
 };
 

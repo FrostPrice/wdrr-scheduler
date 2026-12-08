@@ -8,9 +8,7 @@ use wdrr_scheduler_core::{
     LeasedExpiryRepository, OutboxLimits,
 };
 
-use crate::{
-    TransactionRetryPolicy, exhausted_lease_recovery::PostgresExhaustedLeaseRecoveryRepository,
-};
+use crate::{PostgresExhaustedLeaseRecoveryRepository, TransactionRetryPolicy};
 
 #[derive(Clone)]
 pub struct PostgresLeasedExpiryRepository {

@@ -18,7 +18,7 @@ active queues spread evenly through its ring; the dense profile has 10,000.
 Each active queue has one head job. The admission idempotency lookup, admission
 queue lock, and inspection head join match implemented query shapes in
 `src/admission.rs` and `src/inspection.rs`. The current-cursor and advance
-lookups match the provisional preparation path in `src/ring.rs`. Recheck
+lookups match the provisional preparation path in `src/dispatch/ring.rs`. Recheck
 copied query text when those source queries change.
 
 ## Captured baseline

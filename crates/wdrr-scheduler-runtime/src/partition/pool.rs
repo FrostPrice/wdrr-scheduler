@@ -94,7 +94,7 @@ impl<'a> PartitionPool<'a> {
 
     #[cfg_attr(
         feature = "tracing",
-        tracing::instrument(name = "wdrr.pool.run", skip_all, fields(lanes = self.lanes.len()))
+        tracing::instrument(target = "wdrr_scheduler_runtime::partition_pool", name = "wdrr.pool.run", skip_all, fields(lanes = self.lanes.len()))
     )]
     async fn run_with_options(
         &self,

@@ -18,6 +18,32 @@ when extracting modules. Prefer cohesive helpers over generic abstractions that
 hide transaction boundaries or lock order. Integration tests live in each
 crate's `tests/`; fixtures remain application-independent.
 
+### Module organization
+
+Group related operations in a private domain directory with a `mod.rs` entry
+point. Inside `queue/`, use `hold.rs`, `weight.rs` and `repair.rs` rather than
+repeating the directory name in each filename. Keep each transaction or port
+in its own focused file; a domain module is navigation and ownership, not a
+new catch-all implementation. Reexport consumer-facing types through the same
+crate root. Intermediate public reexports inside private modules do not make
+those module paths public.
+
+| Crate | Internal groups |
+| --- | --- |
+| Core ports | `queue/`, `partition/`, `dispatch/`, `lifecycle/`, `recovery/`, `outbox/` |
+| PostgreSQL | Matching operation groups; `inspection/` retains its shared read decoders and SQL |
+| Runtime | `partition/` owns dispatch, runner, pool and wake hints; `worker/` owns execution and retry decisions |
+| Management | `jobs/` owns scoped inspection, lifecycle, retry wake and wire conversion; `dto/` and `metrics/` retain their existing groups |
+| Cache | Existing compact top-level responsibilities and `codec/` remain sufficient |
+
+Keep cross-domain concerns such as reconciliation, transaction retry, shared
+policy-control results and shared user rates outside a misleading single-domain
+group. Do not add directories for isolated files just to mirror another crate.
+When moving code, inspect embedded SQL paths, feature gates, generated route
+registration and tracing metadata. Runtime span targets are explicit where
+module moves would otherwise change them; preserve the fixed targets consumed
+by telemetry. Test names remain stable even when implementation paths change.
+
 Decision history is collected by topic under `docs/decisions/`. Keep milestone
 outcomes in the concise roadmap and detailed source/test evidence in the inventory;
 do not append repeated capability progress paragraphs to entry-point documents.

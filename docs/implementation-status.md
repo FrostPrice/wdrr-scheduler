@@ -28,13 +28,17 @@ management = `crates/wdrr-scheduler-management`, cache =
 `crates/wdrr-scheduler-cache`. Source modules are under `src/`;
 referenced test binaries are under that crate's `tests/`. Coverage references
 identify what to inspect/run, not a claim of a fresh passing execution.
+Related source modules now live in domain directories; see the
+[module map](../.github/agent-guides/implementation.md#module-organization).
+Test binary names are unchanged. The original verification record below refers
+to its recorded commit; cleanup verification is tracked separately in 0111.
 
 ## Required invariants
 
 | ID | Requirement | Current evidence and remaining verification |
 | --- | --- | --- |
 | N1 | Shared durable queue, credit, rate and lease state | Present: postgres schema and admission/ring/claim/attempt-start modules; `durable_dispatch_postgres` compares durable state. The final functional runs in 0110 include the finite multi-replica fixtures. |
-| N2 | One active fenced strict coordinator | Present: postgres `coordinator.rs`, `coordinator_postgres`, runtime takeover drills. Deployment churn acceptance is application-owned under 0109. |
+| N2 | One active fenced strict coordinator | Present: postgres `dispatch/coordinator.rs`, `coordinator_postgres`, runtime takeover drills. Deployment churn acceptance is application-owned under 0109. |
 | N3 | Per-user/provider FIFO | Present: claim/completion/retry/recovery adapters; runtime pool and durable-dispatch tests check predecessor/head/sequence state. |
 | N4 | Current coordinator/job tokens authorize mutations | Present: claim, attempt-start, renewal and completion checks; takeover and old-token tests. |
 | N5 | Shared provider/user rate ceilings | Present: fenced provider/shared-user start checks, cross-partition scope tests and audited existing-row user-rate mutation with independent HTTP/live workflows (0102). |
