@@ -19,7 +19,8 @@ env:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Includes cold compilation and the full PostgreSQL/Redis feature matrix.
+    timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: stable
     steps:
