@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="console-session" content="SESSION_KEY">
+  <title>WDRR Operator Console</title>
+  <link rel="stylesheet" href="/console.css">
+  <script type="module" src="/console.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="frame top-inner">
+      <h1><span class="brand-mark" aria-hidden="true">▥</span> Scheduler console</h1>
+      <span id="connection" class="connection">Connecting…</span>
+    </div>
+  </header>
+  <main class="frame">
+    <form id="scope" class="scope">
+      <label>Namespace<input name="namespace" required maxlength="255"></label>
+      <label>Tenant<input name="tenant" required maxlength="255"></label>
+      <label>Provider<input name="provider" required maxlength="255"></label>
+      <button id="watch" disabled>Watch partition</button>
+    </form>
+    <section id="dashboard" hidden aria-label="Partition monitoring">
+      <div class="section-header overview-heading">
+        <div><h2>Partition overview</h2><p id="target"></p></div>
+        <div class="toolbar">
+          <label class="check"><input id="auto" type="checkbox" checked> Refresh every 15 s</label>
+          <button id="refresh" class="secondary">Refresh</button>
+        </div>
+      </div>
+      <div class="overview">
+        <article class="panel">
+          <h3>Health &amp; capacity</h3>
+          <p id="health-status" class="observation"></p>
+          <div id="health"></div>
+        </article>
+        <article class="panel">
+          <h3>Dispatch eligibility</h3>
+          <p id="eligibility-status" class="observation"></p>
+          <div id="eligibility"></div>
+        </article>
+      </div>
+      <div class="workbench">
+        <article class="panel">
+          <h3>Active queues</h3>
+          <p id="queues-status" class="observation"></p>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>User</th><th>State</th><th>Pending</th><th>Head</th></tr></thead>
+              <tbody id="queues"></tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button id="previous" class="secondary" disabled>Previous</button>
+            <span id="page"></span>
+            <button id="next" class="secondary" disabled>Next</button>
+          </div>
+        </article>
+        <article class="panel detail">
+          <div class="section-header">
+            <h3>Queue inspection</h3>
+            <button id="manage" class="secondary" hidden></button>
+          </div>
+          <p id="queue-status" class="observation">Select an active queue to inspect it.</p>
+          <p id="command-status" role="status" hidden></p>
+          <div id="queue"></div>
+          <div id="job-panel" hidden>
+            <h4>Head job</h4>
+            <p id="job-status" class="observation"></p>
+            <div id="job"></div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+  <dialog id="hold-dialog" aria-labelledby="hold-title">
+    <form id="hold-form">
+      <h2 id="hold-title"></h2>
+      <p id="hold-target"></p>
+      <label>Audit reason code
+        <input name="reason" required maxlength="255" placeholder="maintenance">
+      </label>
+      <div class="toolbar">
+        <button id="cancel" type="button" class="secondary">Cancel</button>
+        <button id="confirm"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

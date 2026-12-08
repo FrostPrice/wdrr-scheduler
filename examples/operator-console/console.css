@@ -1,0 +1,92 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.5 system-ui, sans-serif;
+  background: #10151c;
+  color: #e9edf2;
+  --panel: #181f29;
+  --border: #303b49;
+  --muted: #aab8c8;
+  --accent: #9ce4cd;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.frame { width: min(1300px, 100% - 48px); margin-inline: auto; }
+.top { background: #141b23; border-bottom: 1px solid var(--border); }
+.top-inner, .section-header, .toolbar, .pagination {
+  display: flex; align-items: center; gap: 12px;
+}
+.top-inner, .section-header, .pagination { justify-content: space-between; }
+.top-inner { min-height: 70px; flex-wrap: wrap; padding-block: 10px; }
+h1, h2, h3, h4, p { margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: 20px; display: flex; gap: 10px; align-items: center; }
+.brand-mark {
+  display: inline-grid; place-items: center; width: 32px; height: 32px;
+  border-radius: 8px; color: #132722; background: var(--accent); font-size: 23px;
+}
+h2 { font-size: 24px; letter-spacing: -.025em; }
+h3 { font-size: 17px; }
+h4 { font-size: 15px; }
+.connection, #target, .observation, dt, .pagination span { color: var(--muted); }
+.connection, #target { font: 13px/1.5 ui-monospace, monospace; }
+.connection { overflow-wrap: anywhere; }
+.scope {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px; align-items: end; padding: 16px; margin-block: 24px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+}
+label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+input, button { font: inherit; }
+input:not([type=checkbox]) {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 6px; background: #10151c; color: inherit;
+}
+button {
+  cursor: pointer; border: 1px solid transparent; border-radius: 6px;
+  padding: 7px 13px; background: var(--accent); color: #132722; font-weight: 650;
+}
+button:hover:enabled { filter: brightness(1.12); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.secondary { background: #232e3b; color: #e9edf2; border-color: var(--border); }
+.check { display: flex; align-items: center; gap: 6px; }
+.check input { accent-color: var(--accent); }
+.overview-heading { flex-wrap: wrap; margin-bottom: 12px; }
+.overview, .workbench { display: grid; gap: 14px; margin-bottom: 14px; }
+.overview { grid-template-columns: 1fr 1fr; }
+.workbench { grid-template-columns: 1.15fr 1fr; }
+.panel {
+  min-width: 0; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 12px; padding: 17px;
+}
+.observation { margin-block: 5px 11px; font-size: 13px; }
+.warning { color: #ffcb91; }
+dl { margin: 0; }
+dl div {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  border-top: 1px solid var(--border); padding-block: 6px;
+}
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.table-scroll { overflow: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+th { color: var(--muted); font-weight: 500; }
+th, td { padding: 8px; border-bottom: 1px solid var(--border); }
+td:last-child { overflow-wrap: anywhere; min-width: 90px; }
+tr.selected { background: #253a3a; }
+.queue-link { padding: 4px 0; background: transparent; color: var(--accent); text-align: left; }
+.pagination { margin-top: 12px; font-size: 13px; }
+#job-panel { margin-top: 16px; }
+#command-status { margin-bottom: 12px; padding: 8px; background: #243631; border-radius: 6px; }
+dialog {
+  width: min(480px, 100% - 32px); color: inherit; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+}
+dialog::backdrop { background: #080c10cc; }
+dialog p { margin-block: 12px; color: var(--muted); }
+dialog .toolbar { justify-content: flex-end; margin-top: 16px; }
+@media (max-width: 790px) {
+  .frame { width: calc(100% - 28px); }
+  .overview, .workbench { grid-template-columns: 1fr; }
+  .scope { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .scope button { grid-column: 1 / -1; justify-self: start; }
+}

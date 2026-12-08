@@ -5,6 +5,7 @@ use std::io::{self, BufRead};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let interactive = std::env::args().any(|arg| arg == "--interactive");
     let (fixture, router) = support::setup_lifecycle().await?;
     let router = router
         .merge(support::outbox_router(&fixture.pool).reset_fallback())
@@ -70,6 +71,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = shutdown.await;
         })
         .await?;
+    if interactive {
+        return Ok(());
+    }
     let audit: (i64, i64, bool) = sqlx::query_as("SELECT count(*), count(DISTINCT user_rate_scope), bool_and(scope='user-rate' AND namespace='sample' AND effective_user='user' AND actor='authenticated-user-rate-actor' AND reason='maintenance' AND previous_user_interval_us=1000 AND corrected_user_interval_us=2000 AND previous_user_rate_version=1 AND corrected_user_rate_version=2 AND user_rate_last_start_at='2020-01-01 00:00:00+00'::timestamptz) FROM scheduler_audit WHERE action='user-rate-changed'").fetch_one(&fixture.pool).await?;
     assert_eq!(
         audit,
