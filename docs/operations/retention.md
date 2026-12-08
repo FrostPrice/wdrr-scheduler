@@ -117,3 +117,23 @@ exact per-query database time. A deterministic interruption drill checks rollbac
 and restart with fresh cursors while admission/cancellation/publication progress.
 See the linked load notes for commands, captures, observer limits and the distinction
 between task restart and OS-process/database failover testing.
+
+
+## Configure atomic pass retries
+
+`PostgresRetentionRepository::with_transaction_retry(pool, policy)` optionally
+retries a confirmed-aborted bounded pass under
+[0097](../0097-publication-retention-transaction-retry.md); `new` stays single-attempt.
+Keep the original class/window/limit/cursor and trusted actor/reason across the
+operation. Include database waits and backoff in the runner pass timeout and
+application operation budget. Maximum candidate work is attempts × limit.
+
+Every attempt uses fresh database time, bounded discovery and locked blocker
+checks. A later attempt can see different candidates or skip newly locked or
+blocked records. All content/digest/audit writes in an aborted attempt roll back
+together. Returned counts, removed bytes and continuation describe only the
+committed attempt; an exhausted operation returns no batch. A competing committed
+scrub is retained and must not be counted again. Unknown commit errors do not
+qualify for automatic retry; use ordinary idempotent sweeps without inferring
+exact unreturned totals. No scheduling locks, external-object deletion or default
+retention windows are added. Load/storage acceptance remains deferred under 0094.

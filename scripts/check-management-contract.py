@@ -30,6 +30,8 @@ def main():
             "--env-var", "capacityReaderToken=synthetic-capacity-reader",
             "--env-var", "capacityOperatorToken=synthetic-capacity-operator",
             "--env-var", "metricsToken=synthetic-metrics",
+            "--env-var", "userRateReaderToken=synthetic-user-rate-reader",
+            "--env-var", "userRateOperatorToken=synthetic-user-rate-operator",
             "--no-report-events",
             "--timeout", "60000",
             "--timeout-request", "10000",

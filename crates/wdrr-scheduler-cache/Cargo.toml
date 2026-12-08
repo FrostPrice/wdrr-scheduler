@@ -1,0 +1,24 @@
+[package]
+name = "wdrr-scheduler-cache"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+redis = ["dep:redis", "tokio/sync"]
+
+[dependencies]
+wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
+redis = { version = "1.8.4", optional = true, default-features = false, features = ["tokio-comp"] }
+serde_json = "1"
+sha2 = "0.10.9"
+serde = { version = "1", features = ["derive"] }
+
+tokio = { version = "1.53.1", features = ["time"] }
+
+[dev-dependencies]
+wdrr-scheduler-runtime = { path = "../wdrr-scheduler-runtime" }
+wdrr-scheduler-postgres = { path = "../wdrr-scheduler-postgres" }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls-ring"] }
+testcontainers-modules = { version = "0.11.6", default-features = false, features = ["redis", "postgres"] }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "test-util"] }

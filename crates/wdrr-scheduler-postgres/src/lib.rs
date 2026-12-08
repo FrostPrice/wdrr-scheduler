@@ -2,6 +2,7 @@
 
 mod admission;
 mod attempt_start;
+mod audit_reporting;
 mod cancellation;
 mod capacity_provisioning;
 mod claim;
@@ -32,10 +33,13 @@ mod retry;
 mod retry_wake;
 mod ring;
 mod started_lease_recovery;
+mod transaction_retry;
 mod unstarted_capacity;
+mod user_rate;
 
 pub use admission::{PostgresAdmissionRepository, migrate as migrate_postgres};
 pub use attempt_start::PostgresAttemptStartRepository;
+pub use audit_reporting::PostgresAuditReportingRepository;
 pub use cancellation::PostgresCancellationRepository;
 pub use capacity_provisioning::{GlobalCapacityProvision, PostgresCapacityProvisioner};
 pub use claim::PostgresClaimRepository;
@@ -70,8 +74,10 @@ pub use retry::PostgresRetryRepository;
 pub use retry_wake::PostgresRetryWakeRepository;
 pub use ring::PostgresRingPreparationRepository;
 pub use started_lease_recovery::PostgresStartedLeaseRecoveryRepository;
+pub use transaction_retry::{TransactionRetryJitter, TransactionRetryPolicy};
 
 pub use unstarted_capacity::PostgresUnstartedCapacityRepository;
+pub use user_rate::PostgresUserRateRepository;
 
 mod retention;
 pub use retention::PostgresRetentionRepository;

@@ -88,3 +88,47 @@ Related: [0057](../0057-scoped-counter-repair.md),
 [0076](../0076-global-outbox-http-diagnostics.md),
 [0077](../0077-scoped-reconciliation-and-repair-http.md), and
 [0078](../0078-global-capacity-reconciliation-http.md).
+
+
+## Configure publication transaction retries
+
+`PostgresOutboxDispatcher::with_transaction_retry(pool, policy)` optionally adds
+bounded retries for confirmed PostgreSQL aborts under
+[0097](../0097-publication-retention-transaction-retry.md). `new` stays single-attempt.
+Applications supply total attempts, bounded backoff and a jitter source. Claim
+and acknowledgement use independent budgets; include both waits and publisher
+time in the runtime dispatch timeout and choose the publication lease accordingly.
+
+The publisher runs once after a committed claim in one dispatch. An ack retry
+retains that delivery ID and generation. Expiry/takeover can return LeaseLost;
+ack exhaustion can return Unavailable after transport acceptance. These results
+do not undo publication. Normal later dispatches can redeliver the stable ID after
+claim expiry; keep consumer deduplication. Unknown commits and transport failures
+do not trigger this database retry loop. Dropping an ack backoff retains the
+committed claim until normal expiry, without another publish in that call.
+
+
+## Configure audited repair transaction retries
+
+Head-only, atomic queue and counter repair repositories accept explicit
+`with_transaction_retry(pool, policy)` under
+[0101](../0101-audited-repair-transaction-retry.md). The counter repository covers
+partition and global commands independently. Applications still authorize the exact
+repair target; global capacity permission is independent of partition/queue grants.
+`new` stays single-attempt. Include writer-lock waits and backoff in the application
+operation deadline and keep the original verification budget.
+
+Each confirmed-abort retry locks and recounts current durable membership. A
+competing repair may make it AlreadyCorrect; subsequent admission may exceed the
+original budget and return Incomplete. New policy limits can refuse a recount.
+Head-only repair still refuses count mismatch. These outcomes create no repair
+audit, and no previous read/report or aborted attempt supplies correction values.
+
+A successful retry audits actual locked before/after values with the original
+actor/reason. Head changes clear credit/funded visit; count-only queue corrections
+retain them. Partition/global commands change only their own counters. Jobs,
+leases, rates, allocators, modes, other scopes and outbox remain intact. Unknown
+commit errors do not qualify for automatic retry; inspect/recount normally without
+assuming a correction was rolled back. The
+[writer coverage audit](../0101-audited-repair-transaction-retry.md#production-writer-coverage-audit)
+records all current adapter boundaries and single-attempt exclusions.

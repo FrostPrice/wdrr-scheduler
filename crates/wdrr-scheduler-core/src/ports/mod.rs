@@ -196,3 +196,24 @@ pub use retention::{
     RetentionBatch, RetentionClass, RetentionCommand, RetentionConfigError, RetentionCursor,
     RetentionError, RetentionFuture, RetentionLimit, RetentionRepository, RetentionWindow,
 };
+
+mod user_rate;
+pub use user_rate::{
+    UserRateCommand, UserRateError, UserRateFuture, UserRateInspectionRepository, UserRateOutcome,
+    UserRateRepository, UserRateSnapshot,
+};
+
+mod partition_wake;
+pub use partition_wake::{PartitionWakeHint, PartitionWakeInspectionRepository};
+
+mod clock;
+pub use clock::MonotonicClock;
+
+mod audit_reporting;
+pub use audit_reporting::{
+    AuditAcknowledgement, AuditBackfillLimit, AuditBackfillReport, AuditDelivery, AuditExportError,
+    AuditExportIdentity, AuditExportLease, AuditExportRepository, AuditGeneration, AuditId,
+    AuditReceipt, AuditRecord, AuditRecordLimit, AuditReportingCommand, AuditReportingFuture,
+    AuditReportingOutcome, AuditReportingRepository, AuditSink, AuditSinkError, AuditSinkFuture,
+    AuditValueError,
+};

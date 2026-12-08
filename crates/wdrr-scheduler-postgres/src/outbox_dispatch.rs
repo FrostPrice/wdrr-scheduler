@@ -8,6 +8,8 @@ use wdrr_scheduler_core::{
     DeliveryId, ErrorCode, EventType, JobId, OutboxEnvelope, OutboxPublisher, TransitionVersion,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 const MAX_LEASE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,11 +53,23 @@ impl std::error::Error for OutboxDispatchError {}
 #[derive(Clone)]
 pub struct PostgresOutboxDispatcher {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresOutboxDispatcher {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed claim/ack aborts independently; never repeat the publisher.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     /// Claims at most one pending row. The publisher runs after the claim
@@ -70,21 +84,7 @@ impl PostgresOutboxDispatcher {
         if lease_us == 0 || lease > MAX_LEASE || !lease.subsec_nanos().is_multiple_of(1_000) {
             return Err(OutboxDispatchError::InvalidLease);
         }
-        let row = sqlx::query(
-            "WITH candidate AS (SELECT delivery_id FROM scheduler_outbox \
-             WHERE published_at IS NULL AND claim_generation < 9223372036854775807 \
-             AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp()) \
-             ORDER BY created_at, delivery_id FOR UPDATE SKIP LOCKED LIMIT 1) \
-             UPDATE scheduler_outbox AS o SET claim_generation = o.claim_generation + 1, \
-             claim_expires_at = clock_timestamp() + $1::bigint * interval '1 microsecond' \
-             FROM candidate WHERE o.delivery_id = candidate.delivery_id \
-             RETURNING o.delivery_id, o.job_id, o.transition_version, o.event_type, \
-             o.payload_version, o.body, o.claim_generation",
-        )
-        .bind(lease_us)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let row = self.claim_one(lease_us).await?;
         let Some(row) = row else {
             return Ok(OutboxDispatchOutcome::Idle);
         };
@@ -101,21 +101,65 @@ impl PostgresOutboxDispatcher {
                 code: error.code().clone(),
             });
         }
-        let result = sqlx::query(
-            "UPDATE scheduler_outbox SET published_at = clock_timestamp(), \
-             claim_expires_at = NULL WHERE delivery_id = $1 AND claim_generation = $2 \
-             AND published_at IS NULL AND claim_expires_at > clock_timestamp()",
-        )
-        .bind(delivery_id.as_str())
-        .bind(generation)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        if result.rows_affected() == 1 {
+        if self.acknowledge(&delivery_id, generation).await? {
             Ok(OutboxDispatchOutcome::Published { delivery_id })
         } else {
             Ok(OutboxDispatchOutcome::LeaseLost { delivery_id })
         }
+    }
+
+    async fn claim_one(
+        &self,
+        lease_us: i64,
+    ) -> Result<Option<sqlx::postgres::PgRow>, OutboxDispatchError> {
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || async {
+                let row = sqlx::query(
+                    "WITH candidate AS (SELECT delivery_id FROM scheduler_outbox \
+             WHERE published_at IS NULL AND claim_generation < 9223372036854775807 \
+             AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp()) \
+             ORDER BY created_at, delivery_id FOR UPDATE SKIP LOCKED LIMIT 1) \
+             UPDATE scheduler_outbox AS o SET claim_generation = o.claim_generation + 1, \
+             claim_expires_at = clock_timestamp() + $1::bigint * interval '1 microsecond' \
+             FROM candidate WHERE o.delivery_id = candidate.delivery_id \
+             RETURNING o.delivery_id, o.job_id, o.transition_version, o.event_type, \
+             o.payload_version, o.body, o.claim_generation",
+                )
+                .bind(lease_us)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(TransactionFailure::Storage)?;
+                Ok(row)
+            },
+            unavailable,
+        )
+        .await
+    }
+
+    async fn acknowledge(
+        &self,
+        delivery_id: &DeliveryId,
+        generation: i64,
+    ) -> Result<bool, OutboxDispatchError> {
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || async {
+                let result = sqlx::query(
+                    "UPDATE scheduler_outbox SET published_at = clock_timestamp(), \
+             claim_expires_at = NULL WHERE delivery_id = $1 AND claim_generation = $2 \
+             AND published_at IS NULL AND claim_expires_at > clock_timestamp()",
+                )
+                .bind(delivery_id.as_str())
+                .bind(generation)
+                .execute(&self.pool)
+                .await
+                .map_err(TransactionFailure::Storage)?;
+                Ok(result.rows_affected() == 1)
+            },
+            unavailable,
+        )
+        .await
     }
 }
 

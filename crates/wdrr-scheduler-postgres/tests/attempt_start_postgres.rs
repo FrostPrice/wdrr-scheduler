@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod transaction_retry;
 }
 
 use std::num::NonZeroU16;
@@ -107,7 +108,9 @@ async fn claim(
         ProviderLimits::new(Duration::from_secs(1), 2)?,
         timing,
     )?;
-    let token = LeaseToken::new(format!("lease-{provider}-{user}"))?;
+    static TOKENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let ordinal = TOKENS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let token = LeaseToken::new(format!("lease-{provider}-{user}-{ordinal}"))?;
     let ClaimOutcome::Claimed(claim) = claims
         .claim(
             &partition, &owner, fence, &head, &worker, &token, timing, handoff,
@@ -695,5 +698,212 @@ async fn changed_provider_spacing_is_rechecked_by_an_existing_unstarted_claim()
             .fetch_one(&fixture.pool)
             .await?;
     assert_eq!(permits, (1, 0));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn shared_user_update_fences_old_claims_and_new_claims_use_one_cross_partition_slot()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        ActorId, EffectiveUserId, ErrorCode, QueueDispatchBlock, QueueDispatchInspectionRepository,
+        UserRateCommand, UserRateInspectionRepository, UserRateLimit, UserRateOutcome,
+        UserRateRepository, UserRateScope,
+    };
+    use wdrr_scheduler_postgres::{PostgresInspectionRepository, PostgresUserRateRepository};
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f, "one", "shared").await?;
+    seed(&f, "two", "shared").await?;
+    sqlx::query("INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, start_interval_us) VALUES ('tenant', 'sample', 'tenant', '', 'shared', 1000000)").execute(&f.pool).await?;
+    let first = claim(&f, "one", "shared").await?;
+    let second = claim(&f, "two", "shared").await?;
+    let repo = PostgresUserRateRepository::new(f.pool.clone());
+    let cmd = UserRateCommand {
+        key: UserRateScope::TenantGlobal.key(&key("one"), &EffectiveUserId::new("shared")?),
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("rate-tuning")?,
+        rate: UserRateLimit::new(Duration::from_secs(30))?,
+    };
+    assert!(matches!(
+        repo.set_user_rate(&cmd).await?,
+        UserRateOutcome::Changed(_)
+    ));
+    let before: String = sqlx::query_scalar("SELECT jsonb_build_object('jobs', (SELECT jsonb_agg(j ORDER BY job_id) FROM scheduler_jobs j), 'partitions', (SELECT jsonb_agg(p ORDER BY provider) FROM scheduler_partitions p), 'rates', (SELECT jsonb_agg(r) FROM scheduler_user_rates r))::text").fetch_one(&f.pool).await?;
+    let starts = PostgresAttemptStartRepository::new(f.pool.clone());
+    for old in [&first, &second] {
+        assert_eq!(
+            starts.start(old).await?,
+            AttemptStartOutcome::Blocked(AttemptStartBlock::PolicyChanged)
+        );
+    }
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT jsonb_build_object('jobs', (SELECT jsonb_agg(j ORDER BY job_id) FROM scheduler_jobs j), 'partitions', (SELECT jsonb_agg(p ORDER BY provider) FROM scheduler_partitions p), 'rates', (SELECT jsonb_agg(r) FROM scheduler_user_rates r))::text").fetch_one(&f.pool).await?, before);
+    let declines = PostgresDeclineRepository::new(f.pool.clone());
+    assert!(matches!(
+        declines.decline(&first).await?,
+        DeclineOutcome::Declined { .. }
+    ));
+    assert!(matches!(
+        declines.decline(&second).await?,
+        DeclineOutcome::Declined { .. }
+    ));
+    let first = claim(&f, "one", "shared").await?;
+    let second = claim(&f, "two", "shared").await?;
+    let (one, two) = tokio::join!(starts.start(&first), starts.start(&second));
+    let results = [one?, two?];
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| matches!(r, AttemptStartOutcome::Started(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| matches!(r, AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate)))
+            .count(),
+        1
+    );
+    let stored = repo.user_rate(&cmd.key).await?.unwrap();
+    assert_eq!(stored.version, 2);
+    assert_eq!(
+        stored
+            .next_slot_at
+            .unwrap()
+            .duration_since(stored.last_authorized_start_at.unwrap())?,
+        Duration::from_secs(30)
+    );
+    let inspection = PostgresInspectionRepository::new(f.pool.clone());
+    for provider in ["one", "two"] {
+        let observed = inspection
+            .queue_dispatch(&key(provider), &EffectiveUserId::new("shared")?)
+            .await?
+            .unwrap();
+        assert!(
+            !observed
+                .blockers
+                .contains(&QueueDispatchBlock::UserRatePolicyMismatch)
+        );
+        assert!(observed.blockers.contains(&QueueDispatchBlock::UserRate));
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM scheduler_audit WHERE action = 'user-rate-changed'"
+        )
+        .fetch_one(&f.pool)
+        .await?,
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn initial_shared_interval_conflicts_refuse_claims_until_an_explicit_policy_update()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        ActorId, ClaimError, EffectiveUserId, ErrorCode, UserRateCommand, UserRateLimit,
+        UserRateRepository, UserRateScope,
+    };
+    use wdrr_scheduler_postgres::PostgresUserRateRepository;
+    for (scope, scope_name, tenant, provider) in [
+        (UserRateScope::ProviderOnly, "provider", "tenant", "one"),
+        (UserRateScope::TenantGlobal, "tenant", "tenant", ""),
+        (UserRateScope::NamespaceGlobal, "namespace", "", ""),
+    ] {
+        let f = PostgresFixture::start().await?;
+        migrate_postgres(&f.pool).await?;
+        seed(&f, "one", "user").await?;
+        sqlx::query("UPDATE scheduler_partitions SET user_rate_scope = $1")
+            .bind(scope_name)
+            .execute(&f.pool)
+            .await?;
+        sqlx::query("INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, start_interval_us) VALUES ($1, 'sample', $2, $3, 'user', 2000000)").bind(scope_name).bind(tenant).bind(provider).execute(&f.pool).await?;
+        let error = claim(&f, "one", "user").await.unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<ClaimError>(),
+            Some(&ClaimError::InvalidLimits)
+        );
+        let cmd = UserRateCommand {
+            key: scope.key(&key("one"), &EffectiveUserId::new("user")?),
+            actor: ActorId::new("operator")?,
+            reason: ErrorCode::new("explicit-policy")?,
+            rate: UserRateLimit::new(Duration::from_secs(3))?,
+        };
+        PostgresUserRateRepository::new(f.pool.clone())
+            .set_user_rate(&cmd)
+            .await?;
+        let current = claim(&f, "one", "user").await?;
+        assert!(matches!(
+            PostgresAttemptStartRepository::new(f.pool.clone())
+                .start(&current)
+                .await?,
+            AttemptStartOutcome::Started(_)
+        ));
+        assert!(sqlx::query_scalar::<_, bool>("SELECT next_allowed_at - last_start_at = interval '3 seconds' AND policy_version = 2 FROM scheduler_user_rates").fetch_one(&f.pool).await?);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn user_policy_retry_reloads_a_real_committed_start_during_backoff()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::{Arc, atomic::Ordering};
+    use support::transaction_retry::{Samples, calls, inject, policy, snapshot};
+    use wdrr_scheduler_core::{
+        ActorId, EffectiveUserId, ErrorCode, UserRateCommand, UserRateInspectionRepository,
+        UserRateLimit, UserRateOutcome, UserRateRepository, UserRateScope,
+    };
+    use wdrr_scheduler_postgres::PostgresUserRateRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f, "one", "user").await?;
+    sqlx::query("INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, start_interval_us) VALUES ('tenant', 'sample', 'tenant', '', 'user', 1000000)").execute(&f.pool).await?;
+    let ready = claim(&f, "one", "user").await?;
+    inject(&f, "audit", "40P01", 1).await?;
+    let before = snapshot(&f).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresUserRateRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_secs(2)),
+    );
+    let cmd = UserRateCommand {
+        key: UserRateScope::TenantGlobal.key(&key("one"), &EffectiveUserId::new("user")?),
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("rate-tuning")?,
+        rate: UserRateLimit::new(Duration::from_secs(30))?,
+    };
+    let mut attempt = repo.set_user_rate(&cmd);
+    tokio::select! { result = &mut attempt => panic!("unexpected result: {result:?}"), _ = samples.sampled.notified() => {} }
+    assert_eq!(snapshot(&f).await?, before);
+    assert!(matches!(
+        PostgresAttemptStartRepository::new(f.pool.clone())
+            .start(&ready)
+            .await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    let actual = repo.user_rate(&cmd.key).await?.unwrap();
+    assert_eq!(actual.version, 1);
+    let anchor = actual.last_authorized_start_at.unwrap();
+    let retained: String = sqlx::query_scalar("SELECT jsonb_build_object('jobs', (SELECT jsonb_agg(j ORDER BY job_id) FROM scheduler_jobs j), 'partitions', (SELECT jsonb_agg(p ORDER BY provider) FROM scheduler_partitions p), 'queues', (SELECT jsonb_agg(q ORDER BY ring_position) FROM scheduler_user_queues q), 'outbox', (SELECT jsonb_agg(o ORDER BY delivery_id) FROM scheduler_outbox o))::text").fetch_one(&f.pool).await?;
+    let UserRateOutcome::Changed(updated) = attempt.await? else {
+        panic!("expected change after real start");
+    };
+    assert_eq!(updated.version, 2);
+    assert_eq!(updated.last_authorized_start_at, Some(anchor));
+    assert_eq!(
+        updated.next_slot_at.unwrap().duration_since(anchor)?,
+        Duration::from_secs(30)
+    );
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT jsonb_build_object('jobs', (SELECT jsonb_agg(j ORDER BY job_id) FROM scheduler_jobs j), 'partitions', (SELECT jsonb_agg(p ORDER BY provider) FROM scheduler_partitions p), 'queues', (SELECT jsonb_agg(q ORDER BY ring_position) FROM scheduler_user_queues q), 'outbox', (SELECT jsonb_agg(o ORDER BY delivery_id) FROM scheduler_outbox o))::text").fetch_one(&f.pool).await?, retained);
+    let audited: (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>, i64) = sqlx::query_as("SELECT user_rate_last_start_at, previous_user_next_slot_at, previous_user_rate_version FROM scheduler_audit WHERE action = 'user-rate-changed'").fetch_one(&f.pool).await?;
+    assert_eq!(
+        audited,
+        (anchor.into(), actual.next_slot_at.unwrap().into(), 1)
+    );
+    assert_eq!(calls(&f).await?, 2);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
     Ok(())
 }

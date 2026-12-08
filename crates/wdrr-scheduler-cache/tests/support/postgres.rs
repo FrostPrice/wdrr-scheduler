@@ -1,0 +1,62 @@
+//! PostgreSQL connection fixture for integration tests.
+//!
+//! Set `WDRR_TEST_DATABASE_URL` to use an existing test database. Otherwise
+//! each fixture starts an isolated PostgreSQL container and owns it until drop.
+
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::io;
+use testcontainers_modules::{
+    postgres::Postgres,
+    testcontainers::{ContainerAsync, ImageExt, runners::AsyncRunner},
+};
+
+pub struct PostgresFixture {
+    pub pool: PgPool,
+    _container: Option<ContainerAsync<Postgres>>,
+}
+
+impl PostgresFixture {
+    pub async fn start() -> Result<Self, Box<dyn std::error::Error>> {
+        let (url, container) = match std::env::var("WDRR_TEST_DATABASE_URL") {
+            Ok(url) => (url, None),
+            Err(std::env::VarError::NotPresent) => {
+                let container = Postgres::default()
+                    .with_tag("17-alpine")
+                    .start()
+                    .await
+                    .map_err(|error| {
+                        io::Error::other(format!(
+                            "cannot start PostgreSQL test container; start Docker or set \
+                             WDRR_TEST_DATABASE_URL to a running test database: {error}"
+                        ))
+                    })?;
+                let host = container.get_host().await?;
+                let port = container.get_host_port_ipv4(5432).await?;
+                (
+                    format!("postgres://postgres:postgres@{host}:{port}/postgres"),
+                    Some(container),
+                )
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        let connection_target = if container.is_some() {
+            "PostgreSQL test container"
+        } else {
+            "WDRR_TEST_DATABASE_URL"
+        };
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .map_err(|error| {
+                io::Error::other(format!(
+                    "cannot connect to {connection_target}; check that the database is running: {error}"
+                ))
+            })?;
+        Ok(Self {
+            pool,
+            _container: container,
+        })
+    }
+}

@@ -145,3 +145,113 @@ after a real terminal commit, using a test-only completion-port adapter. This
 illustrates that the same storage error can leave a leased job or an already
 succeeded job. Resolve durable state or repeat the retained completion identity;
 repository-port response suppression does not replace wire-level failover drills.
+
+
+## Runtime operation tracing
+
+Enable the runtime crate's default-disabled `tracing` Cargo feature to observe
+operations with an application-installed subscriber. Existing constructors and
+runtime behavior remain unchanged. The crate installs no subscriber or exporter
+and makes no telemetry network connection. Applications can bridge those spans
+to their selected OpenTelemetry stack at their hosting boundary.
+
+| Span | Boundary |
+| --- | --- |
+| `wdrr.pool.run` | One pool run; `lanes` records the configured lane count |
+| `wdrr.partition.run` | One worker lane, including polling and shutdown drain |
+| `wdrr.partition.dispatch` | One acquisition/preparation/claim opportunity |
+| `wdrr.worker.execute` | One claimed handoff, handler and durable outcome |
+| `wdrr.outbox.run` | One continuous publisher loop |
+| `wdrr.recovery.run` | One continuous recovery loop |
+| `wdrr.recovery.cycle` | One bounded pass across recovery categories |
+| `wdrr.retention.run` | One continuous bounded retention loop |
+
+Only the pool lane count is recorded as a dynamic field. Span names are fixed;
+arguments, return values and errors are skipped. Identities, tokens, payloads,
+credentials and application error codes are not exported by this instrumentation.
+Inspect application-added fields separately. Subscriber filtering and sampling
+are application responsibilities.
+
+Async spans enter only during future polling and exit during awaits. Their
+elapsed lifetime still includes await time, polling delay and shutdown drain;
+it does not measure pure SQL work, provider transport latency or process
+liveness. Use the existing bounded gauges and recovery observations for their
+documented purposes. Decision 0106 now implements runtime histograms and exporter/
+dashboard references below. Representative overhead validation remains separate.
+
+Run the feature capture check with:
+
+```sh
+cargo test -p wdrr-scheduler-runtime --features tracing --test tracing
+```
+
+The test supplies a local per-future subscriber, stopped runners, closed storage
+and synthetic application inputs. It checks actual span names, the allowed field,
+balanced enter/exit and subscriber isolation without connecting or publishing.
+
+
+## Optional runtime span histograms
+
+Enable runtime `telemetry` (which implies `tracing`) and supply your application's
+OpenTelemetry Meter to `RuntimeMetricsLayer::new` with `RuntimeHistogramBounds`.
+The compiled Rust example shows scoped subscriber composition. Attach that
+subscriber to the application's actual runner futures and spawned lanes; no
+library provider, subscriber, exporter or global installation occurs. Install one
+metrics layer per subscriber. A missing/filtered subscriber can omit observations.
+SDK aggregation, temporality, export, fixed deployment resource attributes,
+transport budgets/TLS/credentials and flush/shutdown belong to the application.
+The runnable [SDK/exporter/dashboard reference](../../examples/telemetry/README.md)
+is implemented under 0106 and validated against the real local pipeline.
+
+The OpenTelemetry instrument `wdrr.runtime.span.duration` uses seconds and one
+fixed attribute `operation`: `partition_dispatch`, `worker_execute`, `handler`,
+`recovery_cycle`, `outbox_dispatch`, or `retention_pass`. Only exact runtime span
+names/targets match; no span fields/events, user/job/provider IDs, token, body or
+application error value becomes a metric label. Choose 1–32 finite positive
+strictly increasing bucket boundaries in seconds. The library supplies no bucket
+or alert/SLO defaults. Backend conversion of OTel names/units is application-owned.
+
+These distributions describe elapsed local span lifetimes, including awaits,
+errors, timeouts and dropped futures. Histogram count is locally closed spans,
+not successful durable transitions or exact provider calls. An unpolled future,
+process crash, retained span reference, filter or dropped export can change
+coverage or closing time. Nested worker/handler durations overlap; do not add
+them. Handler duration is its generic outer budget, not provider transport timing.
+Long-lived run/pool spans are excluded. Missing data does not prove idle or healthy
+work, and local histograms confer no execution or recovery authority.
+
+These metrics are separate from the existing authenticated `/metrics` response;
+no constructor, route, scrape authorization or database observation changes.
+Keep reset-aware process identity and database sample completeness when combining
+views. Deployment overhead, useful bucket selection and alert thresholds require
+the later application workload/SLO validation; no production result is inferred.
+
+
+## Run the exporter and dashboard reference
+
+See [the reference workflow](../../examples/telemetry/README.md) for explicit
+stdout or OTLP commands and the pinned loopback-only Collector/Prometheus/Grafana
+stack. The finite example calls real dispatch entry points through synthetic
+ports and emits three closed spans, including an error result. It creates no jobs,
+provider calls, database or library globals. The application owns separate SDK
+providers, explicit buckets/resources/budgets, retry choice and best-effort full
+flush/shutdown after its future drains. SDK/exporter/bridge dependencies stay
+example-only. Stdout may print the same cumulative snapshot during flush and
+shutdown; do not add snapshots as independent counts.
+
+The runtime dashboard uses per-operation/process counts, reset-aware rates and
+elapsed-lifetime distributions. The management dashboard retains per-exporter
+series and visible sample completeness to avoid summing repeated durable gauges.
+Its empty panels in the demo are expected: applications must supply their own
+authorized management scrape and secret/TLS configuration. No existing global
+metrics permission is bypassed and no route contract changes.
+
+`python3 scripts/check-telemetry.py --docker` validates real OTLP metrics/traces,
+Prometheus count 3, bucket boundaries, resource-label conversion, both provisioned
+Grafana dashboards and every query/datasource. It also checks unavailable-exporter
+failure and removes only its unique disposable project. Initial Grafana migration
+uses a broad bounded readiness guard rather than an application startup promise.
+The manual local reference enables anonymous Viewer access on loopback and uses
+synthetic single-instance resource values. Replace those choices for application
+hosting; no representative overhead, alert threshold or production acceptance is
+established. Dedicated load execution remains deferred under 0094.

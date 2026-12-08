@@ -1,0 +1,486 @@
+{
+  "uid": "wdrr-management",
+  "title": "WDRR bounded management observations",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "tags": [
+    "wdrr",
+    "example"
+  ],
+  "timezone": "browser",
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Read these as observations",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "This dashboard requires an application-owned authenticated management scrape; the demo has none. Series retain job/instance/target labels to avoid summing repeated database observations across exporters. Each read has its own timestamp; views are not one atomic/reconciled snapshot. Incomplete eligibility/outbox counts describe only a bounded prefix. Missing age is absent data, not zero. Readiness age is not continuously eligible time. No production alert/SLO thresholds are supplied."
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Stored pending jobs (per exporter)",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_partition_pending_jobs",
+          "legendFormat": "{{job}} / {{instance}} / {{target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Stored leased and unstarted reservations (per exporter)",
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_partition_leased_jobs",
+          "legendFormat": "{{__name__}} / {{job}} / {{instance}} / {{target}}"
+        },
+        {
+          "refId": "B",
+          "expr": "wdrr_partition_unstarted_jobs",
+          "legendFormat": "{{__name__}} / {{job}} / {{instance}} / {{target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Paused or draining (per exporter)",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_partition_paused",
+          "legendFormat": "{{__name__}} / {{job}} / {{instance}} / {{target}}"
+        },
+        {
+          "refId": "B",
+          "expr": "wdrr_partition_draining",
+          "legendFormat": "{{__name__}} / {{job}} / {{instance}} / {{target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Eligibility sample complete: 1=yes, 0=prefix only",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_eligibility_sample_complete",
+          "legendFormat": "{{job}} / {{instance}} / {{target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Sampled eligible queues (see completeness)",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_eligibility_eligible_queues",
+          "legendFormat": "{{job}} / {{instance}} / {{target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Sampled blockers overlap; do not sum",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_eligibility_blocked_queues",
+          "legendFormat": "{{job}} / {{instance}} / {{target}} / {{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Sampled oldest readiness age (not eligible duration)",
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_eligibility_oldest_ready_age_seconds",
+          "legendFormat": "{{job}} / {{instance}} / {{target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Outbox sample complete: 1=yes, 0=prefix only",
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_outbox_sample_complete",
+          "legendFormat": "{{job}} / {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Sampled outbox backlog (not an unbounded total)",
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_outbox_sampled_deliveries",
+          "legendFormat": "{{job}} / {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Sampled oldest outbox age; absence is not zero",
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "wdrr_outbox_oldest_age_seconds",
+          "legendFormat": "{{job}} / {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Local returned recovery batch result rate",
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(job,instance,category,outcome) (rate(wdrr_recovery_batches_total[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{instance}} / {{category}} / {{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Local returned recovery transition rate (not exact commits)",
+      "gridPos": {
+        "x": 0,
+        "y": 71,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(job,instance,category) (rate(wdrr_recovery_observed_transitions_total[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{instance}} / {{category}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Local timed-out cycles (work may already commit)",
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "wdrr-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(wdrr_recovery_cycle_timeouts_total[$__rate_interval])",
+          "legendFormat": "{{job}} / {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        }
+      }
+    }
+  ]
+}

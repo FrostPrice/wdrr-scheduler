@@ -7,21 +7,39 @@ use wdrr_scheduler_core::{
     ProviderRateRepository, ProviderRateSnapshot,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 const COLUMNS: &str = "provider_start_interval_us, provider_rate_version, provider_last_start_at, provider_next_slot_at";
 #[derive(Clone)]
 pub struct PostgresProviderRateRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 impl PostgresProviderRateRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed aborts with the original desired policy and audit identity.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
     async fn set_inner(
         &self,
         command: &ProviderRateCommand,
-    ) -> Result<ProviderRateOutcome, ProviderRateError> {
+    ) -> Result<ProviderRateOutcome, TransactionFailure<ProviderRateError>> {
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let sql = format!(
             "SELECT {COLUMNS} FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE"
         );
@@ -31,7 +49,7 @@ impl PostgresProviderRateRepository {
             .bind(key.provider.as_str())
             .fetch_optional(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
             return Ok(ProviderRateOutcome::NotFound);
         };
@@ -49,7 +67,7 @@ impl PostgresProviderRateRepository {
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         // A subsequent attempt must also be able to persist its next slot.
         now.checked_add_signed(delta)
             .ok_or(ProviderRateError::InvalidInterval)?;
@@ -77,28 +95,35 @@ impl PostgresProviderRateRepository {
             .bind(next)
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let current = snapshot(&updated)?;
         if current.rate != command.rate
             || current.version != version as u64
             || current.last_authorized_start_at != previous.last_authorized_start_at
             || current.next_slot_at != Some(next.into())
         {
-            return Err(ProviderRateError::InconsistentState);
+            return Err(ProviderRateError::InconsistentState.into());
         }
         sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_provider_interval_us, corrected_provider_interval_us, previous_provider_rate_version, corrected_provider_rate_version, previous_provider_next_slot_at, corrected_provider_next_slot_at, provider_rate_last_start_at) VALUES ($1, $2, $3, $4, 'provider-rate-changed', $5, $6, $7, $8, $9, $10, $11, $12)")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str())
             .bind(previous.rate.start_interval().as_micros() as i64).bind(micros)
             .bind(previous.version as i64).bind(version).bind(old_next).bind(next).bind(last)
-            .execute(&mut *tx).await.map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(ProviderRateOutcome::Changed(current))
     }
 }
 impl ProviderRateRepository for PostgresProviderRateRepository {
     fn set_provider_rate<'a>(&'a self, command: &'a ProviderRateCommand) -> ProviderRateFuture<'a> {
-        Box::pin(self.set_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.set_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 impl ProviderRateInspectionRepository for PostgresProviderRateRepository {

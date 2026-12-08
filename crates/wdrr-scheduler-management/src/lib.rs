@@ -53,3 +53,9 @@ pub use metrics::{
     MetricsAuthorizer, MetricsInspection, MetricsPartition, MetricsSettings, MetricsSettingsError,
     RecoveryBatchMetrics, RecoveryMetrics, RecoveryMetricsSnapshot, operational_metrics_router,
 };
+
+mod user_rate;
+pub use user_rate::{
+    UserRateAuthorizer, UserRateOperation, UserRateTarget, user_rate_inspection_router,
+    user_rate_management_router,
+};

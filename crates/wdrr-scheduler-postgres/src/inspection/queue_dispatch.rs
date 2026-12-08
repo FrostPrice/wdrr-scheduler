@@ -79,11 +79,10 @@ pub(super) fn decode_dispatch(
         .map_err(invalid)?
         .map(interval)
         .transpose()?;
-    if row
+    let user_policy_version = row
         .try_get::<Option<i64>, _>("user_policy_version")
-        .map_err(invalid)?
-        .is_some_and(|value| value <= 0)
-    {
+        .map_err(invalid)?;
+    if user_policy_version.is_some_and(|value| value <= 0) {
         return Err(InspectionError::InconsistentState);
     }
     let mut blockers = Vec::new();
@@ -125,7 +124,9 @@ pub(super) fn decode_dispatch(
     if user_next_allowed_at.is_some_and(|value| value > observed_at) {
         blockers.push(Block::UserRate);
     }
-    if stored_user_start_interval.is_some_and(|value| value != user_start_interval) {
+    if user_policy_version == Some(1)
+        && stored_user_start_interval.is_some_and(|value| value != user_start_interval)
+    {
         blockers.push(Block::UserRatePolicyMismatch);
     }
     Ok(QueueDispatchSnapshot {

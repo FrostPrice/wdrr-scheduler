@@ -1,3 +1,4 @@
+mod backoff;
 mod config;
 mod fence;
 mod handoff;
@@ -17,3 +18,5 @@ pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};
 pub use timing::{ExecutionTiming, ExecutionTimingError};
 pub use wdrr::{CreditDecision, CursorMove, QueueReadiness, WdrCredit, WdrDecisionError};
+
+pub use backoff::{RetryBackoff, RetryBackoffError};

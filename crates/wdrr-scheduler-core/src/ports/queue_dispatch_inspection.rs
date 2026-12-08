@@ -27,7 +27,9 @@ pub struct QueueDispatchSnapshot {
     pub partition_mode: PartitionMode,
     pub user_rate_scope: UserRateScope,
     pub provider_start_interval: Duration,
+    /// Initial partition default, used before the shared row has an explicit update.
     pub user_start_interval: Duration,
+    /// Stored shared interval; explicitly updated policy versions supersede the default.
     pub stored_user_start_interval: Option<Duration>,
     pub provider_next_slot_at: Option<SystemTime>,
     pub user_next_allowed_at: Option<SystemTime>,

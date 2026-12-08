@@ -8,7 +8,9 @@ use wdrr_scheduler_core::{
     LeasedExpiryRepository, OutboxLimits,
 };
 
-use crate::exhausted_lease_recovery::PostgresExhaustedLeaseRecoveryRepository;
+use crate::{
+    TransactionRetryPolicy, exhausted_lease_recovery::PostgresExhaustedLeaseRecoveryRepository,
+};
 
 #[derive(Clone)]
 pub struct PostgresLeasedExpiryRepository {
@@ -19,6 +21,15 @@ impl PostgresLeasedExpiryRepository {
     pub fn new(pool: PgPool) -> Self {
         Self {
             terminal: PostgresExhaustedLeaseRecoveryRepository::new(pool),
+        }
+    }
+
+    /// Retry confirmed aborts per terminal candidate, preserving earlier commits.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            terminal: PostgresExhaustedLeaseRecoveryRepository::with_transaction_retry(
+                pool, policy,
+            ),
         }
     }
 }

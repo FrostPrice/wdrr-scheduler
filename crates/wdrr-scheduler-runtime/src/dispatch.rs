@@ -56,6 +56,10 @@ pub struct PartitionDispatch<'a> {
 }
 
 impl PartitionDispatch<'_> {
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.partition.dispatch", skip_all)
+    )]
     pub async fn dispatch_once(
         &self,
         worker: &WorkerId,

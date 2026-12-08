@@ -52,7 +52,7 @@
 | `head_leased` | Inspect the exact job under its own permission and follow [lease recovery](recover-workers.md). Expired leases still reserve capacity until a durable transition releases them. |
 | `provider_concurrency` / `unstarted_capacity` | Check worker health and lease age first. Capacity changes require their own audited permissions; concurrency decreases do not revoke existing reservations. |
 | `provider_rate` / `user_rate` | Check persisted slots and configured intervals. Rates are ceilings, not a promise of continuous throughput. Inspect again after the slot becomes due. |
-| `user_rate_policy_mismatch` | Have the application reconcile its shared user-rate configuration and deployment versions. No scoped-user rate mutation HTTP control is implemented. |
+| `user_rate_policy_mismatch` | Check initial shared defaults and deployment versions; follow the [shared policy upgrade procedure](#shared-user-rate-policy-updates) before using the exact shared-key control. |
 | `business_deadline` / `cancellation_requested` | Follow the supported lifecycle/recovery path. A diagnostic read cannot expire a lease or release a reservation. |
 | Inconsistent-state error | Use bounded reconciliation; do not guess replacement counters from diagnostics. |
 
@@ -81,3 +81,142 @@ Related: [0064](../0064-queue-dispatch-diagnostics.md),
 [0067](../0067-partition-operational-controls.md),
 [0070](../0070-audited-retry-wake.md), and
 [0079](../0079-bounded-partition-eligibility-diagnostics.md).
+
+
+## Configure queue and mode transaction retries
+
+Queue hold, queue weight and partition pause repositories accept explicit
+`with_transaction_retry(pool, policy)` configuration under
+[0098](../0098-queue-mode-control-transaction-retry.md). The partition repository
+shares that policy across pause and drain ports. Supply these adapters to the
+existing management controls if desired; application authorization and trusted
+audit identity remain unchanged. `new` stays single-attempt. Include database
+waits and bounded backoff in application request/operation deadlines.
+
+Each confirmed-abort retry reloads locked current state with the original scope,
+desired value and actor/reason. A competing setter can make it a no-op or change
+its audited before value. A lower current weight maximum can refuse the original
+weight. Pause/resume still refuses draining mode; stop-drain still refuses paused
+mode, while entering drain may replace paused. Read the returned current-state
+outcome and audit rather than assuming the failed attempt's state was committed.
+
+Only the desired control value and one successful audit change. Earned credit,
+FIFO, capacity, rates and existing leases are preserved. An unavailable/unknown
+commit error does not authorize a database retry; inspect current state and use
+ordinary authorized desired-state operations to resolve it. Load validation
+remains deferred under 0094.
+
+
+## Configure provider policy transaction retries
+
+Provider rate, provider concurrency and unstarted-capacity repositories accept
+`with_transaction_retry(pool, policy)` under
+[0099](../0099-provider-policy-transaction-retry.md). Existing management controls
+can use these adapters with their original independent permissions and trusted
+actor/reason. `new` remains single-attempt; read-only policy inspection does not
+retry. Include database waits/backoff in application request/operation deadlines.
+
+Confirmed-abort retries retain the desired value and reload current policy under
+the partition lock. A competing setter may produce a no-op or a new change with
+a different actual before value/version. Only committed changes advance that
+policy's version and audit; version exhaustion refuses rather than resetting it.
+
+Rate changes retain the latest committed next slot and durable last-start bound,
+using fresh database time. A start during backoff remains authorized and bounds
+the new slot. Concurrency decreases preserve reservations above the new ceiling;
+claims wait for capacity. Unstarted changes refuse values above current concurrency
+or below current unstarted usage, including usage accepted during backoff. Inspect
+the returned current-state outcome instead of assuming the aborted attempt's
+limits still apply. These setters do not release leases/counters, alter FIFO or
+credit, change user rates, or resample application job retry policy. Audited
+repair retry configuration is covered in the [repair workflow](reconcile-and-delivery.md#configure-audited-repair-transaction-retries).
+
+
+## Configure conditional retry-wake transaction retries
+
+`PostgresRetryWakeRepository::with_transaction_retry(pool, policy)` adds explicit
+known-abort retries under
+[0100](../0100-retry-wake-provisioning-transaction-retry.md), including the scoped
+port used by management. Keep exact-target authorization, the original observed
+lifecycle version, scope and trusted actor/reason. Include database waits/backoff
+in the application request budget; `new` remains single-attempt.
+
+The adapter never refreshes the expected version. It repeats discovery and locked
+scope/head/state/cancellation/deadline checks using fresh database time. Another
+wake can make the command AlreadyReady; a claim or cancellation can make its
+version stale. Inspect again before intentionally targeting a different cycle.
+Only readiness and one successful audit change: held/paused gates, FIFO/credit,
+attempts, counters and rate slots remain intact. Unknown commit errors do not
+qualify for automatic retry; resolve through normal authorized inspection and
+conditional commands without assuming an outcome or releasing reservations.
+
+## Shared user-rate policy updates
+
+The application library now provides `PostgresUserRateRepository` with separate
+`UserRateRepository` and `UserRateInspectionRepository` ports under
+[0102](../0102-shared-user-rate-controls.md). Its independent HTTP constructors expose the exact shared-key routes below. Authorize the exact `UserRateKey`: a provider key includes
+partition and user; a tenant key spans its providers; a namespace key spans its
+tenants and providers. A partition grant does not imply either wider permission.
+Keep partition initial intervals consistent before the first shared-row start.
+
+Apply forward migrations, then upgrade all claim/start readers before enabling
+setters. The anchor compatibility trigger supports old slot writers, but old
+readers can refuse a changed interval and prevent progress. Do not enable updates
+while relying on them. The setter changes an existing shared row only; `NotFound`
+does not provision a policy or queue. No scope conversion or initial partition
+policy edit is provided. A matching desired interval is a no-op without new audit.
+
+Inspect the current interval, policy version, retained start anchor and slot.
+Submit the validated interval with application-authorized actor and reason.
+Changed policy increments its version and preserves the latest of database time,
+committed slot and last start plus the new interval. A faster setting therefore
+need not make a currently blocked head immediately due. A slower setting does not
+revoke started work. An unstarted claim with the old version must decline and
+redispatch; do not bypass its fenced start refusal or edit lease markers.
+
+`user_start_interval` in dispatch diagnostics remains the partition's initial
+default; `stored_user_start_interval` is the shared policy. A version-one mismatch
+still signals inconsistent initialization. Explicit later versions supersede the
+default and do not produce that mismatch blocker. Shared-rate time gates still
+apply across participating partitions, independently of provider gates.
+
+Use `with_transaction_retry` only with an explicit application policy if confirmed
+aborts should retry. It reacquires the shared row and audits actual before values;
+legacy `new` is single-attempt. Operation/pool/query budgets include backoff.
+`Unavailable` is not proof that an unknown commit rolled back; inspect current
+policy and application-owned audit evidence before resolving uncertain outcomes.
+Do not infer execution authority from a policy read or manually pull its slot
+forward. Version/timestamp bounds refuse the update without changing state.
+
+
+Install `user_rate_inspection_router` for reads or explicitly install
+`user_rate_management_router` for reads and updates, supplying an independent
+`UserRateAuthorizer`. The corresponding OpenAPI profiles are `UserRateInspection`
+and `UserRateManagement`. The GET and PUT paths are:
+
+- `/v1/user-rates/namespaces/{namespace}/users/{effective_user}`
+- `/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/users/{effective_user}`
+- `/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/providers/{provider}/users/{effective_user}`
+
+Percent-encode each opaque identifier as one segment. Inspect and set require
+separate exact-target grants; write permission does not imply read permission.
+For an authorized synthetic tenant key:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer ${USER_RATE_READER_TOKEN}" \
+  "${MANAGEMENT_URL}/v1/user-rates/namespaces/sample/tenants/tenant/users/user"
+curl --fail-with-body -X PUT \
+  -H "Authorization: Bearer ${USER_RATE_OPERATOR_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  --data '{"start_interval_us":"2000","reason":"maintenance"}' \
+  "${MANAGEMENT_URL}/v1/user-rates/namespaces/sample/tenants/tenant/users/user"
+```
+
+Intervals and versions are decimal strings; required nullable anchor/slot fields
+are RFC3339 timestamps. PUT returns `changed` or `already_in_requested_state`
+with current policy. The body is closed and capped at 4096 bytes; actor and target
+come from authentication/path, never JSON. Missing rows return 404 for both
+operations. Version exhaustion is 409; invalid intervals/timestamp bounds are 400.
+Authorization failure precedes body validation. All responses are non-cacheable.
+Use the [saved live collection](../../postman/README.md) only against its disposable
+fixture; its policy changes are intentional mutations, not diagnostic reads.

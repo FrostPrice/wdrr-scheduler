@@ -94,3 +94,192 @@ The [metrics and recovery drills](metrics-and-drills.md) exercise coordinator lo
 stalled handoffs, handler-budget exhaustion, publisher outages, and bounded recovery
 shutdown against disposable PostgreSQL fixtures. Deployment-specific rehearsals
 and restored external-effect reconciliation remain application owned.
+
+
+## Configure live retry backoff
+
+Applications may keep their own `WorkerDecisions::retry_delay` callback or
+explicitly wrap their event decisions in runtime `BackoffDecisions` (decision
+[0089](../0089-jittered-retry-backoff.md)). Construct core `RetryBackoff` with
+application-chosen positive initial and maximum ceilings and provide a
+`RetryJitterSource` that returns fresh application-owned fractions. Assign the
+adapter to `ClaimWorker::decisions`; no other worker constructor changes.
+
+The adapter delegates success/failure/cancellation events and replaces only the
+wrapped delay callback. It uses the started attempt number for capped exponential
+growth and equal jitter between the rounded-up half ceiling and full ceiling.
+Zero and `u64::MAX` select endpoints for deterministic tests; a fixed production
+source does not supply jitter. The source must be thread safe, quick,
+nonblocking and nonpanicking; keep application identities and mutation tokens
+out of randomness inputs exposed to diagnostics. No RNG is installed by core.
+
+The worker samples only for a reported retryable result with remaining attempt
+budget. A computed delay does not authorize execution: PostgreSQL rechecks lease,
+cancellation and business deadline. A refused delay retains the existing fenced
+recovery path. Handler-budget exhaustion still has no reported outcome and does
+not use this live retry adapter. Recovery batch delays remain application inputs.
+This policy does not retry PostgreSQL deadlocks or unknown provider outcomes.
+
+
+## Configure admission transaction-conflict retry
+
+PostgreSQL `PostgresAdmissionRepository::with_transaction_retry` (decision
+[0090](../0090-bounded-admission-transaction-retry.md)) accepts explicit total
+attempts, validated backoff ceilings and an application-owned
+`Arc<dyn TransactionRetryJitter>`. The existing `new(pool)` makes one attempt.
+Choose bounded values for the deployment and a quick, nonblocking, nonpanicking
+sample source. An enclosing application timeout can bound the entire admission
+future; dropping it during backoff starts no later transaction.
+
+The adapter repeats only PostgreSQL serialization/deadlock errors that state the
+transaction aborted. It rebuilds admission from original input and revalidates
+current policy/deadline under normal locks. It does not retry connection errors,
+statement timeouts, generic unavailable results or unknown commit outcomes.
+Resolve an uncertain admission by repeating the same job ID and immutable input
+through the normal idempotent API. No handler or publisher is called by retries.
+Coordinator acquire/renew, ring preparation and claim also accept explicit
+`with_transaction_retry(pool, policy)` configuration under
+[0091](../0091-fenced-dispatch-transaction-retry.md). Configure each adapter at
+composition time. A claim retains its candidate, fence and token only while the
+server has confirmed that each failed transaction aborted; after an unavailable
+result escapes, use a fresh token for a new dispatch. Backoff can outlive a fence,
+so normal stale/blocked outcomes remain expected.
+
+
+Worker attempt-start, unstarted decline and started lease-renewal repositories
+also offer `with_transaction_retry(pool, policy)` under
+[0092](../0092-worker-handoff-transaction-retry.md). Configure them independently
+when composing the application. Each retry retains the original claim/attempt
+and token and reloads current gates; it does not extend handoff eligibility or
+reset the maximum lease lifetime. Normal stale/blocked/unchanged results are not
+retried. Existing recovery construction remains single-attempt and does not
+replay a batch that may already contain committed work.
+
+The handler timeout starts only after start authorization and does not bound
+database calls or transaction-backoff waits. Set application-level operation
+budgets and PostgreSQL pool/query timeouts accordingly. A delayed start may
+legitimately refuse an expired handoff, changed hold/rate/mode or cancellation;
+retain normal decline/recovery handling. An unavailable or already-started result
+never authorizes another handler call. Resolve durable state using existing
+inspection/idempotent APIs and safe recovery rather than guessing an outcome.
+
+
+Terminal completion (including success/failure aliases and started cancellation)
+and live retry scheduling accept the same explicit constructor under
+[0093](../0093-worker-outcome-transaction-retry.md). Preserve the original started
+attempt and encoded event when resolving completion; matching same-outcome
+repeats return the stored receipt. The adapter repeats only the aborted database
+transaction, never the handler or event encoder. Success still wins over a
+requested cancellation, while failure/acknowledgement retain their normal gates.
+
+Keep job-attempt budgets distinct from transaction-attempt limits. Live retry
+retains the application's chosen delay and computes readiness using fresh
+PostgreSQL time after each backoff. It does not select a second application delay
+or charge another job attempt. A cancellation, completed job, expired lease or
+insufficient deadline window may refuse retry after the wait; use the returned
+normal outcome rather than resetting state or replaying the handler.
+
+
+Application cancellation and expiry accept explicit transaction retry policies
+under [0095](../0095-application-lifecycle-transaction-retry.md), including scoped
+adapters supplied to the existing management lifecycle constructor. Keep the
+original authenticated command, actor/reason, encoded event and outbox limits.
+Configure operation deadlines to include database waits and bounded backoff;
+HTTP authorization still belongs to the application and precedes adapter calls.
+
+A cancellation may discover that an unstarted lease began during backoff and
+return Requested, preserving the live lease for worker acknowledgement/recovery.
+Expiry may return Leased, NotDue, AlreadyTerminal or the stored expiry receipt
+after a competing transition. Treat these as ordinary current-state outcomes.
+
+Expiry retries one candidate transaction only. Global and partition passes can
+commit earlier candidates before a later failure; an unavailable pass is not a
+rollback of the whole batch. Inspect current state or issue a new bounded pass
+through normal APIs. Do not replay external work or infer that a returned batch
+error undid already committed outbox intent. Discovery itself stays single-attempt.
+
+
+All six lifecycle recovery repositories now accept explicit transaction retry
+policies under [0096](../0096-lifecycle-recovery-transaction-retry.md): expired
+handoff, started retry, exhausted budget, insufficient window, leased deadline and
+leased cancellation. Supply configured repositories to the existing RecoveryRunner;
+the runner does not choose a numeric policy or install a jitter source. Preserve
+application operation and cycle budgets around database waits/backoff.
+
+Each adapter retries a confirmed-aborted candidate transaction. Discovery and
+whole passes are never retried internally. Revalidation may skip a replaced token,
+a live lease, cancellation, or changed deadline/retry window. A failure reason
+never silently becomes cancellation or expiry; the next normal recovery category
+handles the current state. Started retry readiness uses fresh PostgreSQL time and
+the original application delay, without another job attempt or rate charge.
+
+Earlier candidates and categories can commit before a later failure. Recovery
+observations describe returned batch results, so a failed batch cannot provide
+an exact count of unreturned earlier commits. Inspect durable state or issue the
+next bounded pass normally. Do not reset counters, replay a handler, or treat a
+cycle error as an atomic rollback of all recovery work.
+
+
+## Configure create-only bootstrap retries
+
+`PostgresPartitionProvisioner` and `PostgresCapacityProvisioner` accept explicit
+`with_transaction_retry(pool, policy)` configuration under
+[0100](../0100-retry-wake-provisioning-transaction-retry.md). Applications own setup
+authorization, trusted bounded actor identity and operation deadlines. Actor
+validation precedes database work. Existing `new` remains single-attempt.
+
+Every confirmed-abort retry keeps the original validated initial policy/limit.
+Creation and its correctly scoped audit commit together once. A competing matching
+creator yields AlreadyPresent; a different current configuration yields the
+existing conflict error. Neither result resets admitted jobs, pending counts,
+queues, mode, coordinator or policy versions. An initial policy changed later
+through a supported control can conflict with an old bootstrap request: inspect
+and use the appropriate audited control rather than treating provisioning as an
+update. Unknown commit errors do not authorize automatic retries; ordinary
+create-only matching/conflict semantics still resolve repeated setup safely.
+
+
+## Optional bounded wake advice
+
+Under [0103](../0103-bounded-dispatch-wake-hints.md), applications can construct
+`PartitionWakeHints` with `PostgresInspectionRepository` as its read source, an
+explicit `EligibilityLimit`, positive read timeout and positive minimum delay.
+Pass it to `PartitionRunner::run_with_wake_hints` or
+`PartitionPool::run_with_wake_hints`. Existing `run` entry points retain polling;
+there is no installed global source or default scan/timer profile. A pool validates
+all lane timing settings before any lane dispatches. The minimum delay must not
+exceed any participating lane's idle delay.
+
+The source reads at most the configured active prefix plus one lookahead. It
+returns an opportunity only for a complete prefix, combining pending/retry
+readiness with provider/shared-user slots and excluding non-timed blockers or
+opportunities at/after the business deadline. A missing partition, empty/partial
+sample, held/leased head or unavailable read supplies no release-time promise.
+Neither the read nor its result changes credit, cursor, capacity, leases, rate
+slots, lifecycle or audit. Keep normal lease/lifecycle recovery running.
+
+The runtime queries after idle/rate-blocked results or at the already configured
+pause after the maximum consecutive continuations. Earlier continuations stay
+prompt without hint reads; a scan bound alone never means idle. Advice uses a
+database-relative duration and a local monotonic timer, avoiding comparisons with
+the application's wall clock. The hint-read timeout is capped by the remaining
+polling interval, and read time counts toward that interval. A due hint uses the
+minimum delay after the read; even that floor cannot extend the original polling
+deadline. Missing, malformed, incomplete, timed-out or failed hints retain the
+original deadline. Old or far-future hints cannot suppress periodic fenced scans.
+
+Each eligible lane may issue one bounded hint read per configured pause. Select
+pool/query budgets for the actual deployment; finite functional tests do not
+establish a suitable production read rate, scan budget or latency SLO. Hint reads
+run outside the local dispatch mutex and writer transactions, so a stalled read
+cannot retain dispatch authority or prevent sibling dispatch. The stop receiver
+interrupts hint reads and sleeps; pool shutdown/error handling still drains
+started workers through existing completion/recovery rules. A hint error does
+not become a scheduling error or authorize executing a handler.
+
+Diagnose slow progress through normal partition/queue/job observations. Check
+sample completeness and configured polling/continuation budgets before tuning
+hints. Do not replace fences or edit readiness/rate state to match an observation.
+Redis cache/projection/rebuild remains separate; enabling hints does not install
+Redis or make an external cache authoritative. Dedicated load testing remains
+deferred under 0094.

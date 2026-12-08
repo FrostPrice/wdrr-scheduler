@@ -148,9 +148,7 @@ async fn audit_failure_rolls_back_head_repair() -> Result<(), Box<dyn std::error
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     seed(&fixture).await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     let repository = PostgresHeadRepairRepository::new(fixture.pool.clone());
     assert_eq!(
         repository.repair_head(&command(2)).await,

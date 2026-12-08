@@ -273,3 +273,59 @@ pub fn metrics_router(pool: &sqlx::PgPool) -> axum::Router {
         Arc::new(RecoveryMetrics::default()),
     )
 }
+
+pub struct UserRatePolicy;
+impl UserRateAuthorizer for UserRatePolicy {
+    fn authorize_user_rate<'a>(
+        &'a self,
+        bearer: &'a str,
+        target: &'a UserRateTarget,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async move {
+            match (bearer, target.operation) {
+                ("synthetic-user-rate-reader", UserRateOperation::InspectUserRate)
+                | ("synthetic-user-rate-operator", UserRateOperation::SetUserRate) => {}
+                (
+                    "synthetic-reader"
+                    | "synthetic-operator"
+                    | "synthetic-global-reader"
+                    | "synthetic-capacity-reader"
+                    | "synthetic-capacity-operator"
+                    | "synthetic-user-rate-reader"
+                    | "synthetic-user-rate-operator",
+                    _,
+                ) => return Err(AuthorizationError::Forbidden),
+                _ => return Err(AuthorizationError::Unauthenticated),
+            }
+            let allowed = match &target.key {
+                UserRateKey::Namespace { namespace, user } => {
+                    namespace.as_str() == "sample" && user.as_str() != "forbidden"
+                }
+                UserRateKey::Tenant {
+                    namespace,
+                    tenant,
+                    user,
+                } => {
+                    namespace.as_str() == "sample"
+                        && tenant.as_str() == "tenant"
+                        && user.as_str() != "forbidden"
+                }
+                UserRateKey::Provider { partition, user } => {
+                    partition.namespace.as_str() == "sample"
+                        && partition.tenant.as_str() == "tenant"
+                        && partition.provider.as_str() == "provider"
+                        && user.as_str() != "forbidden"
+                }
+            };
+            if !allowed {
+                return Err(AuthorizationError::Forbidden);
+            }
+            Ok(ActorId::new("authenticated-user-rate-actor").unwrap())
+        })
+    }
+}
+#[allow(dead_code)]
+pub fn user_rate_router(pool: &sqlx::PgPool) -> axum::Router {
+    let repository = Arc::new(PostgresUserRateRepository::new(pool.clone()));
+    user_rate_management_router(Arc::new(UserRatePolicy), repository.clone(), repository)
+}

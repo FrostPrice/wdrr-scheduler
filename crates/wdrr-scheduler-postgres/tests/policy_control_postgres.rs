@@ -155,9 +155,7 @@ async fn pause_refuses_draining_missing_and_rolls_back_failed_audit()
     sqlx::query("UPDATE scheduler_partitions SET mode = 'active'")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         controls.set_paused(&pause(true)).await,
         Err(PolicyControlError::Unavailable)
@@ -345,9 +343,7 @@ async fn weight_refuses_missing_and_over_limit_and_audit_failure_rolls_back()
         repository.set_weight(&missing).await?,
         QueueWeightOutcome::NotFound
     );
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         repository.set_weight(&weight_command(2)).await,
         Err(PolicyControlError::Unavailable)
@@ -607,9 +603,7 @@ async fn drain_handles_paused_missing_and_failed_audit() -> Result<(), Box<dyn s
         controls.set_draining(&drain(true)).await?,
         PartitionDrainOutcome::Changed
     );
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         controls.set_draining(&drain(false)).await,
         Err(PolicyControlError::Unavailable)
@@ -799,9 +793,7 @@ async fn concurrency_setters_validate_audit_serialize_and_inspect_read_only()
     sqlx::query("UPDATE scheduler_partitions SET provider_concurrency_version = 2")
         .execute(&fixture.pool)
         .await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&fixture.pool)
-        .await?;
+    fixture.reject_audit_inserts().await?;
     assert_eq!(
         controls.set_concurrency(&concurrency(4)).await,
         Err(ProviderConcurrencyError::Unavailable)

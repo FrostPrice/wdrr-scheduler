@@ -8,10 +8,12 @@ permissions, event encoding, shutdown wiring, and provider idempotency.
 | Symptom or operation | Runbook |
 | --- | --- |
 | Accepted work is not progressing, saturation, provider outage | [Diagnose dispatch](diagnose-dispatch.md) |
-| Coordinator loss, stuck leases, cancellation, shutdown, database restore | [Recover workers and hosting](recover-workers.md) |
-| Metrics configuration, sample/counter interpretation, reproducible fault drills | [Metrics and recovery drills](metrics-and-drills.md) |
+| Coordinator loss, stuck leases, cancellation, shutdown, database restore, optional wake advice | [Recover workers and hosting](recover-workers.md) |
+| Metrics, runtime histograms, exporter/dashboard reference and reproducible fault drills | [Metrics and recovery drills](metrics-and-drills.md) |
+| Optional Redis/L1 loss, stale observations, expiry and bounded rebuild | [Recover cache projections](cache.md) |
 | Payload windows, maintenance wiring, retained history and interruption | [Payload retention](retention.md) |
 | Counter/head drift, bounded repair, outbox backlog | [Reconcile state and inspect delivery](reconcile-and-delivery.md) |
+| Protected whole-source audit export, reporting sink replay/conflicts and restore | [Audit reporting reference and runbook](../../examples/audit-reporting/README.md) |
 
 Use synthetic values in commands and supply credentials through the application.
 For the curl examples, set `MANAGEMENT_URL` to the hosted base URL and

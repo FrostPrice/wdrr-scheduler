@@ -140,3 +140,76 @@ async fn shutdown_bounds_a_stalled_publish_and_leaves_its_claim_unacknowledged()
     assert_eq!((generation, published), (1, false));
     Ok(())
 }
+
+struct StopOnPublish {
+    calls: AtomicUsize,
+    stop: watch::Sender<bool>,
+}
+impl OutboxPublisher for StopOnPublish {
+    fn publish<'a>(&'a self, _: &'a OutboxEnvelope) -> PublishFuture<'a> {
+        Box::pin(async move {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.stop.send(true).unwrap();
+            Ok(())
+        })
+    }
+}
+#[derive(Default)]
+struct RetrySamples(AtomicUsize);
+impl wdrr_scheduler_postgres::TransactionRetryJitter for RetrySamples {
+    fn next_jitter(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        u64::MAX
+    }
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn configured_dispatch_retries_finish_ack_before_shutdown_without_publisher_replay()
+-> Result<(), Box<dyn std::error::Error>> {
+    for claim in [false, true] {
+        let fixture = PostgresFixture::start().await?;
+        seed(&fixture).await?;
+        let predicate = if claim {
+            "NEW.claim_generation > OLD.claim_generation"
+        } else {
+            "OLD.published_at IS NULL AND NEW.published_at IS NOT NULL"
+        };
+        sqlx::raw_sql(&format!("CREATE SEQUENCE runtime_dispatch_calls; CREATE FUNCTION runtime_dispatch_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {predicate} AND nextval('runtime_dispatch_calls') = 1 THEN RAISE EXCEPTION 'synthetic private detail' USING ERRCODE='40001'; END IF; RETURN NEW; END $$; CREATE TRIGGER runtime_dispatch_fault BEFORE UPDATE ON scheduler_outbox FOR EACH ROW EXECUTE FUNCTION runtime_dispatch_fault()")) .execute(&fixture.pool).await?;
+        let samples = std::sync::Arc::new(RetrySamples::default());
+        let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
+            fixture.pool.clone(),
+            wdrr_scheduler_postgres::TransactionRetryPolicy {
+                max_attempts: std::num::NonZeroU16::new(2).unwrap(),
+                backoff: wdrr_scheduler_core::RetryBackoff::new(
+                    Duration::from_millis(1),
+                    Duration::from_millis(1),
+                )?,
+                jitter: samples.clone(),
+            },
+        );
+        let runner = OutboxRunner::new(
+            dispatcher,
+            OutboxRunSettings::new(
+                Duration::from_secs(30),
+                Duration::from_secs(2),
+                Duration::from_millis(1),
+                Duration::from_millis(1),
+            )?,
+        );
+        let (stop, mut rx) = watch::channel(false);
+        let publisher = StopOnPublish {
+            calls: AtomicUsize::new(0),
+            stop,
+        };
+        tokio::time::timeout(Duration::from_secs(5), runner.run(&publisher, &mut rx)).await??;
+        assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(samples.0.load(Ordering::SeqCst), 1);
+        let state:(i64,bool,bool)=sqlx::query_as("SELECT claim_generation,published_at IS NOT NULL,claim_expires_at IS NULL FROM scheduler_outbox").fetch_one(&fixture.pool).await?;
+        assert_eq!(state, (1, true, true));
+        let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM runtime_dispatch_calls")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(attempts, 2);
+    }
+    Ok(())
+}

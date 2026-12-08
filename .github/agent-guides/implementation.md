@@ -100,7 +100,10 @@ Audited provider start-rate changes now preserve committed slots and the
 persisted last-start bound, increment a policy version, and record before/after
 values atomically. Attempt start records the anchor; a migration trigger supports
 legacy start writers. Matching settings are no-ops. A separate read-only port
-inspects provider rate policy; user-rate updates remain open.
+inspects provider rate policy. Exact shared user-rate setters and inspection
+now follow decision 0102. Independent read-only and management HTTP constructors
+use `UserRateAuthorizer` with exact typed shared keys and inspect/set operations.
+Live fixture workflows verify scope/permission separation and authenticated audit.
 Audited drain/resume now rejects new admission while accepted jobs continue
 through fenced preparation, claim, retry, and attempt start. Stopping drain
 cannot resume paused mode, and ordinary pause/resume still refuses draining.
@@ -113,7 +116,10 @@ concurrency and existing unstarted reservations, increments a dedicated policy
 version, and commits before/after audit. Busy decreases are refused. Read-only
 inspection exposes this policy and counts. Claims now use the smaller of caller
 and stored unstarted caps, so compatible writers safely retain older local
-configuration after a durable cap update. User-rate mutation remains open.
+configuration after a durable cap update. Shared user-rate updates use exact
+provider/tenant/namespace user keys, a retained start anchor and versioned audit.
+Claim/start readers accept explicit later policy versions; upgrade readers before
+enabling mutation. Existing initial version-one mismatches still refuse dispatch.
 Partition health inspection now returns a database-time point observation of
 stored counters, mode, rate slots, coordinator owner/state, and policy versions.
 Active-queue inspection now pages positive pending-count queues by ring position,
@@ -131,7 +137,24 @@ Already due retries are no-ops. It preserves lifecycle version/state, attempt
 count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
 claim and later retry transitions advance versions normally. This changes only
 an existing retry delay; terminal replay and bulk retry remain open.
-Wake hints and bundled worker pools remain unimplemented.
+`PartitionPool` serializes local dispatch steps per partition through a shared
+mutex covering acquisition, preparation and claim, with workers outside the mutex.
+The dispatch timeout includes local mutex acquisition; PostgreSQL fencing remains
+authoritative between pools/replicas. Different partitions use independent mutexes.
+`PartitionPool` now supervises a fixed nonempty collection of existing runner
+lanes with distinct worker IDs. Use the same coordinator owner for lanes sharing
+a partition when concurrent dispatch is desired; distinct owners retain durable
+lease contention. Stop signals and lane errors drain sibling workers before
+returning. Dropping the run future requires durable recovery. Tokens remain
+application supplied and globally unique; no intermediate job queue is added.
+Explicit 0103 runner/pool wake hints now shorten eligible waits without extending
+normal polling deadlines; legacy entry points retain configured polling.
+The optional `wdrr-scheduler-cache` member now adds typed projection/source
+contracts, bounded provisional candidate views and exact-key codecs under 0104.
+Serialization/hashing dependencies are isolated here; core remains independent.
+L1/Redis storage, expiry and rebuild remain in progress. Applications must
+authorize exact targets before reads. Cache candidates never replace fenced
+preparation, and existing runtimes/management constructors do not acquire a cache.
 The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
 and required application authorization from core, PostgreSQL, and runtime. Its
 initial router implements the ten partition operations in decision 0071.
@@ -319,3 +342,289 @@ deletion or audit pruning. New admission readers must compare scrubbed content
 with SHA-256 while retaining exact other immutable comparisons; older readers
 safely reject scrubbed retries and must be upgraded before maintenance is enabled.
 No management HTTP or generated API artifacts change for this capability.
+
+
+Runtime's optional default-disabled `tracing` feature instruments async operation
+boundaries under decision 0088. Use `skip_all` with fixed names; do not add argument,
+return-value or error-body capture. The only current dynamic field is pool lane
+count. Never install a subscriber/exporter in a library or hold an entered-span
+guard across await. Applications own backend wiring and deployment context.
+Keep tracing dependencies outside core and preserve feature-disabled behavior.
+
+
+Core `RetryBackoff` (0089) computes a capped exponential equal-jitter delay from
+explicit positive initial/maximum ceilings, a one-based started attempt and a
+caller-supplied fraction. Preserve conservative microsecond rounding, BIGINT
+bounds, constant-time saturation and the separation from `RetryPolicy` attempt
+budgets. Never infer retry authority or failure classification from the delay.
+
+Runtime `BackoffDecisions` optionally replaces just the wrapped retry-delay
+callback; delegate all event methods and their errors unchanged. The application
+owns `RetryJitterSource` and must supply nonblocking fresh samples. Preserve
+worker budget checks before sampling and PostgreSQL lease/cancellation/deadline
+validation afterward. Recovery batch delays remain independent explicit inputs.
+
+
+PostgreSQL admission's `with_transaction_retry` constructor (0090) accepts an
+explicit total-attempt limit, core backoff and application-owned Arc jitter source.
+`new(pool)` still makes one attempt. Preserve private SQLx errors until the
+known-abort classification, then sanitize through the existing AdmissionError
+surface. Tokio time is used only outside the failed transaction for bounded
+backoff; this adds no randomness or core dependency. Do not enable this policy
+on other writers without auditing their full transaction/replay semantics.
+
+
+Coordinator `with_transaction_retry` (0091) shares admission's known-abort loop
+and explicit policy. Both acquire and renew repeat their full transaction;
+renewal retains its expected fence. Recompute database time and durable owner
+under the row lock, and preserve the normal no-lease outcome after takeover.
+
+Ring preparation `with_transaction_retry` (0091) reloads durable state using the
+original fence and visit budget after a known abort. Preserve rollback of all
+credit/funded/cursor changes and return normal stale/blocked outcomes without
+retry. Keep SQLSTATE through every SQL helper; pure decode/config failures remain
+nonretryable domain errors. No extra quantum is earned by an aborted visit.
+
+Claim `with_transaction_retry` (0091) retries only the original fenced request
+and revalidates all gates. Keep the named unique-token constraint as the public
+nonretryable DuplicateLeaseToken error, preserving raw SQLSTATE for other query
+failures until classification. This loop creates no attempt marker or rate charge.
+
+
+Attempt-start `with_transaction_retry` (0092) retains the original claim and
+rechecks gates under normal locks after each known abort. Roll back marker,
+attempt count, provider anchor/slot and shared-user slot together. Never convert
+AlreadyStarted or an unavailable result into a fresh handler authorization.
+
+Decline `with_transaction_retry` (0092) wraps one full unstarted release, including
+bounded refund and audit, with original token revalidation. Keep the shared
+reaper-facing release signature typed and its existing construction single-
+attempt; never automatically replay a recovery batch with earlier commits.
+
+Lease renewal `with_transaction_retry` (0092) retains token/attempt/duration and
+rechecks database-time expiry and stored maximum lifetime each time. Never reset
+the claim-time maximum during retry. Completion or expired authority returns
+normal stale outcomes. Application operation timeouts, not handler_timeout,
+bound database retry waits; the handler budget starts after committed start.
+
+
+Terminal completion `with_transaction_retry` (0093) shares one policy across
+success/failure aliases and started-cancellation acknowledgement. Classify raw
+SQLSTATE before mapping to each public port's errors/outcomes. Retain the original
+attempt, event and terminal state; never call application event encoders or
+handlers from the retry loop. Preserve same-outcome receipt replay, success over
+requested cancellation, and normal failure/acknowledgement cancellation gates.
+
+Live retry `with_transaction_retry` (0093) retains the same job-attempt budget and
+application delay while recomputing readiness from fresh PostgreSQL time on each
+transaction. Distinguish transaction attempts from job attempts. Preserve pending
+quotas, FIFO/credit and rate slots, and commit one permit release/version/audit.
+Never resample WorkerDecisions retry delay or rerun a handler inside this loop.
+
+Cancellation `with_transaction_retry` (0095) repeats discovery and the complete
+locked transaction with the original command/event/scope. Keep raw SQL errors
+through audit insertion, retain public sanitized errors and revalidate scope.
+Started work requests cancellation; only unstarted work terminalizes immediately.
+
+Expiry `with_transaction_retry` (0095) wraps only `expire_one`, shared by global,
+partition, job and scoped entry points. Discovery remains single-attempt; never
+wrap a bounded batch with retry because previous candidate commits survive errors.
+Revalidate discovered identity and due/unleased state with fresh database time.
+
+Handoff recovery `with_transaction_retry` (0096) configures its shared decline
+repository, including expired-only revalidation. Discovery and the bounded pass
+remain outside retry; never rescan or replay earlier candidate commits.
+
+Started recovery `with_transaction_retry` (0096) retries only one discovered
+candidate, recomputing readiness from fresh database time plus the original delay.
+Preserve retry policy, token, identity and partial-pass semantics.
+
+Terminal recovery `with_transaction_retry` (0096) configures one shared
+per-candidate transaction for exhausted budget, insufficient retry window, leased
+deadline and leased cancellation. Wrapper constructors forward policy to that
+repository, then map existing public outcomes/errors after retry classification.
+Do not wrap discovery or change terminal reason during backoff.
+
+Outbox `with_transaction_retry` (0097) retries claim and acknowledgement as
+independent single-statement implicit transactions. Keep the publisher outside
+both loops. Claim retry may select a different currently claimable row; ack retry
+retains the original delivery/generation and rechecks live expiry/publication.
+
+Retention `with_transaction_retry` (0097) repeats the complete atomic bounded
+pass with original class/window/limit/cursor/actor/reason. Reload database time
+and rediscover the prefix per attempt. Returned counts/cursor belong only to
+the committed attempt. Keep narrow retention locks and whole-pass audit rollback.
+
+Queue hold/weight `with_transaction_retry` (0098) repeats the original desired
+value and trusted command under partition/queue locks. Preserve raw SQLSTATE for
+executed statements, but keep decode errors nonretryable even when legacy public
+errors say Unavailable. Reload weight maximum and current value on every attempt.
+
+Partition mode `with_transaction_retry` (0098) applies to both pause and drain
+ports on the same repository. Reacquire the partition lock and recheck mode
+exclusions on each attempt. Keep original desired state/actor/reason, and audit
+actual current before/after values while preserving jobs and reservations.
+
+Provider rate `with_transaction_retry` (0099) retains the original desired
+interval and actor/reason. Reload current version, next slot and last-start
+anchor under the partition lock, using fresh database time. Keep inspection
+read-only/single-attempt and decode/config failures nonretryable.
+
+Provider concurrency/unstarted `with_transaction_retry` (0099) repeats original
+desired limits and actor/reason. Reload versions, limits and reservations under
+the partition lock. Only the targeted policy version changes once per committed
+actual change; inspection stays read-only without automatic retry.
+
+Retry wake `with_transaction_retry` (0100) retains exact original scope/job and
+observed lifecycle version. Repeat discovery and normal locked revalidation;
+never refresh the expected version or authorize another retry cycle. Preserve
+post-audit/write deadline guards and readiness-only mutation/audit semantics.
+
+Partition/global provisioning `with_transaction_retry` (0100) validates the actor
+before database work and repeats the original validated create-only policy/limit.
+Keep insert/audit atomic and existing conflict comparison unchanged. Matching
+rows preserve usage/mode/coordinator/queues without another creation audit.
+
+Head/atomic queue repair `with_transaction_retry` (0101) preserves original scope,
+verification budget and actor/reason. Reacquire writer locks and recount after
+backoff; never reuse a prior correction. Retain head-only count equality and
+atomic queue credit rules, bounded/incomplete/policy/allocator refusals and no-op audit.
+
+Counter repair `with_transaction_retry` (0101) covers partition and global ports
+independently. Keep original scope/budget/audit inputs, reacquire the proper writer
+lock and recount after every abort. Retain current-limit refusals and mutate only
+the selected scope; read-only reconciliation remains outside retry configuration.
+
+Decision 0101 records the audited retry boundary for every current PostgreSQL
+application writer, including delegated recovery and inherent setup/dispatch APIs.
+When adding a durable writer or changing a boundary, update that coverage audit
+and preserve a deliberate retry contract, private SQLSTATE classification and
+meaningful rollback/race evidence. Read-only reconciliation/inspection and schema
+migration tooling remain outside this opt-in application-writer policy.
+
+
+Shared user-rate HTTP operations (0102) use `UserRateTarget`, not a surrogate
+`ManagementTarget` partition. Keep namespace/tenant keys explicit in their paths
+and typed extraction. Both constructor profiles must match actual registrations;
+existing constructors do not silently acquire these operations. Authorize before
+body validation and use the authenticated actor. Generate OpenAPI/base collection
+requests from these handlers and maintain live workflows separately.
+
+
+[0103](../../docs/0103-bounded-dispatch-wake-hints.md) adds a read-only partition
+wake-advice port and PostgreSQL inspection implementation. Reuse the bounded
+eligibility statement and shared blocker decoder; incomplete prefixes never
+produce a time hint. A complete prefix's hint combines readiness/shared slots,
+filters non-timed blockers and excludes opportunities at/after the deadline.
+It cannot select a WDRR candidate or authorize execution. Runtime integration
+requires explicit `PartitionWakeHints` and `run_with_wake_hints`; validate timeout,
+floor and budget, preserve the original monotonic polling cap including read time,
+and release dispatch locks before hint reads. Earlier continuation scans remain
+prompt; hints can shorten only their already configured consecutive-scan pause.
+Pools validate all lanes before starting. Preserve legacy polling entry points.
+
+
+Decisions 0104/0105 add `MemoryProjectionCache` over explicit read-only sources.
+Keep serialized-body entry/capacity bounds, local LRU/expiry and source timeouts
+explicit. No mutex may span await; source errors must remain errors and valid
+oversized source values must succeed uncached. Keep clock generations across
+clear/regression so older fills cannot repopulate memory. Existing authenticated
+HTTP ports remain uncached unless an application explicitly changes composition.
+Core `MonotonicClock` supplies elapsed local residency only; SQL scheduling retains
+PostgreSQL time. No new library may install a runtime, clock or cache globally.
+
+
+0104's opt-in Redis layer uses an application-configured redis-rs client, a fixed
+single-key PTTL/STRLEN/GET Lua read and atomic SET PX writes. Keep byte/TTL checks
+before body transfer and envelope validation after it. Redis hits promote into
+L1 without extending either remaining expiry or the configured L1 TTL. Preserve
+explicit provenance, source errors and uncached success on cache-write failure.
+Connection acquisition/creation are bounded; discard failed/cancelled connection
+handles. No KEYS/SCAN/FLUSHDB, implicit HTTP caches, retries or background rebuild.
+Refresh counts a stored result once if either cache accepts it, and source absence
+removes only exact entries. Publication races grant no monotonic current view.
+
+
+The explicit `CachedPartitionWakeRepository` (0104) implements only advisory wake
+inspection. Preserve original database timestamps and typed source errors; source
+timeout maps to Unavailable. Its observation method retains provenance while the
+core advisory port intentionally omits it. Applications must explicitly compose
+0103 hint-enabled runners. Do not add authoritative interfaces or implicit HTTP
+caching. PostgreSQL/runtime/SQLx dependencies for real source/running integration
+remain dev-only in the cache crate; production graph stays inward on core.
+
+
+0106 adds the default-disabled runtime `telemetry` feature over `tracing`.
+`RuntimeMetricsLayer` accepts an application Meter and explicit validated buckets;
+never install a subscriber/provider/exporter globally in the library. Record only
+six fixed exact-name/target operation labels and no fields/events. Duration is
+closed-span lifetime, including dropped/error futures, not durable outcomes or
+provider transport latency. New handler/outbox/retention spans instrument their
+bounded futures without entered guards across await; keep existing timing and
+failure policy unchanged. Install the metrics layer once per subscriber. SDK and
+exporter dependencies belong in examples/tests, not normal library dependencies.
+
+
+0106's `runtime_telemetry` example explicitly owns metrics/trace SDK providers,
+scoped subscriber, fixed synthetic resources, exporter timeouts/retry/queue choices,
+flush and shutdown. Keep SDK/OTLP/stdout/bridge dependencies dev-only. The example
+must call real runtime entry points through finite synthetic ports, not emit fake
+runtime spans or authorize jobs. Preserve sanitized teardown failures. Collector
+name/resource translation must match actual exposition and dashboard queries;
+management scrapes remain independently authenticated and application-configured.
+
+
+0107's core reporting ports carry bounded versioned UTF-8 audit records, explicit
+logical source/destination identities and generation receipts. Core parses no JSON
+and AuditRecord Debug omits content. Sink duplicates must compare immutable data
+and refuse conflicts. The schema now atomically captures new audits and freezes
+old history under a writer barrier. Create-only binding and bounded backfill now
+use the reporting singleton lock, independent of scheduling locks. Claim/ack now
+implement the core export port. Preserve invoker privileges, schema-qualified
+capture, transactional failure and the immutable historical checkpoint on replay.
+Do not turn audit IDs into a live advancing export cursor or call sinks under
+source writer locks. Reporting never authorizes execution or removes source audit.
+
+Reporting configuration and one backfill transaction support explicit known-abort
+retry. Retain the original actor/reason, identity and limit; recheck the binding
+and reload the checkpoint after each abort. SQL errors retain raw classification;
+decode/identity errors do not retry. Preserve captured/acknowledged intents through
+ON CONFLICT, keep lookahead unprocessed, and never reset or extend the frozen bound.
+
+Reporting claim/ack use independent known-abort transaction retries, never a sink
+retry. Claim checks identity, locks one unpublished row with SKIP LOCKED, serializes
+only `audit_reporting/sql/record_v1.sql`'s closed allowlist and installs its lease
+after serialization. Keep SQL byte-cap suppression before network transfer and
+refuse invalid timestamps or oversized data without a generation change. All
+BIGINT values are decimal strings; UTC timestamps have six fractional digits and
+years 0001–9999. Future columns require explicit versioned contract review. Ack
+retains the original receipt, locks its row and rechecks live database-time expiry;
+same-generation committed receipts repeat without another write.
+
+`AuditReporter` composes the core export repository and an application AuditSink.
+One operation timeout covers one bounded backfill/claim/store/ack step; committed
+earlier work remains durable after later failure. Keep positive explicit busy,
+idle and retry delays; incomplete backfill requires the busy delay even if claim
+is idle. Stop/closed channels prevent new steps and drain the current timeout.
+Only unavailable/timeout or lost-lease observations retry in the runner; source
+corruption/identity/size and sink conflict/version refusals return. Fixed skip_all
+reporting spans expose no identities/bodies and are not added to 0106's six metric
+labels. The application reference sink now lives under examples/support, outside
+normal library dependencies. Its separate-store fixtures prove durable acceptance
+and replay. The standalone command owns explicit startup and shutdown; its live
+workflow and independent CI job verify actual command composition.
+
+Keep the reference sink insert-or-compare: schema version, exact timestamp and
+opaque bytes must match under the stable source/audit-ID key. It must not UPDATE
+duplicates or grant runtime UPDATE/DELETE. Set synchronous_commit locally for
+acceptance, preserve application ownership of actual durability/restore policy,
+and keep unavailable/unknown commit outcomes replayable. It is not an HTTP API or
+an implicit backend. Do not hold source locks while calling it.
+
+The audit_reporting example keeps migration, sink initialization, audited binding
+and export in separate explicit commands. Require all configuration rather than
+invent deployment limits; do not log configuration/identities or raw SQL errors.
+Bound connection acquisition, statement/administrative operations, export steps
+and both pool closes. SIGINT/Unix SIGTERM must request stop and await bounded
+drain. Signal support remains a dev dependency feature, not a normal library
+requirement. Applications own role provisioning and actual store isolation.

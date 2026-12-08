@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display};
 use std::num::NonZeroU32;
 
-/// A durable attempt budget; delay and jitter rules remain Milestone 0 policy.
+/// A durable attempt budget, independent of the optional `RetryBackoff` delay policy.
 ///
 /// The first attempt counts toward `max_attempts`. This type does not classify
 /// failures, compute a retry time, or override a job's business deadline.

@@ -5,23 +5,41 @@ use wdrr_scheduler_core::{
     PartitionPauseOutcome, PartitionPauseRepository, PolicyControlError, PolicyControlFuture,
 };
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 #[derive(Clone)]
 pub struct PostgresPartitionPauseRepository {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 impl PostgresPartitionPauseRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed aborts of the original audited desired-state command.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
     async fn set_inner(
         &self,
         command: &PartitionPauseCommand,
-    ) -> Result<PartitionPauseOutcome, PolicyControlError> {
+    ) -> Result<PartitionPauseOutcome, TransactionFailure<PolicyControlError>> {
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let row = sqlx::query("SELECT mode FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
-            .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
             return Ok(PartitionPauseOutcome::NotFound);
         };
@@ -32,7 +50,7 @@ impl PostgresPartitionPauseRepository {
             return Ok(PartitionPauseOutcome::Draining);
         }
         if !matches!(previous, "active" | "paused") {
-            return Err(PolicyControlError::InconsistentState);
+            return Err(PolicyControlError::InconsistentState.into());
         }
         let current = if command.paused { "paused" } else { "active" };
         if previous == current {
@@ -40,15 +58,15 @@ impl PostgresPartitionPauseRepository {
         }
         let changed = sqlx::query("UPDATE scheduler_partitions SET mode = $4 WHERE namespace = $1 AND tenant = $2 AND provider = $3")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str()).bind(current)
-            .execute(&mut *tx).await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
-            return Err(PolicyControlError::InconsistentState);
+            return Err(PolicyControlError::InconsistentState.into());
         }
         sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_partition_mode, corrected_partition_mode) VALUES ($1, $2, $3, $4, 'partition-pause-changed', $5, $6, $7)")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(previous).bind(current)
-            .execute(&mut *tx).await.map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(PartitionPauseOutcome::Changed)
     }
 }
@@ -57,7 +75,14 @@ impl PartitionPauseRepository for PostgresPartitionPauseRepository {
         &'a self,
         command: &'a PartitionPauseCommand,
     ) -> PolicyControlFuture<'a, PartitionPauseOutcome> {
-        Box::pin(self.set_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.set_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }
 fn unavailable(_: sqlx::Error) -> PolicyControlError {
@@ -68,17 +93,21 @@ impl PostgresPartitionPauseRepository {
     async fn drain_inner(
         &self,
         command: &PartitionDrainCommand,
-    ) -> Result<PartitionDrainOutcome, PolicyControlError> {
+    ) -> Result<PartitionDrainOutcome, TransactionFailure<PolicyControlError>> {
         let key = &command.partition;
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(TransactionFailure::Storage)?;
         let previous: Option<String> = sqlx::query_scalar("SELECT mode FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
-            .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         let Some(previous) = previous else {
             return Ok(PartitionDrainOutcome::NotFound);
         };
         if !matches!(previous.as_str(), "active" | "paused" | "draining") {
-            return Err(PolicyControlError::InconsistentState);
+            return Err(PolicyControlError::InconsistentState.into());
         }
         if previous == "paused" && !command.draining {
             return Ok(PartitionDrainOutcome::Paused);
@@ -93,12 +122,12 @@ impl PostgresPartitionPauseRepository {
         }
         sqlx::query("UPDATE scheduler_partitions SET mode = $4 WHERE namespace = $1 AND tenant = $2 AND provider = $3")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str()).bind(current)
-            .execute(&mut *tx).await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
         sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_drain_mode, corrected_drain_mode) VALUES ($1, $2, $3, $4, 'partition-drain-changed', $5, $6, $7)")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(previous).bind(current)
-            .execute(&mut *tx).await.map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(PartitionDrainOutcome::Changed)
     }
 }
@@ -107,6 +136,13 @@ impl PartitionDrainRepository for PostgresPartitionPauseRepository {
         &'a self,
         command: &'a PartitionDrainCommand,
     ) -> PolicyControlFuture<'a, PartitionDrainOutcome> {
-        Box::pin(self.drain_inner(command))
+        Box::pin(async move {
+            retry_transaction(
+                self.transaction_retry.as_ref(),
+                || self.drain_inner(command),
+                unavailable,
+            )
+            .await
+        })
     }
 }

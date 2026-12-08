@@ -42,6 +42,15 @@ impl MetricsAuthorizer for Deny {
         Box::pin(async { Err(AuthorizationError::Forbidden) })
     }
 }
+impl UserRateAuthorizer for Deny {
+    fn authorize_user_rate<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a UserRateTarget,
+    ) -> AuthorizationFuture<'a> {
+        Box::pin(async { Err(AuthorizationError::Forbidden) })
+    }
+}
 struct NeverCalled;
 macro_rules! unreachable_port {
     ($port:ident,fn $method:ident<$lt:lifetime>($($params:tt)*)->$ret:ty)=>{
@@ -70,6 +79,8 @@ unreachable_port!(PartitionCounterRepairRepository,fn repair_partition_counters<
 unreachable_port!(PartitionEligibilityInspectionRepository,fn partition_eligibility<'a>(&'a self,_:&'a PartitionKey,_:EligibilityLimit)->InspectionFuture<'a,Option<PartitionEligibility>>);
 unreachable_port!(GlobalCapacityReconciliationRepository,fn check_global_capacity<'a>(&'a self,_:ReconciliationLimit)->GlobalCapacityReconciliationFuture<'a>);
 unreachable_port!(GlobalCapacityRepairRepository,fn repair_global_capacity<'a>(&'a self,_:&'a GlobalCapacityRepairCommand)->CounterRepairFuture<'a,u64>);
+unreachable_port!(UserRateInspectionRepository,fn user_rate<'a>(&'a self,_:&'a UserRateKey)->InspectionFuture<'a,Option<UserRateSnapshot>>);
+unreachable_port!(UserRateRepository,fn set_user_rate<'a>(&'a self,_:&'a UserRateCommand)->UserRateFuture<'a>);
 impl ScopedJobInspectionRepository for NeverCalled {
     fn scoped_job<'a>(
         &'a self,
@@ -113,6 +124,8 @@ fn router_with_policy(
     use ManagementApiProfile::*;
     let r = Arc::new(NeverCalled);
     match profile {
+        UserRateInspection => user_rate_inspection_router(Arc::new(Deny(None)), r),
+        UserRateManagement => user_rate_management_router(Arc::new(Deny(None)), r.clone(), r),
         OperationalMetrics => operational_metrics_router(
             Arc::new(Deny(None)),
             r,
@@ -237,6 +250,8 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
     let jobs = ["inspectJob", "inspectJobDeliveries"];
     for (profile, with_controls, with_jobs, with_wake) in [
         (OperationalMetrics, false, false, false),
+        (UserRateInspection, false, false, false),
+        (UserRateManagement, false, false, false),
         (PartitionEligibility, false, false, false),
         (CapacityReconciliation, false, false, false),
         (CapacityReconciliationWithRepairs, false, false, false),
@@ -294,6 +309,23 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
                 .into_iter()
                 .map(str::to_owned)
                 .collect();
+        }
+        if matches!(profile, UserRateInspection | UserRateManagement) {
+            expected = [
+                "inspectNamespaceUserRate",
+                "inspectTenantUserRate",
+                "inspectProviderUserRate",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+            if profile == UserRateManagement {
+                expected.extend([
+                    "setNamespaceUserRate".into(),
+                    "setTenantUserRate".into(),
+                    "setProviderUserRate".into(),
+                ]);
+            }
         }
         if with_controls {
             expected.extend(controls.into_iter().map(str::to_owned));

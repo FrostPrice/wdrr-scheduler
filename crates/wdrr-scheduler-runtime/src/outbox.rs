@@ -77,6 +77,10 @@ impl OutboxRunner {
     /// Stops after the current dispatch returns or times out. A timed-out
     /// delivery may have reached the transport and can be retried with its
     /// unchanged delivery ID after the durable claim lease expires.
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "wdrr.outbox.run", skip_all)
+    )]
     pub async fn run<P: OutboxPublisher + ?Sized>(
         &self,
         publisher: &P,
@@ -86,11 +90,16 @@ impl OutboxRunner {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let result = time::timeout(
+            let dispatch = time::timeout(
                 self.settings.dispatch_timeout,
                 self.dispatcher.dispatch_one(publisher, self.settings.lease),
-            )
-            .await;
+            );
+            #[cfg(feature = "tracing")]
+            let dispatch = tracing::Instrument::instrument(
+                dispatch,
+                tracing::info_span!("wdrr.outbox.dispatch"),
+            );
+            let result = dispatch.await;
             let delay = match result {
                 Ok(Ok(OutboxDispatchOutcome::Published { .. })) => continue,
                 Ok(Ok(OutboxDispatchOutcome::Idle)) => self.settings.idle_delay,

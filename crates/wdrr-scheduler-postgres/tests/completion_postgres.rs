@@ -585,12 +585,11 @@ async fn success_completion_is_fenced_idempotent_and_atomic_with_outbox()
     );
 
     let second = claim(&fixture, 2).await?;
-    let AttemptStartOutcome::Started(second) =
-        PostgresAttemptStartRepository::new(fixture.pool.clone())
-            .start(&second)
-            .await?
-    else {
-        panic!("second attempt must start")
+    let second_outcome = PostgresAttemptStartRepository::new(fixture.pool.clone())
+        .start(&second)
+        .await?;
+    let AttemptStartOutcome::Started(second) = second_outcome else {
+        panic!("second attempt must start: {second_outcome:?}")
     };
     assert!(matches!(
         completions

@@ -115,9 +115,7 @@ async fn audit_rollback_policy_refusal_and_missing_capacity()
     sqlx::query("UPDATE scheduler_capacity SET max_pending=100,pending_count=7")
         .execute(&f.pool)
         .await?;
-    sqlx::query("DROP TABLE scheduler_audit")
-        .execute(&f.pool)
-        .await?;
+    f.reject_audit_inserts().await?;
     assert_eq!(send(&a, true, 100).await.0, 503);
     let pending: i64 = sqlx::query_scalar("SELECT pending_count FROM scheduler_capacity")
         .fetch_one(&f.pool)

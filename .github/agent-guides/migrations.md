@@ -61,3 +61,23 @@ decisions before editing tables that carry scheduler state.
 The [migration directory](../../crates/wdrr-scheduler-postgres/migrations/)
 contains the ordered source files. SQLx embeds that directory relative to the
 PostgreSQL crate's `Cargo.toml`.
+
+
+## Audit reporting capture upgrade (0107)
+
+The reporting migration takes a writer-conflicting lock on `scheduler_audit`, adds
+its capture ledger and freezes the historical boundary without bulk backfill.
+SQLx wraps it transactionally; direct SQL replay must use an explicit transaction.
+Replay must not reset the frozen boundary, checkpoint, identity binding or receipt
+state. The new audit configuration constraint is intentionally NOT VALID for old
+rows with newly NULL fields; PostgreSQL still checks every new insert/update.
+Do not replace it with an unbounded validation scan as a routine cleanup.
+
+Capture is AFTER INSERT, SECURITY INVOKER, and resolves its companion table through
+the audit table's schema rather than a caller-controlled search_path. Coordinate
+quiescence, lock/statement budgets and grants before upgraded writers resume.
+Existing audit-writing roles need INSERT and SELECT(audit_id) on the delivery
+ledger; no receipt UPDATE privilege is implied. Missing grants fail the complete
+audit/transition transaction rather than silently losing reporting intent. Audit
+capture adds retained metadata even when a reporter is not running. It grants no
+job authority, source erasure or zero-overhead/zero-pause upgrade promise.

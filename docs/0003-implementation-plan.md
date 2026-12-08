@@ -2,6 +2,19 @@
 
 Status: Active roadmap. Superseded by: none.
 
+Library delivery follows [0109](0109-library-delivery-scope.md). The concrete
+required-control and functional-coverage audit is recorded in
+[0110](0110-library-completion-audit.md); historical broad “remaining controls”
+phrases below are not additional unnamed feature requirements. Final local library
+verification is recorded in 0110. Capability progress paragraphs below retain
+historical evidence; the current requirement inventory separates library delivery
+from deferred load and application acceptance.
+
+Current delivery sequence: the user-directed [0094](0094-main-implementation-before-load-validation.md)
+defers load-test execution and workload/performance acceptance until after main
+implementation. Required functional/race/failure/regression checks continue;
+production load criteria remain open for the later validation phase.
+
 Current scope: [0083](0083-required-retention-optional-quarantine.md) keeps job
 quarantine/sideline and successor release optional, only if needed. Retention
 is required; [0084](0084-bounded-payload-retention.md) now implements
@@ -12,8 +25,8 @@ representative maintenance load/storage validation remains a cutover requirement
 Supported cancellation, business-deadline expiry, queue hold/release,
 idempotency, outbox, and lease/deletion safety remain required.
 
-Progress: Milestone 1 has typed IDs, WDRR configuration bounds, user-rate
-scope keys, versioned job contracts, a bounded coordinator fence, a retry
+Historical capability progress: Milestone 1 has typed IDs, WDRR configuration
+bounds, user-rate scope keys, versioned job contracts, a bounded coordinator fence, a retry
 attempt budget, core validation, an application handler interface, an
 outbox publisher port, a configurable new-event body-size validator, structural
 execution timing bounds, provider and scoped-user rate-limit value contracts,
@@ -172,6 +185,41 @@ validation remains open pending the Milestone 0 load profile.
 
 ## Milestone 3 — strict WDRR claim engine
 
+The [explicit admission transaction retry integration](0090-bounded-admission-transaction-retry.md)
+now retains SQLSTATE privately and retries only known-abort serialization/deadlock
+errors under application-selected attempt/backoff/jitter limits. Legacy admission
+construction remains single-attempt; domain refusals, connection/protocol errors
+and unknown commit outcomes are not retried. Five new PostgreSQL tests cover
+injected eligible/noneligible states, exhaustion, same-input/conflicting repeats,
+dropped backoff, policy/deadline revalidation and an engine-generated SERIALIZABLE
+conflict with exact committed FIFO/counters. Actual deadlock-cycle coverage is
+not claimed by the injected `40P01` case. Those five tests, existing admission and
+nine retention tests passed (15 PostgreSQL checks total), plus classification unit
+and wiring doctest. Workspace all-target/all-feature compilation and Clippy,
+formatting, changed links and implementation hooks passed. Other durable writer
+integrations, wake hints and deployment acceptance remain open. The
+[requirement inventory](implementation-status.md) now maps all 67 Milestone 0–7
+items, eight exit criteria and eight invariants without waiving missing work or
+application-owned gates.
+
+The [fenced dispatch transaction retry package](0091-fenced-dispatch-transaction-retry.md)
+now extends explicit known-abort retry to coordinator acquire/renew, bounded
+preparation and claim, with one private retry loop shared with admission. Renewal
+retains its fence; preparation reloads credit/cursor within the original budget;
+claim retains candidate/worker/token and rechecks every normal gate. Ten new
+PostgreSQL cases cover injected aborts, exact rollback/once-only state, exhaustion,
+nonretryable and legacy behavior, takeover/hold/pause revalidation, dropped
+backoff and the specific duplicate-token error. Existing coordinator/ring/claim/
+capacity regressions passed (18 PostgreSQL checks including those ten), as did
+19 runtime dispatch/oracle/pool checks (16 PostgreSQL scenarios and three unit
+checks). Admission's five conflict tests and classification unit check passed
+for the shared-loop extraction. Workspace all-target/all-feature compilation,
+Clippy, doctests, formatting, changed links and implementation hooks passed.
+Dispatch SQLSTATE injection is not engine deadlock-cycle evidence; the shared
+loop's actual engine serialization fixture is admission's. Attempt-start,
+lifecycle/control/publication/maintenance retry integrations and remaining
+roadmap acceptance stay open. No schema or HTTP contract changed.
+
 PostgreSQL [coordinator lease acquisition and renewal](0026-postgres-coordinator-lease.md)
 and [bounded ring preparation](0027-fenced-ring-preparation.md) are
 implemented. The [fenced claim transaction](0028-fenced-postgres-claim.md)
@@ -198,8 +246,9 @@ lease and expiry adapters. Wake hints remain open.
   all ordering and expiry decisions.
 - Add a deterministic reference model and property tests for WDRR share, FIFO,
   rate, and deficit invariants. The pure engine, small-ring tests and selected
-  durable comparisons in [0085](0085-durable-dispatch-validation.md) cover parts
-  of this contract; broader randomized/failure/load properties remain open.
+  durable comparisons in [0085](0085-durable-dispatch-validation.md) and the
+  generated/concurrent/cache cases mapped in 0110 cover the named library
+  properties. Representative workload/stress acceptance stays deferred under 0094.
 
 Exit criteria: concurrent multi-replica tests show one active coordinator per
 partition, no duplicate leases, exact strict-mode behavior, and no
@@ -320,6 +369,246 @@ was required. Hosted CI remains separate from the local verification record.
 
 ## Milestone 4 — worker lifecycle and reliability
 
+The opt-in [bounded partition pool](0087-main-implementation-completion.md) now
+supervises a fixed nonempty collection of existing runner lanes. Distinct worker
+identities are required; lanes sharing a partition can share a coordinator owner.
+Normal stop and lane errors signal all siblings and drain their existing work
+before returning, preserving the sequential runner and durable fencing paths.
+Four supervisor tests and all four partition-runner tests passed, including three
+real PostgreSQL scenarios. The new barrier scenario requires two started workers
+to overlap and verifies shutdown retains both terminal outbox intents and clears
+reservations. Runtime all-target Clippy and formatting pass. Broader pool FIFO,
+capacity and real-adapter error-drain cases remain open under 0087; this evidence
+does not close Milestone 4 or the full implementation checklist.
+
+The expanded pool regression now runs four worker lanes against two permits and
+two three-job FIFOs. It exposed a local dispatch contention stall before any
+handler entry. Per-partition pool mutexes now serialize acquisition, preparation
+and claim while workers execute concurrently outside those mutexes. The expanded
+scenario verifies FIFO predecessors/current heads at handler entry, three pairs
+of overlapping handlers, bounded reservations and exact final queue/global state.
+All four supervisor tests and four runner tests (three PostgreSQL scenarios)
+passed, with runtime all-target Clippy, formatting, changed documentation links
+and implementation hooks. Real-adapter error draining and cross-partition
+independence remain open; no production throughput conclusion follows.
+
+The pool validation package now also covers real completion rollback and
+cross-partition independence. A fixture outbox trigger rejects one completion
+while a sibling handler stays blocked; the pool drains that sibling, returns the
+storage error, preserves the failed started lease and leaves four successors
+untouched. Original-attempt completion/replay after removing the trigger returns
+one stable receipt without another handler call. A separate writer-lock scenario
+observes the first partition's coordinator actually waiting in PostgreSQL while
+the other partition commits; shutdown before writer release preserves the delayed
+job without an attempt or lease. Exact partition/global counters and outbox totals
+are checked. All four supervisor and six runner tests passed (five PostgreSQL
+scenarios), with runtime all-target Clippy, formatting, documentation links and
+implementation hooks. The bounded orchestration acceptance item in 0087 is
+complete; remaining implementation and deployment criteria stay open.
+
+The [bounded jittered backoff package](0089-jittered-retry-backoff.md) now adds
+core `RetryBackoff` and opt-in runtime `BackoffDecisions`. Explicit ceilings round
+up to microseconds and saturate safely; caller-owned fractions select equal
+jitter without installing randomness or deployment defaults. Event construction,
+attempt budgets, provider-result classification and PostgreSQL deadline/lease
+checks retain their existing owners. All 101 core tests passed, plus the adapter
+delegation test, all 15 real PostgreSQL worker tests and the wiring doctest.
+New live cases bound durable readiness by database timestamps for both jitter
+endpoints and verify exact FIFO/counters; exhausted budgets do not sample, while
+an over-deadline delay leaves the started lease for recovery. Workspace all-target
+all-feature compilation/Clippy, formatting, changed links and implementation
+hooks passed. No schema or HTTP contract changed. Recovery batch delay selection,
+transaction-deadlock retry and deployment-specific numeric acceptance remain open.
+
+The [worker handoff transaction retry package](0092-worker-handoff-transaction-retry.md)
+now adds explicit known-abort retry to attempt start, unstarted decline and
+started lease renewal. Starts commit one marker/rate pair before handler
+execution; decline releases/refunds/audits once; renewal retains the stored
+maximum lifetime. Original tokens and all normal gates are revalidated after
+backoff. Nine new PostgreSQL cases cover rollback/exhaustion/nonretryable/legacy
+behavior, dropped waits, changed start gates, cancellation/start/release races,
+and completion/expiry during renewal. A real ClaimWorker scenario verifies one
+handler call after committed retry and zero calls after exhaustion. The full
+selected PostgreSQL run passed 29 checks plus the classification unit test;
+25 feature-enabled runtime worker/recovery/pool/tracing checks also passed
+(including 22 PostgreSQL scenarios). Workspace all-target/all-feature compilation,
+Clippy, doctests, formatting, changed links and implementation hooks passed.
+Injected worker SQLSTATEs are not engine deadlock-cycle or unknown-commit proof.
+Application operation budgets must cover database/backoff waits; handler_timeout
+starts only after authorization. Completion/job retry and other lifecycle,
+control, publication and retention retry integrations remain open. No schema or
+HTTP contract changed.
+
+The [worker outcome transaction retry package](0093-worker-outcome-transaction-retry.md)
+now adds explicit known-abort retry to terminal success/failure/started-cancellation
+completion and live retry scheduling. Terminal requests retain attempt/event
+inputs and atomic receipt/FIFO/counter/outbox/audit state; live retry retains the
+job budget/delay and computes readiness from fresh database time without changing
+pending quotas, FIFO/credit or rate slots. Six new PostgreSQL cases cover exact
+rollback/replay, exhaustion/nonretryable/legacy/domain failures and competing
+cancellation/completion/expiry/deadline races. Two runtime scenarios prove one
+handler result and one application delay selection through retries/exhaustion.
+The selected PostgreSQL run passed 22 checks plus classification unit coverage;
+32 feature-enabled worker/resilience/pool/recovery/tracing checks passed (29
+PostgreSQL scenarios and three ordinary checks), including committed response
+suppression and interrupted completion replay. Workspace all-target/all-feature
+compilation/Clippy, doctests, formatting, changed links and hooks passed. These
+are functional fixtures, not wire/deadlock-cycle or performance acceptance. Load
+execution remains deferred under 0094. Other lifecycle/reaper/control/publication/
+retention retry integrations remain open; no schema or HTTP contract changed.
+
+The [application lifecycle transaction retry package](0095-application-lifecycle-transaction-retry.md)
+adds explicit known-abort retry to scoped/unscoped cancellation and per-candidate
+expiry. Cancellation preserves started requests and terminal receipts across
+aborts; expiry revalidates identity/state/deadline without replaying whole passes.
+Eight new PostgreSQL tests cover pending/retry/unstarted/started cancellation,
+receipt replay, exact snapshots on exhaustion/nonretryable/legacy/domain/scope
+refusals, drop and competing transitions, and global/partition second-candidate
+failure preserving the first commit. Fixture marker/deadline changes exercise
+revalidation, not production start/claim or deadline-extension APIs.
+The selected expiry/cancellation/scoped/shared-loop/outcome suites passed 32
+PostgreSQL tests plus the classification unit test. Runtime recovery passed its
+PostgreSQL scenario and settings unit test; management lifecycle passed nine
+PostgreSQL cases, including scope change during writer-lock waits. Workspace
+all-target/all-feature check and Clippy, two doctests, formatting, changed local
+Markdown links and hooks passed. No schema or HTTP contract changed. Dedicated
+`retention_load_postgres` and `dispatch_load_postgres` were not executed; load
+acceptance remains deferred under 0094. Other reaper/control/publication/retention
+retry integrations and remaining main implementation requirements stay open.
+
+The [lifecycle recovery retry package](0096-lifecycle-recovery-transaction-retry.md)
+now adds explicit per-candidate known-abort retry to handoff, started retry,
+exhausted budget, insufficient window, leased expiry and leased cancellation.
+Original tokens/reasons/events and fresh locked checks preserve exact refund,
+readiness, FIFO/capacity, version, outbox and audit. Discovery remains single-attempt;
+earlier candidates/categories survive later errors. Twelve new PostgreSQL tests
+cover rollback/exhaustion/nonretryable/legacy/domain/drop, token/time/reason races,
+started/unstarted reservation release and second-candidate failure. A configured
+RecoveryRunner case verifies category retry/exhaustion and later completion without
+replaying earlier category commits. Fixture SQL controls exercise revalidation,
+not production authority or deadline-extension commands.
+The selected direct/shared-loop suites passed 31 PostgreSQL checks plus the
+classification unit test. Feature-enabled runtime recovery, concurrent resilience,
+pool and management recovery drills passed 18 PostgreSQL scenarios and two
+ordinary checks. Default runtime recovery test compilation/settings, workspace
+all-target/all-feature check and Clippy, two doctests, formatting, changed local
+Markdown links and hooks passed. Dedicated `retention_load_postgres` and
+`dispatch_load_postgres` were not executed; load acceptance stays deferred under
+0094. Injected SQLSTATEs and response suppression are not engine deadlock-cycle,
+wire-commit-loss or deployment failover acceptance. Control/publication/retention
+retry integrations and remaining main implementation inventory stay open.
+
+The [publication and retention retry package](0097-publication-retention-transaction-retry.md)
+adds explicit known-abort retry to independent outbox claim/ack writes and whole
+atomic bounded retention passes. Publisher I/O stays outside both outbox loops;
+ack retains delivery/generation and rechecks expiry/takeover. Retention keeps the
+original command while refreshing time/discovery/blockers, with all scrub/digest/
+audit writes committed together and only final committed counts/cursor returned.
+Ten new PostgreSQL tests cover one publisher call, rollback/exhaustion/nonretryable/
+legacy/domain/drop, takeover/expiry, multi-record atomicity, admission digest
+replay, competing/locked/new blockers and fresh age cutoff for both classes.
+Two actual runtime composition scenarios verify one publisher invocation through
+shutdown and one committed retention report with the other class disabled.
+The selected publication/retention/shared-loop suites passed 26 PostgreSQL cases
+plus the classification unit test. Feature-enabled runtime outbox/retention and
+management recovery drills passed ten PostgreSQL scenarios and five ordinary
+checks; default runtime compilation and the same five ordinary checks also passed.
+Workspace all-target/all-feature check and Clippy, two doctests, formatting,
+changed local Markdown links and hooks passed. No schema or HTTP artifacts
+changed. Dedicated `retention_load_postgres` and `dispatch_load_postgres` were not
+executed; load/storage acceptance remains deferred under 0094. Injected SQLSTATEs
+do not prove engine deadlock cycles or ambiguous wire commits. Administrative
+writer retry integration and remaining main implementation inventory stay open.
+
+The [queue and partition mode retry package](0098-queue-mode-control-transaction-retry.md)
+adds explicit known-abort retry to hold/release, weight increase/decrease,
+pause/resume and drain/resume. Original desired values and actor/reason survive
+retries; fresh partition/queue locks revalidate current state, weight maximum and
+mode exclusions. Eight new PostgreSQL cases cover one committed audit, exact
+scheduling snapshots with live leases/earned credit/rates, exhaustion/nonretryable/
+legacy/drop, missing/refused/no-op outcomes and competing setter races. Different
+committed values are audited as the actual before value after backoff; aborted
+attempts leave no audit or scheduling change.
+The selected queue/mode/direct-policy/shared-loop suites passed 25 PostgreSQL
+checks plus the classification unit test. Authenticated management passed three
+PostgreSQL scenarios and four ordinary HTTP checks, preserving audit identity,
+no-ops/conflicts, rejected mutations and read/error behavior. Workspace all-target/
+all-feature check and Clippy, two doctests, formatting, changed local Markdown
+links and hooks passed. No core port, schema or HTTP artifacts changed. Dedicated
+`retention_load_postgres` and `dispatch_load_postgres` were not executed; load
+validation remains deferred under 0094. Injected SQLSTATE fixtures are not engine
+deadlock-cycle or ambiguous wire-commit proof. Versioned provider policy, retry
+wake, provisioning/repair retries and remaining implementation inventory stay open.
+
+The [provider policy retry package](0099-provider-policy-transaction-retry.md)
+adds explicit known-abort retry to versioned provider rate, concurrency and
+unstarted-capacity setters. Current anchors/slots, limits, reservations and
+versions are reloaded under the partition lock with original desired values and
+audit identity. Eight new PostgreSQL cases cover conservative/fresh rate slots,
+authorized start during backoff, preserved live reservations above a decreased
+ceiling, actual before/after audit, current cross-policy/usage gates and exact
+rollback through exhaustion/nonretryable/legacy/domain/drop/version races. Extra
+reservation rows are fixture controls; they do not establish production claim
+authority. Read-only policy inspection remains unchanged.
+The selected direct policy/rate/cap/claim/start/shared-loop run passed 32 PostgreSQL
+checks plus the classification unit test; the new retry binaries passed eight
+PostgreSQL cases. Authenticated management passed three PostgreSQL scenarios and
+four ordinary OpenAPI/constructor checks, including deterministic committed spec
+matching. Workspace all-target/all-feature check and Clippy, two doctests,
+formatting, changed local Markdown links and hooks passed. No core port, schema
+or HTTP artifacts changed. Dedicated `retention_load_postgres` and
+`dispatch_load_postgres` were not executed; load validation stays deferred under
+0094. Injected SQLSTATEs are not engine deadlock-cycle or ambiguous wire-commit
+proof. Retry wake, provisioning/repair retries and remaining inventory stay open.
+
+The [retry-wake and provisioning retry package](0100-retry-wake-provisioning-transaction-retry.md)
+adds explicit known-abort retry to exact-scope observed-version wake and create-
+only partition/global provisioning. Wake retains expected version/scope, reloads
+current head/state/deadline and commits only fresh readiness/audit. Setup retains
+original validated configuration/actor with atomic creation/audit and matching/
+conflicting creator outcomes, never overwriting current runtime state. Six new
+PostgreSQL cases cover fresh-time/gate preservation, exact rollback on exhaustion/
+nonretryable/legacy/drop, actor validation before closed-pool access, competing
+creators preserving admitted jobs/pause/coordinator state, and actual wake/claim/
+cancellation races. Metadata scope/ordinal fixture edits test guards rather than
+representing supported identity/FIFO rewrite APIs.
+The wake/new-provisioning binaries passed 12 PostgreSQL checks. Selected existing
+scoped wake/flow/setup/shared-loop regressions passed 14 PostgreSQL scenarios and
+three ordinary classifier/configuration checks. Management passed three scoped
+wake PostgreSQL scenarios and four ordinary contract/profile checks. Workspace
+all-target/all-feature check and Clippy, two doctests, formatting, changed local
+Markdown links and hooks passed. No core port, schema or HTTP artifacts changed.
+Dedicated `retention_load_postgres` and `dispatch_load_postgres` were not executed;
+load validation stays deferred under 0094. Injected SQLSTATEs are not engine
+deadlock-cycle or ambiguous wire-commit proof. Audited repair retry integration
+and remaining main inventory requirements stay open.
+
+The [audited repair retry package and writer coverage audit](0101-audited-repair-transaction-retry.md)
+adds explicit known-abort retry to head-only, atomic queue, partition and global
+repair. Every attempt reacquires the correct writer locks and recounts with the
+original verification budget. Actual correction/audit is atomic; head-change and
+count-only credit rules, incomplete/over-policy/count-mismatch/allocator refusals,
+no-ops and other scopes are preserved. Eight new PostgreSQL cases cover exact
+rollback through exhaustion/nonretryable/legacy/drop, actual changed drift,
+current policy and fresh membership after competing repair plus real admission.
+Fixture corruption is not a supported mutation API.
+The new repair binaries passed eight PostgreSQL cases; selected existing repair/
+reconciliation/shared-loop regressions passed 26 PostgreSQL scenarios plus the
+classification unit test. Management repair/reconciliation passed nine PostgreSQL
+scenarios and eleven ordinary HTTP checks. Workspace all-target/all-feature check
+and Clippy, two doctests, formatting, changed local Markdown links and hooks
+passed.
+The source audit at `e3e41c2` traces all 31 current writer/recovery modules from
+public entries to explicit loops or configured delegated writers, checks private
+SQLSTATE preservation and records per-candidate, separate publication and atomic
+maintenance boundaries. Read-only observation, bounded recovery/expiry discovery
+and migration tooling are explicit exclusions; legacy constructors stay single-
+attempt. M3.06 library implementation is now present. No core port, schema or HTTP
+artifacts changed. Dedicated `retention_load_postgres` and `dispatch_load_postgres`
+were not executed; load execution remains deferred under 0094. Injected SQLSTATEs
+are not engine deadlock-cycle or ambiguous wire-commit proof. Other main inventory,
+final functional verification and deployment acceptance remain open.
+
 The [fenced attempt-start adapter](0029-fenced-attempt-start.md) records the
 attempt marker and advances provider and scoped-user rate slots. The
 [prestart decline adapter](0030-prestart-decline.md) releases an unstarted
@@ -330,8 +619,8 @@ advances the FIFO and commits one outbox event. [Terminal failure](0034-terminal
 uses the same fenced transition. A sequential
 [claim/worker loop](0046-sequential-partition-runner.md) is implemented;
 its [shutdown handoff](0054-shutdown-after-claim.md) declines an unstarted
-claim when the stop signal is observed after dispatch. Application retry
-delay policy remains open. The
+claim when the stop signal is observed after dispatch. Applications select retry ceilings and jitter sources through the supported
+backoff adapter or their existing callback. The
 [started cancellation acknowledgement](0051-started-cancellation-acknowledgement.md)
 terminalizes a requested job after a non-success handler result under its
 current lease; confirmed success wins. The
@@ -520,6 +809,21 @@ Representative sustained deployment churn, exact per-query wait attribution,
 production vacuum capacity, failover/restore drills and approved SLOs remain open.
 
 ## Milestone 5 — operations and administration
+
+The [opt-in runtime tracing package](0088-runtime-tracing.md) now adds eight
+fixed-name async operation spans behind a default-disabled Cargo feature.
+Only configured pool lane count is recorded; application arguments, identities,
+tokens, payloads and error bodies are skipped. Applications own subscriber and
+exporter installation; no global subscriber, backend or telemetry connection is
+created. Default-mode runtime tests passed 15 checks (39 database/fixture tests
+remain explicitly ignored in that command). The feature capture passed, and 28
+feature-enabled worker/pool/outbox/recovery/retention checks passed, including 21
+PostgreSQL scenarios with no ignored tests in those selected binaries. Feature
+all-target compilation/Clippy, formatting, doctest checks, changed Markdown links,
+core dependency inspection and implementation hooks passed. CI now adds explicit
+feature compilation/capture/Clippy gates; hosted execution remains separate.
+Histograms, exporter wiring, dashboards and representative overhead validation
+remain open, so the broader observability and implementation checklist is partial.
 
 The [audited pause and weight adapters](0060-audited-pause-and-weight-controls.md)
 now provide application-authorized partition pause/resume and existing-queue
@@ -813,7 +1117,8 @@ checks, and changed Markdown link checks. HTTP contracts/live artifacts are
 unchanged, so no new live-workflow commit or repeat collection run was needed.
 Hosted CI remains separate from this local verification.
 
-- Extend authenticated HTTP tooling with remaining job and policy controls.
+- Provide the authenticated job/policy controls enumerated in 0110, with explicit
+  permissions, audit, generated contracts and live workflow verification.
 - Validate bounded eligibility/readiness observations against deployment workloads;
   global unbounded totals and continuous eligibility duration are not implemented.
 - Expose each user queue's head, FIFO depth, weight, deficit, eligibility
@@ -831,7 +1136,12 @@ Hosted CI remains separate from this local verification.
 Exit criteria: operators can diagnose and remediate a queue through supported
 APIs and dashboards, without raw job deletion or Redis-key maintenance.
 
-## Milestone 6 — container deployment and resilience
+## Milestone 6 — application-owned deployment and resilience
+
+Under [0109](0109-library-delivery-scope.md), deployment assets, standalone hosts,
+PgBouncer/orchestrator configuration and deployment rehearsals are consuming
+application responsibilities. The following rollout guidance is not a library
+implementation checklist. Retain the library's finite correctness/shutdown tests.
 
 - Deploy admission/API, coordinator, and worker roles separately; they may
   share an image but have independent scaling policies.
@@ -957,3 +1267,298 @@ never represented as exact global WDRR.
 Milestones 0–3 establish the correct scheduler. Milestones 4–6 make it
 operable in replicated production. Milestone 7 is the production gate.
 Milestone 8 is an optimization, not a prerequisite.
+
+
+The [shared user-rate package](0102-shared-user-rate-controls.md) now implements
+exact-key public ports, replay-safe last-start anchor and audit-scope migrations,
+and existing-row audited setters/inspection with opt-in known-abort retry. Claims,
+starts and shared diagnostics preserve initial version-one mismatch refusal and
+accept explicitly updated versions. Old claims refuse start without mutation,
+decline and redispatch; two partition starts serialize on one shared slot. All
+three scopes accept an explicit update after an initial mismatch. Operations
+explain reader upgrades, exact shared authority, conservative slots and uncertain
+outcomes. The independent HTTP/live workflow and remaining policy/start backoff
+races stay open; this is partial package progress, not milestone completion.
+
+Verification passed 32 selected PostgreSQL scenarios: four schema/anchor/audit,
+four setter/retry, seven attempt-start, one claim, four dispatch diagnostics,
+ten dispatch retry and two ring cases. Workspace all-target/all-feature Clippy,
+two doctests, formatting and commit hooks passed. Injected aborts do not prove
+engine deadlock cycles or unknown wire commits. Dedicated load binaries were not
+executed under 0094; hosted CI and final exact-commit acceptance remain separate.
+
+
+The 0102 backoff coverage now includes competing same/different setters, current
+version exhaustion, and a real fenced start committed while a setter waits after
+a confirmed abort. Retry re-reads actual policy/anchor/slot, audits the correct
+before values, preserves the committed job/provider/queue state, or returns a
+no-op/refusal without adding audit. The selected setter/start binaries passed
+thirteen PostgreSQL scenarios; PostgreSQL all-target Clippy and commit hooks
+passed. The exact HTTP paths, two constructor/profile boundaries, independent
+shared-target authorizer and wire/error contract are now recorded before handler
+implementation. HTTP handlers, generated artifacts and live workflows remain
+pending. Load execution remains deferred under 0094; no hosted CI, engine deadlock
+or uncertain wire-commit acceptance is inferred from these fixtures.
+
+
+The [0102 shared user-rate package](0102-shared-user-rate-controls.md) is now
+implemented through independent HTTP inspection/management constructors. Six
+GET/PUT operations cover exact namespace/tenant/provider user keys; separate
+inspect/set grants precede mutation body parsing and storage. Authenticated actors
+feed the audited setter. Existing constructors retain their capabilities. Typed
+DTOs and shared registrations generate 31 total operations across fifteen router
+profiles. The operations guide includes exact paths, separate credentials,
+closed decimal-interval bodies, missing/no-op/bounds semantics and reader-upgrade
+order. All 0102 acceptance checklist items now have implementation evidence.
+
+Five ordinary shared-rate HTTP tests, the four constructor/OpenAPI contract tests,
+and one real PostgreSQL HTTP scenario passed. The management crate's ordinary
+library/integration regression suite passed with its database scenarios explicitly
+ignored; the new PostgreSQL scenario was separately executed. Workspace all-target/
+all-feature Clippy, two workspace doctests, formatting, generated OpenAPI/collection
+drift checks and syntax/collection lint passed. The saved loopback/PostgreSQL run
+passed 164 requests and 718 assertions with cloud reporting disabled. Shutdown
+verified exactly three authenticated exact-key policy audits; no-op repeats and
+rejected requests added none. The fixture preserves initial default consistency
+before applying an explicit later version. This is functional evidence, not load
+acceptance. Other main inventory requirements, hosted CI, final exact-commit
+verification and external deployment gates remain open; dedicated load execution
+stays deferred under 0094.
+
+
+The [0103 bounded wake-advice package](0103-bounded-dispatch-wake-hints.md) now
+adds the public object-safe read port and PostgreSQL inspection implementation.
+The adapter reuses the indexed bounded eligibility statement and shared blocker
+decoder, reports explicit sample completeness, excludes lookahead from decoding,
+and returns a time only for a complete prefix's pending/retry heads with purely
+timed blockers. It combines readiness/provider/user slots, excludes opportunities
+at or after the deadline and changes no durable scheduling state. Empty/missing
+and non-timed blocked cases retain distinct observations. Runtime runner/pool
+wait integration remains pending; existing dispatch still uses configured polls.
+
+The new external-consumer core check and four new PostgreSQL cases passed, along
+with four existing queue dispatch PostgreSQL regressions. Read-only connections
+observed without waiting for held writer row locks; full stored snapshots stayed
+unchanged. All user scopes, explicit versus initial policy, future retry/pending
+heads, deadline equality, corrupt lookahead/prefix, mode/capacity/hold/cancellation/
+expiry/lease gates and missing/empty cases were exercised. Workspace all-target/
+all-feature Clippy, two doctests, formatting and commit hooks passed. No schema or
+HTTP contract changed. This is partial 0103 implementation evidence; final main
+acceptance and user-deferred load execution remain open.
+
+
+The [0103 wake-hint package](0103-bounded-dispatch-wake-hints.md) now implements
+explicit runner/pool integration with validated read budget, sample limit and
+minimum delay. Relative database times map to monotonic local waits; read time,
+timeouts and floors never extend the original polling deadline. Missing,
+incomplete, malformed or failed hints retain that deadline. Successful idle/rate
+outcomes and the already configured consecutive-continuation pause may shorten
+waits; earlier continuation scans remain prompt. A real future retry fixture
+motivated this yield refinement without interpreting a scan bound as idle.
+Pool validation covers every lane before work begins. Hint reads occur outside
+local dispatch locks and writer transactions; the unchanged supervisor stops and
+drains siblings after shutdown/error. Existing entry points retain polling.
+
+Default-mode timing/public-runner checks and six PostgreSQL runner/pool scenarios
+passed during runner integration. Final tracing-enabled verification passed eight
+PostgreSQL scenarios and eighteen ordinary checks: eleven runtime unit cases,
+five public-port wake tests, one tracing capture and one settings test. Real
+fixtures cover future retry FIFO, worker waves/capacity, sibling completion-error
+drain, shutdown-after-claim and independent partition progress. Paused-clock
+fixtures cover exact configured wait choices, floor/read time, deadline caps,
+malformed/error/timeout fallback, stop changes and stalled-read lock independence.
+Workspace all-target/all-feature Clippy, three doctests (including public wake
+wiring), formatting, documentation links and hooks passed. No schema or HTTP
+artifact changed. M3.05 implementation is present; final whole-project exact-
+commit checks, Redis projections/rebuild, other inventory requirements and
+external acceptance remain open. Dedicated load execution stays deferred under
+0094; clock-controlled fixtures are functional tests, not deployment latency SLOs.
+
+
+The [0104 recoverable cache package](0104-recoverable-cache-projections.md) now
+introduces the optional fifth member `wdrr-scheduler-cache`. It currently depends
+only on core; no existing crate depends back on it. Public keys/values cover the
+four versioned policy controls, partition health, exact active-queue pages and
+bounded wake advice. Repository composition dispatches exact scopes/cursors/budgets
+to existing read ports, preserves absence/errors and refuses malformed results.
+Provisional candidate views retain page observation/continuation, include only
+locally ready unheld pending/retry heads, and remain distinct from `PreparedHead`.
+They cannot skip strict PostgreSQL traversal or supply scheduling authority.
+
+Six public consumer tests passed for all source families/shared scopes, exact
+bounds, missing/failure/malformed responses, wide policy versions, candidate
+selection and page preservation. Workspace all-target/all-feature check and
+Clippy, three doctests, formatting and hooks passed. Normal dependency trees show
+cache → core only and no normal dependencies for core. CI adds an independent
+cache-library compile gate; hosted execution is not claimed. L1 storage, clock/
+expiry, bounded codec, Redis, loss fallback, refresh/rebuild and actual cache/PG
+integration remain pending. This is a source foundation, not a working Redis or
+L1 cache. M0.08/M5.07 and broader main acceptance stay partial. Dedicated load
+execution remains deferred under 0094.
+
+
+The 0104 cache package now implements canonical hashed deployment/family/scope/
+page/budget identities and a version-one byte-bounded typed codec for all seven
+projection families. Closed envelopes and remote field definitions isolate Serde
+from core, preserve nullable metadata, wide decimal integers and signed nanosecond
+timestamps, and reject wrong identities, unknown/duplicate fields, unsupported
+versions and invalid projections. A bounded writer refuses oversized serialization;
+decode checks the byte ceiling before parsing. Health/queue metadata guards reject
+invalid capacity/coordinator shape, non-normalized intervals and duplicate queued
+identity without treating observations as authority. No cache backend is installed.
+
+Eighteen cache consumer checks passed: eight codec cases, four identity cases and
+six source/projection cases. They include independently computed digest vectors,
+all families/shared scopes, exact byte boundaries, malformed/untrusted data,
+wide values, pre-epoch/sub-microsecond timestamps and candidate-page preservation.
+Workspace all-target/all-feature check and Clippy, four doctests (including the
+public codec example), formatting, local documentation links and hooks passed.
+Dependency inspection confirms core remains dependency-free and serialization/
+hashing stay in the optional cache member. No PostgreSQL, Redis or load scenario
+was executed for this codec-only change; durable SQL/writer and runtime code
+are unchanged.
+L1 storage, clocks/expiry, version-floor lookup, Redis, fallback and bounded
+refresh/rebuild remain open, as do broader main implementation and external gates.
+Dedicated load execution remains deferred under 0094.
+
+
+The [0105 elapsed-clock boundary](0105-monotonic-clock-boundary.md) now resolves
+M1.08's clock interface through the real advisory L1 consumer. The dependency-free
+core port and cache settings/read contracts are in `1318b02`; bounded L1 storage,
+source fallback and refresh are in `bca4519`; operating guidance is in `782f8b1`.
+Local residency never replaces PostgreSQL scheduling time. The optional cache
+member now uses Tokio timers for cooperative source budgets without adding a
+core dependency or reverse cache edges. Fourteen L1 behavior checks, three
+settings/request checks, the external core clock test and two compiled cache
+examples passed; all cache consumer checks total 35. Workspace all-target/
+all-feature check and Clippy passed, and core's normal dependency tree is empty.
+
+At the L1 checkpoint, M0.08/M5.07 remained partial with Redis, advisory cached
+wake composition and PostgreSQL-backed cache recovery pending under 0104. Other main-inventory items and deployment acceptance remain
+open; dedicated load execution remains deferred by the user under 0094.
+
+
+The 0104 Redis layer now has a bounded contract (`f1b5b82`), opt-in exact-key store
+(`8ebad26`), L1/L2 source fallback and expiry-preserving promotion (`6a9ca8e`), and
+operating/CI guidance (`21b0136`). Default cache builds exclude Redis; core retains
+no normal dependencies and other production crates acquire no cache dependency.
+The fixed Redis script bounds body size/positive expiry before transfer. Atomic
+PX writes, bounded connection operations and source error semantics preserve the
+non-authoritative boundary. Bounded exact-key refresh rebuilds either layer and
+retains earlier cache-only progress after a later source failure.
+
+The exact new CI nextest command passed locally: 44 tests across eight binaries,
+none skipped, with two threads and seven disposable Redis 7.4 fixtures. All nine
+Redis-specific checks and three compiled examples passed. Workspace all-target/
+all-feature check and Clippy, default cache compile, format, dependency boundaries
+and workflow YAML parsing passed. Hosted workflow execution is not claimed.
+Real expiry/corruption/loss/outage/reconnect, both promotion TTL bounds, known
+policy versions, missing/error preservation and bounded synthetic-source rebuild
+are now verified. These are functional tests; no dedicated load execution ran.
+
+M0.08/M5.07 still require PostgreSQL-backed cache recovery and the explicit cached
+advisory wake integration under 0104. Reporting/history, observability exports,
+hosting/deployment examples, remaining main-inventory checks and external acceptance
+remain open. Dedicated representative load execution stays deferred under 0094.
+
+
+The [0104 cache package](0104-recoverable-cache-projections.md) now completes its
+explicit advisory wrapper (`4655560`), real PostgreSQL/Redis source and gated
+execution checks (`a5fc25c`), continuous runner/pool composition (`c597fd0`) and
+operations (`1c326c4`). Stale advice cannot bypass current holds, FIFO, coordinator
+fences or attempt-start gates. All seven source families refill both layers
+without durable mutation; known version floors bypass old policy values and
+source errors remain errors. Far-future L1/Redis advice and Redis loss retain
+normal polling/shutdown without leasing future work. No authoritative or existing
+HTTP port silently acquires cache behavior; integration dependencies remain dev-only.
+
+The exact cache CI command passed locally: 50 checks across ten binaries, none
+skipped, two threads and ten Docker-backed Redis or compound PostgreSQL/Redis
+fixtures. Workspace all-target/all-feature check and Clippy, seven workspace
+doctests, independent default cache compile, dependency/feature audits, formatting,
+workflow parsing and changed documentation links passed. M0.08/M5.07 implementation
+is present; the inventory also records the completed 0105 clock boundary. This is
+not final whole-project or hosted-CI acceptance. Reporting/history, telemetry/
+exporters/dashboards, hosting/deployment examples, explicit broader control scope
+and remaining functional coverage/final verification stay open. Dedicated load
+execution remains deferred under 0094; no production/SLO acceptance is claimed.
+
+
+The [0106 telemetry package](0106-runtime-telemetry-and-dashboards.md) now has its
+contract (`64d589a`), optional runtime OpenTelemetry metrics layer (`ec25a51`),
+three bounded async operation spans (`3bb2bf5`) and operating/CI guidance (`d2d909c`).
+Six fixed local span-lifetime distributions use an application Meter and explicit
+validated buckets; no fields, subscriber/exporter globals or durable authority are
+added. Eight SDK tests cover all six actual operations, privacy, exact counts/
+buckets, errors/drop/timeout and scoped subscriber isolation. SDK is dev-only;
+default runtime builds exclude telemetry frameworks and core remains dependency-free.
+
+Ordinary runtime nextest passed 28 checks without features and 37 with telemetry
+(50 ignored database/load cases skipped per mode). These totals include two pure
+load-profile parameter/order unit checks, not workload execution. A separate
+three-case PostgreSQL selection passed worker success, handler-budget recovery
+and stalled-publication shutdown with telemetry enabled. Workspace all-target/
+all-feature check and Clippy, three runtime doctests, default/dependency audits,
+formatting and workflow/documentation checks passed. No full ignored/load suite
+or hosted CI run is claimed. M5.05 remains partial until runnable exporter examples
+and collector/dashboard artifacts are implemented and validated; reporting,
+hosting, control-scope reconciliation and final main acceptance remain open.
+
+
+The [0106 telemetry package](0106-runtime-telemetry-and-dashboards.md) now completes
+its runnable application (`c0b629c`), pinned Collector/Prometheus/Grafana reference
+and validator (`8e601d0`), and operating/independent CI job (`16db712`). The example
+owns stdout/OTLP metrics/traces, bounded example settings and teardown without
+installing library globals. SDK/exporter/TLS/bridge dependencies remain dev-only.
+The exact CI pipeline command passed locally: actual stdout count/traces,
+unavailable-exporter failure, real OTLP count 3 and expected buckets/resources,
+three Collector traces, two provisioned dashboards, nineteen valid expressions
+and Grafana datasource access. Scoped cleanup removed the disposable project.
+Management panels remain empty until an application supplies its authenticated
+scrape; empty reference queries are not populated production-state evidence.
+
+Eight SDK checks and tracing privacy capture, workspace all-target/all-feature
+check and Clippy, eight workspace doctests, default/dependency audits, format,
+static assets, workflow parsing and changed documentation links passed. M5.05
+reference implementation is present; application resource/auth/alert choices,
+workload-derived buckets, overhead and actual deployment acceptance remain open.
+No hosted CI or load workload is claimed. Reporting/history, reusable hosting,
+broader control-scope reconciliation, remaining functional gaps and final exact-
+commit whole-project verification remain required under the original main goal.
+
+The [0107 reporting package](0107-durable-audit-reporting.md) now supplies bounded
+core ports (`7cc3b78`), atomic capture and frozen-history upgrade (`0d36f07`), and
+audited create-only binding plus bounded backfill (`2b63ee9`). Five core consumer
+checks, six real PostgreSQL schema/upgrade/privilege fixtures, four writer fixtures
+and eight representative existing regressions pass. Known-abort injection proves
+binding/backfill rollback and bounded retry; receipts and scheduling data remain
+preserved. Core retains no normal dependencies. Targeted Clippy and commit hooks
+pass. The earlier completion refusal did not recur; its cause remains unconfirmed
+and its assertion now reports the exact outcome. M5.06 remains partial until
+claim/body/ack, actual sink/runtime export, examples and operations are complete.
+Main implementation remains active; user-deferred load validation is unchanged.
+
+The 0107 source delivery adapter (`ee1de0d`) now implements closed version-one JSON
+serialization with pre-transfer byte caps, generation leases and fenced receipt
+acknowledgement. All seventeen reporting PostgreSQL fixtures pass together. The
+generic runtime reporter (`f84e1cc`) adds one timeout-bounded backfill/claim/sink/ack
+step and explicit busy/idle/retry polling with shutdown drain. Eight orchestration
+tests pass under default and all features, as do tracing privacy capture and the
+eight existing telemetry checks. Relevant Clippy and commit hooks pass. Durable
+sink acceptance/replay, the runnable application and operating/CI validation are
+still open; source/runtime ports alone do not complete M5.06 or the main goal.
+
+The [0107 reporting package](0107-durable-audit-reporting.md) now completes its
+application reference: immutable PostgreSQL sink/dual-store fixtures (`ca6e089`),
+runnable command and role/restore runbook (`ab492ae`), and independent actual CLI
+workflow/CI (`1b8e510`). Five dual-store fixtures prove durable acceptance, bounded
+historical progress, replay after post-commit refusal/failed ack/timeout/abort,
+least privileges, available source locks and immutable conflict refusal. The exact
+CI command passes locally through setup, binding, step/continuous delivery, SIGTERM,
+sanitized refusals and scoped cleanup. Final package checks on `1b8e510` pass
+workspace all-target/all-feature check/Clippy, format, eight doctests, core dependency
+inspection and all 22 selected runtime reporting/privacy/SDK tests. Python/TOML/
+workflow and documentation-link checks pass. M5.06 reference implementation is
+present; hosted CI, production sink/deployment/restore and user-deferred load
+acceptance are not inferred. Reusable hosting, control-scope reconciliation,
+remaining functional gaps and exact final whole-project verification remain open.

@@ -9,7 +9,7 @@ unused number when created. Numbers are never reused or changed.
 | --- | --- | --- | --- |
 | 0000 | [PostgreSQL fair queue proposal](archive/0000-postgres-fair-queue-scheduler-design.md) | Archived | Historical context only; not an implementation contract |
 | 0001 | [Architecture decisions](0001-architecture-decisions.md) | Active baseline | Agreed system boundaries and lifecycle policy |
-| 0002 | [WDRR scheduler design](0002-wdrr-scheduler-design.md) | Active design | Technical contract, with Milestone 0 decisions still open |
+| 0002 | [WDRR scheduler design](0002-wdrr-scheduler-design.md) | Active design | Implemented library contract; application profiles and deferred load validation remain external |
 | 0003 | [Implementation plan](0003-implementation-plan.md) | Active roadmap | Milestones, exit criteria, and delivery order |
 | 0004 | [Branching and release strategy](0004-branching-and-release-strategy.md) | Accepted | How milestone work reaches `main` and release tags |
 | 0005 | [Initial core contract choices](0005-core-contracts.md) | Accepted | Typed IDs, positive cost/weight, linear quantum, and versioned job input |
@@ -107,6 +107,48 @@ unused number when created. Numbers are never reused or changed.
 
 | 0086 | [Concurrent resilience drills](0086-concurrent-resilience-drills.md) | Implemented validation | Concurrent worker loss, coordinator takeover and scoped writer connection interruption |
 
+| 0087 | [Main implementation completion](0087-main-implementation-completion.md) | Library verified | Completed library checklist; load/application acceptance remains separate |
+
+| 0088 | [Opt-in runtime tracing](0088-runtime-tracing.md) | Implemented | Application-owned subscribers and identity-free async runtime spans |
+
+| 0089 | [Bounded jittered retry backoff](0089-jittered-retry-backoff.md) | Implemented | Pure capped delay policy and opt-in live-worker decisions adapter |
+
+| 0090 | [Bounded admission transaction-conflict retry](0090-bounded-admission-transaction-retry.md) | Implemented | Known-abort SQLSTATE classification and explicit admission retries |
+
+| 0091 | [Fenced dispatch transaction-conflict retry](0091-fenced-dispatch-transaction-retry.md) | Implemented | Explicit known-abort retries for coordinator, preparation and claim |
+
+| 0092 | [Worker handoff transaction-conflict retry](0092-worker-handoff-transaction-retry.md) | Implemented | Explicit known-abort retry for start, decline and renewal |
+
+| 0093 | [Worker outcome transaction-conflict retry](0093-worker-outcome-transaction-retry.md) | Implemented | Explicit known-abort retry for terminal outcomes and live retry scheduling |
+
+| 0094 | [Main implementation before load validation](0094-main-implementation-before-load-validation.md) | Accepted | User-directed deferral of load execution and performance acceptance |
+
+| 0095 | [Application lifecycle transaction-conflict retry](0095-application-lifecycle-transaction-retry.md) | Implemented | Explicit per-command cancellation and per-candidate expiry retries |
+
+| 0096 | [Lifecycle recovery transaction-conflict retry](0096-lifecycle-recovery-transaction-retry.md) | Implemented | Explicit per-candidate handoff, retry and terminal recovery retries |
+
+| 0097 | [Publication and retention transaction-conflict retry](0097-publication-retention-transaction-retry.md) | Implemented | Independent outbox writes and atomic bounded retention pass retries |
+
+| 0098 | [Queue and partition mode control transaction-conflict retry](0098-queue-mode-control-transaction-retry.md) | Implemented | Explicit desired-state hold, weight, pause and drain retries |
+
+| 0099 | [Provider policy transaction-conflict retry](0099-provider-policy-transaction-retry.md) | Implemented | Explicit versioned rate, concurrency and unstarted-capacity retries |
+
+| 0100 | [Retry-wake and provisioning transaction-conflict retry](0100-retry-wake-provisioning-transaction-retry.md) | Implemented | Conditional wake and create-only partition/global setup retries |
+
+| 0101 | [Audited repair transaction-conflict retry](0101-audited-repair-transaction-retry.md) | Implemented | Fresh bounded repair recounts and production writer retry coverage audit |
+| 0102 | [Shared user-rate controls](0102-shared-user-rate-controls.md) | Implemented | Exact shared-target policy, start compatibility and independent HTTP authorization |
+| 0103 | [Bounded dispatch wake hints](0103-bounded-dispatch-wake-hints.md) | Implemented | Database-relative wake advice capped by authoritative polling |
+| 0104 | [Recoverable cache projections](0104-recoverable-cache-projections.md) | Implemented | Optional bounded L1/Redis observations, fallback, rebuild and explicit cached wake advice |
+| 0105 | [Monotonic clock boundary](0105-monotonic-clock-boundary.md) | Implemented | Local cache expiry clock without replacing PostgreSQL time |
+| 0106 | [Runtime telemetry and dashboards](0106-runtime-telemetry-and-dashboards.md) | Implemented | Optional application-owned runtime histograms, exporters and validated dashboard reference |
+| 0107 | [Durable audit reporting](0107-durable-audit-reporting.md) | Implemented reference | Atomic capture/backfill, fenced export, application-owned durable sink, runnable command and replay/CI checks |
+| 0108 | Removed hosting reference | Retired number | Application-hosting work removed at user request; no deployment assets are required |
+| 0109 | [Library delivery scope](0109-library-delivery-scope.md) | Accepted | Keep library implementation/verification; exclude application hosting and deployment completion gates |
+| 0110 | [Library completion audit](0110-library-completion-audit.md) | Library verified | Named control scope, single-slot recovery, fixture repairs and final verification evidence |
+
+Completion tracking: [requirement-by-requirement implementation inventory](implementation-status.md)
+separates existing library coverage, missing work and application-owned acceptance.
+
 Operator workflows: [operations runbooks](operations/README.md) cover dispatch,
 worker recovery, saturation, provider outage, bounded repair, delivery backlog,
 backup restore, and graceful termination.
@@ -117,7 +159,7 @@ provides the short project overview.
 
 ## Recording the next decision
 
-1. Create `docs/0087-short-topic.md` (or the next unused number). Keep one
+1. Create `docs/0111-short-topic.md` (or the next unused number). Keep one
    substantial decision or coherent design revision per file. Include its
    status, context, decision, consequences, and links to related document IDs.
 2. Add the new document to the table above and update the active pointer if it

@@ -8,6 +8,11 @@ architecture decisions, and milestone plan.
 
 ## Current state and authority
 
+Delivery is library-only under [decision 0109](docs/0109-library-delivery-scope.md).
+Do not add standalone application hosts, deployment assets or PgBouncer/orchestrator
+configuration as completion requirements. Applications own those integrations;
+library correctness and regression verification remain required.
+
 The workspace has typed Rust core contracts, PostgreSQL admission and
 provisioning adapters, fenced ring preparation, claim and attempt start,
 durable lifecycle transitions, a continuous outbox publisher runtime, a
@@ -81,11 +86,12 @@ capacity authorizer. Partition/job and outbox permissions do not imply access.
 Incomplete checks include lookahead with null exact matches. Repair recounts
 under the singleton writer lock, audits authenticated actors and actual changes,
 and preserves other scheduling state. Repeats add no audit; incomplete or
-over-policy counts are refused. Other job mutations and broader tooling remain planned; operational metrics
-are described below.
+over-policy counts are refused. The required library control surface is enumerated
+in decision 0110; unspecified additional commands are not completion requirements.
+Operational metrics are described below.
 Management HTTP DTOs and shared Utoipa/Axum registrations now generate OpenAPI
 3.1. The JSON spec and local collection are generated artifacts with CI drift
-checks; optional documentation profiles match the thirteen router constructors.
+checks; optional documentation profiles match the fifteen router constructors.
 Bounded partition eligibility diagnostics now classify an active ring prefix
 with shared queue blocker rules, independent exact-partition HTTP permission,
 and one statement snapshot. Lookahead is not classified; incomplete counts and
@@ -100,12 +106,88 @@ points feed local saturating counters of returned results, not exact durable
 totals or liveness. Scrapes emit no partial results on failure and omit absent
 ages. Fixture recovery drills cover takeover, stalled workers, uncertain handler-budget
 exhaustion, recovery timeout/shutdown, publisher retry, and read-only scrapes.
+The default-disabled runtime tracing feature adds fixed-name async spans with
+only pool lane count as a dynamic field. Applications own subscribers/exporters;
+arguments, identities, tokens, payloads and error bodies are skipped. Span lifetime
+includes awaits and does not establish provider latency or liveness.
+Separate shared user-rate HTTP constructors now expose exact namespace/tenant/provider
+user policy inspection and explicitly enabled audited setters. Independent
+UserRateAuthorizer permissions receive the typed shared key; partition and global
+grants imply no access. Old policy versions fence unstarted claims for decline and
+redispatch. Read-only constructors exclude writes. Live fixture workflows verify exact-key inspect/update/repeat, independent grants,
+body boundaries and authenticated audit under decision 0102.
 Applications own provider-client timeouts, interpretation, and idempotency.
 ExecutionTiming::handler_timeout is the generic outer handler-future budget,
 not provider transport policy. Caught application timeouts return generic outcomes;
 missing handler results preserve started leases for safe recovery. The pre-release
 Rust accessor/error variant use handler naming; durable budgets and timing rules
 remain unchanged.
+Core RetryBackoff now supplies explicit capped exponential equal-jitter delays.
+The opt-in runtime BackoffDecisions adapter delegates event encoding while
+replacing only live retry-delay selection with application-owned jitter samples.
+Budgets, cancellation, deadlines and recovery delays retain their existing
+validation and ownership; no RNG or deployment defaults are installed.
+PostgreSQL admission, coordinator acquire/renew, ring preparation, claim and
+attempt start now
+offer explicit bounded transaction-conflict retry.
+Only known-abort SQLSTATE 40001/40P01 qualifies; legacy construction, public errors
+and unknown-commit handling are preserved. Applications choose total attempts,
+backoff and jitter. Claim retries keep original candidates/fences/tokens and
+preparation retries keep visit budgets; all reload durable state. Start retries
+commit one marker/rate pair before handler authorization. Decline retries release,
+refund and audit atomically once. Lease-renewal retries retain the stored maximum
+lifetime and recheck token/expiry. Terminal success/failure/started-cancellation
+completion now retries known aborts with original events and one atomic receipt.
+Live retry keeps original budgets/delay and FIFO/quotas/rates, using fresh database
+readiness with one permit release/audit. Other lifecycle/control/maintenance/
+publication await separate integration; handler timeout does not bound database retry waits.
+Opt-in runner/pool wake hints now use bounded read-only PostgreSQL advice and
+monotonic waits capped by the original polling deadline, including hint-read time.
+Prompt continuations remain prompt; only an existing configured continuation pause
+can be shortened. Incomplete/error hints retain polling. Hint reads hold no writer
+transaction or local dispatch mutex; every job still requires normal fencing.
+The optional cache member now defines exact typed read projections, source
+composition, bounded exact-key codecs and bounded L1 caching under decisions
+0104/0105. Serialization/hash, timer and opt-in Redis
+dependencies stay isolated from core. Its candidate view is provisional and never
+replaces fenced traversal. L1 expiry, version-floor fallback and bounded refresh
+are implemented, along with opt-in exact-key Redis storage and L1/L2 fallback.
+Redis reads bound bodies before transfer and promotion preserves remaining expiry.
+An explicit cached wake wrapper preserves original database timestamps and 0103
+polling limits. Real PostgreSQL/Redis fixtures verify source rebuild, state
+preservation, stale-advice refusal and continuous runner/pool polling under loss.
+No existing constructor installs cache.
+The optional runtime telemetry layer now records local span lifetimes for six
+fixed operations through an application-supplied Meter and explicit validated buckets.
+Handler, outbox dispatch and retention pass spans preserve async timing/privacy.
+No subscriber/exporter is installed by libraries, and closed spans are not durable
+success counts or provider latency. The 0106 application example now exports
+stdout or OTLP metrics/traces with explicit budgets and teardown. A pinned local
+Collector/Prometheus/Grafana reference validates actual counts, buckets, labels,
+traces and both dashboards. Exporters remain dev/example-only. Existing authenticated
+management metrics are configured separately and retain their bounded semantics.
+The 0107 reporting foundation now defines bounded core delivery/sink ports and
+captures each new audit into a separate metadata ledger atomically. A transactional
+migration writer barrier freezes old history for bounded backfill; replay
+preserves progress and receipts. Capture is invoker-only and requires explicit
+writer grants before resume. Source audit remains retained, and no job authority
+is added. Create-only source/destination binding audits the authenticated caller,
+and bounded backfill advances its frozen checkpoint atomically while preserving
+receipts. Claim now returns one bounded version-one allowlisted JSON record under
+a database-time generation lease. Acknowledgement refuses expired/stale receipts
+and repeats committed receipts without another write. All source writes offer
+explicit known-abort retries. A generic bounded runtime reporter now composes
+backfill/claim/sink/ack with explicit polling and timeout settings and drains one
+step on shutdown. A separate application reference sink now demonstrates durable
+PostgreSQL acceptance, immutable duplicate comparison and least-privilege writes.
+Real dual-store fixtures cover replay after uncertain acceptance, failed source
+ack, shutdown/timeout/task abort and conflicts without changing source scheduling
+state. A standalone trusted-operator command now explicitly migrates/configures
+the source, initializes the sink, runs one step or exports continuously with
+bounded pools/timeouts and SIGINT/SIGTERM drain. The application owns role grants
+and authorization. A disposable two-store command validator now verifies setup,
+binding, actual delivery, SIGTERM drain, sanitized refusals and immutable conflicts;
+CI runs it independently. Deployment acceptance remains application-owned.
 Runtime validation, authorization, and PostgreSQL correctness remain authoritative.
 Do not present a design proposal as current behavior. `docs/archive/`
 contains historical material and is not an implementation source.
@@ -127,6 +209,11 @@ admission readers before enabling maintenance. No default TTL, physical deletion
 audit pruning or external-object erasure is provided. Representative maintenance
 load/storage validation remains required. Existing queue hold/release,
 cancellation, expiry and durability remain required.
+
+Decision 0094 records the user's sequencing: finish main implementation and
+functional verification first; run load testing and workload/performance/storage
+acceptance later. Preserve load fixtures and explicitly record exclusions from
+current functional runs. This is not production acceptance or a runtime change.
 
 ## Task routing
 

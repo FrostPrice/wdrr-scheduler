@@ -609,3 +609,397 @@ fresh-connection AlreadyCompleted results with the original delivery/version,
 no handler replay and no recovery work/audit. Run all five drills and the durable
 dispatch suite after shared helper changes. This is repository-port response
 suppression, not a PostgreSQL wire/proxy failure or deployment failover test.
+
+
+Decision 0087 adds `PartitionPool` supervisor unit tests and a PostgreSQL pool
+scenario in runtime `partition_runner`. Run both `cargo test -p
+wdrr-scheduler-runtime --lib` and the complete `partition_runner` binary with
+ignored tests included. The barrier requires two real started handlers to overlap in each of three waves
+with four worker lanes, two permits and two three-job FIFOs. At handler entry,
+verify terminal predecessors, the current FIFO head and reservation bounds;
+shutdown must drain all six completions, clear heads/credit and release exact
+partition/global reservations. This is a regression for local dispatch contention
+that previously prevented any handler from starting with four lanes. Check duplicate
+worker refusal and retain the sequential/shutdown-after-claim regression cases.
+The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
+a semaphore-blocked sibling. Require the pool to stay pending until release,
+return the real completion error, retain the failed job's started lease, commit
+the sibling once and leave four successors untouched. Remove the trigger and
+complete/replay the original attempt with identical receipt and no handler replay.
+Check exact partition/global capacity and outbox totals. Synthetic supervisor
+tests independently exercise stop/error draining; neither fixture proves provider
+cancellation or deployment failover.
+
+
+The 0087 cross-partition pool scenario holds a real partition writer row lock.
+Require another partition to commit while `pg_stat_activity` confirms the first
+coordinator query is waiting on a lock. Its observation timeout is shorter than
+the blocked dispatch timeout, so serializing unrelated partitions cannot pass by
+merely timing out and retrying. Stop before releasing the writer, then verify no
+attempt/lease for the delayed job and exact partition/global/outbox counts.
+
+
+Decision 0088 adds the default-disabled runtime `tracing` feature. Run ordinary
+runtime all-target tests/checks, feature-enabled all-target Clippy and the
+`tracing` capture test. Include PostgreSQL worker, pool, outbox, recovery and
+retention binaries with the feature enabled to cover instrumentation on success,
+error, timeout and shutdown paths. The capture test uses a per-future subscriber,
+stopped runners, closed lazy storage and synthetic private-looking inputs; it
+checks only fixed operation names and lane count, balanced span enter/exit, and
+no subscriber left installed. Core's normal dependency tree must remain free of
+tracing. No HTTP contract/live workflow changes are required. Collector overhead
+and deployment exporter delivery require separate application validation.
+
+CI retains its default-feature workspace/database suite and adds explicit runtime
+tracing all-target compilation, capture and Clippy checks. Feature capture does
+not replace default-mode or PostgreSQL verification; hosted workflow execution
+must be inspected separately from matching local commands.
+
+
+Decision 0089 adds core `retry_backoff` public tests and runtime
+`backoff_decisions` delegation/source tests. Run the full core suite and runtime
+`claim_worker` binary with ignored PostgreSQL tests included. Its live-backoff
+cases exercise both fraction endpoints against database-time readiness bounds,
+FIFO/head and exact pending/reservation counts, plus exhausted-budget terminal
+failure without sampling and deadline refusal retaining the started lease.
+Retain cancellation, timeout, retry and success regressions. Run runtime doctests
+for the wiring example and all-feature Clippy/compilation; no HTTP or migration
+artifacts change. Core must remain free of RNG/clock/database dependencies.
+
+
+Decision 0090 adds PostgreSQL `admission_retry_postgres`. Enable its ignored tests
+for injected `40001`/`40P01` success/exhaustion, nonretryable SQLSTATEs, legacy
+construction, dropped backoff, policy/deadline revalidation and an actual engine
+serialization conflict. The latter holds global capacity until two named
+SERIALIZABLE transactions are observed waiting, then checks fresh retries and
+exact committed counters/sequences. Trigger-generated deadlock SQLSTATE coverage
+is not a real deadlock-cycle drill. Run the private classification unit test,
+existing admission and retention binaries, the public wiring doctest and workspace
+all-feature compilation/Clippy. No migration or HTTP artifacts change. Actual
+network/unknown-commit recovery is not established by these tests.
+
+
+Decision 0091 adds PostgreSQL `dispatch_retry_postgres`: ten ignored cases for
+coordinator/ring/claim abort retry and exact rollback, exhaustion, nonretryable
+errors, legacy construction, post-backoff takeover/hold/pause revalidation,
+dropped preparation/claim futures and specific duplicate-token refusal. Fixture
+triggers inject SQLSTATEs after credit/lease mutations but before commit; count
+committed state separately from nontransactional fixture attempt sequences.
+These dispatch fixtures do not manufacture an engine deadlock-cycle proof; the
+shared loop's actual serialization conflict is in `admission_retry_postgres`.
+Retain coordinator/ring/claim/capacity regressions plus runtime `dispatch_postgres`,
+`durable_dispatch_postgres` and `partition_runner`. Run all-feature workspace
+compilation/Clippy and formatting/links. No schema or HTTP artifacts change.
+
+
+Decision 0092 adds nine ignored PostgreSQL `worker_retry_postgres` cases for
+attempt-start, decline and renewal transaction retries. Snapshot original durable
+state across exhaustion/nonretryable/legacy/drop cases; distinguish committed
+marker/rate charges, bounded credit/refund/audit and stored lease maximum from
+fixture-only attempt sequences. Backoff races cover holds, mode/rate changes,
+handoff expiry, cancellation/start/release, and completion/lease expiry. Preserve
+handoff <= lease expiry when simulating an expired lease in fixture SQL. Injected
+SQLSTATEs are not real engine deadlock-cycle or network/unknown-commit drills.
+Runtime `claim_worker` adds one configured-start scenario covering one handler
+call after committed retry and zero calls on exhaustion. Retain all worker,
+recovery/pool and direct attempt-start tests, plus admission/dispatch retry
+regressions. Existing CI includes new ignored tests automatically; inspect its
+hosted result separately. No schema or HTTP workflow artifacts change.
+
+
+Decision 0093 adds six ignored PostgreSQL `outcome_retry_postgres` cases spanning
+success/failure/started-cancellation receipts, exhaustion/nonretryable/legacy/domain
+errors, full durable snapshots, cancellation/expiry/competing completion during
+backoff, and live retry readiness/FIFO/quotas/rates/audit. Count fixture-only
+nontransactional attempt sequences separately from committed state. Runtime
+`claim_worker` adds configured completion and live-retry cases: one handler result
+and one application delay selection must survive SQL retries/exhaustion. Retain
+completion/retry/cancellation and shared-loop admission tests, plus worker,
+recovery/pool and concurrent resilience response-loss drills. Run workspace
+all-feature compilation/Clippy/doctests and formatting/links. Injected SQLSTATEs
+and repository-port response suppression do not establish real engine-deadlock,
+wire acknowledgement loss or deployment failover acceptance. No schema or HTTP
+artifacts change.
+
+
+Under user-directed decision 0094, defer dedicated load execution until after
+main implementation. Keep functional correctness/race/failure/regression checks
+active. Exclude `retention_load_postgres` and `dispatch_load_postgres` when selecting
+the current phase's ignored PostgreSQL suite, and record those exact exclusions;
+do not describe that run as the complete ignored/load suite. Preserve load code,
+historical captures and future acceptance criteria. Existing CI remains unchanged.
+
+Decision 0095 adds cancellation conflict cases to `cancellation_postgres`. Include
+ignored tests for pending/retry/unstarted/started transitions, exact snapshots
+after exhaustion/nonretryable/legacy/domain refusals, wrong scope, dropped backoff
+and competing request/terminal receipt. Count fixture sequences separately from
+committed outbox/audit and counters. These injected SQLSTATEs are not engine
+deadlock-cycle or unknown-commit acceptance.
+
+The 0095 expiry conflict cases in `expiry_postgres` cover scoped/single receipts,
+rollback/exhaustion/legacy/domain/scope refusals and drop/lease/deadline/competing
+terminal races. Both global and partition passes fault only the second discovered
+candidate; inspect the first committed expiry during backoff and require it stays
+unchanged after later exhaustion. Retain application expiry, recovery runner,
+management lifecycle and shared retry regressions. Direct fixture marker/deadline
+updates exercise revalidation, not production claim or deadline-extension APIs.
+
+Decision 0096 adds `handoff_retry_postgres`: expired-only release, bounded credit
+refund/reservations/version/audit, full rollback on exhaustion/nonretryable/legacy/
+drop and revalidation of competing recovery, cancellation, marker/token/time state.
+Inspect the retained first-candidate commit when a second exhausts. Fixture SQL
+authority/time controls do not prove production start/claim authorization; retain
+the existing recovery and attempt-start regressions.
+
+Decision 0096 also adds `started_retry_postgres`: fresh readiness, exact snapshots
+on exhaustion/nonretryable/legacy/domain/drop and changed token/cancellation/
+lease/deadline windows. Its later-candidate exhaustion retains the first commit.
+Run the existing started recovery binary plus recovery-runner regressions.
+
+Decision 0096 adds `terminal_recovery_retry_postgres` for all four terminal
+constructors, started/unstarted release, exhaustion/nonretryable/legacy/domain
+snapshots, token/lease/reason races, drop and second-candidate failure preserving
+the first terminal commit. Injected SQLSTATEs are not engine deadlock or unknown
+wire-commit proof. Retain all direct recovery binaries and runtime drills.
+
+The configured runtime `recovery_runner` scenario (0096) injects one abort in each
+of handoff, unleased expiry and insufficient-window categories. Require one final
+audit per category and exact outbox/counter state. Later-category exhaustion must
+retain prior category commits and the started lease; a later clean pass finishes
+only that job. Keep legacy continuous-run and settings tests. Use independent
+fixture sequences for attempts; they are not durable transition counts.
+
+Decision 0097 extends `outbox_dispatch_postgres` with separate claim/ack faults,
+exact snapshots before claim or after committed claim, one publisher invocation,
+exhaustion/nonretryable/legacy/domain behavior and dropped/expired/taken-over
+claims. NOWAIT inside the probe publisher verifies the claim lock is released.
+Injected SQLSTATEs do not establish wire-commit loss or real deadlock cycles.
+
+Decision 0097 extends `retention_postgres` for both content classes with second-
+record abort/exhaustion proving whole-pass rollback, original audit identity,
+removed bytes and continuation, admission replay, nonretryable/legacy/domain/drop
+snapshots, competing maintenance, locked/new blockers and fresh database age cutoff.
+Count fixture sequences separately from committed scrub audits. Run this functional
+binary while dedicated `retention_load_postgres` stays deferred under 0094.
+
+The configured 0097 runtime cases use real PostgreSQL adapters: `outbox_runner`
+retries claim or ack then honors publisher-requested shutdown after one accepted
+publish and committed acknowledgement. `retention_runner` returns one committed
+pass/report through an audit abort and stops without scrubbing the disabled class.
+Retain legacy failed-publisher/stalled-publish, cursor/timeout/shutdown tests and
+shared admission/classifier regressions. Run default compilation/settings and
+feature-enabled functional cases, workspace all-feature checks and doctests.
+
+Decision 0098 adds `queue_control_retry_postgres` with live leased/FIFO/credit/rate
+fixtures, one committed hold/release or increase/decrease audit, exact rollback
+on exhaustion/nonretryable/legacy/drop, missing/over-maximum outcomes and competing
+setters/current-maximum revalidation. Fixture sequence attempts are independent
+of committed audit rows. Retain hold, policy and scheduling/management regressions.
+
+Decision 0098 adds `mode_control_retry_postgres` for both pause/drain ports with
+one current-state audit, live-work snapshots, exhaustion/nonretryable/legacy/drop
+and competing mode changes. Cover draining refusal, paused stop-drain refusal,
+enter-drain from paused and actual audited before/after values. Retain direct
+policy/drain, scheduling and authenticated management tests; no HTTP drift changes.
+
+Decision 0099 adds `provider_rate_retry_postgres`: retained anchor/slot, fresh
+database-time bound, one version/audit, exact rollback on exhaustion/nonretryable/
+legacy/domain/drop and competing setter/start/version-exhaustion races. The start
+race calls the actual attempt-start adapter after fixture gates are made due;
+verify its marker/rate state survives policy retry without another start.
+
+Decision 0099 adds `provider_capacity_retry_postgres` for concurrency and unstarted
+limits: one version/audit, reservations above a decreased ceiling, snapshots on
+exhaustion/nonretryable/legacy/domain/drop, competing/cross-policy limits, new
+usage and exhausted versions. Additional reservation rows are fixture controls,
+not production claim authority. Retain direct cap/policy/claim/management regressions.
+
+Decision 0100 extends `retry_wake_postgres` with scoped/unscoped known-abort retry,
+fresh readiness under paused/held gates, exact rollback on exhaustion/nonretryable/
+legacy/drop, scope/version/head/deadline controls and actual wake/claim/cancellation
+races. Identity/ordinal fixture edits exercise guards, not supported mutation APIs.
+Retain post-audit deadline rollback and scoped/flow/management regressions.
+
+Decision 0100 adds `provisioning_retry_postgres` for partition/global creation: both
+known-abort states, exact rollback on exhaustion/nonretryable/legacy/drop, actor
+validation before closed-pool access, and matching/conflicting concurrent creators.
+Matching repeats preserve actual admitted jobs, counters, pause and coordinator
+state. Verify one target-scope creation audit and retain direct provisioning tests.
+
+Decision 0101 adds `queue_repair_retry_postgres` for head-only and atomic queue
+repair with exact audit/credit/live-work snapshots, exhaustion/nonretryable/legacy/
+drop and budget/policy/count/allocator refusals. Competing repair plus real
+admission must trigger fresh bounded recount; fixture drift edits exercise
+corruption handling rather than supported FIFO/allocator mutation APIs.
+
+Decision 0101 adds `counter_repair_retry_postgres` for partition/global corrections:
+one correctly scoped audit, untouched jobs/other scopes, exact rollback on
+exhaustion/nonretryable/legacy/drop, missing/incomplete/over-policy observations
+and fresh membership after competing repair plus real admission. Policy/counter
+corruption in fixtures does not imply a supported quota mutation API.
+
+Decision 0103 adds `partition_wake_postgres` for bounded read-only advice. Verify
+max(readiness/provider/user time) then min(head opportunities), all shared scopes,
+retry heads, policy-version distinctions and deadline equality. Non-timed blockers
+and incomplete prefixes must produce no time. A corrupt lookahead is not decoded;
+the same row inside the prefix is an error. Missing and empty differ. Read-only
+connections must observe without waiting on partition/queue/job writer row locks,
+and full stored snapshots must remain unchanged. Fixture lease/drift inputs do
+not authorize execution. Retain queue dispatch/eligibility regressions. Runtime
+integration must separately prove its polling deadline cap and bounded fallback.
+
+
+The 0103 runtime wake tests use Tokio test-time controls only as a dev feature.
+Exercise relative database timing, floor after read, original poll cap, timeout,
+malformed/incomplete/error fallback, false watch updates and shutdown/closed
+channels. Public-port runner tests must distinguish prompt continuations from an
+already configured yield and retain error/capacity retry behavior. A stalled
+hint cannot hold the pool dispatch lock; validate all lanes before starting.
+Run `partition_runner` real PostgreSQL cases through legacy and hint entry points,
+including a future retry FIFO, worker waves, cross-partition progress and sibling
+drain after completion error. Retain tracing privacy/capture checks; no new span
+fields or global subscriber are needed. Dedicated load execution stays deferred.
+
+
+The 0104 cache codec checks must round-trip all seven families, all shared scopes,
+wide values above JavaScript's exact integer range, nullable and pre-epoch/
+sub-microsecond observations, modes/status/blockers and bounded queue pages.
+Check exact and over-limit encoding, over-limit rejection before parsing, closed
+and duplicate fields, wrong deployment/key/family, unsupported schema, canonical
+decimal fields and malformed projections. Preserve source page data and exclude
+payload/credential/mutation-token fields. Keep serialization in the optional
+member and inspect the core normal dependency tree. These checks do not prove
+cache expiry, Redis availability, fallback or rebuild; test those separately.
+
+
+The 0104/0105 L1 checks additionally exercise exact expiry/remaining residency,
+LRU capacity, explicit loss, known-version floors, absence/errors/invalid sources,
+oversized uncached success, bounded partial refresh and source timeout/cancellation.
+Use deterministic injected elapsed clocks, paused Tokio time and notified in-flight
+reads for clear/regression generations. Test TTL addition overflow independently
+of wall time. Run cache doctests, default/all-feature workspace checks and Clippy;
+core's normal dependency tree must remain empty. L1 evidence does not substitute
+for real Redis expiry/outage/rebuild, PostgreSQL composition or deferred load work.
+
+
+Redis-feature checks run separately from default cache builds. With Docker, run
+`cargo nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2`.
+Seven ignored real Redis fixtures cover exact identity/byte bounds, persistent/
+expired/overlong/wrong-type data, corruption, minimum versions, L1 promotion TTL,
+local/Redis exact-key loss, bounded rebuild and outage source fallback. A local
+silent TCP endpoint checks bounded handshake and absence of automatic retries.
+It needs local socket permission. Use a fixed-endpoint bounded CLIENT PAUSE for
+reconnect checks: Docker stop/start may remap ephemeral ports. Three additional PostgreSQL/Redis fixtures now verify source composition, exact
+loss/rebuild, durable-state preservation, version floors and gated authoritative
+progress under stale advice/loss. User-deferred load validation remains separate.
+
+
+The cache feature CI command includes three compound PostgreSQL/Redis fixtures;
+two test threads permit at most four simultaneous containers. All seven source
+families must round-trip/rebuild without durable writes. Real stale ready advice
+must fail current hold/FIFO/fence/start gates, and source failures must stay errors.
+Continuous sequential/pool runs must keep polling and shut down under far-future
+L1/Redis advice and Redis loss without leasing future work. Their broad timeout
+is a functional deadlock guard, not a latency SLO. Wrapper consumer tests retain
+exact limits/timestamps, provenance, incomplete/absent/error semantics and timeout
+mapping. Keep default library dependency audits separate from dev integrations.
+
+
+Runtime telemetry (0106) checks must use a scoped subscriber and real SDK exporter
+without installing globals. Verify explicit finite/ordered/capped bucket bounds,
+exact operation cardinality and targets, privacy from fields/events, unrelated/
+long-running span exclusion, subscriber isolation and safe duplicate installation.
+Actual dispatch, worker/handler timeout, outbox failure, recovery and retention
+paths must close expected spans without authorizing extra work. Preserve default
+and tracing-only behavior. Run ordinary runtime suites in default/telemetry modes,
+SDK/tracing capture tests, and selected real worker success, handler-budget recovery
+and stalled-publication shutdown cases with telemetry enabled. The selected suite
+is not the full ignored/load suite. Deterministic load-profile input/order unit
+checks are functional; dedicated workload trials remain deferred under 0094.
+The exporter/dashboard reference is now validated by the workflow below.
+
+
+Run `python3 scripts/check-telemetry.py` for static reference checks, `--stdout`
+for actual local SDK exports, and `--docker` for the finite real pipeline. Docker
+mode validates unavailable-exporter teardown, Collector config, Prometheus config/
+exposition and exact count/buckets/resources, three exported traces, both Grafana
+provisioned dashboards, every PromQL expression and the live datasource proxy.
+It strips ambient OTEL fixture settings and uses unique ephemeral loopback projects
+with scoped cleanup. Preserve Prometheus `exported_job`/`exported_instance` resource
+mapping checks. Numeric bucket comparison accommodates canonical float spelling.
+Management panels correctly return no data until an application-authenticated
+scrape is supplied; do not fabricate populated state. Grafana first-start readiness
+is a bounded functional guard, not a deployment SLO. No load workload is executed.
+
+
+0107 reporting foundation checks must preserve dependency-free core and redacted
+record Debug, explicit byte/backfill/lease bounds and typed sink refusals. Real
+schema fixtures cover fresh/repeated SQLx migration, explicit transactional DDL
+replay, no historical bulk fill, preserved checkpoints/receipts, reverse commit
+order, rolled-back capture and the actual pg_locks writer barrier. Verify a
+repeatable-read transaction predating migration still captures a later insert.
+The restricted-role test needs Docker or a CREATEROLE-capable dedicated test URL;
+it must prove missing ledger grants roll back audit, INSERT/SELECT(audit_id) allow
+capture, and receipt UPDATE is not granted. Exercise representative existing
+provisioning/shared-rate/terminal/retention writers after schema changes; these
+checks do not complete the future delivery/runner/sink package or load validation.
+
+The reporting writer fixtures additionally verify same-binding concurrency,
+source/destination conflict refusals, exact actor/reason audit and capture,
+unconfigured/empty-history behavior, bounded lookahead and concurrent checkpoint
+passes, unchanged scheduling data, and existing receipt preservation. Inject
+40001/40P01 at audit/checkpoint writes to prove complete rollback/retry; unique
+violations and legacy single-attempt construction must not retry. These fixtures
+model an already frozen history; actual migration behavior stays in schema tests.
+
+Legacy audit-rollback fixtures must preserve the reporting foreign key and capture
+trigger. Use the shared PostgreSQL fixture's `reject_audit_inserts` fault instead
+of dropping `scheduler_audit`: table removal fails before the command under test
+once reporting is installed. Keep the original command-error and unchanged-state
+assertions; this helper models a refused audit write, not a missing database.
+
+Reporting delivery fixtures verify identity refusals before claiming, concurrent
+SKIP LOCKED claims, expired/stale/forged receipts, exactly one concurrent ack write,
+generation exhaustion without wrap, and late lower-ID commits after a higher-ID
+acknowledgement. Check the SQL's bounded-body result directly, byte-exact limit and
+oversized UTF-8 refusals with no receipt change. Parse representative JSON, compare
+its closed field set to the current catalog before adding a synthetic future
+private column, and verify wide decimal values, microseconds and identical replay
+across session timezone/DateStyle changes. Nonfinite/BC/five-digit years refuse
+without claiming. Inject both known-abort SQLSTATEs independently into claim/ack
+and prove rollback, single committed generation and nonretryable refusal. JSON
+parsing is test-only; production core/PostgreSQL dependencies stay unchanged.
+
+Pure runtime reporting tests check explicit settings, exact operation order,
+no later calls after source/sink failure, receipt replay/loss, and every stage's
+operation timeout. Use paused Tokio time to verify busy/idle/retry delays and
+false stop updates without early polling. Requested/closed shutdown starts no new
+work and a blocked sink drains until timeout without acknowledgement. The tracing
+capture must include fixed reporting run/step spans with no new fields or leaked
+subscriber. These checks are orchestration evidence, not durable sink delivery;
+separate actual source/reporting-store integration must prove replay/conflicts.
+Before calling a sink, reject a mismatched record/receipt ID or a source record
+above the requested byte cap, even when an application repository violates its
+port contract. Those refusals must perform neither sink storage nor acknowledgement.
+
+The runtime `audit_reporting_postgres` binary owns two independent databases per
+fixture. Its nextest override reserves two global test slots, so four slots admit
+at most two dual-store fixtures; retain this weight when adding fixtures. Cargo
+test has no such weighting: use two test threads for that binary. Explicit test
+URLs must point to separate disposable databases and the role fixture needs
+CREATEROLE. Actual pre-upgrade history must backfill through the normal migration.
+Verify source writer locks are available during sink calls, source scheduling/audit
+data remain unchanged, sink bytes/metadata survive and duplicate xmin is unchanged.
+Exercise post-commit response refusal, source ack failure, timeout/shutdown/task
+abort after acceptance, replay and immutable conflict refusal. Post-commit wrappers
+model uncertain responses; do not call them physical wire/failover evidence.
+
+`python3 scripts/check-audit-reporting.py --docker` is the exact independent CI
+command for the application reference. It must build and invoke the real executable,
+check specific invalid-setting refusals and sanitized output, initialize two
+disposable stores through normal commands, repeat migration/binding without resets,
+and verify actual step/continuous delivery, SIGTERM drain and immutable conflict
+refusal. Strip ambient application configuration, use loopback ephemeral ports
+and unique container names, and clean only owned resources even on failure. The
+separate audit-reporting-reference job supplements, rather than replaces, default
+Rust dual-store tests. These finite workflow budgets are not deployment/load SLOs.

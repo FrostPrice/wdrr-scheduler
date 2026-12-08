@@ -1,5 +1,7 @@
 //! Create-only global pending-capacity provisioning.
 
+use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
+
 use sqlx::PgPool;
 
 use crate::provisioning::{ProvisionError, ProvisionOutcome, validate_actor};
@@ -29,11 +31,23 @@ impl GlobalCapacityProvision {
 #[derive(Clone)]
 pub struct PostgresCapacityProvisioner {
     pool: PgPool,
+    transaction_retry: Option<TransactionRetryPolicy>,
 }
 
 impl PostgresCapacityProvisioner {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            transaction_retry: None,
+        }
+    }
+
+    /// Retry confirmed creation aborts, retaining create-only conflict semantics.
+    pub fn with_transaction_retry(pool: PgPool, policy: TransactionRetryPolicy) -> Self {
+        Self {
+            pool,
+            transaction_retry: Some(policy),
+        }
     }
 
     pub async fn provision(
@@ -42,11 +56,24 @@ impl PostgresCapacityProvisioner {
         actor: &str,
     ) -> Result<ProvisionOutcome, ProvisionError> {
         validate_actor(actor)?;
+        retry_transaction(
+            self.transaction_retry.as_ref(),
+            || self.provision_inner(capacity, actor),
+            |_| ProvisionError::Unavailable,
+        )
+        .await
+    }
+
+    async fn provision_inner(
+        &self,
+        capacity: GlobalCapacityProvision,
+        actor: &str,
+    ) -> Result<ProvisionOutcome, TransactionFailure<ProvisionError>> {
         let mut tx = self
             .pool
             .begin()
             .await
-            .map_err(|_| ProvisionError::Unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
         let inserted: Option<bool> = sqlx::query_scalar(
             "INSERT INTO scheduler_capacity (max_pending) VALUES ($1) \
              ON CONFLICT (singleton) DO NOTHING RETURNING true",
@@ -54,7 +81,7 @@ impl PostgresCapacityProvisioner {
         .bind(capacity.max_pending)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| ProvisionError::Unavailable)?;
+        .map_err(TransactionFailure::Storage)?;
 
         if inserted.is_some() {
             sqlx::query(
@@ -64,8 +91,8 @@ impl PostgresCapacityProvisioner {
             .bind(actor)
             .execute(&mut *tx)
             .await
-            .map_err(|_| ProvisionError::Unavailable)?;
-            tx.commit().await.map_err(|_| ProvisionError::Unavailable)?;
+            .map_err(TransactionFailure::Storage)?;
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
             return Ok(ProvisionOutcome::Created);
         }
 
@@ -73,11 +100,11 @@ impl PostgresCapacityProvisioner {
             sqlx::query_scalar("SELECT max_pending FROM scheduler_capacity WHERE singleton = true")
                 .fetch_one(&mut *tx)
                 .await
-                .map_err(|_| ProvisionError::Unavailable)?;
+                .map_err(TransactionFailure::Storage)?;
         if stored == capacity.max_pending {
             Ok(ProvisionOutcome::AlreadyPresent)
         } else {
-            Err(ProvisionError::ConflictingCapacity)
+            Err(ProvisionError::ConflictingCapacity.into())
         }
     }
 }

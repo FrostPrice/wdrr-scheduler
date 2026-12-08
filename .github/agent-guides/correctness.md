@@ -211,3 +211,145 @@ counts add no audit. Preserve all queue/partition state and policy limits.
   identity/delivery history, and audit indefinitely. Repeated lifecycle commands
   must retain their original delivery identity. Future physical cleanup requires
   a separate design; scrubbing is not proof of filesystem/backup erasure.
+
+
+Transaction retries (0090) must retain SQLSTATE privately until the adapter can
+distinguish known-abort `40001`/`40P01` from unavailable or uncertain-commit errors.
+Explicitly configured admission, coordinator, ring preparation, claim and
+attempt-start, decline, lease-renewal, terminal completion, live retry, application
+cancellation and individual expiry adapters currently retry those aborts.
+Coordinator renewal must retain and revalidate its original fence after backoff;
+aborted writes mint no fence. Drop the old transaction before jitter/backoff and re-run normal locks, immutable-input and
+database-time policy/deadline checks. Never retry arbitrary storage errors or
+publish/call handlers in the transaction loop. Total attempts include the first;
+exhaustion consumes no extra jitter. A claim retry retains the original candidate,
+fence, worker and token; reuse is allowed only inside the known-abort loop. After
+an unavailable result escapes, new dispatches still require fresh tokens. Preserve
+duplicate-token domain errors and never prepare a replacement head inside retry.
+Lifecycle recovery now also supports explicit per-candidate retry (0096);
+publication and atomic retention now also support explicit retry (0097).
+Administrative writers now also support explicit retry (0098–0101); the
+[coverage audit](../../docs/0101-audited-repair-transaction-retry.md#production-writer-coverage-audit)
+traces every current application-writer entry and documents exclusions. Live
+retry keeps the job-attempt budget and application delay fixed, recomputes
+readiness from fresh database time, and releases the permit/audit once. Terminal retries preserve original event/attempt inputs and atomic
+FIFO/counter/outbox/audit transitions; they never replay the handler. Renewal
+retries retain the original token and stored lifetime cap; completion or expiry
+racing backoff cannot be undone. Attempt-start retries recheck all gates and charge only one committed
+marker/rate pair; AlreadyStarted is not another handler authorization.
+
+Application cancellation transaction retries (0095) must reload locked job state
+after backoff. An aborted terminalization releases no quota/lease and writes no
+outbox/audit. A competing request or cancellation returns the existing no-op or
+receipt outcome; no loop may replay provider execution. Scoped predicates remain
+in discovery and the locked lookup on every retry.
+
+Expiry retries (0095) retain the candidate identity and original event/audit
+inputs but reload locked state and database time. Earlier candidates in a bounded
+pass remain committed on later exhaustion. No-op receipt/leased/not-due/terminal
+outcomes stop retry normally; aborted candidates change no head/count/version.
+
+Handoff recovery retries (0096) preserve original candidate identity/token and
+normal writer lock order. Refund/reservations/version/audit commit once. A
+replaced token, started marker, cancellation or changed deadline/handoff timing
+after backoff is skipped. Earlier batch commits survive later exhaustion.
+
+Started recovery retries (0096) preserve FIFO, pending quotas, credit and rates;
+readiness/permit/version/audit commit once. Recheck token, cancellation, current
+lease expiry and deadline window after backoff. Never rescan a bounded pass or
+resample an application retry delay in the transaction loop.
+
+Terminal recovery retries (0096) retain reason, original event/limits and discovered
+token. Recheck each reason under normal locks and fresh time. A cancellation or
+passed deadline can invalidate a failure reason; do not switch reason in its retry
+loop. FIFO/capacity/version/outbox/audit commit once, including unstarted releases
+for deadline/cancellation. Later candidate errors retain earlier commits.
+
+Outbox retries (0097) never wrap dispatch_one or publisher I/O. A known-aborted
+claim mints no generation. Ack retries preserve delivery/generation; exhaustion
+returns unavailable after transport acceptance, while expiry/takeover returns
+LeaseLost. Neither permits a publisher replay inside the same dispatch.
+
+Retention retries (0097) differ from per-candidate lifecycle recovery: every
+record and audit in a failed pass rolls back together. Preserve original command
+inputs and use fresh time/discovery/blocker checks after backoff. An unrelated
+committed scrub remains intact; never report aborted counts or add scheduling locks.
+
+Queue control retries (0098) change only desired held/weight fields and audit.
+Keep FIFO, earned credit/funded visits, pending/lease counters, leases and rates
+unchanged. A competing setter can make retry a no-op; a changed weight maximum
+can refuse it. Audit actual locked before/after values, never aborted snapshots.
+
+Pause/drain retries (0098) must revalidate mode after backoff: pause/resume never
+changes draining; stop-drain never resumes paused. Entering drain can replace
+paused. A competing setter can make the request a no-op or change its audited
+before value. No aborted mode change may revoke leases, release quota or add audit.
+
+Provider rate retries (0099) cannot reconstruct last-start from an extended slot
+or pull committed slots forward. Retry uses max(fresh time, current slot, current
+last-start plus desired interval). A start during backoff must survive and bound
+the new slot. Only the committed change advances policy version and audit.
+
+Capacity policy retries (0099) preserve reservations above decreased concurrency
+and recheck the current unstarted floor. Unstarted retry rechecks concurrency
+and current usage, refusing a newly invalid/busy decrease. Never revoke leases,
+refund credit or release counters to make a requested limit fit. Audit actual
+current values/versions after competing setters; exhausted versions do not reset.
+
+Retry-wake retries (0100) keep expected version, identity and actor/reason fixed.
+Reload scope, head, state/cancellation and fresh time under normal locks. Competing
+wake can return AlreadyReady; claim/cancellation can make the old version stale.
+No aborted wake changes readiness, audit, FIFO/credit, rates, counters or leases.
+
+Provisioning retries (0100) cannot become configuration updates. An aborted
+creation leaves neither configuration nor audit; a competing matching creator
+returns AlreadyPresent and a different one returns the original conflict error.
+Preserve current runtime state and distinct partition/global audit scopes.
+
+Queue repair retries (0101) cannot widen a verification budget or repair allocator
+state. A competing repair/admission can make the original request incomplete or
+already correct. Audit actual locked before values; only a changed head clears
+credit/funded visit, while count-only atomic correction retains them.
+
+Counter repair retries (0101) must recount after locking, including after a
+competing repair and admission. Keep the original limit plus one lookahead and
+refuse incomplete/over-policy counts, even for deliberately lowered concurrency.
+Only actual selected-scope correction/audit commits; other scopes and jobs stay intact.
+
+
+Under [0102](../../docs/0102-shared-user-rate-controls.md), shared user-rate setters
+lock only the exact existing rate row and audit its provider/tenant/namespace key.
+Never acquire a partition lock after that row lock. Preserve version-one initial
+interval mismatch checks; later policy versions supersede partition defaults.
+A start requires its claim's current scope/version and uses the locked shared
+interval. Write its anchor with both slots and the marker. Policy setters retain
+the anchor and committed slot, increment once, and cannot create absent rows.
+Upgrade claim/start readers before enabling changes; old writers may refuse
+changed policies safely but do not ensure progress. Shared authority cannot be
+inferred from authorization for a single participating partition.
+
+
+Under [0103](../../docs/0103-bounded-dispatch-wake-hints.md), wake hints are read-only
+advice, never candidates. Keep each original monotonic polling deadline, including
+hint-read time; use only database-relative durations. Incomplete, malformed,
+missing and failed reads fall back to that deadline. Floors cannot extend it.
+Earlier `Continue` scans stay prompt; only an existing consecutive-scan yield may
+use a hint to shorten its configured pause. Never retain local dispatch locks or
+writer transactions during hint reads. Shutdown cancels reads/sleeps; pool lane
+validation precedes all dispatch. Preserve normal fences/claim/start revalidation.
+
+
+0104's cached inspection controller never supplies authoritative candidates or
+scheduling mutations. Redis expiry is advisory residency; promote a Redis body
+only within its remaining expiry and the L1 TTL. A known policy-version floor is
+checked on every read layer, but does not certify current live counters. Cache
+loss/errors/invalid entries fall back to source; source failure stays failure.
+Rebuild/remove must touch only bounded exact keys and preserve durable state.
+
+
+Cached wake timestamps describe the original database observation; never advance
+them with application wall time or treat cache TTL as a new readiness age. 0103
+normal polling caps still include every wrapper/backend/source wait. Stale complete
+advice cannot bypass current hold/FIFO/fence/token/start checks; source errors or
+cache loss never suppress authoritative polling. Only explicit advisory port
+composition may intentionally omit full cache provenance.

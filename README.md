@@ -1,9 +1,14 @@
 # WDRR Scheduler
 
-This repository is building a reusable, durable scheduler for provider work. It uses
+This repository provides a reusable, durable scheduler for provider work. It uses
 **weighted deficit round robin (WDRR)** over per-user FIFO queues, so an
 application can control both a user's maximum throughput and its relative
 priority under contention.
+
+The [main library implementation and local functional verification](docs/0110-library-completion-audit.md)
+are complete within the [library delivery scope](docs/0109-library-delivery-scope.md).
+Load/performance validation remains deferred under [0094](docs/0094-main-implementation-before-load-validation.md);
+applications own hosting, provider integration and production acceptance.
 
 The workspace has typed core contracts, a versioned PostgreSQL schema,
 idempotent admission, fenced WDRR preparation and claims, attempt start,
@@ -27,6 +32,13 @@ An independent global metrics router exports fixed-label Prometheus observations
 for capacity, leases, sampled eligibility/outbox state, and local recovery results.
 The recovery runner has additive observed entry points; telemetry grants no
 scheduling authority and does not establish exact durable transition totals.
+The runtime's optional `tracing` feature adds fixed-name async operation spans
+without application identities, payloads or error bodies. Applications supply
+subscribers and exporters; see the [observability runbook](docs/operations/metrics-and-drills.md).
+An explicit bounded audit reporter composes an application-owned reporting store
+with durable capture, historical backfill and fenced receipts. The
+[application reference](examples/audit-reporting/README.md) demonstrates separate
+PostgreSQL acceptance, immutable replay, role grants and bounded signal shutdown.
 Opt-in scoped reconciliation and audited queue/partition repair routes verify
 current jobs under normal writer locks before correcting stored state.
 The partition runner declines a returned unstarted claim when it observes
@@ -73,7 +85,7 @@ authority; PostgreSQL persists ring visits, claim debit, and leases.
 A PostgreSQL integration-test fixture exercises durable scheduling paths.
 Capacity and partition policy rows must be explicitly provisioned before
 admission. See the [ordered documentation index](docs/README.md) for the
-implemented slices and remaining milestones.
+implemented library capabilities and deferred validation milestones.
 
 Audited partition drain/resume stops new admission while accepted work continues.
 Versioned provider concurrency updates preserve existing leases when lowering
@@ -100,6 +112,7 @@ check. It preserves FIFO and execution gates and cannot revive terminal jobs.
 | `wdrr-scheduler-postgres` | Migrations, durable adapters, and database tests |
 | `wdrr-scheduler-runtime` | Tokio outbox polling, partition claim and worker execution, and bounded lifecycle recovery |
 | `wdrr-scheduler-management` | Application-authorized HTTP adapter with typed DTOs and generated OpenAPI 3.1 |
+| [`wdrr-scheduler-cache`](crates/wdrr-scheduler-cache/README.md) | Optional bounded L1 and opt-in Redis read projections, source fallback and refresh |
 
 Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
 `wdrr_scheduler_postgres`, orchestration from `wdrr_scheduler_runtime`, and the
@@ -235,3 +248,10 @@ now compares PostgreSQL weighted claims, FIFO and credit with an independent
 finite-ring oracle and exercises integrated blockers, fencing, capacity and
 shared start rates. Synthetic timing captures document their measurement limits;
 representative workload and production SLO acceptance remain open.
+
+
+Optional runtime histograms and the application-owned stdout/OTLP exporter example
+are documented in the [telemetry reference](examples/telemetry/README.md). Its
+Collector/Prometheus/Grafana stack and two dashboards are validated with finite
+synthetic observations; applications still own authentication, hosting, resources,
+exporter policy and deployment acceptance.

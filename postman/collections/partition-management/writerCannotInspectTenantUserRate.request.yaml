@@ -1,0 +1,5 @@
+$kind: http-request
+order: 147500
+method: GET
+url: "{{baseUrl}}/v1/user-rates/namespaces/{{namespace}}/tenants/{{tenant}}/users/{{effectiveUser}}"
+auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{userRateOperatorToken}}"}]}

@@ -207,3 +207,145 @@ fn rejects_unbounded_or_empty_runner_configuration() {
         );
     }
 }
+
+#[path = "../../wdrr-scheduler-postgres/tests/support/postgres.rs"]
+mod postgres;
+struct StopAfterPass {
+    repository: wdrr_scheduler_postgres::PostgresRetentionRepository,
+    stop: watch::Sender<bool>,
+    returned: Arc<Mutex<Vec<RetentionBatch>>>,
+}
+impl RetentionRepository for StopAfterPass {
+    fn scrub<'a>(&'a self, command: &'a RetentionCommand) -> RetentionFuture<'a> {
+        Box::pin(async move {
+            let batch = self.repository.scrub(command).await?;
+            self.returned.lock().unwrap().push(batch.clone());
+            self.stop.send(true).unwrap();
+            Ok(batch)
+        })
+    }
+}
+#[derive(Default)]
+struct RetrySamples(std::sync::atomic::AtomicUsize);
+impl wdrr_scheduler_postgres::TransactionRetryJitter for RetrySamples {
+    fn next_jitter(&self) -> u64 {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        u64::MAX
+    }
+}
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn configured_retention_retry_returns_one_committed_pass_then_stops()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::{num::NonZeroU16, time::SystemTime};
+    use wdrr_scheduler_postgres::*;
+    let f = postgres::PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    sqlx::query("INSERT INTO scheduler_capacity(max_pending) VALUES (10)")
+        .execute(&f.pool)
+        .await?;
+    sqlx::query("INSERT INTO scheduler_partitions(namespace,tenant,provider,default_weight,user_rate_scope,user_start_interval_us,base_quantum,max_weight,max_job_cost,max_deficit,max_inline_payload_bytes,max_pending,max_user_pending,provider_start_interval_us,max_in_flight,max_unstarted) VALUES ('sample','tenant','provider',1,'provider',1,1,1,1,1,16,10,10,1,1,1)").execute(&f.pool).await?;
+    let job = NewJob {
+        id: JobId::new("job")?,
+        partition: PartitionKey::new(
+            NamespaceId::new("sample")?,
+            TenantId::new("tenant")?,
+            ProviderId::new("provider")?,
+        ),
+        effective_user: EffectiveUserId::new("user")?,
+        original_user: None,
+        application_reference: ApplicationReferenceId::new("request")?,
+        cost: JobCost::new(1)?,
+        payload: JobPayload::Inline {
+            version: NonZeroU16::new(1).unwrap(),
+            bytes: vec![1, 2, 3],
+        },
+        expires_at: SystemTime::now() + Duration::from_secs(3600),
+    };
+    assert_eq!(
+        PostgresAdmissionRepository::new(f.pool.clone())
+            .admit(&job)
+            .await?,
+        AdmissionOutcome::Accepted
+    );
+    let actor = ActorId::new("maintenance")?;
+    let reason = ErrorCode::new("retention-policy")?;
+    PostgresCancellationRepository::new(f.pool.clone())
+        .cancel(
+            &CancellationCommand {
+                job_id: job.id.clone(),
+                actor: actor.clone(),
+                reason: reason.clone(),
+            },
+            &CancellationEvent {
+                event_type: EventType::new("job.cancelled")?,
+                payload_version: NonZeroU16::new(1).unwrap(),
+                body: vec![9],
+            },
+            OutboxLimits::new(1)?,
+        )
+        .await?;
+    sqlx::query("UPDATE scheduler_outbox SET published_at=clock_timestamp()-interval '1 hour'")
+        .execute(&f.pool)
+        .await?;
+    sqlx::raw_sql("CREATE SEQUENCE runtime_retention_calls; CREATE FUNCTION runtime_retention_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('runtime_retention_calls') = 1 THEN RAISE EXCEPTION 'synthetic private detail' USING ERRCODE='40P01'; END IF; RETURN NEW; END $$; CREATE TRIGGER runtime_retention_fault BEFORE INSERT ON scheduler_audit FOR EACH ROW EXECUTE FUNCTION runtime_retention_fault()").execute(&f.pool).await?;
+    let samples = Arc::new(RetrySamples::default());
+    let repository = PostgresRetentionRepository::with_transaction_retry(
+        f.pool.clone(),
+        TransactionRetryPolicy {
+            max_attempts: NonZeroU16::new(2).unwrap(),
+            backoff: RetryBackoff::new(Duration::from_millis(1), Duration::from_millis(1))?,
+            jitter: samples.clone(),
+        },
+    );
+    let (stop, mut rx) = watch::channel(false);
+    let returned = Arc::new(Mutex::new(vec![]));
+    let runner = RetentionRunner::new(
+        StopAfterPass {
+            repository,
+            stop,
+            returned: returned.clone(),
+        },
+        RetentionRunSettings::new(
+            Some(RetentionWindow::new(Duration::from_micros(1))?),
+            None,
+            RetentionLimit::new(1)?,
+            Duration::from_secs(2),
+            Duration::from_millis(1),
+            Duration::from_millis(1),
+        )?,
+        actor,
+        reason,
+    );
+    timeout(Duration::from_secs(5), runner.run(&mut rx)).await??;
+    let batches = returned.lock().unwrap().clone();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        (
+            batches[0].examined,
+            batches[0].scrubbed,
+            batches[0].skipped,
+            batches[0].removed_bytes
+        ),
+        (1, 1, 0, 3)
+    );
+    assert!(batches[0].next.is_some());
+    assert_eq!(samples.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM runtime_retention_calls")
+        .fetch_one(&f.pool)
+        .await?;
+    assert_eq!(attempts, 2);
+    let state:(bool,i32,i64,i64)=sqlx::query_as("SELECT payload_bytes IS NULL,octet_length(payload_digest),(SELECT count(*) FROM scheduler_audit WHERE action='job-payload-scrubbed'),(SELECT pending_count FROM scheduler_capacity) FROM scheduler_jobs").fetch_one(&f.pool).await?;
+    assert_eq!(state, (true, 32, 1, 0));
+    let body: Vec<u8> = sqlx::query_scalar("SELECT body FROM scheduler_outbox")
+        .fetch_one(&f.pool)
+        .await?;
+    assert_eq!(body, vec![9]);
+    assert_eq!(
+        PostgresAdmissionRepository::new(f.pool.clone())
+            .admit(&job)
+            .await?,
+        AdmissionOutcome::AlreadyPresent
+    );
+    Ok(())
+}

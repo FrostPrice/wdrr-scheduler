@@ -814,3 +814,14 @@ pub(crate) struct PartitionEligibility {
     #[schema(required = true, pattern = "^(0|[1-9][0-9]*)$")]
     pub oldest_eligible_ready_age_us: Option<String>,
 }
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UserRateRequest {
+    /// Canonical positive decimal PostgreSQL integer, at most 9223372036854775807.
+    #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
+    pub start_interval_us: String,
+    /// Required application audit reason code.
+    #[schema(min_length = 1, max_length = 255)]
+    pub reason: String,
+}

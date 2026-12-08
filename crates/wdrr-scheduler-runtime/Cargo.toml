@@ -3,12 +3,29 @@ name = "wdrr-scheduler-runtime"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+tracing = ["dep:tracing"]
+telemetry = ["tracing", "dep:opentelemetry", "dep:tracing-subscriber"]
+
 [dependencies]
+opentelemetry = { version = "0.33.1", optional = true, default-features = false, features = ["metrics"] }
+tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = ["registry", "std"] }
 wdrr-scheduler-core = { path = "../wdrr-scheduler-core" }
 wdrr-scheduler-postgres = { path = "../wdrr-scheduler-postgres" }
 tokio = { version = "1.53.1", features = ["macros", "sync", "time"] }
 
+tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"], optional = true }
+
 [dev-dependencies]
-tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+opentelemetry-stdout = { version = "0.33.1", default-features = false, features = ["metrics", "trace"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["metrics", "trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace", "testing"] }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util", "signal"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls-ring"] }
 testcontainers-modules = { version = "0.11.6", default-features = false, features = ["postgres"] }
+
+[[example]]
+name = "runtime_telemetry"
+required-features = ["telemetry"]
