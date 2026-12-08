@@ -30,8 +30,8 @@ version, plan nodes, filtered rows, and buffer counts. It does not replace a
 representative load profile or contention measurements.
 The [`Rust` workflow](../workflows/rust.yml) runs format, check, all unit and
 integration tests (including ignored PostgreSQL tests), doctests, and Clippy
-on manual dispatch and pushes to `main` (including merges). Pull requests and
-feature-branch pushes do not automatically run hosted CI. Run the relevant
+on manual dispatch only. Pull requests, pushes and merges do not automatically
+run hosted CI. Run the relevant
 checks locally while developing; dispatch the workflow when hosted verification
 is needed before a merge. It restores Cargo
 downloads and compiled dependency artifacts after selecting stable Rust;

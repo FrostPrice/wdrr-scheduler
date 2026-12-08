@@ -97,9 +97,9 @@ Keep independent operational purposes separate as required by decision 0066.
 - Run the relevant checks from the [verification guide](verification.md).
   Add database or failure tests when the change affects durable scheduling.
 - Run relevant checks locally before merge. The Rust workflow supports manual
-  dispatch for hosted verification and runs automatically on pushes to `main`,
-  including merges; pull requests do not trigger it. Review any requested manual
-  run before merge, and the `main` run afterward. Do not assume branch protection
+  dispatch only for hosted verification; pull requests, pushes and merges do
+  not trigger it automatically. Review any requested manual run before merge.
+  Do not assume branch protection
   requires it until repository settings have been verified.
 - Merge reviewed, passing work into `main`. Keep unfinished code safe and
   disabled by default when it is merged before a milestone is complete.
