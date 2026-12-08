@@ -77,17 +77,17 @@ observations with separate global authorization; it grants no execution authorit
 4. Resume through supported desired-state controls after provider recovery and
    inspect rates, capacity, retries, and oldest sampled readiness again.
 
-Related: [0064](../0064-queue-dispatch-diagnostics.md),
-[0067](../0067-partition-operational-controls.md),
-[0070](../0070-audited-retry-wake.md), and
-[0079](../0079-bounded-partition-eligibility-diagnostics.md).
+Related: [0064](../decisions/operations.md#decision-0064),
+[0067](../decisions/operations.md#decision-0067),
+[0070](../decisions/operations.md#decision-0070), and
+[0079](../decisions/operations.md#decision-0079).
 
 
 ## Configure queue and mode transaction retries
 
 Queue hold, queue weight and partition pause repositories accept explicit
 `with_transaction_retry(pool, policy)` configuration under
-[0098](../0098-queue-mode-control-transaction-retry.md). The partition repository
+[0098](../decisions/retries.md#decision-0098). The partition repository
 shares that policy across pause and drain ports. Supply these adapters to the
 existing management controls if desired; application authorization and trusted
 audit identity remain unchanged. `new` stays single-attempt. Include database
@@ -111,7 +111,7 @@ remains deferred under 0094.
 
 Provider rate, provider concurrency and unstarted-capacity repositories accept
 `with_transaction_retry(pool, policy)` under
-[0099](../0099-provider-policy-transaction-retry.md). Existing management controls
+[0099](../decisions/retries.md#decision-0099). Existing management controls
 can use these adapters with their original independent permissions and trusted
 actor/reason. `new` remains single-attempt; read-only policy inspection does not
 retry. Include database waits/backoff in application request/operation deadlines.
@@ -136,7 +136,7 @@ repair retry configuration is covered in the [repair workflow](reconcile-and-del
 
 `PostgresRetryWakeRepository::with_transaction_retry(pool, policy)` adds explicit
 known-abort retries under
-[0100](../0100-retry-wake-provisioning-transaction-retry.md), including the scoped
+[0100](../decisions/retries.md#decision-0100), including the scoped
 port used by management. Keep exact-target authorization, the original observed
 lifecycle version, scope and trusted actor/reason. Include database waits/backoff
 in the application request budget; `new` remains single-attempt.
@@ -154,7 +154,7 @@ conditional commands without assuming an outcome or releasing reservations.
 
 The application library now provides `PostgresUserRateRepository` with separate
 `UserRateRepository` and `UserRateInspectionRepository` ports under
-[0102](../0102-shared-user-rate-controls.md). Its independent HTTP constructors expose the exact shared-key routes below. Authorize the exact `UserRateKey`: a provider key includes
+[0102](../decisions/operations.md#decision-0102). Its independent HTTP constructors expose the exact shared-key routes below. Authorize the exact `UserRateKey`: a provider key includes
 partition and user; a tenant key spans its providers; a namespace key spans its
 tenants and providers. A partition grant does not imply either wider permission.
 Keep partition initial intervals consistent before the first shared-row start.

@@ -85,10 +85,10 @@ implemented by the scheduler.
    controlled rollout. Observe lease takeover, backlog, retries, and downstream
    deduplication. Reinspect after recovery commits before restoring full traffic.
 
-Related: [0026](../0026-postgres-coordinator-lease.md),
-[0046](../0046-sequential-partition-runner.md),
-[0047](../0047-continuous-recovery-runner.md), and
-[0054](../0054-shutdown-after-claim.md).
+Related: [0026](../decisions/postgres.md#decision-0026),
+[0046](../decisions/runtime.md#decision-0046),
+[0047](../decisions/runtime.md#decision-0047), and
+[0054](../decisions/lifecycle.md#decision-0054).
 
 The [metrics and recovery drills](metrics-and-drills.md) exercise coordinator loss,
 stalled handoffs, handler-budget exhaustion, publisher outages, and bounded recovery
@@ -100,7 +100,7 @@ and restored external-effect reconciliation remain application owned.
 
 Applications may keep their own `WorkerDecisions::retry_delay` callback or
 explicitly wrap their event decisions in runtime `BackoffDecisions` (decision
-[0089](../0089-jittered-retry-backoff.md)). Construct core `RetryBackoff` with
+[0089](../decisions/lifecycle.md#decision-0089)). Construct core `RetryBackoff` with
 application-chosen positive initial and maximum ceilings and provide a
 `RetryJitterSource` that returns fresh application-owned fractions. Assign the
 adapter to `ClaimWorker::decisions`; no other worker constructor changes.
@@ -124,7 +124,7 @@ This policy does not retry PostgreSQL deadlocks or unknown provider outcomes.
 ## Configure admission transaction-conflict retry
 
 PostgreSQL `PostgresAdmissionRepository::with_transaction_retry` (decision
-[0090](../0090-bounded-admission-transaction-retry.md)) accepts explicit total
+[0090](../decisions/retries.md#decision-0090)) accepts explicit total
 attempts, validated backoff ceilings and an application-owned
 `Arc<dyn TransactionRetryJitter>`. The existing `new(pool)` makes one attempt.
 Choose bounded values for the deployment and a quick, nonblocking, nonpanicking
@@ -139,7 +139,7 @@ Resolve an uncertain admission by repeating the same job ID and immutable input
 through the normal idempotent API. No handler or publisher is called by retries.
 Coordinator acquire/renew, ring preparation and claim also accept explicit
 `with_transaction_retry(pool, policy)` configuration under
-[0091](../0091-fenced-dispatch-transaction-retry.md). Configure each adapter at
+[0091](../decisions/retries.md#decision-0091). Configure each adapter at
 composition time. A claim retains its candidate, fence and token only while the
 server has confirmed that each failed transaction aborted; after an unavailable
 result escapes, use a fresh token for a new dispatch. Backoff can outlive a fence,
@@ -148,7 +148,7 @@ so normal stale/blocked outcomes remain expected.
 
 Worker attempt-start, unstarted decline and started lease-renewal repositories
 also offer `with_transaction_retry(pool, policy)` under
-[0092](../0092-worker-handoff-transaction-retry.md). Configure them independently
+[0092](../decisions/retries.md#decision-0092). Configure them independently
 when composing the application. Each retry retains the original claim/attempt
 and token and reloads current gates; it does not extend handoff eligibility or
 reset the maximum lease lifetime. Normal stale/blocked/unchanged results are not
@@ -166,7 +166,7 @@ inspection/idempotent APIs and safe recovery rather than guessing an outcome.
 
 Terminal completion (including success/failure aliases and started cancellation)
 and live retry scheduling accept the same explicit constructor under
-[0093](../0093-worker-outcome-transaction-retry.md). Preserve the original started
+[0093](../decisions/retries.md#decision-0093). Preserve the original started
 attempt and encoded event when resolving completion; matching same-outcome
 repeats return the stored receipt. The adapter repeats only the aborted database
 transaction, never the handler or event encoder. Success still wins over a
@@ -181,7 +181,7 @@ normal outcome rather than resetting state or replaying the handler.
 
 
 Application cancellation and expiry accept explicit transaction retry policies
-under [0095](../0095-application-lifecycle-transaction-retry.md), including scoped
+under [0095](../decisions/retries.md#decision-0095), including scoped
 adapters supplied to the existing management lifecycle constructor. Keep the
 original authenticated command, actor/reason, encoded event and outbox limits.
 Configure operation deadlines to include database waits and bounded backoff;
@@ -200,7 +200,7 @@ error undid already committed outbox intent. Discovery itself stays single-attem
 
 
 All six lifecycle recovery repositories now accept explicit transaction retry
-policies under [0096](../0096-lifecycle-recovery-transaction-retry.md): expired
+policies under [0096](../decisions/retries.md#decision-0096): expired
 handoff, started retry, exhausted budget, insufficient window, leased deadline and
 leased cancellation. Supply configured repositories to the existing RecoveryRunner;
 the runner does not choose a numeric policy or install a jitter source. Preserve
@@ -224,7 +224,7 @@ cycle error as an atomic rollback of all recovery work.
 
 `PostgresPartitionProvisioner` and `PostgresCapacityProvisioner` accept explicit
 `with_transaction_retry(pool, policy)` configuration under
-[0100](../0100-retry-wake-provisioning-transaction-retry.md). Applications own setup
+[0100](../decisions/retries.md#decision-0100). Applications own setup
 authorization, trusted bounded actor identity and operation deadlines. Actor
 validation precedes database work. Existing `new` remains single-attempt.
 
@@ -241,7 +241,7 @@ create-only matching/conflict semantics still resolve repeated setup safely.
 
 ## Optional bounded wake advice
 
-Under [0103](../0103-bounded-dispatch-wake-hints.md), applications can construct
+Under [0103](../decisions/runtime.md#decision-0103), applications can construct
 `PartitionWakeHints` with `PostgresInspectionRepository` as its read source, an
 explicit `EligibilityLimit`, positive read timeout and positive minimum delay.
 Pass it to `PartitionRunner::run_with_wake_hints` or

@@ -1,7 +1,7 @@
 # 0001 — WDRR scheduler architecture decisions
 
 Status: Active baseline. Superseded by: none.
-Quarantine/retention scope amended by [0083](0083-required-retention-optional-quarantine.md).
+Quarantine/retention scope amended by [0083](decisions/lifecycle.md#decision-0083).
 
 This document records the decisions made before implementation. It complements
 the scheduler design and is the source for Milestone 0 product-contract work.
@@ -60,7 +60,7 @@ FIFO of jobs after WDRR selection. It exposes provider-level control and
 inspection while WDRR chooses directly among eligible user FIFO heads. A
 second staging FIFO could keep a now-ineligible user's work ahead of another
 ready user. At most one provisional candidate may be prepared ahead of a
-provider slot under [decision 0013](0013-work-conserving-provider-flow.md);
+provider slot under [decision 0013](decisions/contracts.md#decision-0013);
 it is revalidated before use and is not a second queue.
 
 Each `(partition, effective user)` pair has one FIFO queue. The same user may
@@ -81,10 +81,10 @@ Provider `start_rate` and `max_in_flight` are separately configurable and
 persisted. Claim reserves a concurrency permit; fenced attempt start charges
 the provider and scoped-user rate slots. The permit stays held until a fenced
 exit or safe lease recovery; call start does not free it. See
-[decision 0014](0014-provider-rate-and-concurrency.md) for dynamic changes and
-[decision 0017](0017-unstarted-lease-handoff-proposal.md) for bounded handoff
+[decision 0014](decisions/contracts.md#decision-0014) for dynamic changes and
+[decision 0017](decisions/contracts.md#decision-0017) for bounded handoff
 and claim-order fairness.
-The [accepted strict-flow policy](0013-work-conserving-provider-flow.md)
+The [accepted strict-flow policy](decisions/contracts.md#decision-0013)
 skips an ineligible user without letting that user's hold, retry, lease, or
 rate limit stall another eligible user. Provider start flow can remain smooth
 only when aggregate eligible demand and shared provider capacity suffice.
@@ -200,12 +200,12 @@ application retains ownership of its own data-retention policy.
 
 ## 6. Required retention and optional quarantine
 
-[0083](0083-required-retention-optional-quarantine.md) makes retention and safe
+[0083](decisions/lifecycle.md#decision-0083) makes retention and safe
 cleanup required planned storage maintenance. Policies must distinguish terminal
 jobs/payloads, published outbox history, and audit/history treatment, with
 application-defined retention windows and bounded maintenance. Some metadata may
 be retained indefinitely. The opt-in bounded payload-scrubbing capability is now implemented under
-[0084](0084-bounded-payload-retention.md). It retains identity/lifecycle/delivery
+[0084](decisions/lifecycle.md#decision-0084). It retains identity/lifecycle/delivery
 metadata and audit indefinitely, preserves admission retries through SHA-256
 content comparison after scrubbing, and introduces no default TTL or row deletion.
 Application policies configure separate terminal-payload/published-body windows.

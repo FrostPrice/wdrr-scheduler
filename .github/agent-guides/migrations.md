@@ -58,7 +58,7 @@ decisions before editing tables that carry scheduler state.
 4. Run the relevant Rust checks in the [verification guide](verification.md)
    and review the staged SQL and documentation together before committing.
 
-The [migration directory](../../crates/wdrr-scheduler-postgres/migrations/)
+The [migration directory](../../crates/wdrr-scheduler-postgres/migrations)
 contains the ordered source files. SQLx embeds that directory relative to the
 PostgreSQL crate's `Cargo.toml`.
 

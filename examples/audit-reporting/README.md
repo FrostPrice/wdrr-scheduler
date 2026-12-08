@@ -1,7 +1,7 @@
 # Application-owned audit reporting reference
 
 This example sends retained scheduler audit records to a separate PostgreSQL
-reporting database through the [0107](../../docs/0107-durable-audit-reporting.md)
+reporting database through the [0107](../../docs/decisions/runtime.md#decision-0107)
 ports. The [command](../../crates/wdrr-scheduler-runtime/examples/audit_reporting.rs)
 owns credentials, pools, explicit limits and shutdown. Its
 [sink](../../crates/wdrr-scheduler-runtime/examples/support/audit_sink.rs) is
@@ -196,4 +196,4 @@ each dual-store fixture, following nextest's
 With four test slots, at most two such fixtures run concurrently. Cargo test lacks
 this weighting; use `--test-threads=2` for this binary. Deployment authorization,
 restore rehearsals and user-deferred load/storage/lag validation remain open
-application gates under [0094](../../docs/0094-main-implementation-before-load-validation.md).
+application gates under [0094](../../docs/decisions/delivery.md#decision-0094).

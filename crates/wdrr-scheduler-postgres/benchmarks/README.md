@@ -179,7 +179,7 @@ I/O bounds under churn, large payloads, or concurrent publication.
 
 ## Bounded aggregate eligibility
 
-Decision [0079](../../../docs/0079-bounded-partition-eligibility-diagnostics.md)
+Decision [0079](../../../docs/decisions/operations.md#decision-0079)
 uses the existing inspection active-queue index to select at most budget plus
 one queues before bounded FIFO-head and shared-rate lateral lookups. The
 [PostgreSQL 17 capture](eligibility-plans-pg17.txt) records actual nodes, rows,

@@ -2,8 +2,8 @@
 
 Read the [implementation guide](implementation.md),
 [active design](../../docs/0002-wdrr-scheduler-design.md), and
-[decision 0023](../../docs/0023-cargo-workspace-boundaries.md) and
-[decision 0043](../../docs/0043-outbox-runner.md) first. The workspace now has
+[decision 0023](../../docs/decisions/delivery.md#decision-0023) and
+[decision 0043](../../docs/decisions/runtime.md#decision-0043) first. The workspace now has
 core, PostgreSQL, runtime, management, and optional cache crates under a virtual
 root. Keep new responsibilities within these boundaries until a concrete dependency or
 deployment reason justifies another member.
@@ -75,7 +75,7 @@ real runners with authenticated HTTP observations. Keep that edge test-only;
 core remains independent of telemetry frameworks and HTTP/database runtimes.
 
 
-Decision [0104](../../docs/0104-recoverable-cache-projections.md) adds the optional
+Decision [0104](../../docs/decisions/runtime.md#decision-0104) adds the optional
 cache member without moving existing source or creating reverse dependencies.
 Its serialization/hashing and Tokio timer dependencies stay inside this member
 alongside core; core itself retains no normal dependencies.

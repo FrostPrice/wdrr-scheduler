@@ -1,200 +1,26 @@
 # Implementation guide
 
-## Repository reality
+## Repository layout
 
-`wdrr-scheduler-core` has typed IDs, WDRR configuration bounds, versioned job
-contracts, fence and retry values, structural provider and worker timing
-limits, a scoped-user rate value, outbox body-size validation, and admission,
-handler, and publisher ports. `HandoffLimits` validates unstarted capacity and
-the initial lease budget but does not enforce a lease. `WdrCredit` implements
-pure queue-local credit transitions with reference tests, not a durable claim
-path. `wdrr-scheduler-postgres` applies the first versioned schema and
-implements idempotent admission and read-only partition and user-queue
-inspection. Admission requires explicitly provisioned capacity and partition
-policy rows. The PostgreSQL crate now creates initial partition policies with
-validated values and a transactional audit record. It also creates the
-singleton global capacity limit with a global audit entry. A PostgreSQL
-coordinator adapter acquires and renews partition leases with monotonic
-fences. It also persists bounded, fenced ring preparation visits; this path
-returns provisional candidates. A separate fenced claim transaction rechecks
-the candidate, debits cost, reserves capacity, and creates an unstarted job
-lease. Fenced attempt start now records its marker and both rate slots.
-Prompt prestart decline releases unstarted reservations and refunds bounded
-credit; a bounded reaper recovers expired unstarted handoffs. Started attempts
-can renew their lease within the claim-time maximum. Successful completion
-and terminal failure now advance FIFO and counters with transactional outbox
-events. A PostgreSQL outbox dispatcher claims one event, invokes an application
-publisher outside its claim transaction, and acknowledges with a generation
-fence. A bounded reaper expires unleased pending and retry-wait jobs with
-FIFO, counters, audit, and outbox in one transaction. Expired started leases
-with remaining budget can enter `retry_wait`; exhausted attempts can fail with
-FIFO, counter, and outbox updates. A leased deadline reaper expires started or
-unstarted claims after their leases end. Application cancellation now
-terminalizes unleased jobs and marks leased jobs with a durable request.
-Leased cancellation requests terminalize after lease expiry through a bounded
-reaper. A started worker attempt can schedule a fenced retry while its lease
-is current, preserving the FIFO head and releasing in-flight capacity.
-`wdrr-scheduler-runtime` now runs the one-event PostgreSQL dispatcher in a
-stoppable Tokio loop with bounded per-dispatch time. It also executes one
-already claimed job through fenced attempt start, handler timeout, and
-durable completion or retry. A cancellation request racing with prompt
-decline keeps the job leased for terminal recovery. Its bounded partition
-dispatch step acquires a coordinator fence, prepares a limited ring walk, and
-claims at most one candidate for a caller-supplied ready worker and unique
-token. A scan-budget result means continue promptly. The sequential partition
-runner now polls this step and executes a claim through one ready worker lane;
-it limits consecutive immediate scans and accepts a caller-owned token source.
-When shutdown is observed after a claim returns, the runner declines that
-unstarted claim before exiting; a decline error leaves the durable lease for
-recovery.
-The recovery runner now polls bounded lifecycle adapters for expired handoffs,
-unleased and leased deadlines, exhausted and retryable started leases, and
-leased cancellation requests. The application supplies reason-specific
-outbox events and retry policy.
-Insufficient retry-window recovery now terminalizes an expired started lease
-with remaining budget when the caller's delay cannot fit before its deadline.
-An audited user queue hold adapter now blocks and releases one FIFO without
-changing its quota, order, or current leases.
-Application cancellation now terminalizes an unstarted lease before any
-provider call is authorized; started leases retain a durable request.
-The live started worker acknowledges a request after a non-success result;
-confirmed success records success, and timed-out calls remain for recovery.
-Read-only queue reconciliation now compares one stored FIFO head and pending
-count with a caller-bounded active-job sample. It does not repair state.
-A separate read-only partition check compares
-pending, in-flight, and unstarted counters with a bounded sample of active
-jobs. A separate bounded global capacity check compares its pending counter
-with active jobs across partitions.
-An audited command can repair that queue's head when a locked, bounded check
-confirms the pending count is exact. An audited counter repair adapter now
-corrects one partition's pending and lease counters or global pending capacity
-after an exact bounded recount under normal writer locks. It refuses budget
-exhaustion and counts above current limits. An atomic user-queue repair adapter
-now corrects the FIFO head and pending count together under partition and queue
-locks. It preserves credit for a
-counter-only correction and resets credit when the head changes. Broader
-reconciliation remains open.
-Application-issued expiry now targets one stable job ID or a bounded pass of
-due unleased work in one partition. Both use the existing expiry transaction
-and record caller actor and reason. Single-job retries return the original
-expiry delivery; partition passes can retain earlier commits after a later
-error. Neither command expires leased work.
-Audited partition pause/resume now updates active or paused mode under the
-partition lock, refusing draining mode. Audited queue weight updates take the
-partition and queue locks, validate the current maximum, and preserve earned
-credit and funded visits. Both retain jobs, leases, counters, and rate slots.
-Job inspection now returns stored lifecycle, FIFO-head, and lease metadata by
-ID. Per-job delivery inspection pages outbox metadata by transition version
-with a 1–100 limit and database-time publication/claim observations. Neither
-port returns payloads or mutation tokens, takes row locks, or repairs state.
-Global unpublished outbox inspection now supports bounded timestamp/ID keyset
-pages and a capped oldest-prefix health sample. Health counts explicitly report
-completeness and do not estimate unsampled work. These reads use the existing
-backlog index and neither claim deliveries nor expose mutation tokens.
-Due `retry_wait` heads now resume directly through fenced preparation and claim
-after database time reaches `ready_at`; no manual promotion is required.
-Queue dispatch inspection now joins one stored head with partition capacity
-and the resolved shared user-rate key in a single read-only statement. It
-reports simultaneous blockers and credit metadata without authorizing dispatch.
-Audited provider start-rate changes now preserve committed slots and the
-persisted last-start bound, increment a policy version, and record before/after
-values atomically. Attempt start records the anchor; a migration trigger supports
-legacy start writers. Matching settings are no-ops. A separate read-only port
-inspects provider rate policy. Exact shared user-rate setters and inspection
-now follow decision 0102. Independent read-only and management HTTP constructors
-use `UserRateAuthorizer` with exact typed shared keys and inspect/set operations.
-Live fixture workflows verify scope/permission separation and authenticated audit.
-Audited drain/resume now rejects new admission while accepted jobs continue
-through fenced preparation, claim, retry, and attempt start. Stopping drain
-cannot resume paused mode, and ordinary pause/resume still refuses draining.
-Provider concurrency updates now version and audit the maximum under the
-partition lock. Existing reservations can exceed a decreased ceiling; new
-claims wait until usage falls below it. The unchanged unstarted cap is the
-minimum accepted ceiling. Read-only concurrency inspection exposes limits,
-counts, and version. An audited unstarted-cap setter now validates current
-concurrency and existing unstarted reservations, increments a dedicated policy
-version, and commits before/after audit. Busy decreases are refused. Read-only
-inspection exposes this policy and counts. Claims now use the smaller of caller
-and stored unstarted caps, so compatible writers safely retain older local
-configuration after a durable cap update. Shared user-rate updates use exact
-provider/tenant/namespace user keys, a retained start anchor and versioned audit.
-Claim/start readers accept explicit later policy versions; upgrade readers before
-enabling mutation. Existing initial version-one mismatches still refuse dispatch.
-Partition health inspection now returns a database-time point observation of
-stored counters, mode, rate slots, coordinator owner/state, and policy versions.
-Active-queue inspection now pages positive pending-count queues by ring position,
-including held queues and leased/retry-wait heads. It returns at most 100 queues,
-uses one lookahead for continuation, and omits payloads and mutation tokens.
-The dedicated inspection index includes held queues; the scheduling active-ring
-index remains unchanged. Both reads use one statement and acquire no row locks.
-Health is not reconciliation or a completed-drain certificate; page membership
-can change between calls. Aggregate eligibility and oldest eligible age remain open.
-A version-conditional retry-wake adapter now shortens one future retry head's
-readiness to database time with atomic actor/reason and before/after audit.
-It locks partition, queue, and job, revalidates identity and observed lifecycle
-version, and refuses leased/terminal/non-head, cancelled, or expired work.
-Already due retries are no-ops. It preserves lifecycle version/state, attempt
-count, FIFO, credit, counters, leases, and rates. Paused/held gates remain intact;
-claim and later retry transitions advance versions normally. This changes only
-an existing retry delay; terminal replay and bulk retry remain open.
-`PartitionPool` serializes local dispatch steps per partition through a shared
-mutex covering acquisition, preparation and claim, with workers outside the mutex.
-The dispatch timeout includes local mutex acquisition; PostgreSQL fencing remains
-authoritative between pools/replicas. Different partitions use independent mutexes.
-`PartitionPool` now supervises a fixed nonempty collection of existing runner
-lanes with distinct worker IDs. Use the same coordinator owner for lanes sharing
-a partition when concurrent dispatch is desired; distinct owners retain durable
-lease contention. Stop signals and lane errors drain sibling workers before
-returning. Dropping the run future requires durable recovery. Tokens remain
-application supplied and globally unique; no intermediate job queue is added.
-Explicit 0103 runner/pool wake hints now shorten eligible waits without extending
-normal polling deadlines; legacy entry points retain configured polling.
-The optional `wdrr-scheduler-cache` member now adds typed projection/source
-contracts, bounded provisional candidate views and exact-key codecs under 0104.
-Serialization/hashing dependencies are isolated here; core remains independent.
-L1/Redis storage, expiry and rebuild remain in progress. Applications must
-authorize exact targets before reads. Cache candidates never replace fenced
-preparation, and existing runtimes/management constructors do not acquire a cache.
-The optional `wdrr-scheduler-management` member isolates HTTP/JSON dependencies
-and required application authorization from core, PostgreSQL, and runtime. Its
-initial router implements the ten partition operations in decision 0071.
-The `_with_jobs` constructors add the two scoped read routes in decision 0072
-through a separate `ScopedJobInspectionRepository`; existing constructors retain
-partition-only routes. `ManagementTarget.job_id` identifies the authorized job
-and is `None` for partition operations. Literal constructors must supply it.
-Applications supply exact operation/target authorization and authenticated actors;
-HTTP bodies cannot override actor or scope. The `_with_job_controls` constructor
-adds the explicit `WakeRetry` permission and `ScopedRetryWakeRepository` from
-0073. Inspect the lifecycle version, then submit it with a reason; audit actor
-comes only from authentication. Both routing discovery and the locked job lookup
-constrain scope, sharing the existing retry-wake transaction. Never implement
-HTTP mutation by calling a job-ID-only port after an ownership read. Other job
-mutations and global HTTP routes remain open. Job and delivery scope predicates
-belong in PostgreSQL, not a global lookup followed by application-side filtering. The delivery scope witness and
-bounded history page share one statement; decode only the returned prefix.
-The root manifest is a virtual workspace with no package. PostgreSQL
-fixtures and integration tests live under
-`crates/wdrr-scheduler-postgres/tests/`; core's public API and WDRR reference
-tests live under `crates/wdrr-scheduler-core/tests/`. Runtime tests live under
-`crates/wdrr-scheduler-runtime/tests/`. HTTP authorization and wire tests live in
-`crates/wdrr-scheduler-management/tests/`; PostgreSQL remains a development-only
-dependency there. Typed DTOs in management's `dto.rs`, parameters used by request
-extraction, and handlers registered through Utoipa/Axum `routes!` are the OpenAPI
-source of truth under decision 0074. Preserve authorization-before-body parsing
-and runtime domain validation; schema attributes cannot enforce those rules.
-Keep Utoipa dependencies and derives out of core, PostgreSQL, and runtime.
-Regenerate `openapi.json` with
-`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`, then
-run `python3 scripts/generate-management-collection.py`. Both files are generated;
-edit Rust for contracts and the Python scenario builder for test workflows.
-The export and collection `--check` modes are read-only CI drift guards.
-`openapi_for(ManagementApiProfile)` documents the corresponding constructor;
-`OPENAPI` retains the generated full snapshot for existing consumers.
-The active design describes the target system beyond this foundation.
-Inspect the current tree before assuming a binary or other repository path
-exists.
-Follow the [milestone plan](../../docs/0003-implementation-plan.md) for the
-requested delivery stage.
+The workspace separates core contracts, PostgreSQL durability, Tokio runtime,
+optional management HTTP and optional cache projections. See the
+[root overview](../../README.md#workspace) for package responsibilities and the
+[implementation inventory](../../docs/implementation-status.md) for source/test evidence.
+Read the [active design](../../docs/0002-wdrr-scheduler-design.md) before behavior changes.
+
+The core exposes model, policy and ports through its public root. PostgreSQL owns
+migrations and durable adapters; runtime composes those adapters with application
+handlers. Management owns Axum/Utoipa DTOs and authorization boundaries. Cache
+owns serialization, L1/Redis and advisory projections. No cache grants execution authority.
+
+Keep one contract area per internal module and preserve public root reexports
+when extracting modules. Prefer cohesive helpers over generic abstractions that
+hide transaction boundaries or lock order. Integration tests live in each
+crate's `tests/`; fixtures remain application-independent.
+
+Decision history is collected by topic under `docs/decisions/`. Keep milestone
+outcomes in the concise roadmap and detailed source/test evidence in the inventory;
+do not append repeated capability progress paragraphs to entry-point documents.
 
 ## Public boundaries
 
@@ -234,7 +60,7 @@ persists debit, cursor movement, and the lease together.
 The first versioned migration in `crates/wdrr-scheduler-postgres/migrations/`
 covers admission and reserves claim/lifecycle fields; it does not implement
 those paths. Reconcile future migrations with
-the active design and [decision 0021](../../docs/0021-postgres-admission-schema.md).
+the active design and [decision 0021](../../docs/decisions/postgres.md#decision-0021).
 Follow the [migration guide](migrations.md) for naming, replay, and verification.
 Prefer clear transaction boundaries over broad repository methods that hide
 lock order. Keep external calls, Redis access, and event publication outside
@@ -511,7 +337,7 @@ body validation and use the authenticated actor. Generate OpenAPI/base collectio
 requests from these handlers and maintain live workflows separately.
 
 
-[0103](../../docs/0103-bounded-dispatch-wake-hints.md) adds a read-only partition
+[0103](../../docs/decisions/runtime.md#decision-0103) adds a read-only partition
 wake-advice port and PostgreSQL inspection implementation. Reuse the bounded
 eligibility statement and shared blocker decoder; incomplete prefixes never
 produce a time hint. A complete prefix's hint combines readiness/shared slots,
