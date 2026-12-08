@@ -33,10 +33,14 @@ integration tests (including ignored PostgreSQL tests), doctests, and Clippy
 on pull requests targeting `main` and pushes to `main`. It restores Cargo
 downloads and compiled dependency artifacts after selecting stable Rust;
 successful runs on `main` save the cache for later runs and pull requests.
-The `checks` job has a 60-minute overall timeout for cold compilation and the
+The `checks` job has a 30-minute overall timeout for cold compilation and the
 full sequential feature/test matrix. This is a CI execution budget, not a
 performance target or an increase to individual fixture timeouts. The two
 separate application-reference jobs retain their 15-minute limits.
+These are per-job budgets, not a total workflow usage cap. New commits cancel
+superseded runs for the same PR; push runs have unique concurrency groups and
+are retained. Use measured hosted step timings to reduce repeated compilation
+before increasing timeouts or adding parallel runner jobs.
 CI sets `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and
 `CARGO_INCREMENTAL=0` for all jobs to bound compiled-artifact disk usage.
 This removes debug information and incremental artifacts, while retaining

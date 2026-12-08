@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Replace obsolete PR runs; push runs have unique groups and are retained.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   # Keep the many integration-test binaries within hosted-runner disk limits.
   # These overrides leave local development profiles and test assertions intact.
@@ -20,7 +25,7 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     # Includes cold compilation and the full PostgreSQL/Redis feature matrix.
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: stable
     steps:
