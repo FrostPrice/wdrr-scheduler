@@ -12,7 +12,8 @@
     "typecheck": "npm run generate:types && tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "lint": "eslint . --max-warnings 0",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "start": "node launcher/cli.mjs"
   },
   "dependencies": {
     "react": "18.3.1",

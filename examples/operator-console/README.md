@@ -1,14 +1,15 @@
 # Local WDRR operator console
 
 A React console for operating a scheduler through the consuming application's
-management API. Build it with Node.js 20.19+ in the 20.x line, 22.13+ in the 22.x line, or
-Node.js 24 or later. Launch it with Python 3.9 or later.
+management API. Build and launch it with Node.js 20.19+ in the 20.x line,
+22.13+ in the 22.x line, or Node.js 24 or later. The launcher uses Node.js
+built-ins to serve the bundle and proxy the management API.
 
 ```sh
 cd examples/operator-console
 npm ci
 npm run build
-python3 console.py --url https://scheduler.example.com
+npm start -- --url https://scheduler.example.com
 ```
 
 The launcher prints a loopback URL and opens it in your browser. Use
@@ -30,7 +31,7 @@ and `npm run build`. Type checking generates the client types from the
 committed management OpenAPI snapshot. Run `npm run generate:types` to
 refresh them in an editor after a contract change.
 
-The live browser suite requires Rust, Python, Docker, and Chromium. With
+The live browser suite requires Rust, Docker, and Chromium. With
 Docker running, execute these commands from this directory after `npm ci`.
 
 ```sh
@@ -44,6 +45,8 @@ The suite starts the disposable smoke server and launches both writable and
 read-only consoles on ephemeral loopback ports. It checks exact alias filtering,
 scoped pagination, stale observations, audited controls and readback, and the
 simulator and preferences.
+It also checks the launcher's handling of mount paths, upstream redirects and
+oversized responses, and local session and origin checks.
 
 ## Operator workflows
 

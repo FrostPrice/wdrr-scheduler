@@ -53,6 +53,12 @@ function start(command: string, args: string[], cwd: string, env: NodeJS.Process
 
 type Servers = { origin: string; readOnlyOrigin: string; upstream: string };
 
+export function startLauncher(upstream: string, readOnly = false) {
+  const args = ['launcher/cli.mjs', '--no-browser', '--url', upstream];
+  if (readOnly) args.push('--read-only');
+  return start(process.execPath, args, exampleDir, { ...process.env, WDRR_MANAGEMENT_TOKEN: consoleCredential });
+}
+
 export const test = base.extend<object, { servers: Servers }>({
   servers: [async ({}, use) => {
     const env = { ...process.env };
@@ -63,10 +69,8 @@ export const test = base.extend<object, { servers: Servers }>({
     ], repository, env);
     try {
       const upstream = await fixture.url();
-      const args = ['console.py', '--no-browser', '--url', upstream];
-      const launcherEnv = { ...env, WDRR_MANAGEMENT_TOKEN: consoleCredential };
-      const launcher = start('python3', args, exampleDir, launcherEnv);
-      const readOnly = start('python3', [...args, '--read-only'], exampleDir, launcherEnv);
+      const launcher = startLauncher(upstream);
+      const readOnly = startLauncher(upstream, true);
       try {
         const [origin, readOnlyOrigin] = await Promise.all([launcher.url(), readOnly.url()]);
         await use({ origin, readOnlyOrigin, upstream });
