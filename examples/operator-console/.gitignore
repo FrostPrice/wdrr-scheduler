@@ -1,3 +1,6 @@
 /dist/
 /node_modules/
 /__pycache__/
+/src/openapi.d.ts
+/test-results/
+/playwright-report/

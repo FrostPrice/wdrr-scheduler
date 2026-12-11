@@ -1,17 +1,26 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { query, segment, validIdentifier } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { query, readMetrics, segment, validIdentifier } from './api';
+import type { MutationMethod, Schema } from './api';
 import { useLocale } from './i18n';
-import { Details, Fields, Paged, Panel, Status, Table, useObservation } from './components';
+import { Details, Fields, Paged, Panel, Status, Table, useObservation, useRequest } from './components';
 import { identityLabel } from './aliases';
+import type { Observation } from './components';
+import { readback } from './commands';
+import type { Command, CommandControl, CommandField, CommandOptions } from './commands';
+import type { Scope } from './scope';
 
-const decimal = (value, label = 'Start interval (µs)') => ({ key: 'start_interval_us', label, value, decimal: true });
-const aliasField = value => ({ key: 'display_alias', label: 'Display alias', value: value ?? '', alias: true });
+type Controls = { revision: number; control: CommandControl };
+type ScopedControls = Controls & { path: string; target: string };
+type SelectUser = { user: string; setUser: (user: string) => void };
+
+const decimal = (value: string): CommandField => ({ key: 'start_interval_us', label: 'Start interval (µs)', value });
+const aliasField = (value?: string | null): CommandField => ({ key: 'display_alias', label: 'Display alias', value: value ?? '' });
 const aliasNote = 'Leave the display alias empty to clear it.';
-const numeric = (key, label, value) => ({ key, label, value });
-const fresh = observation => observation.data !== undefined && !observation.error && !observation.loading;
-const needsFresh = observation => fresh(observation) ? undefined : 'Wait for a fresh observation.';
+const numeric = (key: 'weight' | 'max_in_flight' | 'max_unstarted', label: string, value: number): CommandField => ({ key, label, value });
+const fresh = (observation: Observation) => observation.data !== undefined && !observation.error && !observation.loading;
+const needsFresh = (observation: Observation) => fresh(observation) ? undefined : 'Wait for a fresh observation.';
 
-function partitionState(data) {
+function partitionState(data: Schema['PartitionHealth']) {
   return {
     display_alias: data.partition.display_alias,
     mode: data.partition.mode, provider_start_interval_us: data.provider_start_interval_us,
@@ -19,16 +28,18 @@ function partitionState(data) {
   };
 }
 
-function queueState(data) {
+function queueState(data: Schema['QueueDispatch']) {
   return { display_alias: data.queue.display_alias, held: data.queue.held, weight: data.queue.weight, head_job: data.queue.head?.id };
 }
 
-function jobState(data) {
+function jobState(data: Schema['Job']) {
   return { state: data.state, cancellation_requested: data.cancellation_requested,
     ready_at: data.ready_at, is_queue_head: data.is_queue_head, transition_version: data.transition_version };
 }
 
-function Action({ control, title, path, target, method = 'PUT', values, field, note, unavailable, verify }) {
+function Action({ control, title, path, target, method = 'PUT', values, field, note, unavailable, verify }: Omit<Command, 'method'> & {
+  control: CommandControl; method?: MutationMethod;
+}) {
   const { t } = useLocale();
   if (!control) return null;
   return <div className="action-choice">
@@ -38,7 +49,7 @@ function Action({ control, title, path, target, method = 'PUT', values, field, n
   </div>;
 }
 
-function Lookup({ label, value, select, clear }) {
+function Lookup({ label, value, select, clear }: { label: string; value: string; select: (value: string) => void; clear?: () => void }) {
   const { t } = useLocale();
   const [error, setError] = useState('');
   return <form className="lookup" onSubmit={event => {
@@ -58,17 +69,20 @@ function Lookup({ label, value, select, clear }) {
   </form>;
 }
 
-export function PartitionView({ path, target, revision, health, control, openQueue }) {
+export function PartitionView({ path, target, revision, health, control, openQueue }: ScopedControls & {
+  health: Observation<Schema['PartitionHealth']>;
+  openQueue: (user: string) => void;
+}) {
   const { t, words } = useLocale();
-  const eligibility = useObservation(query(`${path}/eligibility`, { limit: 100 }), revision);
+  const eligibility = useObservation<Schema['PartitionEligibility']>(query(`${path}/eligibility`, { limit: 100 }), revision);
   const data = health.data;
   const partition = data?.partition;
   const sample = eligibility.data;
-  const action = (title, endpoint, options) =>
+  const action = (title: string, endpoint: string, options: CommandOptions) =>
     <Action unavailable={needsFresh(health)} {...options} {...{ control, title, target }} path={`${path}/${endpoint}`}
-      verify={{ path: `${path}/health`, read: partitionState }} />;
+      verify={readback(`${path}/health`, partitionState)} />;
   return <div className="grid">
-    {partition && <div className="stats wide">
+    {data && partition && <div className="stats wide">
       {[
         [t('Partition mode'), words(partition.mode), t('Coordinator {state}', { state: words(data.coordinator_status) })],
         [t('Pending jobs'), partition.pending_count, t('Limit {value}', { value: partition.max_pending })],
@@ -77,7 +91,7 @@ export function PartitionView({ path, target, revision, health, control, openQue
       ].map(([label, value, detail]) => <div className="stat" key={label}><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>)}
     </div>}
     <Panel title={t('Partition health')}>
-      {data && <>
+      {data && partition && <>
         <Fields data={{
           dispatch_blockers: data.dispatch_blockers.map(words),
           coordinator_owner: data.coordinator_owner,
@@ -103,7 +117,7 @@ export function PartitionView({ path, target, revision, health, control, openQue
       </>}
       <Status result={eligibility} />
     </Panel>
-    {partition && control && <Panel title={t('Partition controls')} wide>
+    {data && partition && control && <Panel title={t('Partition controls')} wide>
       <div className="actions">
         {action(partition.mode === 'paused' ? 'Resume partition' : 'Pause partition', 'pause', {
           values: { paused: partition.mode !== 'paused' },
@@ -125,19 +139,21 @@ export function PartitionView({ path, target, revision, health, control, openQue
   </div>;
 }
 
-function Queues({ path, revision, openQueue, selected }) {
+function Queues({ path, revision, openQueue, selected }: {
+  path: string; revision: number; openQueue: (user: string, button: HTMLButtonElement) => void; selected?: string;
+}) {
   const { t, words } = useLocale();
   const [filter, setFilter] = useState('');
   return <>
     <form className="lookup" onSubmit={event => {
       event.preventDefault();
       const value = new FormData(event.currentTarget).get('user_match');
-      if (!value || (!value.includes('\0') && new TextEncoder().encode(value).length <= 255)) {
+      if (typeof value === 'string' && !value.includes('\0') && new TextEncoder().encode(value).length <= 255) {
         setFilter(value);
       } else {
-        const input = event.currentTarget.elements.user_match;
-        input.setCustomValidity(t('Use identifiers of at most 255 UTF-8 bytes.'));
-        input.reportValidity();
+        const input = event.currentTarget.querySelector<HTMLInputElement>('input[name=user_match]');
+        input?.setCustomValidity(t('Use identifiers of at most 255 UTF-8 bytes.'));
+        input?.reportValidity();
       }
     }}>
       <label>{t('Filter active queues')}<input name="user_match" maxLength={255}
@@ -145,9 +161,9 @@ function Queues({ path, revision, openQueue, selected }) {
       <button>{t('Filter')}</button>
       {filter && <button type="reset" onClick={() => setFilter('')}>{t('Clear')}</button>}
     </form>
-    <Paged key={filter} path={`${path}/queues`} filters={filter ? { user_match: filter } : {}}
+    <Paged<Schema['ActiveQueues']> key={filter} path={`${path}/queues`} filters={filter ? { user_match: filter } : {}}
       revision={revision} nextCursor={data =>
-    data.next_after_ring_position && { after_ring_position: data.next_after_ring_position }
+    data.next_after_ring_position ? { after_ring_position: data.next_after_ring_position } : null
   }>{data => <Table label={t('Active queues')} selected={selected} rows={data.queues} rowKey={row => row.effective_user} empty={t('No active queues on this page.')}
     columns={[
       [t('Effective user'), row => <button className="link identifier" aria-current={selected === row.effective_user ? 'true' : undefined}
@@ -163,21 +179,23 @@ function Queues({ path, revision, openQueue, selected }) {
   </>;
 }
 
-export function QueueView({ path, target, displayTarget, user, setUser, job, setJob, revision, control }) {
+export function QueueView({ path, target, displayTarget, user, setUser, job, setJob, revision, control }: ScopedControls & SelectUser & {
+  displayTarget: string; job: string; setJob: (job: string) => void;
+}) {
   const { t, words } = useLocale();
-  const inspector = useRef(null);
-  const list = useRef(null);
-  const opener = useRef(null);
+  const inspector = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (user) inspector.current?.focus();
   }, [user]);
   const queuePath = user && `${path}/queues/${segment(user)}`;
   const queueTarget = `${target} / ${user}`;
   const observationPath = queuePath && `${queuePath}/dispatch`;
-  const dispatch = useObservation(observationPath, revision);
+  const dispatch = useObservation<Schema['QueueDispatch']>(observationPath, revision);
   const queue = dispatch.data?.queue;
   const head = queue?.head;
-  const verify = { path: observationPath, read: queueState };
+  const verify = readback(observationPath, queueState);
 
   function close() {
     setUser('');
@@ -201,7 +219,7 @@ export function QueueView({ path, target, displayTarget, user, setUser, job, set
     {user && <div className="queue-inspector" ref={inspector} tabIndex={-1} role="region" aria-label={t('Queue investigation')}>
       <Panel title={t('Queue investigation')} action={<button onClick={close}>{t('Close inspector')}</button>}>
         <p className="target identifier">{displayTarget} / {identityLabel(user, queue?.display_alias)}</p>
-        {queue && <>
+        {dispatch.data && queue && <>
           <h3>{t('Observed dispatch blockers')}</h3>
           {dispatch.data.blockers.length
             ? <ul className="queue-blockers">{dispatch.data.blockers.map(blocker =>
@@ -244,14 +262,14 @@ export function QueueView({ path, target, displayTarget, user, setUser, job, set
   </div>;
 }
 
-function Job({ path, target, revision, control }) {
+function Job({ path, target, revision, control }: ScopedControls) {
   const { t } = useLocale();
-  const result = useObservation(path, revision);
+  const result = useObservation<Schema['Job']>(path, revision);
   const job = result.data;
   const active = job && ['pending', 'leased', 'retry_wait'].includes(job.state);
-  const action = (title, endpoint, reason, options) =>
+  const action = (title: string, endpoint: string, reason: string | undefined, options: CommandOptions) =>
     <Action {...options} {...{ control, title, target }} method="POST" path={`${path}/${endpoint}`}
-      unavailable={needsFresh(result) || reason} verify={{ path, read: jobState }} />;
+      unavailable={needsFresh(result) || reason} verify={readback(path, jobState)} />;
   return <>
     <Panel title={t('Job lifecycle')} wide>
       {job && <>
@@ -281,14 +299,14 @@ function Job({ path, target, revision, control }) {
       <Status result={result} />
     </Panel>
     <Panel title={t('Job deliveries')} wide>
-      <Paged path={`${path}/deliveries`} revision={revision} nextCursor={data =>
-        data.next_after_transition_version && { after_transition_version: data.next_after_transition_version }
+      <Paged<Schema['JobDeliveries']> path={`${path}/deliveries`} revision={revision} nextCursor={data =>
+        data.next_after_transition_version ? { after_transition_version: data.next_after_transition_version } : null
       }>{data => <Deliveries deliveries={data.deliveries} />}</Paged>
     </Panel>
   </>;
 }
 
-function Deliveries({ deliveries }) {
+function Deliveries({ deliveries }: { deliveries: Schema['Delivery'][] }) {
   const { t, words, timestamp } = useLocale();
   return <Table label={t('Deliveries')} rows={deliveries} rowKey={row => row.id} empty={t('No deliveries on this page.')}
     columns={[
@@ -300,9 +318,9 @@ function Deliveries({ deliveries }) {
     ]} />;
 }
 
-export function Outbox({ revision }) {
+export function Outbox({ revision }: { revision: number }) {
   const { t } = useLocale();
-  const health = useObservation(query('/api/v1/outbox/health', { limit: 100 }), revision);
+  const health = useObservation<Schema['OutboxHealth']>(query('/api/v1/outbox/health', { limit: 100 }), revision);
   const data = health.data;
   return <div className="grid">
     <Panel title={t('Outbox health')} wide>
@@ -314,17 +332,22 @@ export function Outbox({ revision }) {
       <Status result={health} />
     </Panel>
     <Panel title={t('Unpublished deliveries')} wide>
-      <Paged path="/api/v1/outbox/unpublished" revision={revision} nextCursor={page =>
+      <Paged<Schema['OutboxBacklog']> path="/api/v1/outbox/unpublished" revision={revision} nextCursor={page =>
         page.next_after && { after_created_at: page.next_after.created_at, after_delivery_id: page.next_after.delivery_id }
       }>{page => <Deliveries deliveries={page.deliveries} />}</Paged>
     </Panel>
   </div>;
 }
 
-function Reconcile({ title, repairTitle, base, repair, target, revision, control }) {
+function Reconcile({ title, repairTitle, base, repair, target, revision, control }: Controls & {
+  title: string; repairTitle: string; base: string; repair: string; target: string;
+}) {
   const { t } = useLocale();
   const [limit, setLimit] = useState(100);
-  const result = useObservation(query(`${base}/reconciliation`, { limit }), revision);
+  const observationPath = query(`${base}/reconciliation`, { limit });
+  const result = useObservation<Schema[
+    'GlobalCapacityReconciliation' | 'PartitionReconciliation' | 'QueueReconciliation'
+  ]>(observationPath, revision);
   const data = result.data;
   return <Panel title={t(title)}>
     <form className="lookup" onSubmit={event => {
@@ -343,14 +366,14 @@ function Reconcile({ title, repairTitle, base, repair, target, revision, control
         path={`${base}/${repair}`} values={{ limit }}
         unavailable={needsFresh(result) || (!data.complete ? 'The scan must complete before repair.'
           : data.is_consistent ? 'The scan found no drift to repair.' : undefined)}
-        verify={{ path: query(`${base}/reconciliation`, { limit }) }}
+        verify={readback(observationPath)}
         note="The scheduler recounts under writer locks using this scan budget." />
     </>}
     <Status result={result} />
   </Panel>;
 }
 
-export function Reconciliation({ path, target, user, setUser, revision, control }) {
+export function Reconciliation({ path, target, user, setUser, revision, control }: Controls & SelectUser & { path: string | null; target: string }) {
   const { t } = useLocale();
   return <div className="grid">
     <Reconcile title="Global capacity" repairTitle="Repair global capacity" base="/api/v1/capacity" repair="repair" target="Global capacity" {...{ revision, control }} />
@@ -361,9 +384,9 @@ export function Reconciliation({ path, target, user, setUser, revision, control 
   </div>;
 }
 
-export function UserRates({ scope, user, setUser, revision, control }) {
+export function UserRates({ scope, user, setUser, revision, control }: Controls & SelectUser & { scope: Scope }) {
   const { t } = useLocale();
-  const [level, setLevel] = useState('provider');
+  const [level, setLevel] = useState<'provider' | 'tenant' | 'namespace'>('provider');
   const [namespace, tenant, provider] = scope;
   const keys = {
     namespace: `/namespaces/${segment(namespace)}`,
@@ -371,12 +394,15 @@ export function UserRates({ scope, user, setUser, revision, control }) {
     provider: `/namespaces/${segment(namespace)}/tenants/${segment(tenant)}/providers/${segment(provider)}`,
   };
   const path = user && `/api/v1/user-rates${keys[level]}/users/${segment(user)}`;
-  const result = useObservation(path, revision);
+  const result = useObservation<Schema['RatePolicy']>(path, revision);
   const data = result.data;
   const target = `${scope.slice(0, { namespace: 1, tenant: 2, provider: 3 }[level]).join(' / ')} / ${user}`;
   return <div className="grid">
     <Panel title={t('Rate lookup')}>
-      <label>{t('Rate scope')}<select value={level} onChange={event => setLevel(event.target.value)}>
+      <label>{t('Rate scope')}<select value={level} onChange={event => {
+        const level = event.currentTarget.value;
+        if (level === 'provider' || level === 'tenant' || level === 'namespace') setLevel(level);
+      }}>
         <option value="provider">{t('Provider')}</option><option value="tenant">{t('Tenant')}</option><option value="namespace">{t('Namespace')}</option>
       </select></label>
       <Lookup label={t('Effective user')} value={user} select={setUser} />
@@ -387,16 +413,16 @@ export function UserRates({ scope, user, setUser, revision, control }) {
         <Fields data={data} />
         <Action control={control} title="Set user rate" {...{ path, target }}
           field={decimal(data.start_interval_us)} unavailable={needsFresh(result)}
-          verify={{ path }} note="Changes the minimum start spacing for this exact user rate scope." />
+          verify={readback<Schema['RatePolicy']>(path)} note="Changes the minimum start spacing for this exact user rate scope." />
       </>}
       <Status result={result} />
     </Panel>
   </div>;
 }
 
-export function Metrics({ revision }) {
+export function Metrics({ revision }: { revision: number }) {
   const { t } = useLocale();
-  const result = useObservation('/api/metrics', revision);
+  const result = useRequest('/api/metrics', revision, readMetrics);
   const [filter, setFilter] = useState('');
   const lines = result.data?.split('\n').filter(line => line.toLowerCase().includes(filter.toLowerCase()));
   return <Panel title={t('Prometheus metrics')}>

@@ -1,8 +1,8 @@
 # Local WDRR operator console
 
 A React console for operating a scheduler through the consuming application's
-management API. Build it with Node.js 20.19+ in the 20.x line, or Node.js 22.12
-or later, and launch it with Python 3.9 or later.
+management API. Build it with Node.js 20.19+ in the 20.x line, 22.13+ in the 22.x line, or
+Node.js 24 or later. Launch it with Python 3.9 or later.
 
 ```sh
 cd examples/operator-console
@@ -22,6 +22,13 @@ Choose **Language** and **Theme** in the sidebar. These controls stay in view as
 English and Brazilian Portuguese and follows the browser language by default.
 Use **System** to follow the operating system's appearance or choose **Light**
 or **Dark**. Preferences survive page reloads at the current launcher URL.
+
+## Frontend development
+
+From this directory, run `npm run typecheck`, `npm run lint`, `npm test`,
+and `npm run build`. Type checking generates the client types from the
+committed management OpenAPI snapshot. Run `npm run generate:types` to
+refresh them in an editor after a contract change.
 
 ## Operator workflows
 
@@ -111,11 +118,11 @@ In a separate terminal at the repository root, run:
 cargo run -p wdrr-scheduler-management --example smoke_server
 ```
 
-Use the printed URL, the fixture's `synthetic-operator` credential, and partition
+Use the printed URL, the fixture's `synthetic-console-operator` credential, and partition
 `sample / tenant / provider`. Queue `user` has the retrying head `sample-job` and
 an overdue `due-job`. Use `repair-user` to inspect queue drift. The fixture uses separate credentials for
 global outbox (`synthetic-global-reader`), metrics (`synthetic-metrics`), global
 capacity inspection (`synthetic-capacity-reader`), and user-rate inspection
-(`synthetic-user-rate-reader`). The rate and global capacity setters require
-separate fixture grants. Press Enter in the fixture terminal to stop it. See the [fixture documentation](../../crates/wdrr-scheduler-management/README.md)
+(`synthetic-user-rate-reader`). The console operator can inspect and repair
+global capacity and inspect and set user rates in this disposable fixture. Press Enter in the fixture terminal to stop it. See the [fixture documentation](../../crates/wdrr-scheduler-management/README.md)
 for PostgreSQL requirements.

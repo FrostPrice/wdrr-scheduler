@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { request, segment, validIdentifier } from './api';
+import { segment, sendCommand, toRequestError, validIdentifier } from './api';
+import type { CommandBody, Connection, Schema } from './api';
 import { CommandDialog, CommandErrorDetails, CommandObservation, CommandResult, Details, Panel, Status, useObservation } from './components';
 import { Metrics, Outbox, PartitionView, QueueView, Reconciliation, UserRates } from './views';
 import { Locale, readPreference, savePreference, useLocale } from './i18n';
@@ -8,32 +9,37 @@ import { Dashboard } from './dashboard';
 import { Guide } from './guide';
 import { glossaryAnchor } from './glossary';
 import { identityLabel } from './aliases';
+import type { Command, Receipt } from './commands';
+import type { Language, Theme } from './i18n';
+import type { Scope } from './scope';
 import './console.css';
 
 const views = {
-  dashboard: { title: 'Dashboard', icon: '⊞' },
+  dashboard: { title: 'Dashboard', icon: '⊞', scoped: false },
   partition: { title: 'Partition overview', icon: '◫', scoped: true },
   queues: { title: 'Queues & jobs', icon: '≡', scoped: true },
   rates: { title: 'User rates', icon: '↗', scoped: true },
-  reconciliation: { title: 'Reconciliation', icon: '◇' },
-  outbox: { title: 'Outbox', icon: '⇥' },
-  metrics: { title: 'Metrics', icon: '∿' },
-  guide: { title: 'Documentation', icon: '?' },
-  activity: { title: 'Session activity', icon: '◷' },
+  reconciliation: { title: 'Reconciliation', icon: '◇', scoped: false },
+  outbox: { title: 'Outbox', icon: '⇥', scoped: false },
+  metrics: { title: 'Metrics', icon: '∿', scoped: false },
+  guide: { title: 'Documentation', icon: '?', scoped: false },
+  activity: { title: 'Session activity', icon: '◷', scoped: false },
 };
+type View = keyof typeof views;
 
-function ScopeForm({ apply, disabled }) {
+function ScopeForm({ apply, disabled }: { apply: (scope: Scope) => void; disabled: boolean }) {
   const { t } = useLocale();
   const [error, setError] = useState('');
   return <form className="scope-form" onSubmit={event => {
     event.preventDefault();
-    const scope = [...new FormData(event.currentTarget).values()];
-    if (!scope.every(validIdentifier)) {
+    const data = new FormData(event.currentTarget);
+    const [namespace, tenant, provider] = ['namespace', 'tenant', 'provider'].map(name => data.get(name));
+    if (!validIdentifier(namespace) || !validIdentifier(tenant) || !validIdentifier(provider)) {
       setError('Use identifiers of at most 255 UTF-8 bytes.');
       return;
     }
     setError('');
-    apply(scope);
+    apply([namespace, tenant, provider]);
   }}>
     <label>{t('Namespace')}<input name="namespace" placeholder="sample" required maxLength={255} /></label>
     <label>{t('Tenant')}<input name="tenant" placeholder="tenant" required maxLength={255} /></label>
@@ -43,7 +49,7 @@ function ScopeForm({ apply, disabled }) {
   </form>;
 }
 
-function Activity({ entries }) {
+function Activity({ entries }: { entries: Receipt[] }) {
   const { t, timestamp } = useLocale();
   return <Panel title={t('Command activity')}>
     {!entries.length && <p className="empty">{t('Commands sent from this session will appear here.')}</p>}
@@ -59,13 +65,19 @@ function Activity({ entries }) {
   </Panel>;
 }
 
-const languages = ['en', 'pt-BR'];
-const themes = ['system', 'dark', 'light'];
+const languages: readonly Language[] = ['en', 'pt-BR'];
+const themes: readonly Theme[] = ['system', 'dark', 'light'];
+type PreferenceProps = {
+  language: Language;
+  setLanguage: (language: Language) => void;
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+};
 
 function Console() {
-  const [language, setLanguage] = useState(() => readPreference('language', languages,
+  const [language, setLanguage] = useState(() => readPreference<Language>('language', languages,
     navigator.language.startsWith('pt') ? 'pt-BR' : 'en'));
-  const [theme, setTheme] = useState(() => readPreference('theme', themes, 'system'));
+  const [theme, setTheme] = useState(() => readPreference<Theme>('theme', themes, 'system'));
   useEffect(() => {
     document.documentElement.lang = language;
     document.title = language === 'pt-BR' ? 'Console de operações WDRR' : 'WDRR Operator Console';
@@ -88,14 +100,20 @@ function Console() {
   </Locale.Provider>;
 }
 
-function Preferences({ language, setLanguage, theme, setTheme }) {
+function Preferences({ language, setLanguage, theme, setTheme }: PreferenceProps) {
   const { t } = useLocale();
   return <div className="preferences">
-    <label>{t('Language')}<select value={language} onChange={event => setLanguage(event.target.value)}>
+    <label>{t('Language')}<select value={language} onChange={event => {
+      const value = languages.find(item => item === event.currentTarget.value);
+      if (value) setLanguage(value);
+    }}>
       <option value="en" lang="en">English</option>
       <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
     </select></label>
-    <label>{t('Theme')}<select value={theme} onChange={event => setTheme(event.target.value)}>
+    <label>{t('Theme')}<select value={theme} onChange={event => {
+      const value = themes.find(item => item === event.currentTarget.value);
+      if (value) setTheme(value);
+    }}>
       <option value="system">{t('System')}</option>
       <option value="dark">{t('Dark')}</option>
       <option value="light">{t('Light')}</option>
@@ -105,20 +123,20 @@ function Preferences({ language, setLanguage, theme, setTheme }) {
 
 const documentationHash = () => location.hash.startsWith('#docs-') || Boolean(glossaryAnchor(location.hash));
 
-function App(preferences) {
+function App(preferences: PreferenceProps) {
   const { t } = useLocale();
-  const connection = useObservation('/connection', 0);
-  const [view, setView] = useState(() => documentationHash() ? 'guide' : 'dashboard');
-  const [scope, setScope] = useState(null);
+  const connection = useObservation<Connection>('/connection', 0);
+  const [view, setView] = useState<View>(() => documentationHash() ? 'guide' : 'dashboard');
+  const [scope, setScope] = useState<Scope | null>(null);
   const [user, setUser] = useState('');
   const [job, setJob] = useState('');
   const [auto, setAuto] = useState(true);
   const [revision, setRevision] = useState(0);
-  const [command, setCommand] = useState(null);
-  const [phase, setPhase] = useState(null);
+  const [command, setCommand] = useState<Command | null>(null);
+  const [phase, setPhase] = useState<'send' | 'observe' | null>(null);
   const sending = phase !== null;
-  const [entries, setEntries] = useState([]);
-  const [notice, setNotice] = useState(null);
+  const [entries, setEntries] = useState<Receipt[]>([]);
+  const [notice, setNotice] = useState<Receipt | null>(null);
   const busy = useRef(false);
   const refresh = () => setRevision(value => value + 1);
 
@@ -136,12 +154,12 @@ function App(preferences) {
   }, [auto, command, sending, view, live]);
 
   const path = scope && `/api/v1/partitions/${scope.map(segment).join('/')}`;
-  const target = scope?.join(' / ');
-  const partitionHealth = useObservation(scope && `${path}/health`, revision);
+  const target = scope?.join(' / ') ?? '';
+  const partitionHealth = useObservation<Schema['PartitionHealth']>(scope && `${path}/health`, revision);
   const providerAlias = partitionHealth.data?.partition.display_alias;
-  const displayTarget = providerAlias ? [scope[0], scope[1], identityLabel(scope[2], providerAlias)].join(' / ') : target;
+  const displayTarget = scope && providerAlias ? [scope[0], scope[1], identityLabel(scope[2], providerAlias)].join(' / ') : target;
   const control = connection.data && !connection.data.read_only && !sending ? setCommand : null;
-  function selectUser(value) {
+  function selectUser(value: string) {
     if (value !== user) {
       setUser(value);
       setJob('');
@@ -150,31 +168,30 @@ function App(preferences) {
     }
   }
 
-  async function observeTarget(entry) {
-    if (!entry.verify) return entry;
+  async function observeTarget(entry: Receipt): Promise<Receipt> {
     setPhase('observe');
     try {
-      const data = await request(entry.verify.path);
-      return { ...entry, observation: { data: entry.verify.read ? entry.verify.read(data) : data, fetched: Date.now() } };
+      const data = await entry.verify();
+      return { ...entry, observation: { data, fetched: Date.now() } };
     } catch (error) {
-      return { ...entry, observation: { error } };
+      return { ...entry, observation: { error: toRequestError(error) } };
     }
   }
 
-  async function send(active, body) {
-    if (busy.current) return;
+  async function send(active: Command, body: CommandBody) {
+    if (busy.current || !connection.data) return;
     busy.current = true;
     setCommand(null);
     setPhase('send');
     setNotice(null);
-    const entry = {
+    const entry: Receipt = {
       id: Date.now(), title: active.title, target: active.target,
       server: connection.data.url, reason: body.reason, verify: active.verify,
     };
     try {
-      entry.data = await request(active.path, { method: active.method, body });
+      entry.data = await sendCommand(active.path, active.method, body);
     } catch (error) {
-      entry.error = error;
+      entry.error = toRequestError(error);
     }
     const receipt = await observeTarget(entry);
     setEntries(previous => [receipt, ...previous].slice(0, 100));
@@ -184,7 +201,7 @@ function App(preferences) {
     setPhase(null);
   }
 
-  async function recheck(entry) {
+  async function recheck(entry: Receipt) {
     if (busy.current) return;
     busy.current = true;
     const receipt = await observeTarget(entry);
@@ -196,18 +213,18 @@ function App(preferences) {
   }
 
   const common = { revision, control };
-  const scoped = { ...common, path, target, displayTarget, health: partitionHealth };
+  const scoped = path && { ...common, path, target, displayTarget, health: partitionHealth };
   const content = view === 'guide' ? <Guide /> : !connection.data
     ? <Panel title={t('Console connection')}><Status result={connection} /></Panel>
     : views[view].scoped && !scope
       ? <Panel title={t('Choose a partition')}><p className="empty">{t('Enter the namespace, tenant, and provider to load partition data.')}</p></Panel>
       : {
         dashboard: <Dashboard {...{ path, revision }} health={partitionHealth} navigate={setView} latest={entries[0]} />,
-        partition: <PartitionView key={path} {...scoped} openQueue={value => { selectUser(value); setView('queues'); }} />,
-        queues: <QueueView key={path} {...scoped} user={user} job={job} setUser={selectUser}
+        partition: scoped && <PartitionView key={path} {...scoped} openQueue={value => { selectUser(value); setView('queues'); }} />,
+        queues: scoped && <QueueView key={path} {...scoped} user={user} job={job} setUser={selectUser}
           setJob={value => value === job ? refresh() : setJob(value)} />,
         rates: scope && <UserRates key={path} {...common} {...{ scope, user }} setUser={selectUser} />,
-        reconciliation: <Reconciliation {...scoped} user={user} setUser={selectUser} />,
+        reconciliation: <Reconciliation {...common} path={path} target={target} user={user} setUser={selectUser} />,
         outbox: <Outbox revision={revision} />,
         metrics: <Metrics revision={revision} />,
         activity: <Activity entries={entries} />,
@@ -217,13 +234,13 @@ function App(preferences) {
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark" aria-hidden="true">W</span><div><strong>WDRR</strong><span>{t('Operator console')}</span></div></div>
       <nav aria-label={t('Console views')}>
-        {Object.entries(views).map(([key, { title, icon }]) =>
+        {(Object.keys(views) as View[]).map(key =>
           <button key={key} aria-current={view === key ? 'page' : undefined}
             onClick={() => {
               if (key !== 'guide' && documentationHash()) history.replaceState(null, '', location.pathname + location.search);
               setView(key);
             }} disabled={sending}>
-            <span aria-hidden="true">{icon}</span>{t(title)}
+            <span aria-hidden="true">{views[key].icon}</span>{t(views[key].title)}
           </button>)}
       </nav>
       <div className="sidebar-footer">
@@ -252,7 +269,7 @@ function App(preferences) {
         refresh();
       }} /></div>
       {(sending || notice) && <div className={`notice ${notice?.error ? 'warning' : ''}`} role="status">
-        {sending ? t(phase === 'observe' ? 'Checking the command target…' : 'Sending management command…') : <>
+        {sending ? t(phase === 'observe' ? 'Checking the command target…' : 'Sending management command…') : notice && <>
           <div>
             <strong>{t(notice.title)}</strong> · <CommandResult entry={notice} />
             <p className="target">{notice.target === 'Global capacity' ? t('Global capacity') : notice.target}</p>
@@ -264,9 +281,11 @@ function App(preferences) {
       </div>}
       {content}
     </main>
-    {command && <CommandDialog command={{ ...command, server: connection.data.url,
-      route: command.path.slice(4) }} close={() => setCommand(null)} send={send} />}
+    {command && connection.data && <CommandDialog command={command} server={connection.data.url}
+      close={() => setCommand(null)} send={send} />}
   </div>;
 }
 
-createRoot(document.getElementById('root')).render(<Console />);
+const root = document.getElementById('root');
+if (!root) throw new Error('Console root is missing');
+createRoot(root).render(<Console />);

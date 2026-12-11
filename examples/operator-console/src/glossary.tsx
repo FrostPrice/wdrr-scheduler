@@ -1,9 +1,12 @@
-import React from 'react';
+import type { ReactNode } from 'react';
 import { Panel } from './components';
 import { messages as portuguese } from './pt-BR';
 import { useLocale } from './i18n';
+import type { Language, Translations } from './i18n';
 
-const groups = [
+type Entry = [id: string, term: string, definition: string];
+
+const groups: [title: string, entries: Entry[]][] = [
   ["Scheduling credit", [
     ["job-cost", "Job cost", "The credit a job spends when it is claimed. A cost-3 job needs at least 3 credits in its queue."],
     ["deficit", "Deficit", "The queue’s current credit balance. A visit adds credit, a committed claim spends it, and an empty queue resets it to zero."],
@@ -28,7 +31,7 @@ const groups = [
   ]],
 ];
 
-const aliases = {
+const aliases: Partial<Record<string, [string[], string[]]>> = {
   'job-cost': [['cost', 'costs', 'job costs'], ['custo', 'custos', 'custos das tarefas']],
   deficit: [['deficits'], ['déficits']],
   quantum: [['quanta'], []],
@@ -45,12 +48,13 @@ const aliases = {
 
 const terms = groups.flatMap(([, entries]) => entries);
 const glossaryPrefix = 'glossary-';
-const escapePattern = text => text.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&');
+const escapePattern = (text: string) => text.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&');
 
-function makeIndex(language) {
-  const names = new Map();
+function makeIndex(language: Language) {
+  const names = new Map<string, string>();
   for (const [id, term] of terms) {
-    const label = language === 'pt-BR' ? portuguese[term] ?? term : term;
+    const translations: Translations = portuguese;
+    const label = language === 'pt-BR' ? translations[term] ?? term : term;
     for (const name of [label, ...(aliases[id]?.[language === 'pt-BR' ? 1 : 0] ?? [])]) {
       names.set(name.toLowerCase(), id);
     }
@@ -64,15 +68,15 @@ function makeIndex(language) {
 
 const indexes = { en: makeIndex('en'), 'pt-BR': makeIndex('pt-BR') };
 
-export function glossaryAnchor(hash) {
+export function glossaryAnchor(hash: string) {
   const anchor = hash.slice(1);
   return terms.some(([id]) => anchor === glossaryPrefix + id) ? anchor : null;
 }
 
-export function GlossaryText({ children }) {
+export function GlossaryText({ children }: { children: string }) {
   const { locale, t } = useLocale();
   const { names, pattern } = indexes[locale];
-  const parts = [];
+  const parts: ReactNode[] = [];
   let end = 0;
   for (const match of children.matchAll(pattern)) {
     const [word] = match;

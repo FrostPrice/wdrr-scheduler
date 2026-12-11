@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultScenario, isFinished, startSimulation, stepSimulation } from '../src/simulation.js';
+import { defaultScenario, isFinished, startSimulation, stepSimulation } from '../src/simulation';
 
 test('retained cursor spends the rest of a funded visit without adding credit', () => {
   let state = startSimulation(defaultScenario);
