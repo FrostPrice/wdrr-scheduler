@@ -8,7 +8,7 @@ export function validIdentifier(value) {
 }
 
 export function query(path, values) {
-  return path + '?' + new URLSearchParams(values);
+  return path + '?' + new URLSearchParams(values).toString().replaceAll('*', '%2A');
 }
 
 export async function request(path, { method = 'GET', body, signal } = {}) {
