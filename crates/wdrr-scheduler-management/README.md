@@ -1,7 +1,7 @@
 # WDRR Scheduler management adapter
 
-This optional crate exposes the initial partition API in
-[decision 0071](../../docs/decisions/management.md#decision-0071). It depends on
+This optional crate exposes application-authorized scheduler reads and
+audited controls through explicit router constructors. It depends on
 core ports, Axum/Serde, and Utoipa documentation generation. Production
 dependencies do not include PostgreSQL or the worker runtime.
 
@@ -61,6 +61,12 @@ committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
 | `outbox_inspection_router` | `OutboxInspection` | 2 |
 | `partition_reconciliation_router` | `PartitionReconciliation` | 2 |
 | `partition_reconciliation_router_with_repairs` | `PartitionReconciliationWithRepairs` | 4 |
+| `capacity_reconciliation_router` | `CapacityReconciliation` | 1 |
+| `capacity_reconciliation_router_with_repairs` | `CapacityReconciliationWithRepairs` | 2 |
+| `partition_eligibility_router` | `PartitionEligibility` | 1 |
+| `operational_metrics_router` | `OperationalMetrics` | 1 |
+| `user_rate_inspection_router` | `UserRateInspection` | 3 |
+| `user_rate_management_router` | `UserRateManagement` | 6 |
 
 Applications choose how to serve these documents and may configure their servers.
 Regenerate and verify the OpenAPI snapshot from Rust:
@@ -97,8 +103,8 @@ at `/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/
 and `/expire`. Supply the existing `JobManagementRepositories` plus
 `JobLifecycleControls`, containing scoped repositories, separate application-owned
 cancellation/expiry events, and validated outbox limits. The corresponding
-`ManagementApiProfile::PartitionManagementWithJobLifecycle` documents all 17
-operations. Earlier constructors retain their capabilities.
+`ManagementApiProfile::PartitionManagementWithJobLifecycle` includes both
+commands.
 
 Both commands accept only `{"reason":"operator-request"}`. Applications grant
 `CancelJob` and `ExpireJob` independently for the exact partition/user/job.
@@ -135,9 +141,8 @@ let app = partition_router.merge(
 ```
 
 `openapi_for(ManagementApiProfile::OutboxInspection)` documents these two routes.
-The full `openapi()`/`OPENAPI` document includes all 21 operations; each of the six
-partition/job profiles retains its existing capabilities. Applications can merge
-selected profile documents to match their actual router composition.
+Applications can merge selected profile documents to match their router
+composition. The [full contract snapshot](openapi.json) covers every profile.
 
 Backlog queries allow `limit` (default 50, maximum 100) and the paired
 `after_created_at`/`after_delivery_id` cursor. Use both fields from `next_after`,
@@ -195,9 +200,7 @@ Incomplete verification or observed counts exceeding policy return 409
 Queue repair corrects head/count together and preserves earned credit when the
 head is unchanged. Partition repair changes only its own counters. Neither repairs
 global capacity, changes policy, alters jobs/leases/rates, or writes outbox events.
-The two new profiles are `PartitionReconciliation` (2 operations) and
-`PartitionReconciliationWithRepairs` (4); full documentation now has 21 operations
-across nine constructor profiles. See
+See
 [decision 0077](../../docs/decisions/management.md#decision-0077).
 
 Global capacity checks and repair are separate opt-in capabilities under

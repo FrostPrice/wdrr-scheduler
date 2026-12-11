@@ -3,8 +3,10 @@
 Status: Active baseline. Superseded by: none.
 Quarantine/retention scope amended by [0083](decisions/lifecycle.md#decision-0083).
 
-This document records the decisions made before implementation. It complements
-the scheduler design and is the source for Milestone 0 product-contract work.
+This document records the pre-implementation architecture baseline for
+Milestone 0. For current behavior and subsequent amendments, see the
+[active scheduler design](0002-wdrr-scheduler-design.md) and the
+[decision index](decisions/README.md).
 
 ## 1. Global scheduler across container replicas
 

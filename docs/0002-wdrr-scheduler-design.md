@@ -380,6 +380,31 @@ capacity and records an outbox event; other lifecycle outcomes remain open.
 
 ## Worker lifecycle and failure recovery
 
+```mermaid
+stateDiagram-v2
+    state "Pending" as Pending
+    state "Leased, before attempt start" as Claimed
+    state "Leased, attempt started" as Started
+    state "Waiting to retry" as RetryWait
+    state "Terminal" as Terminal
+
+    [*] --> Pending: Admission
+    Pending --> Claimed: Fenced claim
+    RetryWait --> Claimed: Ready retry, fenced claim
+    Claimed --> Started: Commit attempt start
+    Claimed --> Pending: Decline or recover expired handoff
+    Started --> RetryWait: Live retry or eligible expired-lease recovery
+    Pending --> Terminal: Cancel or expire
+    RetryWait --> Terminal: Cancel or expire
+    Claimed --> Terminal: Cancel or lease-safe terminal recovery
+    Started --> Terminal: Fenced outcome or terminal recovery
+```
+
+Both leased phases use the stored `leased` state. The attempt-start marker
+distinguishes them. A handler timeout leaves the started lease in place.
+Cancellation of a started attempt records a request, and the current lease
+and recovery rules determine the terminal outcome.
+
 The [application handler boundary](decisions/contracts.md#decision-0007)
 separates the provider attempt result from the scheduler's durable outcome.
 The [claim/attempt contract](decisions/contracts.md#decision-0019)
@@ -387,7 +412,7 @@ distinguishes the unstarted `ClaimedJob` from the `StartedAttempt` passed to
 the handler. The worker receives a job lease and token. Immediately before an
 external call, it performs a short fenced transaction to check cancellation
 and deadline, validate its lease and current provider/user rate policy,
-advance both rate slots, increment `attempt_count`, and record attempt start.
+advance both rate slots, increment `previous_attempts`, and record attempt start.
 Only after that commit does it construct the handler input. The outer
 handler timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
@@ -579,14 +604,16 @@ leases and lets started workers finish; new admission, claim, and attempt start
 remain gated by durable mode. Draining partitions are refused by this control.
 Weight updates preserve earned credit and funded visits, applying the new quantum
 at the next unfunded eligible visit. Both mutations audit before/after values
-atomically. The authenticated partition router now exposes these setters under
-0071; other policy changes remain planned.
+atomically. The [authenticated partition router](decisions/management.md#decision-0071)
+exposes these setters alongside the audited drain, rate, and capacity controls
+described below.
 
 The current [inspection slice](decisions/postgres.md#decision-0022) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
 port. It reports stored state and flags a missing or terminal head as
 inconsistent. Application-authorized partition HTTP reads are provided by 0071;
-bounded partition eligibility diagnostics are provided by 0078. Administrative
+bounded partition eligibility diagnostics are defined in
+[0079](decisions/operations.md#decision-0079). Administrative
 adapters are exposed separately from this read-only port.
 
 The [job and delivery inspection ports](decisions/operations.md#decision-0061)
@@ -611,7 +638,8 @@ user-rate state in one read-only statement. It reports simultaneous observed
 blockers, timing, and credit metadata without granting credit or authorizing a
 claim. No blockers does not establish coordinator/cursor authority or sufficient
 execution budget. The partition router exposes this snapshot under 0071; broader
-eligibility counts are provided by 0078 with explicit sample completeness.
+eligibility counts in [0079](decisions/operations.md#decision-0079) include
+explicit sample completeness.
 
 The [provider start-rate control](decisions/operations.md#decision-0065) now
 updates one partition's interval with a durable version and atomic before/after
