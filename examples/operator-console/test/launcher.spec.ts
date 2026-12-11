@@ -76,3 +76,45 @@ test('uses the configured mount, validates local requests, and contains upstream
     await new Promise<void>(resolve => upstream.close(() => resolve()));
   }
 });
+
+test('installs one authorized setup without probing upstream and enforces the startup mode', async ({ request }) => {
+  const launcher = startLauncher(undefined, true);
+  try {
+    const origin = await launcher.url();
+    const markup = await (await request.get(origin)).text();
+    const session = markup.match(/name="console-session" content="([a-f0-9]{64})"/)?.[1];
+    expect(session).toBeTruthy();
+    const local = { 'X-Console-Session': session ?? '' };
+    const setup = origin + '/connection';
+    const partition = origin + '/api/v1/partitions/sample/tenant/provider';
+    const candidate = { url: 'http://127.0.0.1:1/management/', token: 'synthetic-setup-token', read_only: false };
+
+    expect(await (await request.get(setup, { headers: local })).json()).toEqual({ url: null, read_only: true });
+    expect((await request.get(partition + '/health', { headers: local })).status()).toBe(409);
+    expect((await request.post(setup, { headers: local, data: candidate })).status()).toBe(403);
+    expect((await request.post(setup, { headers: { ...local, Origin: 'https://example.invalid' }, data: candidate })).status()).toBe(403);
+    expect((await request.post(setup, { headers: { Origin: origin }, data: candidate })).status()).toBe(403);
+
+    const headers = { ...local, Origin: origin };
+    const attempts = await Promise.all([
+      request.post(setup, { headers, data: candidate }),
+      request.post(setup, { headers, data: { ...candidate, url: 'http://127.0.0.1:2/other' } }),
+    ]);
+    expect(attempts.map(result => result.status()).sort()).toEqual([200, 409]);
+    const accepted = await attempts.find(result => result.ok())?.json();
+    expect(accepted).toEqual({
+      url: attempts[0].ok() ? 'http://127.0.0.1:1/management' : 'http://127.0.0.1:2/other',
+      read_only: true,
+    });
+
+    expect((await request.post(setup, { headers, data: candidate })).status()).toBe(409);
+    expect(await (await request.get(setup, { headers: local })).json()).toEqual(accepted);
+    const denied = await request.put(partition + '/pause', {
+      headers, data: { paused: true, reason: 'Synthetic read-only check' },
+    });
+    expect(denied.status()).toBe(403);
+    expect(await denied.json()).toEqual({ error: 'console_write_disabled' });
+  } finally {
+    await launcher.stop();
+  }
+});

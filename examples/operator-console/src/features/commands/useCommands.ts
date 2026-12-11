@@ -5,14 +5,14 @@ import type { Command, Receipt } from './commands';
 
 const activityLimit = 100;
 
-export function useCommands(connection: Connection | undefined, refresh: () => void) {
+export function useCommands(connection: Connection, refresh: () => void) {
   const [command, setCommand] = useState<Command | null>(null);
   const [phase, setPhase] = useState<'send' | 'observe' | null>(null);
   const [entries, setEntries] = useState<Receipt[]>([]);
   const [notice, setNotice] = useState<Receipt | null>(null);
   const busy = useRef(false);
   const sequence = useRef(0);
-  const control = connection && !connection.read_only && phase === null ? setCommand : null;
+  const control = !connection.read_only && phase === null ? setCommand : null;
 
   async function observeTarget(entry: Receipt): Promise<Receipt> {
     setPhase('observe');
@@ -25,7 +25,7 @@ export function useCommands(connection: Connection | undefined, refresh: () => v
   }
 
   async function send(active: Command, body: CommandBody) {
-    if (busy.current || !connection || connection.read_only) return;
+    if (busy.current || connection.read_only) return;
     busy.current = true;
     setCommand(null);
     setPhase('send');

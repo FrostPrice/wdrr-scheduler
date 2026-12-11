@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { segment } from '../api';
-import type { Connection, Schema } from '../api';
+import type { Connection, ConnectionState, Schema } from '../api';
 import { Panel, Status } from '../components/Observations';
 import { Dashboard } from '../features/Dashboard';
 import { Metrics } from '../features/Metrics';
@@ -23,6 +23,7 @@ import type { Scope } from '../scope';
 import { Preferences, usePreferences } from './Preferences';
 import type { PreferenceProps } from './Preferences';
 import { ScopeForm } from './ScopeForm';
+import { ConnectionSetup } from './ConnectionSetup';
 
 const views = {
   dashboard: { title: 'Dashboard', icon: '⊞', scoped: false },
@@ -42,13 +43,34 @@ const documentationHash = () => location.hash.startsWith('#docs-') || Boolean(gl
 export function App() {
   const preferences = usePreferences();
   return <Locale.Provider value={preferences.language}>
-    <ConsoleShell preferences={preferences} />
+    <ConsoleStartup preferences={preferences} />
   </Locale.Provider>;
 }
 
-function ConsoleShell({ preferences }: { preferences: PreferenceProps }) {
+function ConsoleStartup({ preferences }: { preferences: PreferenceProps }) {
   const { t } = useLocale();
-  const connection = useObservation<Connection>('/connection', 0);
+  const [connected, setConnected] = useState<Connection>();
+  const [revision, setRevision] = useState(0);
+  const result = useObservation<ConnectionState>('/connection', revision);
+  const state = connected ?? result.data;
+  const retry = () => setRevision(value => value + 1);
+
+  if (state?.url != null) return <ConsoleShell preferences={preferences} connection={state} />;
+  return <main className="startup">
+    <div className="startup-content">
+      {state && !result.loading && !result.error
+        ? <ConnectionSetup readOnly={state.read_only} connected={setConnected} refresh={retry} />
+        : <Panel title={t('Console connection')}>
+          <Status result={result} />
+          {result.error && <button onClick={retry}>{t('Try again')}</button>}
+        </Panel>}
+      <Preferences {...preferences} />
+    </div>
+  </main>;
+}
+
+function ConsoleShell({ preferences, connection }: { preferences: PreferenceProps; connection: Connection }) {
+  const { t } = useLocale();
   const [view, setView] = useState<View>(() => documentationHash() ? 'guide' : 'dashboard');
   const [scope, setScope] = useState<Scope | null>(null);
   const [user, setUser] = useState('');
@@ -56,7 +78,7 @@ function ConsoleShell({ preferences }: { preferences: PreferenceProps }) {
   const [auto, setAuto] = useState(true);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
-  const commands = useCommands(connection.data, refresh);
+  const commands = useCommands(connection, refresh);
   const { command, control, entries, phase } = commands;
   const sending = phase !== null;
 
@@ -85,7 +107,6 @@ function ConsoleShell({ preferences }: { preferences: PreferenceProps }) {
 
   function renderView() {
     if (view === 'guide') return <Guide />;
-    if (!connection.data) return <Panel title={t('Console connection')}><Status result={connection} /></Panel>;
     if (views[view].scoped && !scope) {
       return <Panel title={t('Choose a partition')}>
         <p className="empty">{t('Enter the namespace, tenant, and provider to load partition data.')}</p>
@@ -131,9 +152,8 @@ function ConsoleShell({ preferences }: { preferences: PreferenceProps }) {
       <div className="sidebar-footer">
         <Preferences {...preferences} />
         <div className="connection">
-          <span className="connection-mode"><i aria-hidden="true" />{connection.data
-            ? t(connection.data.read_only ? 'Read-only session' : 'Local session') : t('Local endpoint')}</span>
-          <small>{connection.data?.url || '127.0.0.1'}</small>
+          <span className="connection-mode"><i aria-hidden="true" />{t(connection.read_only ? 'Read-only session' : 'Local session')}</span>
+          <small>{connection.url}</small>
         </div>
       </div>
     </aside>
@@ -145,7 +165,7 @@ function ConsoleShell({ preferences }: { preferences: PreferenceProps }) {
           <button disabled={sending} onClick={refresh}>{t('Refresh now')}</button>
         </div>}
       </header>
-      <div hidden={view === 'guide'}><ScopeForm disabled={!connection.data || sending} apply={next => {
+      <div hidden={view === 'guide'}><ScopeForm disabled={sending} apply={next => {
         if (!scope || next.some((value, index) => value !== scope[index])) {
           setScope(next);
           setUser('');
@@ -156,7 +176,7 @@ function ConsoleShell({ preferences }: { preferences: PreferenceProps }) {
       <CommandNotice notice={commands.notice} phase={phase} recheck={commands.recheck} dismiss={commands.dismissNotice} />
       {renderView()}
     </main>
-    {command && connection.data && <CommandDialog command={command} server={connection.data.url}
+    {command && <CommandDialog command={command} server={connection.url}
       close={commands.closeCommand} send={commands.send} />}
   </div>;
 }

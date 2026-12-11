@@ -5,7 +5,7 @@ import { test as base } from '@playwright/test';
 
 const exampleDir = fileURLToPath(new URL('../', import.meta.url));
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
-const consoleCredential = 'synthetic-console-operator';
+export const consoleCredential = 'synthetic-console-operator';
 
 function start(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
   const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -53,8 +53,9 @@ function start(command: string, args: string[], cwd: string, env: NodeJS.Process
 
 type Servers = { origin: string; readOnlyOrigin: string; upstream: string };
 
-export function startLauncher(upstream: string, readOnly = false) {
-  const args = ['launcher/cli.mjs', '--no-browser', '--url', upstream];
+export function startLauncher(upstream?: string, readOnly = false) {
+  const args = ['launcher/cli.mjs', '--no-browser'];
+  if (upstream) args.push('--url', upstream);
   if (readOnly) args.push('--read-only');
   return start(process.execPath, args, exampleDir, { ...process.env, WDRR_MANAGEMENT_TOKEN: consoleCredential });
 }

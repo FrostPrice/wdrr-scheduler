@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { loadContract, publicError, resolveRoute, validCommand } from './contract.mjs';
+import { managementUrl, validToken } from './connection.mjs';
 
 const loopback = '127.0.0.1';
 const maxBody = 4096;
@@ -47,16 +48,15 @@ async function readBounded(stream, limit) {
   return Buffer.concat(chunks, bytes);
 }
 
-async function readCommand(request, schema) {
+async function readJsonBody(request) {
   const length = request.headersDistinct['content-length'];
-  if (length?.length !== 1 || request.headersDistinct['transfer-encoding'] || !schema) return null;
+  if (length?.length !== 1 || request.headersDistinct['transfer-encoding']) return null;
   const size = Number(length[0]);
   if (!Number.isInteger(size) || size < 1 || size > maxBody) return null;
   try {
     const data = await readBounded(request, size);
     if (data?.length !== size) return null;
-    const command = JSON.parse(utf8.decode(data));
-    return validCommand(command, schema) ? JSON.stringify(command) : null;
+    return JSON.parse(utf8.decode(data));
   } catch {
     return null;
   }
@@ -106,7 +106,12 @@ async function forward(request, response, { upstream, token, contract, route, ta
   }
 }
 
-export async function launch(upstream, token, readOnly) {
+function createConnection(upstream, token, readOnly) {
+  const basePath = upstream.pathname.replace(/\/+$/, '');
+  return { upstream, token, basePath, info: { url: upstream.origin + basePath, read_only: readOnly } };
+}
+
+export async function launch(initial, forceReadOnly) {
   const session = randomBytes(32).toString('hex');
   const assets = new Map();
   for (const [route, [filename, mime]] of assetFiles) {
@@ -119,7 +124,7 @@ export async function launch(upstream, token, readOnly) {
     assets.set(route, { mime, data: route === '/' ? data.toString('utf8').replace('SESSION_KEY', session) : data });
   }
   const contract = loadContract();
-  const basePath = upstream.pathname.replace(/\/+$/, '');
+  let connection = initial ? createConnection(initial.upstream, initial.token, forceReadOnly) : null;
   const options = { requestTimeout: timeoutMs, headersTimeout: timeoutMs, connectionsCheckingInterval: 1000 };
   const server = createServer(options, (request, response) => {
     handle(request, response).catch(() => {
@@ -130,6 +135,30 @@ export async function launch(upstream, token, readOnly) {
 
   let host;
   let origin;
+  async function setup(request, response) {
+    if (connection) return reject(response, 409, 'console_already_configured');
+    const contentType = request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'application/json') return reject(response, 400, 'invalid_console_setup');
+
+    const input = await readJsonBody(request);
+    // Another tab may have finished setup while this request was reading its body.
+    if (connection) return reject(response, 409, 'console_already_configured');
+    if (!input || !Object.hasOwn(input, 'url') || !Object.hasOwn(input, 'token')
+      || typeof input.read_only !== 'boolean' || Object.keys(input).length !== 3) {
+      return reject(response, 400, 'invalid_console_setup');
+    }
+    let upstream;
+    try {
+      upstream = managementUrl(input.url);
+    } catch {
+      return reject(response, 400, 'invalid_management_url');
+    }
+    if (!validToken(input.token)) return reject(response, 400, 'invalid_management_token');
+
+    connection = createConnection(upstream, input.token, forceReadOnly || input.read_only);
+    return json(response, 200, connection.info);
+  }
+
   async function handle(request, response) {
     const { method, url, headersDistinct: headers } = request;
     const get = method === 'GET';
@@ -142,9 +171,15 @@ export async function launch(upstream, token, readOnly) {
       return reject(response, 403, 'invalid_local_session');
     }
     if (get && url === '/connection') {
-      return json(response, 200, { url: upstream.origin + basePath, read_only: readOnly });
+      return json(response, 200, connection?.info ?? { url: null, read_only: forceReadOnly });
+    }
+    if (method === 'POST' && url === '/connection') {
+      if (!exact('origin', origin)) return reject(response, 403, 'invalid_local_session');
+      return setup(request, response);
     }
     if (!url.startsWith('/api/')) return reject(response, 404, 'unsupported_console_route');
+    if (!connection) return reject(response, 409, 'console_not_configured');
+    const { upstream, token, basePath, info } = connection;
 
     const queryStart = url.indexOf('?');
     const route = queryStart < 0 ? url.slice(4) : url.slice(4, queryStart);
@@ -160,9 +195,10 @@ export async function launch(upstream, token, readOnly) {
 
     let body;
     if (!get) {
-      if (readOnly || !exact('origin', origin)) return reject(response, 403, 'console_write_disabled');
-      body = await readCommand(request, operation.body);
-      if (body === null) return reject(response, 400, 'invalid_console_command');
+      if (info.read_only || !exact('origin', origin)) return reject(response, 403, 'console_write_disabled');
+      const command = await readJsonBody(request);
+      if (!validCommand(command, operation.body)) return reject(response, 400, 'invalid_console_command');
+      body = JSON.stringify(command);
     }
     const target = basePath + route + (query ? `?${query}` : '');
     await forward(request, response, { upstream, token, contract, route, target, body });

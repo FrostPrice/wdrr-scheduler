@@ -1,29 +1,14 @@
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { managementUrl, validToken } from './connection.mjs';
 import { launch } from './server.mjs';
 
-const usage = `Usage: node launcher/cli.mjs --url <management-base-url> [--read-only] [--no-browser]
+const usage = `Usage: npm start -- [--url <management-base-url>] [--read-only] [--no-browser]
 
-  --url          Management API base URL
+  --url          Management API base URL for terminal setup
   --read-only    Disable management commands
   --no-browser   Print the local URL without opening it
   --help         Show this help`;
-
-function managementUrl(value) {
-  const message = 'Use an HTTPS management URL or an explicit loopback HTTP URL';
-  if (!value || !/^https?:\/\/[^/?#]+/.test(value) || /[\s\\?#\x00-\x1f\x7f]/.test(value)
-    || value.split('/')[2].includes('@')) throw new Error(message);
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(message);
-  }
-  // Compare the original authority as URL normalizes alternate IPv4 spellings.
-  const loopback = /^(127\.0\.0\.1|\[::1\]|localhost)(?::[0-9]+)?$/i.test(value.split('/')[2]);
-  if (!url.hostname || url.port === '0' || (url.protocol !== 'https:' && !loopback)) throw new Error(message);
-  return url;
-}
 
 async function promptToken() {
   const { stdin, stderr } = process;
@@ -92,13 +77,18 @@ async function main() {
     return;
   }
 
-  const upstream = managementUrl(values.url);
   const supplied = process.env.WDRR_MANAGEMENT_TOKEN;
   delete process.env.WDRR_MANAGEMENT_TOKEN;
-  const token = supplied || await promptToken();
-  if (!token || /[^A-Za-z0-9._~+/=-]/.test(token)) throw new Error('Enter a valid bearer token');
+  const readOnly = Boolean(values['read-only']);
+  let connection;
+  if (values.url !== undefined) {
+    const upstream = managementUrl(values.url);
+    const token = supplied || await promptToken();
+    if (!validToken(token)) throw new Error('Enter a valid bearer token');
+    connection = { upstream, token };
+  }
 
-  const origin = await launch(upstream, token, Boolean(values['read-only']));
+  const origin = await launch(connection, readOnly);
   process.stdout.write(`Open ${origin} in your browser\n`);
   if (!values['no-browser']) openBrowser(origin);
 }

@@ -5,6 +5,8 @@ export type Query = Record<string, string | number>;
 export type MutationMethod = 'PUT' | 'POST';
 
 export type Connection = { url: string; read_only: boolean };
+export type ConnectionState = Connection | { url: null; read_only: boolean };
+type ConnectionInput = Connection & { token: string };
 export type CommandBody = Schema[
   | 'PauseRequest'
   | 'DrainRequest'
@@ -51,7 +53,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-async function response(path: string, method: 'GET' | MutationMethod, signal?: AbortSignal, body?: CommandBody) {
+async function response(path: string, method: 'GET' | MutationMethod, signal?: AbortSignal, body?: CommandBody | ConnectionInput) {
   const session = document.querySelector<HTMLMetaElement>('meta[name="console-session"]')?.content;
   if (!session) throw new RequestError('invalid_local_session');
   const headers = new Headers({ 'X-Console-Session': session });
@@ -91,4 +93,8 @@ export async function readMetrics(path: string, signal?: AbortSignal): Promise<s
 
 export async function sendCommand(path: string, method: MutationMethod, body: CommandBody) {
   return json<Record<string, unknown>>(await response(path, method, undefined, body));
+}
+
+export async function configureConnection(input: ConnectionInput): Promise<Connection> {
+  return json<Connection>(await response('/connection', 'POST', undefined, input));
 }

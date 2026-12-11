@@ -9,15 +9,22 @@ built-ins to serve the bundle and proxy the management API.
 cd examples/operator-console
 npm ci
 npm run build
-npm start -- --url https://scheduler.example.com
+npm start
 ```
 
-The launcher prints a loopback URL and opens it in your browser. Use
-`--no-browser` to open it manually. Enter the bearer token at the hidden prompt
-or supply `WDRR_MANAGEMENT_TOKEN` for scripted launches. The launcher keeps the
-token in process memory and sends it over HTTPS or to an explicit loopback HTTP
-URL. Restart it to change hosts or credentials. Pass `--read-only` to disable
-all management commands for that session.
+The launcher prints a loopback URL and opens it in your browser. Enter the
+management API URL and bearer token on the connection screen. Select
+**Read-only session** to disable management commands. The form validates the
+connection details, and each console view reports any upstream connection or
+permission errors when it loads.
+
+To configure the connection in the terminal, run
+`npm start -- --url https://scheduler.example.com`. Enter the token at the
+hidden prompt or supply `WDRR_MANAGEMENT_TOKEN` for scripted terminal launches.
+With either launch path, use `--no-browser` to open the printed URL manually
+or `--read-only` to enforce read-only mode. The launcher keeps the configured
+token in process memory and sends it to the management API over HTTPS or to an
+explicit loopback HTTP URL. Restart the launcher to change hosts or credentials.
 
 Choose **Language** and **Theme** in the sidebar. These controls stay in view as you scroll. The interface supports
 English and Brazilian Portuguese and follows the browser language by default.
@@ -45,21 +52,21 @@ The suite starts the disposable smoke server and launches both writable and
 read-only consoles on ephemeral loopback ports. It checks exact alias filtering,
 scoped pagination, stale observations, audited controls and readback, and the
 simulator and preferences.
-It also checks the launcher's handling of mount paths, upstream redirects and
-oversized responses, and local session and origin checks.
+It also checks browser and terminal setup, one-time configuration, mount paths,
+upstream redirects and oversized responses, and local session and origin checks.
 
 ## Operator workflows
 
-| View | Operations |
-| --- | --- |
-| Dashboard | See current partition capacity, bounded dispatch eligibility and outbox health, global capacity reconciliation, and the latest command. Open the detailed views from each panel. |
-| Partition overview | Watch coordinator status, capacity, bounded dispatch eligibility, and paged active queues. Pause, resume, drain, stop drain, or set provider limits and start spacing. |
-| Queues & jobs | Inspect dispatch blockers, look up any queue or scoped job by exact ID, and page job deliveries. Hold or release a queue, set weight, cancel or expire a job, or wake an inspected retry head. |
-| User rates | Inspect and set the existing start interval for an exact provider, tenant, or namespace user key. |
-| Reconciliation | Run bounded global, partition, and queue checks. Request a repair after a complete scan detects drift. |
-| Outbox and metrics | Inspect bounded outbox health and unpublished deliveries, and filter the Prometheus response. |
-| Documentation | Learn how WDRR schedules work, try synthetic configuration examples, follow underlined terms to their glossary definitions, and troubleshoot missing routes or targets. |
-| Session activity | Review the latest 100 command attempts and receipts from this tab. |
+| View               | Operations                                                                                                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard          | See current partition capacity, bounded dispatch eligibility and outbox health, global capacity reconciliation, and the latest command. Open the detailed views from each panel.               |
+| Partition overview | Watch coordinator status, capacity, bounded dispatch eligibility, and paged active queues. Pause, resume, drain, stop drain, or set provider limits and start spacing.                         |
+| Queues & jobs      | Inspect dispatch blockers, look up any queue or scoped job by exact ID, and page job deliveries. Hold or release a queue, set weight, cancel or expire a job, or wake an inspected retry head. |
+| User rates         | Inspect and set the existing start interval for an exact provider, tenant, or namespace user key.                                                                                              |
+| Reconciliation     | Run bounded global, partition, and queue checks. Request a repair after a complete scan detects drift.                                                                                         |
+| Outbox and metrics | Inspect bounded outbox health and unpublished deliveries, and filter the Prometheus response.                                                                                                  |
+| Documentation      | Learn how WDRR schedules work, try synthetic configuration examples, follow underlined terms to their glossary definitions, and troubleshoot missing routes or targets.                        |
+| Session activity   | Review the latest 100 command attempts and receipts from this tab.                                                                                                                             |
 
 Enter the namespace, tenant, and provider and select **Watch partition**. The
 outbox, metrics, and global capacity check are available before choosing a
