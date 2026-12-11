@@ -6,7 +6,9 @@ use std::fmt::{self, Display};
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
 
 use sqlx::{PgPool, Row};
-use wdrr_scheduler_core::{PartitionKey, ProviderLimits, SchedulerConfig, UserRateLimit, Weight};
+use wdrr_scheduler_core::{
+    DisplayAlias, PartitionKey, ProviderLimits, SchedulerConfig, UserRateLimit, Weight,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProvisionError {
@@ -42,6 +44,7 @@ pub enum ProvisionOutcome {
 #[derive(Debug, Clone)]
 pub struct PartitionProvision {
     key: PartitionKey,
+    display_alias: Option<DisplayAlias>,
     default_weight: Weight,
     scheduler: SchedulerConfig,
     user_rate: UserRateLimit,
@@ -84,6 +87,7 @@ impl PartitionProvision {
         }
         Ok(Self {
             key,
+            display_alias: None,
             default_weight,
             scheduler,
             user_rate,
@@ -92,6 +96,12 @@ impl PartitionProvision {
             max_user_pending,
             max_unstarted,
         })
+    }
+
+    /// Set the optional display alias stored with a newly provisioned partition.
+    pub fn with_display_alias(mut self, alias: DisplayAlias) -> Self {
+        self.display_alias = Some(alias);
+        self
     }
 
     pub fn key(&self) -> &PartitionKey {
@@ -173,8 +183,8 @@ impl PostgresPartitionProvisioner {
             "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
              user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
              max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
-             provider_start_interval_us, max_in_flight, max_unstarted) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
+             provider_start_interval_us, max_in_flight, max_unstarted, display_alias) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
              ON CONFLICT (namespace, tenant, provider) DO NOTHING RETURNING true",
         )
         .bind(key.namespace.as_str())
@@ -193,6 +203,7 @@ impl PostgresPartitionProvisioner {
         .bind(policy.provider.start_interval().as_micros() as i64)
         .bind(policy.provider.max_in_flight() as i32)
         .bind(policy.max_unstarted)
+        .bind(policy.display_alias.as_ref().map(DisplayAlias::as_str))
         .fetch_optional(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
@@ -217,7 +228,7 @@ impl PostgresPartitionProvisioner {
         let row = sqlx::query(
             "SELECT default_weight, user_rate_scope, user_start_interval_us, base_quantum, \
              max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, \
-             max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted \
+             max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted, display_alias \
              FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3",
         )
         .bind(key.namespace.as_str())
@@ -226,7 +237,10 @@ impl PostgresPartitionProvisioner {
         .fetch_one(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        let matches = row.get::<i32, _>("default_weight") == policy.default_weight.get() as i32
+        let matches = policy.display_alias.as_ref().is_none_or(|alias| {
+            row.get::<Option<&str>, _>("display_alias") == Some(alias.as_str())
+        }) && row.get::<i32, _>("default_weight")
+            == policy.default_weight.get() as i32
             && row.get::<String, _>("user_rate_scope") == user_rate_scope
             && row.get::<i64, _>("user_start_interval_us")
                 == policy.user_rate.start_interval().as_micros() as i64

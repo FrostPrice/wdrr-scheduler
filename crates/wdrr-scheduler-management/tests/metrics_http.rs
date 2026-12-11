@@ -57,6 +57,7 @@ impl PartitionHealthInspectionRepository for Repo {
             }
             Ok(Some(PartitionHealth {
                 partition: PartitionSummary {
+                    display_alias: None,
                     key: p.clone(),
                     mode: PartitionMode::Draining,
                     user_rate_scope: UserRateScope::ProviderOnly,

@@ -71,6 +71,7 @@ fn partition(p: &PartitionSummary) -> Result<dto::PartitionSummary, ApiError> {
         namespace: p.key.namespace.to_string(),
         tenant: p.key.tenant.to_string(),
         provider: p.key.provider.to_string(),
+        display_alias: p.display_alias.as_ref().map(ToString::to_string),
         mode: mode(p.mode),
         user_rate_scope: scope(p.user_rate_scope),
         pending_count: p.pending_count.to_string(),
@@ -108,6 +109,7 @@ pub(crate) fn queue(q: &UserQueueSummary) -> Result<dto::Queue, ApiError> {
     Ok(dto::Queue {
         partition: key(&q.partition),
         effective_user: q.effective_user.to_string(),
+        display_alias: q.display_alias.as_ref().map(ToString::to_string),
         ring_position: q.ring_position.to_string(),
         weight: q.weight.get(),
         deficit: q.deficit.to_string(),

@@ -64,6 +64,11 @@ user, job, cost, and deadline as explicit values. Resolve an application's
 identity hierarchy at its adapter boundary before admission; persist the
 resolved effective user for fairness and rate accounting.
 
+Optional display aliases under decision 0112 belong to provider partitions
+and effective-user queues. Set initial values during provisioning or admission
+and audit later edits. Preserve canonical IDs in authorization, scheduling,
+continuation cursors, and metric labels. Resolve alias queries in inspection.
+
 Expose stable, idempotent operations for admission, claim, attempt start,
 completion, retry, cancellation, expiry, and inspection as each
 milestone calls for them. Keep provider execution behind a handler interface

@@ -2506,6 +2506,17 @@
               "maxLength": 19,
               "pattern": "^[1-9][0-9]*$"
             }
+          },
+          {
+            "name": "user_match",
+            "in": "query",
+            "description": "Exact effective-user ID or display alias. Shared aliases return every matching active queue.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -8654,6 +8665,14 @@
             "maxLength": 19,
             "pattern": "^[1-9][0-9]*$"
           },
+          "display_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "minLength": 1
+          },
           "in_flight": {
             "type": "integer",
             "format": "int32",
@@ -8815,6 +8834,14 @@
             "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
             "maxLength": 19,
             "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "display_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "minLength": 1
           },
           "effective_user": {
             "type": "string",

@@ -16,6 +16,7 @@ identifiers!(
     TenantId,
     ProviderId,
     EffectiveUserId,
+    DisplayAlias,
     CoordinatorId,
     JobId
 );

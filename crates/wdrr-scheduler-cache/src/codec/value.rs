@@ -72,6 +72,12 @@ struct UnstartedCapacitySnapshotWire {
 struct PartitionSummaryWire {
     #[serde(with = "PartitionKeyWire")]
     key: PartitionKey,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_identifier"
+    )]
+    display_alias: Option<DisplayAlias>,
     #[serde(with = "PartitionModeWire")]
     mode: PartitionMode,
     #[serde(with = "UserRateScopeWire")]
@@ -141,6 +147,12 @@ struct UserQueueSummaryWire {
     partition: PartitionKey,
     #[serde(with = "identifier")]
     effective_user: EffectiveUserId,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_identifier"
+    )]
+    display_alias: Option<DisplayAlias>,
     #[serde(with = "number")]
     ring_position: u64,
     #[serde(with = "positive")]

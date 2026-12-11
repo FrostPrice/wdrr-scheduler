@@ -6,8 +6,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use wdrr_scheduler_core::{
-    AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, ErrorCode, JobPayload,
-    NewJob,
+    AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, DisplayAlias,
+    ErrorCode, JobPayload, NewJob,
 };
 
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
@@ -60,10 +60,24 @@ impl PostgresAdmissionRepository {
         }
     }
 
-    async fn admit_with_retry(&self, job: &NewJob) -> Result<AdmissionOutcome, AdmissionError> {
+    /// Admit a job and set the display alias if this admission creates its user queue.
+    /// The alias is queue metadata and is excluded from immutable job comparison.
+    pub async fn admit_with_user_alias(
+        &self,
+        job: &NewJob,
+        alias: &DisplayAlias,
+    ) -> Result<AdmissionOutcome, AdmissionError> {
+        self.admit_with_retry(job, Some(alias)).await
+    }
+
+    async fn admit_with_retry(
+        &self,
+        job: &NewJob,
+        alias: Option<&DisplayAlias>,
+    ) -> Result<AdmissionOutcome, AdmissionError> {
         retry_transaction(
             self.transaction_retry.as_ref(),
-            || self.admit_inner(job),
+            || self.admit_inner(job, alias),
             unavailable,
         )
         .await
@@ -72,7 +86,7 @@ impl PostgresAdmissionRepository {
 
 impl AdmissionRepository for PostgresAdmissionRepository {
     fn admit<'a>(&'a self, job: &'a NewJob) -> AdmissionFuture<'a> {
-        Box::pin(async move { self.admit_with_retry(job).await })
+        Box::pin(async move { self.admit_with_retry(job, None).await })
     }
 }
 
@@ -155,6 +169,7 @@ impl PostgresAdmissionRepository {
     async fn admit_inner(
         &self,
         job: &NewJob,
+        alias: Option<&DisplayAlias>,
     ) -> Result<AdmissionOutcome, TransactionFailure<AdmissionError>> {
         let mut tx = self
             .pool
@@ -232,7 +247,7 @@ impl PostgresAdmissionRepository {
 
         sqlx::query(
             "INSERT INTO scheduler_user_queues \
-             (namespace, tenant, provider, effective_user, weight) VALUES ($1, $2, $3, $4, $5) \
+             (namespace, tenant, provider, effective_user, weight, display_alias) VALUES ($1, $2, $3, $4, $5, $6) \
              ON CONFLICT (namespace, tenant, provider, effective_user) DO NOTHING",
         )
         .bind(job.partition.namespace.as_str())
@@ -240,6 +255,7 @@ impl PostgresAdmissionRepository {
         .bind(job.partition.provider.as_str())
         .bind(job.effective_user.as_str())
         .bind(partition.get::<i32, _>("default_weight"))
+        .bind(alias.map(DisplayAlias::as_str))
         .execute(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;

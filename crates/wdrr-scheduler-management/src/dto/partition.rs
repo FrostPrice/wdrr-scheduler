@@ -81,6 +81,8 @@ pub(crate) struct PartitionSummary {
     /// Validated identifier; UTF-8 encoding must fit 255 bytes.
     #[schema(min_length = 1, max_length = 255)]
     pub provider: String,
+    #[schema(min_length = 1, max_length = 255)]
+    pub display_alias: Option<String>,
     pub mode: PartitionMode,
     pub user_rate_scope: UserRateScope,
     /// Decimal PostgreSQL integer, at most 9223372036854775807.
@@ -132,6 +134,8 @@ pub(crate) struct Queue {
     /// Validated identifier; UTF-8 encoding must fit 255 bytes.
     #[schema(min_length = 1, max_length = 255)]
     pub effective_user: String,
+    #[schema(min_length = 1, max_length = 255)]
+    pub display_alias: Option<String>,
     /// Decimal PostgreSQL integer, at most 9223372036854775807.
     #[schema(max_length = 19, pattern = "^[1-9][0-9]*$")]
     pub ring_position: String,

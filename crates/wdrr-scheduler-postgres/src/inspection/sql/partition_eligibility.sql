@@ -1,4 +1,4 @@
-SELECT q.effective_user, q.ring_position, q.weight, q.deficit, q.visit_funded, q.pending_count, q.held,
+SELECT q.effective_user, q.display_alias, q.ring_position, q.weight, q.deficit, q.visit_funded, q.pending_count, q.held,
        j.job_id AS head_job_id, j.user_sequence AS head_sequence, j.cost AS head_cost,
        j.state AS head_state, j.ready_at AS head_ready_at, j.expires_at AS head_expires_at,
        j.cancellation_requested, p.mode, p.user_rate_scope, p.provider_next_slot_at,

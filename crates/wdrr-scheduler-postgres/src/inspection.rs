@@ -11,13 +11,13 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row, postgres::PgRow};
 
 use wdrr_scheduler_core::{
-    EffectiveUserId, HeadJobSummary, InspectionError, InspectionFuture, InspectionPage,
-    InspectionRepository, JobCost, JobId, NamespaceId, PartitionKey, PartitionMode,
+    DisplayAlias, EffectiveUserId, HeadJobSummary, InspectionError, InspectionFuture,
+    InspectionPage, InspectionRepository, JobCost, JobId, NamespaceId, PartitionKey, PartitionMode,
     PartitionSummary, ProviderId, SchedulerFence, StoredJobState, TenantId, UserQueueSummary,
     UserRateScope, Weight,
 };
 
-const PARTITION_COLUMNS: &str = "namespace, tenant, provider, mode, user_rate_scope, \
+const PARTITION_COLUMNS: &str = "namespace, tenant, provider, mode, user_rate_scope, display_alias, \
     pending_count, max_pending, max_user_pending, in_flight, max_in_flight, \
     unstarted, max_unstarted, coordinator_fence, coordinator_expires_at";
 
@@ -54,6 +54,14 @@ fn partition_key(row: &PgRow) -> Result<PartitionKey, InspectionError> {
     ))
 }
 
+fn display_alias(row: &PgRow) -> Result<Option<DisplayAlias>, InspectionError> {
+    row.try_get::<Option<String>, _>("display_alias")
+        .map_err(invalid)?
+        .map(DisplayAlias::new)
+        .transpose()
+        .map_err(invalid)
+}
+
 fn partition_summary(row: &PgRow) -> Result<PartitionSummary, InspectionError> {
     let mode = match row.try_get::<&str, _>("mode").map_err(invalid)? {
         "active" => PartitionMode::Active,
@@ -79,6 +87,7 @@ fn partition_summary(row: &PgRow) -> Result<PartitionSummary, InspectionError> {
         .map(SystemTime::from);
     Ok(PartitionSummary {
         key: partition_key(row)?,
+        display_alias: display_alias(row)?,
         mode,
         user_rate_scope,
         pending_count: positive_u64(row.try_get("pending_count").map_err(invalid)?)?,
@@ -127,6 +136,7 @@ fn queue_summary(
     Ok(UserQueueSummary {
         partition: partition.clone(),
         effective_user: user.clone(),
+        display_alias: display_alias(row)?,
         ring_position: positive_u64(row.try_get("ring_position").map_err(invalid)?)?,
         weight: Weight::new(positive_u32(row.try_get("weight").map_err(invalid)?)?)
             .map_err(invalid)?,
@@ -167,6 +177,7 @@ impl InspectionRepository for PostgresInspectionRepository {
             let sql = format!(
                 "SELECT {PARTITION_COLUMNS} FROM scheduler_partitions \
                  WHERE ($1::text IS NULL OR (namespace, tenant, provider) > ($1, $2, $3)) \
+                 AND ($5::text IS NULL OR provider = $5 OR display_alias = $5) \
                  ORDER BY namespace, tenant, provider LIMIT $4"
             );
             let rows = sqlx::query(&sql)
@@ -174,6 +185,7 @@ impl InspectionRepository for PostgresInspectionRepository {
                 .bind(page.after.as_ref().map(|key| key.tenant.as_str()))
                 .bind(page.after.as_ref().map(|key| key.provider.as_str()))
                 .bind(i64::from(page.limit()))
+                .bind(page.provider_match().map(DisplayAlias::as_str))
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|_| InspectionError::Unavailable)?;
@@ -188,7 +200,7 @@ impl InspectionRepository for PostgresInspectionRepository {
     ) -> InspectionFuture<'a, Option<UserQueueSummary>> {
         Box::pin(async move {
             let row = sqlx::query(
-                "SELECT q.ring_position, q.weight, q.deficit, q.visit_funded, \
+                "SELECT q.display_alias, q.ring_position, q.weight, q.deficit, q.visit_funded, \
                  q.pending_count, q.held, j.job_id AS head_job_id, \
                  j.user_sequence AS head_sequence, j.cost AS head_cost, \
                  j.state AS head_state, j.ready_at AS head_ready_at, \

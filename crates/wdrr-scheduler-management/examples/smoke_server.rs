@@ -2,6 +2,10 @@
 #[path = "../tests/support/mod.rs"]
 mod support;
 use std::io::{self, BufRead};
+use wdrr_scheduler_core::{
+    ActorId, DisplayAlias, EffectiveUserId, NamespaceId, PartitionKey, ProviderId, TenantId,
+};
+use wdrr_scheduler_postgres::PostgresDisplayAliasRepository;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -50,6 +54,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,weight,next_sequence,head_sequence,pending_count,deficit,visit_funded,held) VALUES ('sample','tenant','provider','repair-user',1,3,2,3,2,true,true)").execute(&fixture.pool).await?;
     for sequence in [1_i64, 2] {
         sqlx::query("INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,state,expires_at) VALUES ($1,'sample','tenant','provider','repair-user',$2,$1,1,'inline',1,''::bytea,'pending',clock_timestamp()+interval '1 hour')").bind(format!("repair-job-{sequence}")).bind(sequence).execute(&fixture.pool).await?;
+    }
+    let aliases = PostgresDisplayAliasRepository::new(fixture.pool.clone());
+    let partition = PartitionKey::new(
+        NamespaceId::new("sample")?,
+        TenantId::new("tenant")?,
+        ProviderId::new("provider")?,
+    );
+    let actor = ActorId::new("synthetic-fixture")?;
+    aliases
+        .set_provider_alias(
+            &partition,
+            Some(&DisplayAlias::new("Sample provider")?),
+            &actor,
+        )
+        .await?;
+    let alias = DisplayAlias::new("Sample imports")?;
+    for user in ["user", "repair-user"] {
+        aliases
+            .set_user_alias(
+                &partition,
+                &EffectiveUserId::new(user)?,
+                Some(&alias),
+                &actor,
+            )
+            .await?;
     }
     sqlx::query("UPDATE scheduler_partitions SET pending_count=5")
         .execute(&fixture.pool)

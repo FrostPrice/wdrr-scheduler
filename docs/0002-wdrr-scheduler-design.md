@@ -789,6 +789,15 @@ recovery, including application-owned hosting and restore boundaries. Bounded
 metrics are implemented by 0080; unbounded aggregate totals are outside these
 observation contracts.
 
+[0112](decisions/postgres.md#decision-0112) adds optional display aliases to
+provider partitions and effective-user queues. Applications can supply aliases
+during provisioning and queue-creating admission, or update them independently
+with an audited storage command. Inspection returns aliases beside canonical
+IDs and supports exact matches with stable ID-based continuation. Management
+active-queue search stays within the authorized partition and includes active
+queues only. Routes, scheduling authority, and metric labels use their existing
+identities.
+
 [0080](decisions/runtime.md#decision-0080) adds a separately authorized
 Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease
 gauges, explicit sampled eligibility/outbox completeness, independent observation

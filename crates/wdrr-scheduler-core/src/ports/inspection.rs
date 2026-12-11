@@ -4,13 +4,17 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::SystemTime;
 
-use crate::{EffectiveUserId, JobCost, JobId, PartitionKey, SchedulerFence, UserRateScope, Weight};
+use crate::{
+    DisplayAlias, EffectiveUserId, JobCost, JobId, PartitionKey, SchedulerFence, UserRateScope,
+    Weight,
+};
 
 /// A bounded, stable-key page of partitions. Continue after the last returned key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InspectionPage {
     pub after: Option<PartitionKey>,
     limit: u16,
+    provider_match: Option<DisplayAlias>,
 }
 
 impl InspectionPage {
@@ -20,7 +24,21 @@ impl InspectionPage {
         if !(1..=Self::MAX_LIMIT).contains(&limit) {
             return Err(InspectionPageError);
         }
-        Ok(Self { after, limit })
+        Ok(Self {
+            after,
+            limit,
+            provider_match: None,
+        })
+    }
+
+    /// Filter by an exact provider ID or display alias.
+    pub fn with_provider_match(mut self, value: DisplayAlias) -> Self {
+        self.provider_match = Some(value);
+        self
+    }
+
+    pub fn provider_match(&self) -> Option<&DisplayAlias> {
+        self.provider_match.as_ref()
     }
 
     pub fn limit(&self) -> u16 {
@@ -53,6 +71,7 @@ pub enum PartitionMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartitionSummary {
     pub key: PartitionKey,
+    pub display_alias: Option<DisplayAlias>,
     pub mode: PartitionMode,
     pub user_rate_scope: UserRateScope,
     pub pending_count: u64,
@@ -93,6 +112,7 @@ pub struct HeadJobSummary {
 pub struct UserQueueSummary {
     pub partition: PartitionKey,
     pub effective_user: EffectiveUserId,
+    pub display_alias: Option<DisplayAlias>,
     pub ring_position: u64,
     pub weight: Weight,
     pub deficit: u64,

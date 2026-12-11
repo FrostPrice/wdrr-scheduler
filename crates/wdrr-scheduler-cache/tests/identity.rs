@@ -43,10 +43,19 @@ fn families_shared_scopes_page_cursors_and_budgets_never_alias() {
     }
     for after in [None, Some(1), Some(9007199254740993)] {
         for size in [1, 2] {
+            let page = ActiveQueuePage::new(after, size).unwrap();
             keys.push(ProjectionKey::ActiveQueues {
                 partition: p.clone(),
-                page: ActiveQueuePage::new(after, size).unwrap(),
+                page: page.clone(),
             });
+            for alias in ["Billing", "Reports"] {
+                keys.push(ProjectionKey::ActiveQueues {
+                    partition: p.clone(),
+                    page: page
+                        .clone()
+                        .with_user_match(DisplayAlias::new(alias).unwrap()),
+                });
+            }
         }
     }
     for size in [1, 2, 1000] {
@@ -59,7 +68,15 @@ fn families_shared_scopes_page_cursors_and_budgets_never_alias() {
     assert_eq!(values.len(), keys.len());
     for value in values {
         assert!(value.storage_key().len() < 160);
-        for raw in ["sample", "tenant", "provider", "user/private", "deployment"] {
+        for raw in [
+            "sample",
+            "tenant",
+            "provider",
+            "user/private",
+            "deployment",
+            "Billing",
+            "Reports",
+        ] {
             assert!(!value.storage_key().contains(raw));
         }
     }

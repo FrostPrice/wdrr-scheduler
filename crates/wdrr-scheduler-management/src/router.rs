@@ -229,6 +229,9 @@ struct QueueQuery {
     /// Exclusive positive canonical decimal ring position, at most 9223372036854775807.
     #[param(pattern = "^[1-9][0-9]*$", max_length = 19, nullable = false)]
     after_ring_position: Option<String>,
+    /// Exact effective-user ID or display alias. Shared aliases return every matching active queue.
+    #[param(min_length = 1, max_length = 255, nullable = false)]
+    user_match: Option<String>,
 }
 pub(crate) fn positive_integer(value: &str) -> Result<u64, ApiError> {
     if value.starts_with('0') || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
@@ -296,6 +299,12 @@ async fn active_queues(
         query.limit.unwrap_or(50),
     )
     .map_err(|_| ApiError::invalid())?;
+    let page = match query.user_match {
+        Some(value) => page.with_user_match(
+            wdrr_scheduler_core::DisplayAlias::new(value).map_err(|_| ApiError::invalid())?,
+        ),
+        None => page,
+    };
     let snapshot = state
         .inspection
         .active_queues(&auth.target.partition, &page)

@@ -18,6 +18,7 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0031 — Expired unstarted handoff recovery](#decision-0031)
 - [0032 — Bounded post-start lease renewal](#decision-0032)
 - [0063 — Due retry resumption through fenced claims](#decision-0063)
+- [0112 — Provider and user queue display aliases](#decision-0112)
 
 <a id="decision-0021"></a>
 ## 0021 — PostgreSQL admission schema and transaction
@@ -636,3 +637,33 @@ Related: [worker retry](lifecycle.md#decision-0042),
 [started-lease recovery](lifecycle.md#decision-0037),
 [fenced claim](#decision-0028), and
 [active design](../0002-wdrr-scheduler-design.md).
+
+<a id="decision-0112"></a>
+## 0112 — Provider and user queue display aliases
+
+Applications may attach a display alias to a provider partition or individual
+effective-user queue in PostgreSQL. Aliases accept 1 to 255 UTF-8 bytes and no
+NUL bytes. The forward migration makes the columns nullable for existing rows.
+Multiple targets can share the same alias.
+
+- `PartitionProvision::with_display_alias` sets the initial provider alias.
+  A supplied alias is checked on a provisioning repeat. An unset alias leaves
+  existing metadata alone.
+- `PostgresAdmissionRepository::admit_with_user_alias` sets the initial alias
+  when it creates the queue. Job idempotency compares the same immutable job
+  fields as ordinary admission. Aliases belong to the queue across jobs.
+- `PostgresDisplayAliasRepository` sets, changes, or clears either alias on
+  an existing exact target. A change and its actor audit commit together. A
+  missing target or a repeated desired value produces no audit.
+- PostgreSQL partition and queue inspection surface the alias beside its
+  identifier. `InspectionPage::with_provider_match` and
+  `ActiveQueuePage::with_user_match` match exact IDs or aliases and use the
+  existing cursors. The active-queue HTTP read accepts `user_match` within its
+  authorized partition. Use canonical IDs for exact-resource requests.
+- The console reads aliases from inspection. Cache projections retain optional
+  aliases and key filtered pages by the filter. Existing cached payloads can
+  omit aliases and expire on their normal schedule.
+
+Acceptance covers migration replay, optional values, alias collisions and
+pagination, admission retries, audited rename and clear, audit rollback,
+inspection, and preservation of queue state.
