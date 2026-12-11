@@ -15,6 +15,8 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0077 — Scoped reconciliation and repair over HTTP](#decision-0077)
 - [0078 — Global capacity reconciliation and repair over HTTP](#decision-0078)
 
+- [0113 — Management display alias setters](#decision-0113)
+
 <a id="decision-0071"></a>
 ## 0071 — Partition management HTTP API
 
@@ -739,3 +741,30 @@ Applications explicitly choose global diagnostic and repair access independently
 of partition and outbox capabilities. Bounded verification limits sampled rows,
 but not transaction lock-wait duration. Broader observability, other policy/job
 controls, dashboards, and runbooks remain separate Milestone 5 work.
+
+<a id="decision-0113"></a>
+## 0113 — Management display alias setters
+
+The partition management constructors include both alias setters alongside
+the other write operations. Applications provide a `DisplayAliasRepository`
+through `ManagementControls::display_alias` and grant access through their
+existing management authorizer. Read-only profiles expose inspection and
+alias filtering.
+
+- `PUT /v1/partitions/{namespace}/{tenant}/{provider}/display-alias` requires
+  `SetProviderDisplayAlias` for that partition.
+- `PUT /v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/display-alias`
+  requires `SetUserDisplayAlias` for that queue.
+- Authorization precedes body parsing. Both commands require closed JSON with
+  `display_alias` and `reason`. Send a string to set the alias or explicit
+  `null` to clear it. The body limit is 4096 bytes.
+- Desired-state repeats return success without another audit. Missing targets
+  return 404. The server supplies the audit actor and stores the submitted
+  reason atomically with a change.
+- The operator console uses the existing command dialog and reads back the
+  exact target's alias after the request. The smoke fixture uses the partition
+management router.
+
+Acceptance covers independently authorized operations, explicit clearing,
+readback, no-op retries, invalid bodies, absent targets, and authenticated
+audit records.

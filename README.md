@@ -69,6 +69,6 @@ and durable audit reporting require explicit application configuration.
 
 - [Documentation guide](docs/README.md): design, delivery status and decision history.
 - [Operator runbooks](docs/operations/README.md): diagnosis, recovery and maintenance.
-- [Local operator console prototype](examples/operator-console/README.md) for monitoring and queue controls.
+- [Local operator console](examples/operator-console/README.md) for monitoring, diagnosis, and audited controls.
 - [Telemetry example](examples/telemetry/README.md) and [audit reporting example](examples/audit-reporting/README.md).
 - [Contributor guide](AGENTS.md): repository conventions and verification.

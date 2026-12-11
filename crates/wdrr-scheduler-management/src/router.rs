@@ -158,6 +158,7 @@ impl<S: AuthorizationState> FromRequestParts<S> for AuthorizedPartition {
                 ManagementOperation::InspectQueueDispatch
                 | ManagementOperation::SetQueueHold
                 | ManagementOperation::SetQueueWeight
+                | ManagementOperation::SetUserDisplayAlias
                 | ManagementOperation::CheckQueueConsistency
                 | ManagementOperation::RepairQueue => {
                     let Path(p) = Path::<QueuePath>::from_request_parts(parts, state)

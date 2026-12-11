@@ -110,6 +110,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "live shared-policy audit must reflect one authenticated change per exact key"
     );
     eprintln!("Verified three exact shared user-rate audits; repeats and denials added none.");
+    let alias_audits: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT action, effective_user, reason FROM scheduler_audit WHERE actor = 'authenticated-operator' \
+         AND action IN ('provider-display-alias-set', 'user-display-alias-set') ORDER BY audit_id",
+    )
+    .fetch_all(&fixture.pool)
+    .await?;
+    assert_eq!(
+        alias_audits,
+        [
+            (
+                "provider-display-alias-set".into(),
+                None,
+                Some("update display name".into())
+            ),
+            (
+                "user-display-alias-set".into(),
+                Some("user".into()),
+                Some("update display name".into())
+            ),
+            (
+                "user-display-alias-set".into(),
+                Some("user".into()),
+                Some("remove display name".into())
+            ),
+        ]
+    );
     drop(fixture);
     Ok(())
 }

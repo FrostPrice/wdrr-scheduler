@@ -76,6 +76,7 @@ unreachable_port!(ReconciliationRepository,fn check_queue<'a>(&'a self,_:&'a Par
 unreachable_port!(PartitionReconciliationRepository,fn check_partition<'a>(&'a self,_:&'a PartitionKey,_:ReconciliationLimit)->PartitionReconciliationFuture<'a>);
 unreachable_port!(QueueRepairRepository,fn repair_queue<'a>(&'a self,_:&'a QueueRepairCommand)->QueueRepairFuture<'a>);
 unreachable_port!(PartitionCounterRepairRepository,fn repair_partition_counters<'a>(&'a self,_:&'a PartitionCounterRepairCommand)->CounterRepairFuture<'a,PartitionCounterValues>);
+unreachable_port!(DisplayAliasRepository,fn set_display_alias<'a>(&'a self,_:&'a DisplayAliasCommand,_:Option<&'a DisplayAlias>)->PolicyControlFuture<'a,DisplayAliasUpdate>);
 unreachable_port!(PartitionEligibilityInspectionRepository,fn partition_eligibility<'a>(&'a self,_:&'a PartitionKey,_:EligibilityLimit)->InspectionFuture<'a,Option<PartitionEligibility>>);
 unreachable_port!(GlobalCapacityReconciliationRepository,fn check_global_capacity<'a>(&'a self,_:ReconciliationLimit)->GlobalCapacityReconciliationFuture<'a>);
 unreachable_port!(GlobalCapacityRepairRepository,fn repair_global_capacity<'a>(&'a self,_:&'a GlobalCapacityRepairCommand)->CounterRepairFuture<'a,u64>);
@@ -98,6 +99,7 @@ impl ScopedJobInspectionRepository for NeverCalled {
 }
 fn controls(r: &Arc<NeverCalled>) -> ManagementControls {
     ManagementControls {
+        display_alias: r.clone(),
         pause: r.clone(),
         drain: r.clone(),
         hold: r.clone(),
@@ -246,6 +248,8 @@ async fn each_public_constructor_matches_its_documented_capabilities_and_denies_
         "setProviderRate",
         "setProviderConcurrency",
         "setUnstartedCapacity",
+        "setProviderDisplayAlias",
+        "setUserDisplayAlias",
     ];
     let jobs = ["inspectJob", "inspectJobDeliveries"];
     for (profile, with_controls, with_jobs, with_wake) in [

@@ -796,7 +796,9 @@ with an audited storage command. Inspection returns aliases beside canonical
 IDs and supports exact matches with stable ID-based continuation. Management
 active-queue search stays within the authorized partition and includes active
 queues only. Routes, scheduling authority, and metric labels use their existing
-identities.
+identities. [0113](decisions/management.md#decision-0113) includes HTTP alias
+setters in the partition management write profiles, with exact-target
+permissions and audited reasons.
 
 [0080](decisions/runtime.md#decision-0080) adds a separately authorized
 Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease

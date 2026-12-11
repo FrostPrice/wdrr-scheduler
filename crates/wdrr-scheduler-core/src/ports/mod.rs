@@ -3,6 +3,7 @@ mod audit_reporting;
 mod clock;
 mod counter_repair;
 mod dispatch;
+mod display_alias;
 mod inspection;
 mod job_inspection;
 mod lifecycle;
@@ -22,6 +23,7 @@ pub use counter_repair::{
     GlobalCapacityRepairRepository, PartitionCounterRepairCommand,
     PartitionCounterRepairRepository, PartitionCounterValues,
 };
+pub use display_alias::{DisplayAliasCommand, DisplayAliasRepository, DisplayAliasUpdate};
 pub use inspection::{
     HeadJobSummary, InspectionError, InspectionFuture, InspectionPage, InspectionPageError,
     InspectionRepository, PartitionMode, PartitionSummary, StoredJobState, UserQueueSummary,

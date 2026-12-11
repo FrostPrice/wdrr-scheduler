@@ -31,6 +31,8 @@ pub struct ManagementControls {
     pub provider_rate: Arc<dyn ProviderRateRepository>,
     pub provider_concurrency: Arc<dyn ProviderConcurrencyRepository>,
     pub unstarted_capacity: Arc<dyn UnstartedCapacityRepository>,
+    /// Audited alias commands for existing provider partitions and user queues.
+    pub display_alias: Arc<dyn DisplayAliasRepository>,
 }
 /// Initial partition API. The application supplies authorization, adapters, and hosting.
 pub fn partition_management_router(
@@ -109,6 +111,7 @@ pub(crate) fn write_routes() -> OpenApiRouter<ApiState> {
         .routes(routes!(set_provider_rate).layer(Extension(Op::SetProviderRate)))
         .routes(routes!(set_concurrency).layer(Extension(Op::SetProviderConcurrency)))
         .routes(routes!(set_unstarted_capacity).layer(Extension(Op::SetUnstartedCapacity)))
+        .merge(crate::display_alias::routes())
 }
 pub(crate) async fn body<T: DeserializeOwned, S: Send + Sync>(
     request: Request,

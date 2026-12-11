@@ -26,7 +26,7 @@ pub use dispatch::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
     PostgresDeclineRepository, PostgresLeaseRenewalRepository, PostgresRingPreparationRepository,
 };
-pub use display_alias::{DisplayAliasUpdate, PostgresDisplayAliasRepository};
+pub use display_alias::PostgresDisplayAliasRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use lifecycle::{
     PostgresCancellationRepository, PostgresExpiryRepository, PostgresRetryRepository,
@@ -55,6 +55,7 @@ pub use recovery::{
     PostgresLeasedExpiryRepository, PostgresStartedLeaseRecoveryRepository,
 };
 pub use transaction_retry::{TransactionRetryJitter, TransactionRetryPolicy};
+pub use wdrr_scheduler_core::DisplayAliasUpdate;
 
 pub use user_rate::PostgresUserRateRepository;
 
