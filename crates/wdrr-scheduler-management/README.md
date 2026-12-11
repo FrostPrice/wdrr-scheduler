@@ -53,44 +53,42 @@ committed snapshot. Use `openapi_for(profile)` to document only enabled routes:
 | Router constructor | `ManagementApiProfile` | Operations |
 | --- | --- | --- |
 | `partition_inspection_router` | `PartitionInspection` | 3 |
-| `partition_management_router` | `PartitionManagement` | 10 |
+| `partition_management_router` | `PartitionManagement` | 12 |
 | `partition_inspection_router_with_jobs` | `PartitionInspectionWithJobs` | 5 |
-| `partition_management_router_with_jobs` | `PartitionManagementWithJobs` | 12 |
-| `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 13 |
-| `partition_management_router_with_job_lifecycle` | `PartitionManagementWithJobLifecycle` | 15 |
+| `partition_management_router_with_jobs` | `PartitionManagementWithJobs` | 14 |
+| `partition_management_router_with_job_controls` | `PartitionManagementWithJobControls` | 15 |
+| `partition_management_router_with_job_lifecycle` | `PartitionManagementWithJobLifecycle` | 17 |
 | `outbox_inspection_router` | `OutboxInspection` | 2 |
 | `partition_reconciliation_router` | `PartitionReconciliation` | 2 |
 | `partition_reconciliation_router_with_repairs` | `PartitionReconciliationWithRepairs` | 4 |
 
 Applications choose how to serve these documents and may configure their servers.
-Regenerate from Rust, then refresh the collection:
+Regenerate and verify the OpenAPI snapshot from Rust:
 
 ```sh
 cargo run -p wdrr-scheduler-management --example export_openapi -- --write
-python3 scripts/generate-management-collection.py
 cargo run -p wdrr-scheduler-management --example export_openapi -- --check
-python3 scripts/generate-management-collection.py --check
 ```
 
-CI runs both freshness checks. Edit DTOs/metadata for the API contract, and the
-Python scenario builder for workflow assertions; generated JSON/YAML are not edit
-sources. The migration preserves wire behavior and corrects the old schema's
-non-null head declaration for empty queues. See
-[decision 0074](../../docs/decisions/management.md#decision-0074).
-
-There is no bundled production listener or
-credential implementation. Snapshot responses remain observations; they never
-authorize provider execution or certify a completed drain.
-
-The synthetic [`smoke_server`](examples/smoke_server.rs) example is a loopback-only
-contract fixture backed by a disposable PostgreSQL database. It uses development
-dependencies and test credentials. Run its local collection as described in the
-[Postman checks](../../postman/README.md). It closes when stdin closes.
+Edit the Rust DTOs and endpoint registrations for contract changes. CI checks the
+generated snapshot and runs Rust tests for profile parity, authorization, and
+real PostgreSQL-backed HTTP workflows.
 
 ```sh
-cargo nextest run -p wdrr-scheduler-management --all-targets
-cargo nextest run -p wdrr-scheduler-management --test management_postgres --run-ignored only
+cargo test -p wdrr-scheduler-management --all-targets
+cargo test -p wdrr-scheduler-management --all-targets -- --include-ignored --test-threads=4
 ```
+
+The ignored tests use disposable PostgreSQL containers by default. For a test
+with a single fixture, `WDRR_TEST_DATABASE_URL` can point at a fresh dedicated
+database. Use Docker for tests that create multiple fixtures. The
+`management_postgres` suite covers alias search,
+editing, clearing, authenticated audits, and repeat requests.
+
+The synthetic [smoke server](examples/smoke_server.rs) provides a loopback
+endpoint for [the operator console](../../examples/operator-console/README.md).
+It uses development dependencies and test credentials and closes when stdin
+closes. Production applications own hosting and credential verification.
 
 ## Scoped cancellation and expiry
 
@@ -99,7 +97,7 @@ at `/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/
 and `/expire`. Supply the existing `JobManagementRepositories` plus
 `JobLifecycleControls`, containing scoped repositories, separate application-owned
 cancellation/expiry events, and validated outbox limits. The corresponding
-`ManagementApiProfile::PartitionManagementWithJobLifecycle` documents all 15
+`ManagementApiProfile::PartitionManagementWithJobLifecycle` documents all 17
 operations. Earlier constructors retain their capabilities.
 
 Both commands accept only `{"reason":"operator-request"}`. Applications grant

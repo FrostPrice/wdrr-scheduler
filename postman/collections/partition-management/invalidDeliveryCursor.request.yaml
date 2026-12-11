@@ -1,5 +1,0 @@
-$kind: http-request
-order: 29000
-method: GET
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}/deliveries?after_transition_version=01"
-queryParams: [{"key": "after_transition_version", "value": "01"}]

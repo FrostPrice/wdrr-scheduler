@@ -364,8 +364,8 @@ Shared user-rate HTTP operations (0102) use `UserRateTarget`, not a surrogate
 `ManagementTarget` partition. Keep namespace/tenant keys explicit in their paths
 and typed extraction. Both constructor profiles must match actual registrations;
 existing constructors do not silently acquire these operations. Authorize before
-body validation and use the authenticated actor. Generate OpenAPI/base collection
-requests from these handlers and maintain live workflows separately.
+body validation and use the authenticated actor. Generate OpenAPI from the
+registrations and cover live workflows in Rust integration tests.
 
 
 [0103](../../docs/decisions/runtime.md#decision-0103) adds a read-only partition

@@ -1,9 +1,0 @@
-$kind: http-request
-order: 22000
-method: PUT
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/pause"
-auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"paused\": true, \"reason\": \"contract-check\"}"

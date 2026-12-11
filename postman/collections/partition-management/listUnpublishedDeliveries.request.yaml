@@ -1,5 +1,0 @@
-$kind: http-request
-order: 51000
-method: GET
-url: "{{baseUrl}}/v1/outbox/unpublished?limit=1"
-auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}

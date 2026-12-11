@@ -1077,7 +1077,8 @@ cargo nextest run --workspace --all-targets --all-features --run-ignored all --t
 cargo nextest run -p wdrr-scheduler-runtime --all-targets --features tracing --run-ignored all --test-threads 4 --no-fail-fast -E 'not binary(dispatch_load_postgres)'
 ```
 
-Reproduce the artifact and integration checks:
+Reproduce the historical artifact and integration checks from the verified
+revision. [0114](management.md#decision-0114) documents the current API checks.
 
 ```sh
 cargo run -p wdrr-scheduler-management --example export_openapi -- --check

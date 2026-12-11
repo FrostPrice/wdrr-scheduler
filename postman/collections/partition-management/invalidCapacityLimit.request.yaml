@@ -1,5 +1,0 @@
-$kind: http-request
-order: 122000
-method: GET
-url: "{{baseUrl}}/v1/capacity/reconciliation?limit=1001"
-auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{capacityReaderToken}}"}]}

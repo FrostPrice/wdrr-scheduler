@@ -1,4 +1,0 @@
-$kind: http-request
-order: 18000
-method: GET
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/empty/dispatch"

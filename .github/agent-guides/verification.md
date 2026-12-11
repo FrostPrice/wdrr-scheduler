@@ -343,15 +343,13 @@ These tests use the shared PostgreSQL fixture and require Docker or a dedicated
 `WDRR_TEST_DATABASE_URL`.
 
 After contract changes, run
-`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`, then
-`python3 scripts/generate-management-collection.py`. Check freshness with the
-export example's `--check` mode and the Python generator's `--check` mode. Run
-`postman spec lint crates/wdrr-scheduler-management/openapi.json --issueType=syntax`
-and `postman collection lint postman/collections/partition-management`, then
-`python3 scripts/check-management-contract.py`. The last command starts a real
-loopback HTTP/PostgreSQL fixture and runs response-schema/status assertions with
-cloud reporting disabled. See `postman/README.md` for prerequisites and scope.
-Do not treat generated examples, syntax lint, or mock results as live evidence.
+`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`
+and verify freshness with its `--check` mode. The Rust `openapi_contract`
+tests inspect the generated contract and compare router profiles against
+their actual routes. Run the ignored `management_postgres` integration suite
+for live alias workflows, including colliding names, cursor continuation,
+empty queue readback, authorized changes, authenticated audit, denied and
+invalid requests, no-op repeats, and clear.
 The management crate's production graph must remain independent of PostgreSQL
 and runtime; verify with `cargo tree -p wdrr-scheduler-management --edges normal`.
 
@@ -371,8 +369,6 @@ errors, identity mismatch, and canonical bounded delivery cursors. Run
 `cargo nextest run -p wdrr-scheduler-management --test jobs_postgres --run-ignored only`
 for real scoped reads, wrong-scope/missing 404, known empty 200, publication states,
 exact final pages, unchanged counters/audit, and unavailable database responses.
-The live collection also chains a delivery cursor, ends an exact final page, and
-checks empty history and scope isolation; its job routes require `_with_jobs`.
 
 Run `cargo test -p wdrr-scheduler-postgres --test scoped_retry_wake_postgres -- --ignored --test-threads=4`
 for scope predicates before routing discovery and under writer locks, no foreign
@@ -389,20 +385,12 @@ views, and sanitized refusal/version/error responses. Run
 `cargo test -p wdrr-scheduler-management --test retry_wake_postgres -- --ignored --test-threads=4`
 for inspect/wake/repeat/stale flows, concurrent audit idempotency, preserved
 job/queue/capacity/rate/held/paused state, denied/wrong-scope isolation, optional
-route wiring, audit rollback, and unavailable storage. The live collection now
-passes the inspected retry version into wake/repeat requests, validates the
-unchanged lifecycle state, and refuses stale, read-only, and actor-spoof requests.
+route wiring, audit rollback, and unavailable storage.
 
-Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for all nine
-public constructors' enabled/disabled operations, authorization before storage,
-OpenAPI authentication/cache/challenge metadata, canonical string counters,
-closed requests, required nulls, deterministic generation, and snapshot parity.
-Both artifact `--check` commands also run in CI without a Postman account.
-The live collection now validates generated OpenAPI 3.1 responses, including an
-empty queue's null head. Its adapter preserves null unions, reference constraints,
-and numeric bounds while removing OpenAPI integer-format annotations unsupported
-by the older collection validator. Regenerate after changing DTOs, metadata,
-routes, or fixture workflow ordering. Generated JSON/YAML are not edit sources.
+Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for
+router profile parity, authorization before storage, OpenAPI authentication,
+cache and challenge metadata, wire bounds, and snapshot parity. Edit Rust DTOs,
+metadata, and registrations as contract sources.
 
 Run `cargo test -p wdrr-scheduler-management --test lifecycle_postgres -- --ignored --test-threads=4`
 for opt-in cancellation/expiry authorization, closed/bounded bodies, exact scope,
@@ -410,8 +398,6 @@ repeats, deadline and lease rules, event/audit rollback, lock-wait scope changes
 version exhaustion, and unavailable storage. The PostgreSQL
 `scoped_lifecycle_postgres` tests exercise all scope predicates without waiting
 on an owner's capacity lock and races with legacy cancellation/expiry writers.
-The live collection exercises both terminal controls after the retry workflow,
-then repeats and denied/wrong-scope requests against the generated schemas.
 
 Run `cargo test -p wdrr-scheduler-management --test outbox_http` for global
 operation authorization before query parsing/storage, paired precision-preserving
@@ -444,9 +430,7 @@ Global capacity HTTP (0078) adds `capacity_http` and `capacity_postgres` managem
 tests. Run the latter with ignored tests enabled against isolated PostgreSQL
 fixtures for cross-partition detect/refuse/repair/recheck/repeat, authenticated
 global audit, concurrent no-ops, audit rollback, policy refusal, read-only
-connections, and recount after waiting on the singleton writer lock. The live
-collection uses independent capacity check/repair credentials and verifies
-access isolation, bounded incomplete matches, actual corrections, and no-ops.
+connections, and recount after waiting on the singleton writer lock.
 
 Eligibility diagnostics (0079) add management `eligibility_http` and ignored
 `eligibility_postgres` tests, plus core public-port/limit checks. Verify partial,
@@ -466,8 +450,8 @@ handler-budget exhaustion, partial recovery failure, cycle timeout/shutdown, and
 outage using disposable PostgreSQL; assert fencing, once-only releases, FIFO,
 external uncertainty, stable delivery IDs, and read-only unchanged state. These
 are local deterministic drills, not deployment chaos/restore validation.
-The generated collection must handle text success and JSON errors, retain prior
-JSON schema assertions, and verify fixed labels/sample semantics on real HTTP.
+The Rust HTTP and PostgreSQL tests check text success, JSON errors, fixed labels,
+and sample semantics.
 
 For 0081 timing naming/ownership changes, run core timing/handoff/public API tests,
 PostgreSQL claim and attempt-start tests, runtime claim_worker/partition_runner,

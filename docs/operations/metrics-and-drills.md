@@ -87,13 +87,9 @@ nonpanicking. No telemetry result participates in a durable recovery decision.
 
 ## Run the recovery drills
 
-The runnable local fixture (`smoke_server`) composes the diagnostics, repair,
-eligibility, and metrics routers with synthetic access policies. The live
-collection starts/stops that fixture automatically:
-
-```sh
-python3 scripts/check-management-contract.py
-```
+The [operator console fixture](../../examples/operator-console/README.md#disposable-scheduler-fixture)
+composes diagnostics, repair, eligibility, and metrics with synthetic access
+policies for manual exploration.
 
 The recovery drills exercise real PostgreSQL adapters and runtimes against
 isolated fixtures, with metrics observed through the HTTP router:

@@ -36,8 +36,7 @@ The scheduler cannot promise exactly-once external calls.
 Consumers import contracts from `wdrr_scheduler_core`, durable adapters from
 `wdrr_scheduler_postgres`, orchestration from `wdrr_scheduler_runtime`, and the
 optional HTTP adapter from `wdrr_scheduler_management`. See its
-[integration guide](crates/wdrr-scheduler-management/README.md) and
-[local API contract checks](postman/README.md).
+[integration guide and API checks](crates/wdrr-scheduler-management/README.md).
 
 See the [workspace decision](docs/decisions/delivery.md#decision-0023) for the
 crate graph. Run checks for every package with

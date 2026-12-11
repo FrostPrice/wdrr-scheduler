@@ -1,9 +1,0 @@
-$kind: http-request
-order: 43000
-method: POST
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}/cancel"
-auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{readerToken}}"}]}
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"reason\": \"operator-request\"}"

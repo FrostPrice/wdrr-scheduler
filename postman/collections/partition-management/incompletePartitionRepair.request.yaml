@@ -1,8 +1,0 @@
-$kind: http-request
-order: 73000
-method: POST
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/repair-counters"
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"limit\": 1, \"reason\": \"operator-request\"}"

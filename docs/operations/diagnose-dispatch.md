@@ -218,5 +218,5 @@ with current policy. The body is closed and capped at 4096 bytes; actor and targ
 come from authentication/path, never JSON. Missing rows return 404 for both
 operations. Version exhaustion is 409; invalid intervals/timestamp bounds are 400.
 Authorization failure precedes body validation. All responses are non-cacheable.
-Use the [saved live collection](../../postman/README.md) only against its disposable
-fixture; its policy changes are intentional mutations, not diagnostic reads.
+The PostgreSQL-backed management tests exercise updates and no-op repeats
+for all three scopes. See the [API checks](../../crates/wdrr-scheduler-management/README.md).

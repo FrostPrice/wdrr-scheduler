@@ -1,9 +1,0 @@
-$kind: http-request
-order: 36000
-method: POST
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/{{effectiveUser}}/jobs/{{jobId}}/retry-wake"
-auth: {"type": "noauth"}
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"expected_transition_version\": \"{{retryTransitionVersion}}\", \"reason\": \"provider-recovered\"}"
