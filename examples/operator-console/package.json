@@ -11,13 +11,15 @@
     "generate:types": "openapi-typescript ../../crates/wdrr-scheduler-management/openapi.json --alphabetize -o src/openapi.d.ts",
     "typecheck": "npm run generate:types && tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.20.8",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",

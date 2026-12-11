@@ -35,6 +35,13 @@ checks cover runtime, cache, and management without dev-dependency feature
 unification. Run the relevant checks locally and dispatch hosted verification
 when needed before a merge.
 
+The operator console job follows the
+[console checks](../../examples/operator-console/README.md#frontend-development).
+It generates TypeScript types from the committed management OpenAPI artifact,
+checks React hooks and unit tests, and serves the production bundle through the
+Python launcher. Its Chromium suite uses the PostgreSQL-backed `smoke_server`
+with synthetic fixture credentials and ephemeral loopback ports.
+
 The workspace job has a 30-minute timeout. Each application-reference job has
 15 minutes. Use hosted step timings before changing runner parallelism or these
 budgets. The workflow uses stable Rust and caches downloads and compiled

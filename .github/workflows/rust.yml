@@ -122,3 +122,42 @@ jobs:
         run: |
           df -h
           du -sh target 2>/dev/null || true
+  operator-console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    defaults:
+      run:
+        working-directory: examples/operator-console
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: examples/operator-console/package-lock.json
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-rust-compact
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install locked console dependencies
+        run: npm ci
+      - name: Check types, React hooks, and unit tests
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+      - name: Build the production bundle with an application shell environment
+        env:
+          NODE_ENV: local
+        run: npm run build
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Verify console workflows against the disposable PostgreSQL fixture
+        run: npm run test:e2e

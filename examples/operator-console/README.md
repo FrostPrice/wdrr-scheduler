@@ -30,6 +30,21 @@ and `npm run build`. Type checking generates the client types from the
 committed management OpenAPI snapshot. Run `npm run generate:types` to
 refresh them in an editor after a contract change.
 
+The live browser suite requires Rust, Python, Docker, and Chromium. With
+Docker running, execute these commands from this directory after `npm ci`.
+
+```sh
+npm run build
+npx --no-install playwright install --with-deps chromium
+npm run test:e2e
+```
+
+To use an installed Chromium, set `WDRR_CONSOLE_CHROMIUM_PATH` to its executable.
+The suite starts the disposable smoke server and launches both writable and
+read-only consoles on ephemeral loopback ports. It checks exact alias filtering,
+scoped pagination, stale observations, audited controls and readback, and the
+simulator and preferences.
+
 ## Operator workflows
 
 | View | Operations |
@@ -118,11 +133,16 @@ In a separate terminal at the repository root, run:
 cargo run -p wdrr-scheduler-management --example smoke_server
 ```
 
-Use the printed URL, the fixture's `synthetic-console-operator` credential, and partition
-`sample / tenant / provider`. Queue `user` has the retrying head `sample-job` and
-an overdue `due-job`. Use `repair-user` to inspect queue drift. The fixture uses separate credentials for
-global outbox (`synthetic-global-reader`), metrics (`synthetic-metrics`), global
-capacity inspection (`synthetic-capacity-reader`), and user-rate inspection
-(`synthetic-user-rate-reader`). The console operator can inspect and repair
-global capacity and inspect and set user rates in this disposable fixture. Press Enter in the fixture terminal to stop it. See the [fixture documentation](../../crates/wdrr-scheduler-management/README.md)
+Use the printed URL, the fixture's `synthetic-console-operator` credential, and
+partition `sample / tenant / provider`. Queue `user` has the retrying head
+`sample-job` and an overdue `due-job`. Use `repair-user` to inspect queue drift.
+
+The console operator can inspect and repair global capacity and inspect and
+set user rates in this disposable fixture. The fixture also includes separate
+credentials for global outbox (`synthetic-global-reader`), metrics
+(`synthetic-metrics`), global capacity inspection (`synthetic-capacity-reader`),
+and user-rate inspection (`synthetic-user-rate-reader`).
+
+Press Enter in the fixture terminal to stop it. See the
+[fixture documentation](../../crates/wdrr-scheduler-management/README.md)
 for PostgreSQL requirements.
