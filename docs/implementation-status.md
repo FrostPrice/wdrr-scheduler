@@ -1,37 +1,17 @@
-# Main implementation requirement inventory
+# Implementation requirement inventory
 
-This inventory reconciles the active [roadmap](0003-implementation-plan.md) with
-source and test coverage inspected on `feat/main-implementation`. The baseline
-inventory was recorded against `aa2127e`; subsequent capabilities are noted inline.
-It is an implementation inventory, not a release or production-readiness claim.
-`Present` means source and relevant test coverage exist; it does **not** mean the
-full final verification suite has run on the eventual release commit. `Partial`
-means a named part remains incomplete. `Missing` identifies absent implementation.
-`Application gate` identifies consuming-application rollout responsibility, not a
-library completion gate. [0109](decisions/delivery.md#decision-0109) excludes standalone
-hosting/deployment assets and their validation from library delivery.
+Use this inventory to find current source and test evidence for the
+[delivery roadmap](0003-implementation-plan.md). `Present` identifies
+implementation and relevant test coverage. `Partial` identifies a named gap,
+`Missing` marks absent implementation, and `Application gate` identifies
+rollout work owned by the consuming application. See the
+[completion audit](decisions/delivery.md#decision-0110) for executed verification.
 
-The [branch checklist](decisions/delivery.md#decision-0087) remains authoritative
-for delivery tracking. Decisions 0083/0084 keep retention required and quarantine
-optional. Milestone 8 remains optional and measurement-gated. Required library
-semantics remain unchanged; application deployment requirements are excluded by
-0109. User-directed sequencing in
-[0094](decisions/delivery.md#decision-0094) defers load-test
-execution and workload/performance/storage acceptance to a later phase. Rows
-below retain those production requirements as open; the deferred load gates do
-not block current main implementation delivery. Functional correctness, race,
-failure and regression coverage remains in the current phase.
-
-Source shorthand below: core = `crates/wdrr-scheduler-core`, postgres =
-`crates/wdrr-scheduler-postgres`, runtime = `crates/wdrr-scheduler-runtime`,
-management = `crates/wdrr-scheduler-management`, cache =
-`crates/wdrr-scheduler-cache`. Source modules are under `src/`;
-referenced test binaries are under that crate's `tests/`. Coverage references
-identify what to inspect/run, not a claim of a fresh passing execution.
-Related source modules now live in domain directories; see the
-[module map](../.github/agent-guides/implementation.md#module-organization).
-Test binary names are unchanged. The original verification record below refers
-to its recorded commit; cleanup verification is tracked separately in 0111.
+Source and test references use the crate suffixes `core`, `postgres`,
+`runtime`, `management`, and `cache`. Source files are under each crate's
+`src/` and integration test binaries under `tests/`. See the
+[module map](../.github/agent-guides/implementation.md#module-organization)
+for domain directories.
 
 ## Required invariants
 
@@ -163,12 +143,6 @@ to its recorded commit; cleanup verification is tracked separately in 0111.
 
 ## Library delivery and external follow-up
 
-The implementation source/test tree verified in [0110](decisions/delivery.md#decision-0110)
-is `66d8d79`. The final documentation commit changes no runtime, schema, test,
-feature, generated contract or validation-script input. The verification report
-records the supported-feature, PostgreSQL/Redis, live HTTP, reference integration,
-generated-artifact, lint, format, doctest and documentation evidence and limits.
-
 - Preserve the known-abort retry boundaries, fresh locked state/time, caller
   authority and stable idempotency identities when adding application writers.
 - Keep cache advice non-authoritative, bounded and recoverable; preserve source
@@ -178,7 +152,14 @@ generated-artifact, lint, format, doctest and documentation evidence and limits.
 - Applications own profiles, providers, transport/idempotency, credentials,
   hosting/pools, deployment/failover/restore/canary/rollback acceptance and
   production approval. Those gates are open and are not library prerequisites.
-- Hosted CI was not triggered: no push, merge or publication was authorized or
-  performed. Local evidence does not claim hosted CI or production acceptance.
 - Quarantine/successor release (0083) and partitioned scheduling (Milestone 8)
   remain optional future capabilities, not missing required library features.
+
+## Historical verification
+
+The original [branch checklist](decisions/delivery.md#decision-0087) and inventory
+baseline were recorded on `feat/main-implementation` at `aa2127e`. The
+[completion audit](decisions/delivery.md#decision-0110) verifies the library
+source and test tree at `66d8d79` and records which local checks ran. That audit
+did not trigger hosted CI. [Decision 0111](decisions/delivery.md#decision-0111)
+records subsequent repository cleanup verification.
