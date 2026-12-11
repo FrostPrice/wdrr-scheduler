@@ -37,20 +37,29 @@ struct DisplayAliasRequest {
     reason: String,
 }
 
-#[utoipa::path(put,path="/v1/partitions/{namespace}/{tenant}/{provider}/display-alias",operation_id="setProviderDisplayAlias",
-tag="Partitions",summary="Set or clear a provider display alias",params(PartitionPath),
-request_body(content=DisplayAliasRequest,example=json!({"display_alias":"Email delivery","reason":"update display name"})),
-responses(
-(status=200,description="Desired alias stored or already present.",body=dto::Outcome),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact target or operation denied.",body=dto::ErrorResponse),
-(status=404,description="Provider partition missing.",body=dto::ErrorResponse),
-(status=413,description="Request body exceeds the limit.",body=dto::ErrorResponse),
-(status=415,description="Expected JSON.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or storage unavailable.",body=dto::ErrorResponse)
-))]
+#[utoipa::path(
+    put,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/display-alias",
+    operation_id = "setProviderDisplayAlias",
+    tag = "Partitions",
+    summary = "Set or clear a provider display alias",
+    params(PartitionPath),
+    request_body(
+        content = DisplayAliasRequest,
+        example = json!({"display_alias":"Email delivery", "reason":"update display name"})
+    ),
+    responses(
+        (status = 200, description = "Desired alias stored or already present.", body = dto::Outcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact target or operation denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Provider partition missing.", body = dto::ErrorResponse),
+        (status = 413, description = "Request body exceeds the limit.", body = dto::ErrorResponse),
+        (status = 415, description = "Expected JSON.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or storage unavailable.", body = dto::ErrorResponse)
+    )
+)]
 async fn provider_alias(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,
@@ -59,20 +68,29 @@ async fn provider_alias(
     apply(auth, state, request).await
 }
 
-#[utoipa::path(put,path="/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/display-alias",operation_id="setUserDisplayAlias",
-tag="Queues",summary="Set or clear a user queue display alias",params(QueuePath),
-request_body(content=DisplayAliasRequest,example=json!({"display_alias":"Billing imports","reason":"update display name"})),
-responses(
-(status=200,description="Desired alias stored or already present.",body=dto::Outcome),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact target or operation denied.",body=dto::ErrorResponse),
-(status=404,description="User queue missing.",body=dto::ErrorResponse),
-(status=413,description="Request body exceeds the limit.",body=dto::ErrorResponse),
-(status=415,description="Expected JSON.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or storage unavailable.",body=dto::ErrorResponse)
-))]
+#[utoipa::path(
+    put,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/display-alias",
+    operation_id = "setUserDisplayAlias",
+    tag = "Queues",
+    summary = "Set or clear a user queue display alias",
+    params(QueuePath),
+    request_body(
+        content = DisplayAliasRequest,
+        example = json!({"display_alias":"Billing imports", "reason":"update display name"})
+    ),
+    responses(
+        (status = 200, description = "Desired alias stored or already present.", body = dto::Outcome),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact target or operation denied.", body = dto::ErrorResponse),
+        (status = 404, description = "User queue missing.", body = dto::ErrorResponse),
+        (status = 413, description = "Request body exceeds the limit.", body = dto::ErrorResponse),
+        (status = 415, description = "Expected JSON.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or storage unavailable.", body = dto::ErrorResponse)
+    )
+)]
 async fn user_alias(
     auth: AuthorizedPartition,
     State(state): State<ApiState>,

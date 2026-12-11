@@ -125,16 +125,24 @@ fn partition_values(v: PartitionCounterValues) -> dto::PartitionCounterValues {
         unstarted: v.unstarted.to_string(),
     }
 }
-#[utoipa::path(get,path="/v1/partitions/{namespace}/{tenant}/{provider}/reconciliation",operation_id="checkPartitionConsistency",tag="Reconciliation",summary="Check stored partition counters against active jobs",description="Read-only bounded observation. Incomplete observed counts include one lookahead and are not exact totals. Exact counter matches are null when incomplete. Does not authorize repair or execution.",params(PartitionPath,CheckQuery),
-responses(
-(status=200,description="Bounded report or audited repair/no-op.",body=dto::PartitionReconciliation),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing resource in authorized scope.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse),
-))]
+#[utoipa::path(
+    get,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/reconciliation",
+    operation_id = "checkPartitionConsistency",
+    tag = "Reconciliation",
+    summary = "Check stored partition counters against active jobs",
+    description = "Read-only bounded observation. Incomplete observed counts include one lookahead and are not exact totals. Exact counter matches are null when incomplete. Does not authorize repair or execution.",
+    params(PartitionPath, CheckQuery),
+    responses(
+        (status = 200, description = "Bounded report or audited repair/no-op.", body = dto::PartitionReconciliation),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing resource in authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn check_partition(
     auth: AuthorizedPartition,
     State(state): State<ReconciliationState>,
@@ -169,16 +177,24 @@ async fn check_partition(
         is_consistent: r.is_consistent(),
     }))
 }
-#[utoipa::path(get,path="/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/reconciliation",operation_id="checkQueueConsistency",tag="Reconciliation",summary="Check one queue head and pending count",description="Read-only bounded observation. Incomplete observed counts include one lookahead and are not exact totals. Exact counter matches are null when incomplete. Does not authorize repair or execution.",params(QueuePath,CheckQuery),
-responses(
-(status=200,description="Bounded report or audited repair/no-op.",body=dto::QueueReconciliation),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing resource in authorized scope.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse),
-))]
+#[utoipa::path(
+    get,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/reconciliation",
+    operation_id = "checkQueueConsistency",
+    tag = "Reconciliation",
+    summary = "Check one queue head and pending count",
+    description = "Read-only bounded observation. Incomplete observed counts include one lookahead and are not exact totals. Exact counter matches are null when incomplete. Does not authorize repair or execution.",
+    params(QueuePath, CheckQuery),
+    responses(
+        (status = 200, description = "Bounded report or audited repair/no-op.", body = dto::QueueReconciliation),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing resource in authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn check_queue(
     auth: AuthorizedPartition,
     State(state): State<ReconciliationState>,
@@ -213,20 +229,32 @@ async fn check_queue(
         is_consistent: r.is_consistent(),
     }))
 }
-#[utoipa::path(post,path="/v1/partitions/{namespace}/{tenant}/{provider}/repair-counters",operation_id="repairPartitionCounters",tag="Reconciliation",summary="Repair partition counters with authenticated audit",description="Explicit repair constructor only. Authenticated actor and reason are audited atomically. Recounts current jobs under normal writer locks; never accepts correction values or uses a prior report as authority. Repeats do not audit again. Global capacity is unchanged.",params(PartitionPath),
-request_body(content=dto::RepairRequest, description="Closed JSON, maximum 4096 bytes. Both limit and reason required.",example=json!(dto::RepairRequest {limit:100,reason:"operator-request".into()})),
-responses(
-(status=200,description="Bounded report or audited repair/no-op.",body=dto::PartitionRepairResult),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing resource in authorized scope.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse),
-(status=409,description="Incomplete verification or observed values above policy limits; no repair committed.",body=dto::ErrorResponse),
-(status=413,description="Body exceeds 4096 bytes.",body=dto::ErrorResponse),
-(status=415,description="JSON content type required.",body=dto::ErrorResponse),
-))]
+#[utoipa::path(
+    post,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/repair-counters",
+    operation_id = "repairPartitionCounters",
+    tag = "Reconciliation",
+    summary = "Repair partition counters with authenticated audit",
+    description = "Explicit repair constructor only. Authenticated actor and reason are audited atomically. Recounts current jobs under normal writer locks; never accepts correction values or uses a prior report as authority. Repeats do not audit again. Global capacity is unchanged.",
+    params(PartitionPath),
+    request_body(
+        content = dto::RepairRequest,
+        description = "Closed JSON, maximum 4096 bytes. Both limit and reason required.",
+        example = json!(dto::RepairRequest {limit:100, reason:"operator-request".into()})
+    ),
+    responses(
+        (status = 200, description = "Bounded report or audited repair/no-op.", body = dto::PartitionRepairResult),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing resource in authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Incomplete verification or observed values above policy limits; no repair committed.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "JSON content type required.", body = dto::ErrorResponse),
+    )
+)]
 async fn repair_partition(
     auth: AuthorizedPartition,
     State(state): State<ReconciliationState>,
@@ -269,20 +297,32 @@ async fn repair_partition(
         CounterRepairOutcome::NotFound => return Err(ApiError::missing()),
     }))
 }
-#[utoipa::path(post,path="/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/repair",operation_id="repairQueue",tag="Reconciliation",summary="Repair queue head and pending count with authenticated audit",description="Explicit repair constructor only. Authenticated actor and reason are audited atomically. Recounts current jobs under normal writer locks; never accepts correction values or uses a prior report as authority. Repeats do not audit again. Global capacity is unchanged.",params(QueuePath),
-request_body(content=dto::RepairRequest, description="Closed JSON, maximum 4096 bytes. Both limit and reason required.",example=json!(dto::RepairRequest {limit:100,reason:"operator-request".into()})),
-responses(
-(status=200,description="Bounded report or audited repair/no-op.",body=dto::QueueRepairResult),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing resource in authorized scope.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse),
-(status=409,description="Incomplete verification or observed values above policy limits; no repair committed.",body=dto::ErrorResponse),
-(status=413,description="Body exceeds 4096 bytes.",body=dto::ErrorResponse),
-(status=415,description="JSON content type required.",body=dto::ErrorResponse),
-))]
+#[utoipa::path(
+    post,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/repair",
+    operation_id = "repairQueue",
+    tag = "Reconciliation",
+    summary = "Repair queue head and pending count with authenticated audit",
+    description = "Explicit repair constructor only. Authenticated actor and reason are audited atomically. Recounts current jobs under normal writer locks; never accepts correction values or uses a prior report as authority. Repeats do not audit again. Global capacity is unchanged.",
+    params(QueuePath),
+    request_body(
+        content = dto::RepairRequest,
+        description = "Closed JSON, maximum 4096 bytes. Both limit and reason required.",
+        example = json!(dto::RepairRequest {limit:100, reason:"operator-request".into()})
+    ),
+    responses(
+        (status = 200, description = "Bounded report or audited repair/no-op.", body = dto::QueueRepairResult),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing resource in authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Incomplete verification or observed values above policy limits; no repair committed.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "JSON content type required.", body = dto::ErrorResponse),
+    )
+)]
 async fn repair_queue(
     auth: AuthorizedPartition,
     State(state): State<ReconciliationState>,

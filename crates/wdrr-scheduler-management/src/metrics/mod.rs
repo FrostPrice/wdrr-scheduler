@@ -137,15 +137,23 @@ impl FromRequestParts<MetricsState> for AuthorizedMetrics {
         .map_err(IntoResponse::into_response)
     }
 }
-#[utoipa::path(get,path="/metrics",operation_id="scrapeOperationalMetrics",tag="Metrics",summary="Scrape bounded operational metrics",description="Independent global MetricsAuthorizer grant covers configured partition aliases and database-wide outbox. Fixed construction-time sample budgets. Text 0.0.4 success; sanitized JSON errors. Incomplete observations remain sampled values. Recovery counters are local returned results, not exact durable totals. Reads have independent observation timestamps and grant no execution or repair authority.",responses(
-(status=200,description="Prometheus text 0.0.4. Labels are fixed deployment aliases and static categories only.",body=String,content_type="text/plain"),
-(status=400,description="No query parameters accepted.",body=crate::dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=crate::dto::ErrorResponse),
-(status=403,description="Global metrics access denied.",body=crate::dto::ErrorResponse),
-(status=404,description="Configured partition missing.",body=crate::dto::ErrorResponse),
-(status=500,description="Inconsistent adapter observation.",body=crate::dto::ErrorResponse),
-(status=503,description="Authorization or storage unavailable.",body=crate::dto::ErrorResponse)
-))]
+#[utoipa::path(
+    get,
+    path = "/metrics",
+    operation_id = "scrapeOperationalMetrics",
+    tag = "Metrics",
+    summary = "Scrape bounded operational metrics",
+    description = "Independent global MetricsAuthorizer grant covers configured partition aliases and database-wide outbox. Fixed construction-time sample budgets. Text 0.0.4 success; sanitized JSON errors. Incomplete observations remain sampled values. Recovery counters are local returned results, not exact durable totals. Reads have independent observation timestamps and grant no execution or repair authority.",
+    responses(
+        (status = 200, description = "Prometheus text 0.0.4. Labels are fixed deployment aliases and static categories only.", body = String, content_type = "text/plain"),
+        (status = 400, description = "No query parameters accepted.", body = crate::dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = crate::dto::ErrorResponse),
+        (status = 403, description = "Global metrics access denied.", body = crate::dto::ErrorResponse),
+        (status = 404, description = "Configured partition missing.", body = crate::dto::ErrorResponse),
+        (status = 500, description = "Inconsistent adapter observation.", body = crate::dto::ErrorResponse),
+        (status = 503, description = "Authorization or storage unavailable.", body = crate::dto::ErrorResponse)
+    )
+)]
 async fn scrape(
     _: AuthorizedMetrics,
     State(state): State<MetricsState>,

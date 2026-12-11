@@ -133,16 +133,24 @@ fn repair_reason(b: dto::RepairRequest) -> Result<(ReconciliationLimit, ErrorCod
         ErrorCode::new(b.reason).map_err(|_| ApiError::invalid())?,
     ))
 }
-#[utoipa::path(get,path="/v1/capacity/reconciliation",operation_id="checkGlobalCapacity",tag="Reconciliation",summary="Check global pending capacity against active jobs",description="Read-only bounded observation. Incomplete observed counts include one lookahead and are not exact totals. Exact counter matches are null when incomplete. Does not authorize repair or execution.",params(CheckQuery),
-responses(
-(status=200,description="Bounded report or audited repair/no-op.",body=dto::GlobalCapacityReconciliation),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing resource in authorized scope.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse),
-))]
+#[utoipa::path(
+    get,
+    path = "/v1/capacity/reconciliation",
+    operation_id = "checkGlobalCapacity",
+    tag = "Reconciliation",
+    summary = "Check global pending capacity against active jobs",
+    description = "Read-only bounded observation. Incomplete observed counts include one lookahead and are not exact totals. Exact counter matches are null when incomplete. Does not authorize repair or execution.",
+    params(CheckQuery),
+    responses(
+        (status = 200, description = "Bounded report or audited repair/no-op.", body = dto::GlobalCapacityReconciliation),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing resource in authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+    )
+)]
 async fn check_capacity(
     _: AuthorizedCapacity,
     State(state): State<CapacityState>,
@@ -167,20 +175,31 @@ async fn check_capacity(
         is_consistent: r.is_consistent(),
     }))
 }
-#[utoipa::path(post,path="/v1/capacity/repair",operation_id="repairGlobalCapacity",tag="Reconciliation",summary="Repair global pending capacity with authenticated audit",description="Explicit repair constructor only. Authenticated actor and reason are audited atomically. Recounts current jobs under normal writer locks; never accepts correction values or uses a prior report as authority. Repeats do not audit again. Only global pending capacity changes; admissions and terminal transitions wait on the singleton lock.",
-request_body(content=dto::RepairRequest, description="Closed JSON, maximum 4096 bytes. Both limit and reason required.",example=json!(dto::RepairRequest {limit:100,reason:"operator-request".into()})),
-responses(
-(status=200,description="Bounded report or audited repair/no-op.",body=dto::GlobalCapacityRepairResult),
-(status=400,description="Invalid request.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing resource in authorized scope.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse),
-(status=409,description="Incomplete verification or observed values above policy limits; no repair committed.",body=dto::ErrorResponse),
-(status=413,description="Body exceeds 4096 bytes.",body=dto::ErrorResponse),
-(status=415,description="JSON content type required.",body=dto::ErrorResponse),
-))]
+#[utoipa::path(
+    post,
+    path = "/v1/capacity/repair",
+    operation_id = "repairGlobalCapacity",
+    tag = "Reconciliation",
+    summary = "Repair global pending capacity with authenticated audit",
+    description = "Explicit repair constructor only. Authenticated actor and reason are audited atomically. Recounts current jobs under normal writer locks; never accepts correction values or uses a prior report as authority. Repeats do not audit again. Only global pending capacity changes; admissions and terminal transitions wait on the singleton lock.",
+    request_body(
+        content = dto::RepairRequest,
+        description = "Closed JSON, maximum 4096 bytes. Both limit and reason required.",
+        example = json!(dto::RepairRequest {limit:100, reason:"operator-request".into()})
+    ),
+    responses(
+        (status = 200, description = "Bounded report or audited repair/no-op.", body = dto::GlobalCapacityRepairResult),
+        (status = 400, description = "Invalid request.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing resource in authorized scope.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse),
+        (status = 409, description = "Incomplete verification or observed values above policy limits; no repair committed.", body = dto::ErrorResponse),
+        (status = 413, description = "Body exceeds 4096 bytes.", body = dto::ErrorResponse),
+        (status = 415, description = "JSON content type required.", body = dto::ErrorResponse),
+    )
+)]
 async fn repair_capacity(
     auth: AuthorizedCapacity,
     State(state): State<CapacityState>,
