@@ -31,10 +31,13 @@ representative load profile or contention measurements.
 The [`Rust` workflow](../workflows/rust.yml) runs format, check, all unit and
 integration tests (including ignored PostgreSQL tests), doctests, and Clippy
 on manual dispatch only. Pull requests, pushes and merges do not automatically
-run hosted CI. Run the relevant
-checks locally while developing; dispatch the workflow when hosted verification
-is needed before a merge. It restores Cargo
-downloads and compiled dependency artifacts after selecting stable Rust;
+run hosted CI. The workspace tests check the committed OpenAPI snapshot.
+Feature-specific Clippy steps cover all targets for runtime tracing, runtime
+telemetry, and Redis cache. Independent library checks verify that the runtime,
+cache, and management crates compile without dev-dependency feature unification.
+Run the relevant checks locally while developing. Dispatch the workflow when
+hosted verification is needed before a merge. It restores Cargo downloads and
+compiled dependency artifacts after selecting stable Rust;
 successful runs on `main` save the cache for later hosted runs.
 The `checks` job has a 30-minute overall timeout for cold compilation and the
 full sequential feature/test matrix. This is a CI execution budget, not a

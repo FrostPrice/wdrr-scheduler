@@ -70,9 +70,9 @@ cargo run -p wdrr-scheduler-management --example export_openapi -- --write
 cargo run -p wdrr-scheduler-management --example export_openapi -- --check
 ```
 
-Edit the Rust DTOs and endpoint registrations for contract changes. CI checks the
-generated snapshot and runs Rust tests for profile parity, authorization, and
-real PostgreSQL-backed HTTP workflows.
+Edit the Rust DTOs and endpoint registrations for contract changes. The CI
+workspace test step checks the generated snapshot, profile parity, authorization,
+and PostgreSQL-backed HTTP workflows.
 
 ```sh
 cargo test -p wdrr-scheduler-management --all-targets
