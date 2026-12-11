@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react';
-import { Panel } from './components';
-import { Glossary, GlossaryText, glossaryAnchor } from './glossary';
-import { Simulator } from './simulator';
-import { useLocale } from './i18n';
+import { Panel } from '../../components/Observations';
+import { Glossary, GlossaryText, glossaryAnchor } from './Glossary';
+import { Simulator } from './Simulator';
+import { useLocale } from '../../i18n';
 
 function Flow({ caption, steps }: { caption: string; steps: [string, string][] }) {
   const { t } = useLocale();

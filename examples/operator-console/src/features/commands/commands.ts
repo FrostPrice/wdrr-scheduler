@@ -1,5 +1,5 @@
-import { readJson } from './api';
-import type { MutationMethod, RequestError, Schema } from './api';
+import { readJson } from '../../api';
+import type { MutationMethod, RequestError, Schema } from '../../api';
 
 type NumericKey = 'max_in_flight' | 'max_unstarted' | 'weight';
 type EditableRequests = Schema['ProviderConcurrencyRequest'] & Schema['UnstartedCapacityRequest']
@@ -41,6 +41,7 @@ type CommandObservation = { data: object; fetched: number; error?: never }
 
 export type Receipt = Pick<Command, 'title' | 'target' | 'verify'> & {
   id: number;
+  sentAt: number;
   server: string;
   reason: string;
   data?: Record<string, unknown>;
@@ -54,3 +55,6 @@ export function readback<T extends object>(path: string, project?: (data: T) => 
     return project ? project(data) : data;
   };
 }
+
+export type Controls = { revision: number; control: CommandControl };
+export type ScopedControls = Controls & { path: string; target: string };

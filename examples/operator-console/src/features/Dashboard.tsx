@@ -1,9 +1,11 @@
-import { query } from './api';
-import type { Schema } from './api';
-import { CommandResult, Fields, Panel, Status, useObservation } from './components';
-import { useLocale } from './i18n';
-import type { Receipt } from './commands';
-import type { Observation } from './components';
+import { query } from '../api';
+import type { Schema } from '../api';
+import { Fields, Panel, Status } from '../components/Observations';
+import { useObservation } from '../hooks/useObservation';
+import { CommandResult } from './commands/CommandReceipt';
+import { useLocale } from '../i18n';
+import type { Receipt } from './commands/commands';
+import type { Observation } from '../hooks/useObservation';
 
 function CapacityMeter({ label, count, limit }: { label: string; count: string | number; limit: string | number }) {
   const { t } = useLocale();
@@ -83,7 +85,7 @@ export function Dashboard({ path, revision, health, navigate, latest }: {
     <Panel title={t('Latest command')} action={open('activity', 'Open activity')}>
       {latest ? <>
         <p><strong>{t(latest.title)}</strong> · <CommandResult entry={latest} /></p>
-        <p className="status">{timestamp(latest.id)}</p>
+        <p className="status">{timestamp(latest.sentAt)}</p>
       </> : <p className="empty">{t('No commands sent in this session.')}</p>}
     </Panel>
   </div>;

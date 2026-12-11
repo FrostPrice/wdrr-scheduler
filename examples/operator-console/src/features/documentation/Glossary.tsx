@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { Panel } from './components';
-import { messages as portuguese } from './pt-BR';
-import { useLocale } from './i18n';
-import type { Language, Translations } from './i18n';
+import { Panel } from '../../components/Observations';
+import { messages as portuguese } from '../../pt-BR';
+import { useLocale } from '../../i18n';
+import type { Language, Translations } from '../../i18n';
 
 type Entry = [id: string, term: string, definition: string];
 

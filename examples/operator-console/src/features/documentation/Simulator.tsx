@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Panel } from './components';
-import { useLocale } from './i18n';
+import { Panel } from '../../components/Observations';
+import { useLocale } from '../../i18n';
 import { defaultScenario, isFinished, startSimulation, stepSimulation } from './simulation';
 import type { Scenario, SimulationEvent } from './simulation';
 
