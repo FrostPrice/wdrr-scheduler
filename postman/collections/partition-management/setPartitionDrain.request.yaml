@@ -1,8 +1,0 @@
-$kind: http-request
-order: 5000
-method: PUT
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/drain"
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"draining\": false, \"reason\": \"maintenance\"}"

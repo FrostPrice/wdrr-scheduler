@@ -34,7 +34,7 @@ fn scope(auth: AuthorizedPartition) -> Result<JobInspectionScope, ApiError> {
 }
 #[utoipa::path(
     get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}", operation_id = "inspectJob",
-    tag = "Partitions", summary = "Inspect one job within the authorized partition and user",
+    tag = "Jobs", summary = "Inspect one job within the authorized partition and user",
     description = "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
     params(JobPath),
     responses(
@@ -79,7 +79,7 @@ struct DeliveryQuery {
 }
 #[utoipa::path(
     get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries", operation_id = "inspectJobDeliveries",
-    tag = "Partitions", summary = "Page one scoped job’s outbox metadata",
+    tag = "Jobs", summary = "Page one scoped job’s outbox metadata",
     description = "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
     params(JobPath, DeliveryQuery),
     responses(

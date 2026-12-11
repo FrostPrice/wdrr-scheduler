@@ -24,7 +24,7 @@ pub(crate) fn routes() -> OpenApiRouter<ApiState> {
 }
 #[utoipa::path(
     post, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/retry-wake", operation_id = "wakeRetry",
-    tag = "Partitions", summary = "Make one inspected retry head due with authenticated audit",
+    tag = "Jobs", summary = "Make one inspected retry head due with authenticated audit",
     description = "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
     params(JobPath),
     request_body(content = dto::RetryWakeRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::RetryWakeRequest { expected_transition_version: "1".into(),reason: "provider-recovered".into() })),

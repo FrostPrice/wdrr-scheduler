@@ -49,8 +49,6 @@ jobs:
         run: cargo +stable check -p wdrr-scheduler-management --lib
       - name: Check generated OpenAPI
         run: cargo +stable run --quiet -p wdrr-scheduler-management --example export_openapi -- --check
-      - name: Check generated API collection
-        run: python3 scripts/generate-management-collection.py --check
       - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
         with:

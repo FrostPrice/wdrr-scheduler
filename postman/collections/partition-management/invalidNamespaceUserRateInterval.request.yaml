@@ -1,9 +1,0 @@
-$kind: http-request
-order: 146700
-method: PUT
-url: "{{baseUrl}}/v1/user-rates/namespaces/{{namespace}}/users/{{effectiveUser}}"
-auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{userRateOperatorToken}}"}]}
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"start_interval_us\": \"01\", \"reason\": \"maintenance\"}"

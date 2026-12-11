@@ -5,6 +5,7 @@ mod audit_reporting;
 mod capacity_provisioning;
 mod counter_repair;
 mod dispatch;
+mod display_alias;
 mod inspection;
 mod lifecycle;
 mod outbox;
@@ -25,6 +26,7 @@ pub use dispatch::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
     PostgresDeclineRepository, PostgresLeaseRenewalRepository, PostgresRingPreparationRepository,
 };
+pub use display_alias::PostgresDisplayAliasRepository;
 pub use inspection::PostgresInspectionRepository;
 pub use lifecycle::{
     PostgresCancellationRepository, PostgresExpiryRepository, PostgresRetryRepository,
@@ -53,6 +55,7 @@ pub use recovery::{
     PostgresLeasedExpiryRepository, PostgresStartedLeaseRecoveryRepository,
 };
 pub use transaction_retry::{TransactionRetryJitter, TransactionRetryPolicy};
+pub use wdrr_scheduler_core::DisplayAliasUpdate;
 
 pub use user_rate::PostgresUserRateRepository;
 

@@ -686,7 +686,7 @@ setters expose pause, drain, queue hold/weight, provider spacing/concurrency, an
 unstarted capacity. Bodies are bounded and cannot override actor or scope.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
-HTTP tests and a runnable local schema-checking collection verify this boundary.
+HTTP tests verify this boundary.
 Later extensions 0072–0080 add scoped job operations, global reads/repairs, and
 metrics. Production identity/hosting and broader operational tooling remain
 application-owned or separate work.
@@ -714,20 +714,19 @@ disclosure. Matching already-due cycles are no-ops; stale versions and policy
 refusals are explicit 409 responses. FIFO, credit, attempts, lifecycle version,
 rates, counters, leases, held/paused gates, and outbox are preserved. The
 `_with_job_controls` constructor requires scoped inspection and retry-wake
-repositories; existing constructors expose no new mutation. Live collection
-checks cover inspect/wake/repeat/stale behavior and denied/invalid requests.
+repositories. Rust checks cover inspect/wake/repeat/stale behavior and
+denied/invalid requests.
 
 [0074](decisions/management.md#decision-0074) now makes typed HTTP DTOs,
 request parameters, endpoint metadata, and shared Utoipa/Axum registration the
-documentation source of truth. The OpenAPI 3.1 JSON file and local collection are
-deterministic generated artifacts checked for drift in CI. Public router
+documentation source of truth. The OpenAPI 3.1 JSON snapshot is generated
+deterministically and checked for drift in CI. Public router
 constructors retain their signatures, capabilities, authorization-before-body
 order, and runtime semantics. `openapi_for` supplies five matching documentation
 profiles; the full generated snapshot remains available through `OPENAPI`.
 Utoipa dependencies stay in management. The schema now correctly permits null
-queue heads for existing empty-queue responses. Live schema/flow assertions and
-Rust behavioral tests remain required; generated schemas do not authorize or
-validate scheduling decisions.
+queue heads for existing empty-queue responses. [0114](decisions/management.md#decision-0114)
+uses Rust integration tests for live workflow assertions.
 
 [0075](decisions/management.md#decision-0075) adds a separate opt-in HTTP
 lifecycle constructor and sixth documentation profile, bringing the full API to
@@ -788,6 +787,17 @@ profiles; 0102 subsequently added the shared user-rate surface. The
 recovery, including application-owned hosting and restore boundaries. Bounded
 metrics are implemented by 0080; unbounded aggregate totals are outside these
 observation contracts.
+
+[0112](decisions/postgres.md#decision-0112) adds optional display aliases to
+provider partitions and effective-user queues. Applications can supply aliases
+during provisioning and queue-creating admission, or update them independently
+with an audited storage command. Inspection returns aliases beside canonical
+IDs and supports exact matches with stable ID-based continuation. Management
+active-queue search stays within the authorized partition and includes active
+queues only. Routes, scheduling authority, and metric labels use their existing
+identities. [0113](decisions/management.md#decision-0113) includes HTTP alias
+setters in the partition management write profiles, with exact-target
+permissions and audited reasons.
 
 [0080](decisions/runtime.md#decision-0080) adds a separately authorized
 Prometheus text endpoint with fixed bounded partition aliases, stored capacity/lease
@@ -999,10 +1009,9 @@ with three exact-key paths under `/v1/user-rates/namespaces/`. An independent
 inspect/set operation; existing grants imply no access. Closed decimal-interval
 requests and authenticated audit actors preserve the library's desired-state
 semantics. Six registered GET/PUT operations and fifteen constructor profiles now
-generate OpenAPI and base collection requests. Rust HTTP and PostgreSQL tests
-cover exact authority, closed bodies, desired-state receipts and audit. Live
-fixture workflows now verify inspect/update/repeat and denial at each shared scope,
-plus exact authenticated audit after shutdown.
+generate OpenAPI. Rust HTTP and PostgreSQL tests cover exact authority, closed
+bodies, inspect/update/repeat flows at each shared scope, retained start anchors,
+and authenticated audit values.
 
 
 Decision [0103](decisions/runtime.md#decision-0103) specifies the remaining wake

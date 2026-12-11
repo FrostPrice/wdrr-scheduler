@@ -12,6 +12,7 @@ pub fn ready_page() -> ActiveQueueSnapshot {
     let mut queues = Vec::new();
     for ordinal in 1..=6 {
         queues.push(UserQueueSummary {
+            display_alias: Some(DisplayAlias::new("Sample user").unwrap()),
             partition: key(),
             effective_user: EffectiveUserId::new(format!("user-{ordinal}")).unwrap(),
             ring_position: ordinal,
@@ -45,6 +46,7 @@ pub fn ready_page() -> ActiveQueueSnapshot {
 pub fn health(partition: PartitionKey) -> PartitionHealth {
     PartitionHealth {
         partition: PartitionSummary {
+            display_alias: Some(DisplayAlias::new("Sample provider").unwrap()),
             key: partition,
             mode: PartitionMode::Active,
             user_rate_scope: UserRateScope::ProviderOnly,

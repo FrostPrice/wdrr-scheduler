@@ -1,4 +1,4 @@
-use crate::{InspectionFuture, PartitionKey, UserQueueSummary};
+use crate::{DisplayAlias, InspectionFuture, PartitionKey, UserQueueSummary};
 use std::{error::Error, fmt, time::SystemTime};
 
 /// A keyset page of stored active queues. Ring order is not scheduling authority.
@@ -6,6 +6,7 @@ use std::{error::Error, fmt, time::SystemTime};
 pub struct ActiveQueuePage {
     after_ring_position: Option<u64>,
     limit: u16,
+    user_match: Option<DisplayAlias>,
 }
 impl ActiveQueuePage {
     pub const MAX_LIMIT: u16 = 100;
@@ -19,8 +20,19 @@ impl ActiveQueuePage {
         Ok(Self {
             after_ring_position,
             limit,
+            user_match: None,
         })
     }
+    /// Filter active queues by an exact effective-user ID or display alias.
+    pub fn with_user_match(mut self, value: DisplayAlias) -> Self {
+        self.user_match = Some(value);
+        self
+    }
+
+    pub fn user_match(&self) -> Option<&DisplayAlias> {
+        self.user_match.as_ref()
+    }
+
     pub fn after_ring_position(&self) -> Option<u64> {
         self.after_ring_position
     }

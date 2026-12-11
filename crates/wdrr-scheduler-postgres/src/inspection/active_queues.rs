@@ -1,8 +1,8 @@
 use super::{PostgresInspectionRepository, invalid, queue_summary, required_time};
 use sqlx::Row;
 use wdrr_scheduler_core::{
-    ActiveQueueInspectionRepository, ActiveQueuePage, ActiveQueueSnapshot, EffectiveUserId,
-    InspectionError, InspectionFuture, PartitionKey,
+    ActiveQueueInspectionRepository, ActiveQueuePage, ActiveQueueSnapshot, DisplayAlias,
+    EffectiveUserId, InspectionError, InspectionFuture, PartitionKey,
 };
 
 impl ActiveQueueInspectionRepository for PostgresInspectionRepository {
@@ -18,6 +18,7 @@ impl ActiveQueueInspectionRepository for PostgresInspectionRepository {
                 .bind(key.provider.as_str())
                 .bind(page.after_ring_position().unwrap_or(0) as i64)
                 .bind(i64::from(page.limit()) + 1)
+                .bind(page.user_match().map(DisplayAlias::as_str))
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|_| InspectionError::Unavailable)?;

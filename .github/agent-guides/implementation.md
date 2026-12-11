@@ -64,6 +64,11 @@ user, job, cost, and deadline as explicit values. Resolve an application's
 identity hierarchy at its adapter boundary before admission; persist the
 resolved effective user for fairness and rate accounting.
 
+Optional display aliases under decision 0112 belong to provider partitions
+and effective-user queues. Set initial values during provisioning or admission
+and audit later edits. Preserve canonical IDs in authorization, scheduling,
+continuation cursors, and metric labels. Resolve alias queries in inspection.
+
 Expose stable, idempotent operations for admission, claim, attempt start,
 completion, retry, cancellation, expiry, and inspection as each
 milestone calls for them. Keep provider execution behind a handler interface
@@ -359,8 +364,8 @@ Shared user-rate HTTP operations (0102) use `UserRateTarget`, not a surrogate
 `ManagementTarget` partition. Keep namespace/tenant keys explicit in their paths
 and typed extraction. Both constructor profiles must match actual registrations;
 existing constructors do not silently acquire these operations. Authorize before
-body validation and use the authenticated actor. Generate OpenAPI/base collection
-requests from these handlers and maintain live workflows separately.
+body validation and use the authenticated actor. Generate OpenAPI from the
+registrations and cover live workflows in Rust integration tests.
 
 
 [0103](../../docs/decisions/runtime.md#decision-0103) adds a read-only partition

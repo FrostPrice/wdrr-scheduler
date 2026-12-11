@@ -1,15 +1,16 @@
 SELECT statement_timestamp() AS observed_at,
-       q.effective_user, q.ring_position, q.weight, q.deficit, q.visit_funded,
+       q.effective_user, q.display_alias, q.ring_position, q.weight, q.deficit, q.visit_funded,
        q.pending_count, q.held, j.job_id AS head_job_id,
        j.user_sequence AS head_sequence, j.cost AS head_cost, j.state AS head_state,
        j.ready_at AS head_ready_at, j.expires_at AS head_expires_at
 FROM scheduler_partitions p
 LEFT JOIN LATERAL (
-    SELECT effective_user, ring_position, weight, deficit, visit_funded,
+    SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
            pending_count, held, head_sequence
     FROM scheduler_user_queues
     WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
       AND pending_count > 0 AND ring_position > $4
+      AND ($6::text IS NULL OR effective_user = $6 OR display_alias = $6)
     ORDER BY ring_position LIMIT $5
 ) q ON true
 LEFT JOIN LATERAL (

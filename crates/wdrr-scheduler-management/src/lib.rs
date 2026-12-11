@@ -3,6 +3,7 @@
 mod auth;
 mod capacity;
 mod controls;
+mod display_alias;
 mod dto;
 mod eligibility;
 mod error;

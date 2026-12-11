@@ -930,6 +930,259 @@
         ]
       }
     },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/display-alias": {
+      "put": {
+        "tags": [
+          "Partitions"
+        ],
+        "summary": "Set or clear a provider display alias",
+        "operationId": "setProviderDisplayAlias",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayAliasRequest"
+              },
+              "example": {
+                "display_alias": "Email delivery",
+                "reason": "update display name"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Desired alias stored or already present.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact target or operation denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Provider partition missing.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the limit.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or storage unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/partitions/{namespace}/{tenant}/{provider}/drain": {
       "put": {
         "tags": [
@@ -2170,7 +2423,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate": {
       "put": {
         "tags": [
-          "Partitions"
+          "Provider rate limits"
         ],
         "summary": "Change provider start spacing conservatively",
         "description": "Change provider start spacing conservatively",
@@ -2445,7 +2698,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues": {
       "get": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Page stored active user queues",
         "description": "Page stored active user queues",
@@ -2505,6 +2758,17 @@
               "type": "string",
               "maxLength": 19,
               "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "user_match",
+            "in": "query",
+            "description": "Exact effective-user ID or display alias. Shared aliases return every matching active queue.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
             }
           }
         ],
@@ -2668,7 +2932,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch": {
       "get": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Inspect one queue and observed dispatch blockers",
         "description": "Inspect one queue and observed dispatch blockers",
@@ -2876,10 +3140,274 @@
         ]
       }
     },
+    "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/display-alias": {
+      "put": {
+        "tags": [
+          "Queues"
+        ],
+        "summary": "Set or clear a user queue display alias",
+        "operationId": "setUserDisplayAlias",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Opaque identifier; its UTF-8 encoding must fit 255 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "effective_user",
+            "in": "path",
+            "description": "Resolved effective user, percent-encoded as one segment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayAliasRequest"
+              },
+              "example": {
+                "display_alias": "Billing imports",
+                "reason": "update display name"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Desired alias stored or already present.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer credential.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Bearer"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact target or operation denied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User queue missing.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the limit.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected JSON.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Inconsistent state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or storage unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold": {
       "put": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Hold or release one FIFO",
         "description": "Hold or release one FIFO",
@@ -3165,7 +3693,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}": {
       "get": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Inspect one job within the authorized partition and user",
         "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
@@ -3387,7 +3915,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/cancel": {
       "post": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Cancel queued work or request started cancellation",
         "description": "Lifecycle constructor only. Exact-target authorization precedes body parsing. Scope is revalidated under writer locks. Acts on the current job without a version precondition. Terminal events and limits are application supplied. Started cancellation retains leases and reservations; expiry refuses all leased work. Does not authorize external execution.",
@@ -3683,7 +4211,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries": {
       "get": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Page one scoped job’s outbox metadata",
         "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
@@ -3928,7 +4456,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/expire": {
       "post": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Expire overdue unleased work",
         "description": "Lifecycle constructor only. Exact-target authorization precedes body parsing. Scope is revalidated under writer locks. Acts on the current job without a version precondition. Terminal events and limits are application supplied. Started cancellation retains leases and reservations; expiry refuses all leased work. Does not authorize external execution.",
@@ -4224,7 +4752,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/retry-wake": {
       "post": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Make one inspected retry head due with authenticated audit",
         "description": "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
@@ -5031,7 +5559,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight": {
       "put": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Change weight without minting credit",
         "description": "Change weight without minting credit",
@@ -6080,7 +6608,7 @@
     "/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/providers/{provider}/users/{effective_user}": {
       "get": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Inspect exact provider user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Read-only stored policy; grants no execution authority.",
@@ -6289,7 +6817,7 @@
       },
       "put": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Set exact provider user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Authorization precedes body validation. Audits authenticated actor and current before values; matching state is a no-op. Old claims must decline and redispatch after a policy change.",
@@ -6575,7 +7103,7 @@
     "/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/users/{effective_user}": {
       "get": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Inspect exact tenant user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Read-only stored policy; grants no execution authority.",
@@ -6773,7 +7301,7 @@
       },
       "put": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Set exact tenant user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Authorization precedes body validation. Audits authenticated actor and current before values; matching state is a no-op. Old claims must decline and redispatch after a policy change.",
@@ -7048,7 +7576,7 @@
     "/v1/user-rates/namespaces/{namespace}/users/{effective_user}": {
       "get": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Inspect exact namespace user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Read-only stored policy; grants no execution authority.",
@@ -7235,7 +7763,7 @@
       },
       "put": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Set exact namespace user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Authorization precedes body validation. Audits authenticated actor and current before values; matching state is a no-op. Old claims must decline and redispatch after a policy change.",
@@ -7742,6 +8270,30 @@
           "transition_version": {
             "type": "string",
             "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DisplayAliasRequest": {
+        "type": "object",
+        "required": [
+          "display_alias",
+          "reason"
+        ],
+        "properties": {
+          "display_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact display text of 1 to 255 UTF-8 bytes, or null to clear the alias.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -8654,6 +9206,14 @@
             "maxLength": 19,
             "pattern": "^[1-9][0-9]*$"
           },
+          "display_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "minLength": 1
+          },
           "in_flight": {
             "type": "integer",
             "format": "int32",
@@ -8815,6 +9375,14 @@
             "description": "Decimal PostgreSQL integer, at most 9223372036854775807.",
             "maxLength": 19,
             "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "display_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "minLength": 1
           },
           "effective_user": {
             "type": "string",

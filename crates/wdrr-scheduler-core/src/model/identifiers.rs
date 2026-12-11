@@ -86,6 +86,8 @@ macro_rules! define_identifier {
 define_identifier!(NamespaceId);
 define_identifier!(TenantId);
 define_identifier!(ProviderId);
+// Display metadata for a provider partition or effective-user queue.
+define_identifier!(DisplayAlias);
 define_identifier!(EffectiveUserId);
 define_identifier!(OriginalUserId);
 define_identifier!(JobId);

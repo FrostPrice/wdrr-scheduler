@@ -62,6 +62,7 @@ impl PartitionHealthInspectionRepository for Repo {
             }
             Ok(Some(PartitionHealth {
                 partition: PartitionSummary {
+                    display_alias: Some(DisplayAlias::new("Sample provider").unwrap()),
                     key: p.clone(),
                     mode: PartitionMode::Draining,
                     user_rate_scope: UserRateScope::ProviderOnly,
@@ -166,6 +167,7 @@ async fn wide_integers_and_pre_epoch_times_are_exact() {
     assert_eq!(v["partition"]["coordinator_fence"], "9223372036854775807");
     assert_eq!(v["observed_at"], "1969-12-31T23:59:59.999Z");
     assert_eq!(v["partition"]["mode"], "draining");
+    assert_eq!(v["partition"]["display_alias"], "Sample provider");
 }
 #[tokio::test]
 async fn bounded_queries_reject_unknown_duplicate_and_noncanonical_values() {
@@ -179,6 +181,9 @@ async fn bounded_queries_reject_unknown_duplicate_and_noncanonical_values() {
         "after_ring_position=01",
         "after_ring_position=%2B1",
         "after_ring_position=9223372036854775808",
+        "user_match=",
+        "user_match=one&user_match=two",
+        "user_match=%00",
     ] {
         assert_eq!(
             get(

@@ -26,7 +26,7 @@ inventory. Keep the roadmap concise; remove incremental progress narration once
 its outcome is recorded. Record substantial new decisions as sections in the
 appropriate [topic collection](decisions/README.md), using the next unused
 four-digit ID and an explicit `decision-NNNN` anchor. IDs are never reused;
-0108 is retired and the next ID is 0112. Update the topic index and relevant
+0108 is retired and the next ID is 0115. Update the topic index and relevant
 guides when conventions change. Git history retains the former individual files.
 
 The [archived proposal](archive/0000-postgres-fair-queue-scheduler-design.md)

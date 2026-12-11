@@ -15,6 +15,9 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0077 — Scoped reconciliation and repair over HTTP](#decision-0077)
 - [0078 — Global capacity reconciliation and repair over HTTP](#decision-0078)
 
+- [0113 — Management display alias setters](#decision-0113)
+- [0114 — Rust management verification](#decision-0114)
+
 <a id="decision-0071"></a>
 ## 0071 — Partition management HTTP API
 
@@ -41,8 +44,8 @@ production listener, identity provider, deployment image, or default credentials
 As amended by [0074](#decision-0074), typed Rust DTOs
 and shared Utoipa/Axum registrations are authoritative.
 `crates/wdrr-scheduler-management/openapi.json` is their generated contract snapshot.
-Maintain a runnable local Postman collection derived from it, with assertions for
-consequential success/error behavior. Do not publish a workspace or credentials.
+[0114](#decision-0114) defines the current workflow verification. The original
+Postman collection and results below are historical.
 The initial scope is partition health, active queues, queue dispatch diagnostics,
 and pause, drain, queue hold/weight, provider interval/concurrency, and unstarted
 capacity setters. All routes are under
@@ -123,7 +126,7 @@ DTOs and registered handlers now supply its definitions under 0074.
 The local collection covers all ten operations and four rejection cases. Its
 57 assertions passed against the loopback Axum/PostgreSQL fixture, including
 response-schema validation. See the [integration guide](../../crates/wdrr-scheduler-management/README.md)
-and [reproducible API checks](../../postman/README.md). Broader M5 work remains open.
+and live API checks. Broader M5 work remained open at that point.
 
 <a id="decision-0072"></a>
 ## 0072 — Scoped job management inspection
@@ -356,10 +359,10 @@ and CI drift check. Preserve the existing `OPENAPI` constant as the committed
 artifact and expose generated documentation for embedding applications. Add no
 production listener, default identity policy, or automatically exposed docs UI.
 
-Continue generating the local Postman collection from the artifact. Update its
-OpenAPI-to-assertion conversion for 3.1 null unions and references while retaining
-the currently verified workflow assertions. Keep schema/route/profile and live
-HTTP verification: generation cannot prove authorization, auditing, or scheduling
+The implementation at this decision generated the local Postman collection
+from the artifact. Its assertion conversion supported OpenAPI 3.1 null unions
+and references. [0114](#decision-0114) supersedes that workflow. Keep
+schema/route/profile and live HTTP verification: generation cannot prove authorization, auditing, or scheduling
 correctness. Document generation commands and remove handwritten JSON as an edit
 source. This migration does not change durable scheduler behavior.
 
@@ -739,3 +742,49 @@ Applications explicitly choose global diagnostic and repair access independently
 of partition and outbox capabilities. Bounded verification limits sampled rows,
 but not transaction lock-wait duration. Broader observability, other policy/job
 controls, dashboards, and runbooks remain separate Milestone 5 work.
+
+<a id="decision-0113"></a>
+## 0113 — Management display alias setters
+
+The partition management constructors include both alias setters alongside
+the other write operations. Applications provide a `DisplayAliasRepository`
+through `ManagementControls::display_alias` and grant access through their
+existing management authorizer. Read-only profiles expose inspection and
+alias filtering.
+
+- `PUT /v1/partitions/{namespace}/{tenant}/{provider}/display-alias` requires
+  `SetProviderDisplayAlias` for that partition.
+- `PUT /v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/display-alias`
+  requires `SetUserDisplayAlias` for that queue.
+- Authorization precedes body parsing. Both commands require closed JSON with
+  `display_alias` and `reason`. Send a string to set the alias or explicit
+  `null` to clear it. The body limit is 4096 bytes.
+- Desired-state repeats return success without another audit. Missing targets
+  return 404. The server supplies the audit actor and stores the submitted
+  reason atomically with a change.
+- The operator console uses the existing command dialog and reads back the
+  exact target's alias after the request. The smoke fixture uses the partition
+management router.
+
+Acceptance covers independently authorized operations, explicit clearing,
+readback, no-op retries, invalid bodies, absent targets, and authenticated
+audit records.
+
+<a id="decision-0114"></a>
+## 0114 — Rust management verification
+
+Utoipa registrations and typed Rust DTOs remain the source for the generated
+OpenAPI snapshot. The repository uses Rust tests to verify router profiles,
+wire contracts, and live PostgreSQL-backed workflows. CI checks the OpenAPI
+snapshot and runs the PostgreSQL integration suites.
+
+The Rust suites cover the existing job, delivery, retry, lifecycle,
+reconciliation, capacity, eligibility, metrics, and shared user-rate workflows.
+The alias workflow tests cover matching aliases and page cursors, null fields,
+authorized edits, no-op retries, clearing, and authenticated audit reasons.
+Shared user-rate tests verify retained anchors and exact before/after audits
+for all three scopes.
+
+The Postman collection, generator, and local runner are retired. Historical
+verification results refer to the revisions that contained those tools.
+The synthetic loopback smoke server supports the operator console.

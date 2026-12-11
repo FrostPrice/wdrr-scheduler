@@ -59,6 +59,16 @@ fn canonical(key: &ProjectionKey) -> Value {
                 user.as_str()
             ]),
         },
+        ProjectionKey::ActiveQueues { partition: k, page } if page.user_match().is_some() => {
+            json!([
+                "v1",
+                "active_queues_filtered",
+                partition(k),
+                page.after_ring_position().map(|n| n.to_string()),
+                page.limit(),
+                page.user_match().map(|value| value.as_str())
+            ])
+        }
         ProjectionKey::ActiveQueues { partition: k, page } => json!([
             "v1",
             "active_queues",

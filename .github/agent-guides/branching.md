@@ -63,8 +63,8 @@ Keep independent operational purposes separate as required by decision 0066.
   2. `feat(management): expose ...` — runtime implementation, Rust HTTP and
      PostgreSQL tests, generated OpenAPI, constructor/profile checks, and
      implementation documentation/guides. Mark the contract implemented here.
-  3. `test(api): verify ... workflows over HTTP` — the live fixture, generated
-     collection, generator, runner, and live-validation documentation.
+  3. `test(api): verify ... workflows over HTTP` — the live fixture,
+     PostgreSQL-backed HTTP scenarios, and verification documentation.
   4. `docs(milestone): record ... completion` — milestone progress and verified
      evidence after the package passes its checks.
   Keep a separate `docs(branching)` commit for changes to these conventions.

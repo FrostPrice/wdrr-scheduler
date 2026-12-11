@@ -416,6 +416,12 @@ async fn postgres_http_updates_repeat_and_audit_only_the_authenticated_exact_sha
     let f = postgres::PostgresFixture::start().await?;
     migrate_postgres(&f.pool).await?;
     sqlx::query("INSERT INTO scheduler_user_rates (scope,namespace,tenant,provider,effective_user,start_interval_us) VALUES ('namespace','sample','','','user',1000000), ('tenant','sample','tenant','','user',1000000), ('provider','sample','tenant','provider','user',1000000), ('namespace','sample','','','other',1000000)").execute(&f.pool).await?;
+    sqlx::query(
+        "UPDATE scheduler_user_rates SET start_interval_us=1000, last_start_at='2020-01-01T00:00:00Z', \
+                 next_allowed_at='2020-01-01T00:00:00.001Z' WHERE effective_user='user'",
+    )
+    .execute(&f.pool)
+    .await?;
     let r = Arc::new(PostgresUserRateRepository::new(f.pool.clone()));
     let a = user_rate_management_router(Arc::new(Policy::default()), r.clone(), r);
     for suffix in [
@@ -426,7 +432,7 @@ async fn postgres_http_updates_repeat_and_audit_only_the_authenticated_exact_sha
         let (status, b) = request(a.clone(), "GET", suffix, Some("reader"), None, "").await;
         assert_eq!(status, 200);
         assert_eq!(b["version"], "1");
-        assert!(b["last_authorized_start_at"].is_null());
+        assert_eq!(b["last_authorized_start_at"], "2020-01-01T00:00:00Z");
         let (status, b) = request(
             a.clone(),
             "PUT",
@@ -439,7 +445,10 @@ async fn postgres_http_updates_repeat_and_audit_only_the_authenticated_exact_sha
         assert_eq!(status, 200);
         assert_eq!(b["outcome"], "changed");
         assert_eq!(b["policy"]["version"], "2");
-        assert!(b["policy"]["last_authorized_start_at"].is_null());
+        assert_eq!(
+            b["policy"]["last_authorized_start_at"],
+            "2020-01-01T00:00:00Z"
+        );
         let before: String = sqlx::query_scalar("SELECT jsonb_build_object('rates',(SELECT jsonb_agg(r ORDER BY scope,effective_user) FROM scheduler_user_rates r),'audit',(SELECT jsonb_agg(a ORDER BY audit_id) FROM scheduler_audit a))::text").fetch_one(&f.pool).await?;
         assert_eq!(
             request(
@@ -482,6 +491,14 @@ async fn postgres_http_updates_repeat_and_audit_only_the_authenticated_exact_sha
         );
         assert_eq!(sqlx::query_scalar::<_, String>("SELECT jsonb_build_object('rates',(SELECT jsonb_agg(r ORDER BY scope,effective_user) FROM scheduler_user_rates r),'audit',(SELECT jsonb_agg(a ORDER BY audit_id) FROM scheduler_audit a))::text").fetch_one(&f.pool).await?,before);
     }
+    let audited_anchors: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE action='user-rate-changed' \
+         AND reason='maintenance' AND user_rate_last_start_at='2020-01-01T00:00:00Z' \
+         AND previous_user_interval_us=1000 AND corrected_user_interval_us=2000",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(audited_anchors, 3);
     type AuditRow = (
         String,
         Option<String>,

@@ -1,0 +1,121 @@
+# Local WDRR operator console
+
+A React console for operating a scheduler through the consuming application's
+management API. Build it with Node.js 20.19+ in the 20.x line, or Node.js 22.12
+or later, and launch it with Python 3.9 or later.
+
+```sh
+cd examples/operator-console
+npm ci
+npm run build
+python3 console.py --url https://scheduler.example.com
+```
+
+The launcher prints a loopback URL and opens it in your browser. Use
+`--no-browser` to open it manually. Enter the bearer token at the hidden prompt
+or supply `WDRR_MANAGEMENT_TOKEN` for scripted launches. The launcher keeps the
+token in process memory and sends it over HTTPS or to an explicit loopback HTTP
+URL. Restart it to change hosts or credentials. Pass `--read-only` to disable
+all management commands for that session.
+
+Choose **Language** and **Theme** in the sidebar. These controls stay in view as you scroll. The interface supports
+English and Brazilian Portuguese and follows the browser language by default.
+Use **System** to follow the operating system's appearance or choose **Light**
+or **Dark**. Preferences survive page reloads at the current launcher URL.
+
+## Operator workflows
+
+| View | Operations |
+| --- | --- |
+| Dashboard | See current partition capacity, bounded dispatch eligibility and outbox health, global capacity reconciliation, and the latest command. Open the detailed views from each panel. |
+| Partition overview | Watch coordinator status, capacity, bounded dispatch eligibility, and paged active queues. Pause, resume, drain, stop drain, or set provider limits and start spacing. |
+| Queues & jobs | Inspect dispatch blockers, look up any queue or scoped job by exact ID, and page job deliveries. Hold or release a queue, set weight, cancel or expire a job, or wake an inspected retry head. |
+| User rates | Inspect and set the existing start interval for an exact provider, tenant, or namespace user key. |
+| Reconciliation | Run bounded global, partition, and queue checks. Request a repair after a complete scan detects drift. |
+| Outbox and metrics | Inspect bounded outbox health and unpublished deliveries, and filter the Prometheus response. |
+| Documentation | Learn how WDRR schedules work, try synthetic configuration examples, follow underlined terms to their glossary definitions, and troubleshoot missing routes or targets. |
+| Session activity | Review the latest 100 command attempts and receipts from this tab. |
+
+Enter the namespace, tenant, and provider and select **Watch partition**. The
+outbox, metrics, and global capacity check are available before choosing a
+partition. The visible view refreshes every 15 seconds when auto-refresh is
+enabled. A failed refresh retains the last result and marks it stale.
+Eligibility and outbox figures describe bounded samples. The active queue list
+uses live cursor pages. Inspecting a queue in **Queues & jobs** keeps the current
+page and highlights the selected row. **First page** starts a fresh pass when
+queue membership changes. The hold badge reports the manual hold state, and the
+queue inspector shows observed dispatch blockers, provider and user start slots,
+and the first job's readiness and deadline. On wide screens the inspector sits
+beside the list. Closing it returns focus to the selected queue.
+
+Review the exact target and enter an audit reason before confirming a command.
+The management API authorizes each operation and supplies the audit actor.
+Routes and permissions depend on the application's management profile, so each
+panel reports its own errors. After a command attempt the console reads the
+exact target and shows that observation separately from the command outcome.
+If the response was lost or the read failed, use **Check target again** to
+repeat the read without resending the command. Use [the operator runbooks](../../docs/operations/README.md)
+for diagnosis and recovery.
+
+## Display aliases
+
+The console displays scheduler-configured aliases alongside provider and user
+IDs when available. Enter the provider ID when selecting a partition. Use
+**Filter active queues** to find queues by an exact effective-user ID or alias.
+If several queues share an alias, each result shows its own ID. **Queue lookup**
+still opens an exact ID, including an inactive queue.
+
+To edit an alias, select **Edit provider alias** under **Partition controls**
+or **Edit user alias** in the queue inspector. Leave the alias field empty
+to clear it. Enter an audit reason and confirm. The command receipt shows a
+readback of the exact target.
+
+The disposable fixture enables both routes through its partition management
+router. Consuming applications supply `ManagementControls::display_alias`
+and grant `SetProviderDisplayAlias` and `SetUserDisplayAlias` for the relevant
+targets. See [decision 0113](../../docs/decisions/management.md#decision-0113).
+
+## Troubleshooting HTTP 404
+
+Use the request displayed beneath the error to identify the route and its exact
+target. A basic management router exposes partition health, active queues, and
+queue dispatch. Other operations depend on the consuming application's mounted
+routers. The console knows the full contract even when the application uses only
+a subset. If the route is mounted, verify the partition, user, job, or exact
+user-rate key in that request. The management API uses the same `not_found`
+response for missing routes and missing targets. The local launcher's own route
+mismatch is reported as `unsupported_console_route`.
+
+Pass the management mount point to `--url`. For example, pass
+`https://scheduler.example.com/management` if the health endpoint starts with
+`/management/v1/partitions/`. The console appends `/v1/...` or `/metrics`.
+
+The in-console **Documentation** view includes interactive diagrams of job delivery, queue visits, and command readback. Select a stage or use **Previous** and **Next** to step through each flow. The credit example lets you change quantum, weight, and cost. It walks
+through a mixed-cost example and shows which settings belong in the consuming Rust application and which can be
+changed through the console. See the [active scheduler design](../../docs/0002-wdrr-scheduler-design.md)
+for the full policy.
+
+## Animated scheduler simulator
+
+Open **Documentation → Simulator**. Change the base quantum, deficit cap,
+queue weights, FIFO job costs, and holds, then select **Apply scenario**. Play or
+step through cursor movement, credit, and claims. The simulator assumes each
+claim completes immediately and uses manual holds as its eligibility gate.
+It runs entirely in the browser.
+
+## Disposable scheduler fixture
+
+In a separate terminal at the repository root, run:
+
+```sh
+cargo run -p wdrr-scheduler-management --example smoke_server
+```
+
+Use the printed URL, the fixture's `synthetic-operator` credential, and partition
+`sample / tenant / provider`. Queue `user` has the retrying head `sample-job` and
+an overdue `due-job`. Use `repair-user` to inspect queue drift. The fixture uses separate credentials for
+global outbox (`synthetic-global-reader`), metrics (`synthetic-metrics`), global
+capacity inspection (`synthetic-capacity-reader`), and user-rate inspection
+(`synthetic-user-rate-reader`). The rate and global capacity setters require
+separate fixture grants. Press Enter in the fixture terminal to stop it. See the [fixture documentation](../../crates/wdrr-scheduler-management/README.md)
+for PostgreSQL requirements.

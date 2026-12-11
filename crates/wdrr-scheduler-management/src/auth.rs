@@ -22,6 +22,8 @@ pub enum ManagementOperation {
     SetDrain,
     SetQueueHold,
     SetQueueWeight,
+    SetUserDisplayAlias,
+    SetProviderDisplayAlias,
     SetProviderRate,
     SetProviderConcurrency,
     SetUnstartedCapacity,

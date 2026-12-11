@@ -173,7 +173,10 @@ fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueS
     }
     let mut previous = request.after_ring_position().unwrap_or(0);
     for (index, queue) in page.queues.iter().enumerate() {
-        if queue.partition != *key
+        if request.user_match().is_some_and(|value| {
+            queue.effective_user.as_str() != value.as_str()
+                && queue.display_alias.as_ref() != Some(value)
+        }) || queue.partition != *key
             || queue.ring_position <= previous
             || queue.ring_position > i64::MAX as u64
             || queue.pending_count == 0

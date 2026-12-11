@@ -1,9 +1,0 @@
-$kind: http-request
-order: 114000
-method: POST
-url: "{{baseUrl}}/v1/capacity/repair"
-auth: {"type": "bearer", "credentials": [{"key": "token", "value": "{{globalReaderToken}}"}]}
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"limit\": 100, \"reason\": \"operator-request\"}"

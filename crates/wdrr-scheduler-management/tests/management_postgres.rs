@@ -29,6 +29,7 @@ async fn send(
         .unwrap();
     let status = response.status().as_u16();
     assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["content-type"], "application/json");
     let bytes = to_bytes(response.into_body(), 100_000).await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())
 }
@@ -349,5 +350,149 @@ async fn real_inspection_and_missing_resources_match_the_wire_contract()
         assert_eq!(s, 404, "{path}: {v}");
     }
     assert_eq!(audit_count(&fixture).await, 0);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn display_alias_workflow_reads_filters_updates_and_audits_exact_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (fixture, router) = support::setup().await?;
+    sqlx::raw_sql(
+        "INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, weight,          next_sequence, head_sequence, pending_count, display_alias) VALUES          ('sample','tenant','provider','other',1,2,1,1,'Sample imports'),          ('sample','tenant','provider','empty',1,1,NULL,0,NULL);          INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, user_sequence,          application_reference, cost, payload_kind, payload_version, payload_bytes, expires_at)          VALUES ('other-job','sample','tenant','provider','other',1,'other-request',1,'inline',1,          ''::bytea,clock_timestamp()+interval '1 hour');          UPDATE scheduler_user_queues SET display_alias='Sample imports' WHERE effective_user='user';          UPDATE scheduler_partitions SET pending_count=2;          UPDATE scheduler_capacity SET pending_count=2;",
+    )
+    .execute(&fixture.pool)
+    .await?;
+
+    let router_ref = &router;
+    let get = |path: String| async move {
+        let (status, value) = send(
+            router_ref,
+            "GET",
+            &format!("{ROOT}{path}"),
+            Some("synthetic-reader"),
+            None,
+            String::new(),
+        )
+        .await;
+        assert_eq!(status, 200, "{path}: {value}");
+        value
+    };
+
+    let first = get("/queues?limit=1&user_match=Sample%20imports".into()).await;
+    assert_eq!(first["queues"].as_array().unwrap().len(), 1);
+    assert_eq!(first["queues"][0]["effective_user"], "user");
+    assert_eq!(first["queues"][0]["display_alias"], "Sample imports");
+    let cursor = first["next_after_ring_position"].as_str().unwrap();
+    let second = get(format!(
+        "/queues?limit=1&user_match=Sample%20imports&after_ring_position={cursor}"
+    ))
+    .await;
+    assert_eq!(second["queues"].as_array().unwrap().len(), 1);
+    assert_eq!(second["queues"][0]["effective_user"], "other");
+    assert_eq!(second["queues"][0]["display_alias"], "Sample imports");
+    assert_eq!(second["next_after_ring_position"], Value::Null);
+    let empty = get("/queues/empty/dispatch".into()).await;
+    assert_eq!(empty["queue"]["head"], Value::Null);
+    assert_eq!(empty["queue"]["display_alias"], Value::Null);
+    let before = get("/queues/user/dispatch".into()).await;
+
+    let user_alias = "/queues/user/display-alias";
+    let rename = json!({"display_alias":"Billing imports","reason":"rename queue"});
+    assert_eq!(
+        send(
+            &router,
+            "PUT",
+            &format!("{ROOT}{user_alias}"),
+            Some("synthetic-reader"),
+            None,
+            "not JSON".into(),
+        )
+        .await
+        .0,
+        403
+    );
+    for body in [
+        json!({"reason":"required alias"}),
+        json!({"display_alias":"new","reason":"rename","actor":"spoofed"}),
+        json!({"display_alias":"é".repeat(128),"reason":"oversized alias"}),
+    ] {
+        assert_eq!(put(&router, user_alias, body).await.0, 400);
+    }
+    assert_eq!(
+        put(&router, "/queues/missing/display-alias", rename.clone())
+            .await
+            .0,
+        404
+    );
+    assert_eq!(audit_count(&fixture).await, 0);
+
+    let provider_alias = json!({"display_alias":"Sample provider","reason":"name partition"});
+    assert_eq!(
+        put(&router, "/display-alias", provider_alias).await,
+        (200, json!({"outcome":"changed"}))
+    );
+    assert_eq!(
+        get("/health".into()).await["partition"]["display_alias"],
+        "Sample provider"
+    );
+    assert_eq!(
+        put(&router, user_alias, rename.clone()).await,
+        (200, json!({"outcome":"changed"}))
+    );
+    let mut expected_queue = before["queue"].clone();
+    expected_queue["display_alias"] = json!("Billing imports");
+    assert_eq!(
+        get("/queues/user/dispatch".into()).await["queue"],
+        expected_queue
+    );
+    assert_eq!(
+        put(&router, user_alias, rename).await,
+        (200, json!({"outcome":"already_in_requested_state"}))
+    );
+
+    let clear = json!({"display_alias":null,"reason":"clear queue alias"});
+    assert_eq!(
+        put(&router, user_alias, clear).await,
+        (200, json!({"outcome":"changed"}))
+    );
+    expected_queue["display_alias"] = Value::Null;
+    assert_eq!(
+        get("/queues/user/dispatch".into()).await["queue"],
+        expected_queue
+    );
+    let by_id = get("/queues?user_match=user".into()).await;
+    assert_eq!(by_id["queues"].as_array().unwrap().len(), 1);
+    assert_eq!(by_id["queues"][0]["effective_user"], "user");
+    assert_eq!(by_id["queues"][0]["display_alias"], Value::Null);
+
+    let audit: Vec<(String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT action, effective_user, actor, reason FROM scheduler_audit ORDER BY audit_id",
+    )
+    .fetch_all(&fixture.pool)
+    .await?;
+    assert_eq!(
+        audit,
+        [
+            (
+                "provider-display-alias-set".into(),
+                None,
+                "authenticated-operator".into(),
+                "name partition".into()
+            ),
+            (
+                "user-display-alias-set".into(),
+                Some("user".into()),
+                "authenticated-operator".into(),
+                "rename queue".into()
+            ),
+            (
+                "user-display-alias-set".into(),
+                Some("user".into()),
+                "authenticated-operator".into(),
+                "clear queue alias".into()
+            ),
+        ]
+    );
     Ok(())
 }

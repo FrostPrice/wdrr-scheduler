@@ -92,6 +92,7 @@ async fn setup_inner(
     let authorizer = Arc::new(Policy);
     let inspection = Arc::new(PostgresInspectionRepository::new(fixture.pool.clone()));
     let controls = ManagementControls {
+        display_alias: Arc::new(PostgresDisplayAliasRepository::new(fixture.pool.clone())),
         pause: pause.clone(),
         drain: pause,
         hold: Arc::new(PostgresQueueHoldRepository::new(fixture.pool.clone())),

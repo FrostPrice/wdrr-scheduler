@@ -1,9 +1,0 @@
-$kind: http-request
-order: 94000
-method: POST
-url: "{{baseUrl}}/v1/partitions/{{namespace}}/{{tenant}}/{{provider}}/queues/repair-user/repair"
-auth: {"type": "noauth"}
-headers: [{key: Content-Type, value: application/json}]
-body:
-  type: json
-  content: "{\"limit\": 100, \"reason\": \"operator-request\"}"
