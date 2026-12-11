@@ -271,7 +271,7 @@ async fn set_drain(
 }
 #[utoipa::path(
     put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold", operation_id = "setQueueHold",
-    tag = "Partitions", summary = "Hold or release one FIFO",
+    tag = "Queues", summary = "Hold or release one FIFO",
     description = "Hold or release one FIFO",
     params(QueuePath),
     request_body(content = dto::HoldRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::HoldRequest { held: true,reason: "maintenance".into() })),
@@ -319,7 +319,7 @@ async fn set_hold(
 }
 #[utoipa::path(
     put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight", operation_id = "setQueueWeight",
-    tag = "Partitions", summary = "Change weight without minting credit",
+    tag = "Queues", summary = "Change weight without minting credit",
     description = "Change weight without minting credit",
     params(QueuePath),
     request_body(content = dto::WeightRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::WeightRequest { weight: 2,reason: "maintenance".into() })),
@@ -368,7 +368,7 @@ async fn set_weight(
 }
 #[utoipa::path(
     put, path = "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate", operation_id = "setProviderRate",
-    tag = "Partitions", summary = "Change provider start spacing conservatively",
+    tag = "Provider rate limits", summary = "Change provider start spacing conservatively",
     description = "Change provider start spacing conservatively",
     params(PartitionPath),
     request_body(content = dto::ProviderRateRequest, description = "Closed JSON object, maximum 4096 bytes. Authorization precedes parsing.", example = json!(dto::ProviderRateRequest { start_interval_us: "1000".into(),reason: "maintenance".into() })),

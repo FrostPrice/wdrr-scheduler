@@ -2170,7 +2170,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/provider-rate": {
       "put": {
         "tags": [
-          "Partitions"
+          "Provider rate limits"
         ],
         "summary": "Change provider start spacing conservatively",
         "description": "Change provider start spacing conservatively",
@@ -2445,7 +2445,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues": {
       "get": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Page stored active user queues",
         "description": "Page stored active user queues",
@@ -2668,7 +2668,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch": {
       "get": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Inspect one queue and observed dispatch blockers",
         "description": "Inspect one queue and observed dispatch blockers",
@@ -2879,7 +2879,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/hold": {
       "put": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Hold or release one FIFO",
         "description": "Hold or release one FIFO",
@@ -3165,7 +3165,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}": {
       "get": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Inspect one job within the authorized partition and user",
         "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
@@ -3387,7 +3387,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/cancel": {
       "post": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Cancel queued work or request started cancellation",
         "description": "Lifecycle constructor only. Exact-target authorization precedes body parsing. Scope is revalidated under writer locks. Acts on the current job without a version precondition. Terminal events and limits are application supplied. Started cancellation retains leases and reservations; expiry refuses all leased work. Does not authorize external execution.",
@@ -3683,7 +3683,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/deliveries": {
       "get": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Page one scoped job’s outbox metadata",
         "description": "Requires explicit operation and exact partition/user/job authorization before repository access. Missing jobs and wrong scopes return 404. No payload bodies, mutation tokens, or execution authority. Available only when the scoped job adapter is enabled through a _with_jobs constructor.",
@@ -3928,7 +3928,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/expire": {
       "post": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Expire overdue unleased work",
         "description": "Lifecycle constructor only. Exact-target authorization precedes body parsing. Scope is revalidated under writer locks. Acts on the current job without a version precondition. Terminal events and limits are application supplied. Started cancellation retains leases and reservations; expiry refuses all leased work. Does not authorize external execution.",
@@ -4224,7 +4224,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/retry-wake": {
       "post": {
         "tags": [
-          "Partitions"
+          "Jobs"
         ],
         "summary": "Make one inspected retry head due with authenticated audit",
         "description": "Optional job-controls constructor only. Requires exact target WakeRetry permission before body parsing. Scope and observed lifecycle version are revalidated under normal writer locks. Preserves FIFO, execution gates, counters, rates, and outbox; does not revive terminal jobs or authorize execution.",
@@ -5031,7 +5031,7 @@
     "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/weight": {
       "put": {
         "tags": [
-          "Partitions"
+          "Queues"
         ],
         "summary": "Change weight without minting credit",
         "description": "Change weight without minting credit",
@@ -6080,7 +6080,7 @@
     "/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/providers/{provider}/users/{effective_user}": {
       "get": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Inspect exact provider user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Read-only stored policy; grants no execution authority.",
@@ -6289,7 +6289,7 @@
       },
       "put": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Set exact provider user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Authorization precedes body validation. Audits authenticated actor and current before values; matching state is a no-op. Old claims must decline and redispatch after a policy change.",
@@ -6575,7 +6575,7 @@
     "/v1/user-rates/namespaces/{namespace}/tenants/{tenant}/users/{effective_user}": {
       "get": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Inspect exact tenant user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Read-only stored policy; grants no execution authority.",
@@ -6773,7 +6773,7 @@
       },
       "put": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Set exact tenant user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Authorization precedes body validation. Audits authenticated actor and current before values; matching state is a no-op. Old claims must decline and redispatch after a policy change.",
@@ -7048,7 +7048,7 @@
     "/v1/user-rates/namespaces/{namespace}/users/{effective_user}": {
       "get": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Inspect exact namespace user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Read-only stored policy; grants no execution authority.",
@@ -7235,7 +7235,7 @@
       },
       "put": {
         "tags": [
-          "User rates"
+          "User rate limits"
         ],
         "summary": "Set exact namespace user rate",
         "description": "Independent shared-target permission required. Partition and global grants imply no access. Authorization precedes body validation. Audits authenticated actor and current before values; matching state is a no-op. Old claims must decline and redispatch after a policy change.",

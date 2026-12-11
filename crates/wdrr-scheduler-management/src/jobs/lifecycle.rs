@@ -64,7 +64,7 @@ fn result(
 }
 #[utoipa::path(
     post, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/cancel", operation_id = "cancelJob",
-    tag = "Partitions", summary = "Cancel queued work or request started cancellation",
+    tag = "Jobs", summary = "Cancel queued work or request started cancellation",
     description = "Lifecycle constructor only. Exact-target authorization precedes body parsing. Scope is revalidated under writer locks. Acts on the current job without a version precondition. Terminal events and limits are application supplied. Started cancellation retains leases and reservations; expiry refuses all leased work. Does not authorize external execution.",
     params(JobPath),
     request_body(content = dto::JobLifecycleRequest, description = "Closed JSON body, maximum 4096 bytes.", example = json!(dto::JobLifecycleRequest { reason: "operator-request".into() })),
@@ -136,7 +136,7 @@ async fn cancel(
 }
 #[utoipa::path(
     post, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/jobs/{job_id}/expire", operation_id = "expireJob",
-    tag = "Partitions", summary = "Expire overdue unleased work",
+    tag = "Jobs", summary = "Expire overdue unleased work",
     description = "Lifecycle constructor only. Exact-target authorization precedes body parsing. Scope is revalidated under writer locks. Acts on the current job without a version precondition. Terminal events and limits are application supplied. Started cancellation retains leases and reservations; expiry refuses all leased work. Does not authorize external execution.",
     params(JobPath),
     request_body(content = dto::JobLifecycleRequest, description = "Closed JSON body, maximum 4096 bytes.", example = json!(dto::JobLifecycleRequest { reason: "operator-request".into() })),

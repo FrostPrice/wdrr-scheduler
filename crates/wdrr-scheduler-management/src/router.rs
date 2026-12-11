@@ -268,7 +268,7 @@ async fn health(
 }
 #[utoipa::path(
     get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues", operation_id = "listActiveQueues",
-    tag = "Partitions", summary = "Page stored active user queues",
+    tag = "Queues", summary = "Page stored active user queues",
     description = "Page stored active user queues",
     params(PartitionPath, QueueQuery),
     responses(
@@ -305,7 +305,7 @@ async fn active_queues(
 }
 #[utoipa::path(
     get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues/{effective_user}/dispatch", operation_id = "inspectQueueDispatch",
-    tag = "Partitions", summary = "Inspect one queue and observed dispatch blockers",
+    tag = "Queues", summary = "Inspect one queue and observed dispatch blockers",
     description = "Inspect one queue and observed dispatch blockers",
     params(QueuePath),
     responses(
