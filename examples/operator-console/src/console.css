@@ -339,3 +339,7 @@ dialog .actions { justify-content: end; }
 @media (max-width: 680px) and (min-height: 501px) {
   .glossary-entry { scroll-margin-top: 15rem; }
 }
+
+.startup { min-height: 100dvh; display: grid; place-items: center; padding: 1.25rem; }
+.startup-content { width: min(100%, 28rem); display: grid; gap: 1rem; }
+.setup-form { display: grid; gap: 1rem; }

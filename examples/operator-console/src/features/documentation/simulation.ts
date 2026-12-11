@@ -1,4 +1,19 @@
-export const defaultScenario = {
+type QueueScenario = { id: string; weight: number; costs: number[]; held: boolean };
+
+export type Scenario = { baseQuantum: number; maxDeficit: number; queues: QueueScenario[] };
+
+type SimulatedQueue = QueueScenario & { deficit: number; claimed: number; spent: number };
+
+export type SimulationEvent = {
+  step: number; queue: string; cost: number; quantum: number; credit: number;
+  deficit: number; kind: 'held' | 'claim' | 'credit'; retain: boolean; next: string;
+};
+
+type Simulation = Omit<Scenario, 'queues'> & {
+  queues: SimulatedQueue[]; cursor: number; funded: boolean; step: number; history: SimulationEvent[];
+};
+
+export const defaultScenario: Scenario = {
   baseQuantum: 1,
   maxDeficit: 8,
   queues: [
@@ -8,18 +23,18 @@ export const defaultScenario = {
   ],
 };
 
-export function startSimulation(scenario) {
+export function startSimulation(scenario: Scenario): Simulation {
   const queues = scenario.queues.map(queue => ({
     ...queue, deficit: 0, claimed: 0, spent: 0,
   }));
   return { ...scenario, queues, cursor: 0, funded: false, step: 0, history: [] };
 }
 
-export function isFinished(state) {
+export function isFinished(state: { queues: readonly QueueScenario[] }): boolean {
   return !state.queues.some(queue => queue.costs.length && !queue.held);
 }
 
-export function stepSimulation(state) {
+export function stepSimulation(state: Simulation): Simulation {
   if (isFinished(state)) return state;
   const { cursor } = state;
   const queue = state.queues[cursor];
@@ -41,7 +56,7 @@ export function stepSimulation(state) {
       next = (next + 1) % queues.length;
     } while (!queues[next].costs.length);
   }
-  const event = {
+  const event: SimulationEvent = {
     step, queue: queue.id, cost, quantum, credit, deficit,
     kind: queue.held ? 'held' : claimed ? 'claim' : 'credit',
     retain, next: queues[next].id,

@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Panel } from './components';
-import { useLocale } from './i18n';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Panel } from '../../components/Observations';
+import { useLocale } from '../../i18n';
 import { defaultScenario, isFinished, startSimulation, stepSimulation } from './simulation';
+import type { Scenario, SimulationEvent } from './simulation';
 
-function describe(event, t) {
+function describe(event: SimulationEvent, t: ReturnType<typeof useLocale>['t']) {
   if (event.kind === 'held') return t('Queue {queue} is held and earns no credit.', event);
   if (event.kind === 'credit') return t('Queue {queue} adds {quantum} credit. Its deficit {credit} is below head cost {cost}.', event);
   return t(event.quantum
@@ -26,19 +28,19 @@ export function Simulator() {
     return () => clearTimeout(timer);
   }, [playing, state, finished]);
 
-  function reset(scenario) {
+  function reset(scenario: Scenario) {
     setPlaying(false);
     setState(startSimulation(scenario));
   }
 
-  function apply(event) {
+  function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const baseQuantum = Number(data.get('base'));
     const maxDeficit = Number(data.get('cap'));
     const queues = defaultScenario.queues.map(({ id }) => ({
       id, weight: Number(data.get(`weight-${id}`)), held: data.has(`held-${id}`),
-      costs: data.get(`costs-${id}`).split(',').map(value => value.trim()),
+      costs: String(data.get(`costs-${id}`) ?? '').split(',').map(value => value.trim()),
     }));
     if (queues.some(queue => queue.costs.length > 8 || queue.costs.some(cost => !/^[1-9][0-9]?$/.test(cost)))) {
       setError('Enter 1–8 comma-separated job costs from 1 to 99 per queue.');
@@ -66,7 +68,7 @@ export function Simulator() {
         {defaultScenario.queues.map(queue => <fieldset key={queue.id}>
           <legend>{t('Queue {queue}', { queue: queue.id })}</legend>
           <label>{t('Weight')}<input type="number" name={`weight-${queue.id}`} min="1" max="10" defaultValue={queue.weight} required /></label>
-          <label>{t('FIFO job costs')}<input name={`costs-${queue.id}`} maxLength="39" defaultValue={queue.costs.join(', ')} required /></label>
+          <label>{t('FIFO job costs')}<input name={`costs-${queue.id}`} maxLength={39} defaultValue={queue.costs.join(', ')} required /></label>
           <label className="toggle"><input type="checkbox" name={`held-${queue.id}`} />{t('Held')}</label>
         </fieldset>)}
       </div>

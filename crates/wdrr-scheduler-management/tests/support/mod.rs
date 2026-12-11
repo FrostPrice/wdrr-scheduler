@@ -10,6 +10,8 @@ use wdrr_scheduler_core::*;
 use wdrr_scheduler_management::*;
 use wdrr_scheduler_postgres::*;
 
+const CONSOLE_OPERATOR: &str = "synthetic-console-operator";
+
 pub struct Policy;
 impl ManagementAuthorizer for Policy {
     fn authorize<'a>(
@@ -18,7 +20,10 @@ impl ManagementAuthorizer for Policy {
         target: &'a ManagementTarget,
     ) -> AuthorizationFuture<'a> {
         Box::pin(async move {
-            if bearer != "synthetic-operator" && bearer != "synthetic-reader" {
+            if !matches!(
+                bearer,
+                "synthetic-operator" | "synthetic-reader" | CONSOLE_OPERATOR
+            ) {
                 return Err(AuthorizationError::Unauthenticated);
             }
             if target.partition.namespace.as_str() != "sample"
@@ -201,7 +206,12 @@ impl CapacityAuthorizer for CapacityPolicy {
         Box::pin(async move {
             match (bearer, operation) {
                 ("synthetic-capacity-reader", CapacityOperation::CheckGlobalCapacity)
-                | ("synthetic-capacity-operator", CapacityOperation::RepairGlobalCapacity) => (),
+                | ("synthetic-capacity-operator", CapacityOperation::RepairGlobalCapacity)
+                | (
+                    CONSOLE_OPERATOR,
+                    CapacityOperation::CheckGlobalCapacity
+                    | CapacityOperation::RepairGlobalCapacity,
+                ) => (),
                 (
                     "synthetic-reader"
                     | "synthetic-operator"
@@ -285,7 +295,11 @@ impl UserRateAuthorizer for UserRatePolicy {
         Box::pin(async move {
             match (bearer, target.operation) {
                 ("synthetic-user-rate-reader", UserRateOperation::InspectUserRate)
-                | ("synthetic-user-rate-operator", UserRateOperation::SetUserRate) => {}
+                | ("synthetic-user-rate-operator", UserRateOperation::SetUserRate)
+                | (
+                    CONSOLE_OPERATOR,
+                    UserRateOperation::InspectUserRate | UserRateOperation::SetUserRate,
+                ) => {}
                 (
                     "synthetic-reader"
                     | "synthetic-operator"

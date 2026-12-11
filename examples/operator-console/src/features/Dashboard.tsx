@@ -1,9 +1,13 @@
-import React from 'react';
-import { query } from './api';
-import { CommandResult, Fields, Panel, Status, useObservation } from './components';
-import { useLocale } from './i18n';
+import { query } from '../api';
+import type { Schema } from '../api';
+import { Fields, Panel, Status } from '../components/Observations';
+import { useObservation } from '../hooks/useObservation';
+import { CommandResult } from './commands/CommandReceipt';
+import { useLocale } from '../i18n';
+import type { Receipt } from './commands/commands';
+import type { Observation } from '../hooks/useObservation';
 
-function CapacityMeter({ label, count, limit }) {
+function CapacityMeter({ label, count, limit }: { label: string; count: string | number; limit: string | number }) {
   const { t } = useLocale();
   const max = BigInt(limit);
   const used = BigInt(count);
@@ -17,23 +21,29 @@ function CapacityMeter({ label, count, limit }) {
   </div>;
 }
 
-export function Dashboard({ path, revision, health, navigate, latest }) {
+export function Dashboard({ path, revision, health, navigate, latest }: {
+  path: string | null;
+  revision: number;
+  health: Observation<Schema['PartitionHealth']>;
+  navigate: (view: 'partition' | 'outbox' | 'reconciliation' | 'activity') => void;
+  latest?: Receipt;
+}) {
   const { t, words, timestamp } = useLocale();
-  const eligibility = useObservation(path && query(`${path}/eligibility`, { limit: 100 }), revision);
-  const outbox = useObservation(query('/api/v1/outbox/health', { limit: 100 }), revision);
-  const global = useObservation(query('/api/v1/capacity/reconciliation', { limit: 100 }), revision);
+  const eligibility = useObservation<Schema['PartitionEligibility']>(path && query(`${path}/eligibility`, { limit: 100 }), revision);
+  const outbox = useObservation<Schema['OutboxHealth']>(query('/api/v1/outbox/health', { limit: 100 }), revision);
+  const global = useObservation<Schema['GlobalCapacityReconciliation']>(query('/api/v1/capacity/reconciliation', { limit: 100 }), revision);
   const partition = health.data?.partition;
   const sample = eligibility.data;
   const backlog = outbox.data;
   const capacity = global.data;
-  const sampleDescription = data => `${t('{count} of {limit}', { count: data.sampled_count, limit: data.sample_limit })}
+  const sampleDescription = (data: Schema['PartitionEligibility'] | Schema['OutboxHealth']) => `${t('{count} of {limit}', { count: data.sampled_count, limit: data.sample_limit })}
     · ${t(data.complete ? 'Complete' : 'Partial')}`;
-  const open = (view, label) => <button className="link" onClick={() => navigate(view)}>{t(label)}</button>;
+  const open = (view: Parameters<typeof navigate>[0], label: string) => <button className="link" onClick={() => navigate(view)}>{t(label)}</button>;
 
   return <div className="grid">
     <Panel title={t('Partition capacity')} wide action={path && open('partition', 'Open partition')}>
       {!path && <p className="empty">{t('Select a partition to see its capacity and dispatch eligibility.')}</p>}
-      {partition && <>
+      {partition && health.data && <>
         <div className="dashboard-capacity">
           <CapacityMeter label={t('Pending jobs')} count={partition.pending_count} limit={partition.max_pending} />
           <CapacityMeter label={t('In flight')} count={partition.in_flight} limit={partition.max_in_flight} />
@@ -75,7 +85,7 @@ export function Dashboard({ path, revision, health, navigate, latest }) {
     <Panel title={t('Latest command')} action={open('activity', 'Open activity')}>
       {latest ? <>
         <p><strong>{t(latest.title)}</strong> · <CommandResult entry={latest} /></p>
-        <p className="status">{timestamp(latest.id)}</p>
+        <p className="status">{timestamp(latest.sentAt)}</p>
       </> : <p className="empty">{t('No commands sent in this session.')}</p>}
     </Panel>
   </div>;

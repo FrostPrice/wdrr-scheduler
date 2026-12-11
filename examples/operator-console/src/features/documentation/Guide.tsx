@@ -1,10 +1,10 @@
-import React, { useEffect, useId, useState } from 'react';
-import { Panel } from './components';
-import { Glossary, GlossaryText, glossaryAnchor } from './glossary';
-import { Simulator } from './simulator';
-import { useLocale } from './i18n';
+import { useEffect, useId, useState } from 'react';
+import { Panel } from '../../components/Observations';
+import { Glossary, GlossaryText, glossaryAnchor } from './Glossary';
+import { Simulator } from './Simulator';
+import { useLocale } from '../../i18n';
 
-function Flow({ caption, steps }) {
+function Flow({ caption, steps }: { caption: string; steps: [string, string][] }) {
   const { t } = useLocale();
   const [selected, setSelected] = useState(0);
   const id = useId();
@@ -39,7 +39,7 @@ function CreditExample() {
   const maxDeficit = 8;
   const quantum = base * weight;
   const visits = Math.ceil(cost / quantum);
-  const steps = Array.from({ length: visits }, (_, index) => {
+  const steps = Array.from({ length: visits }, (_, index): [string, string] => {
     const before = index * quantum;
     const credit = Math.min(before + quantum, maxDeficit);
     const canClaim = credit >= cost;
@@ -56,10 +56,10 @@ function CreditExample() {
     <p><GlossaryText>{t('Start with deficit 0 and a maximum deficit of 8. The queue stays eligible and has no other claim blockers. These controls change only the example.')}</GlossaryText></p>
     <div className="guide-example-settings">
       {[
-        ['Base quantum', base, setBase, 2],
-        ['Queue weight', weight, setWeight, 4],
-        ['Job cost', cost, setCost, 8],
-      ].map(([label, value, setValue, max]) => <label key={label}>{t(label)}
+        { label: 'Base quantum', value: base, setValue: setBase, max: 2 },
+        { label: 'Queue weight', value: weight, setValue: setWeight, max: 4 },
+        { label: 'Job cost', value: cost, setValue: setCost, max: 8 },
+      ].map(({ label, value, setValue, max }) => <label key={label}>{t(label)}
         <select value={value} onChange={event => setValue(Number(event.target.value))}>
           {Array.from({ length: max }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
         </select>
@@ -175,17 +175,19 @@ function Troubleshooting() {
   </>;
 }
 
+const glossarySection = { id: 'glossary', title: 'Glossary', tags: ['WDRR', 'FIFO', 'Reference'], content: Glossary };
+
 const sections = [
   { id: 'basics', title: 'Scheduler basics', tags: ['WDRR', 'FIFO', 'Job lifecycle'], content: Basics },
   { id: 'simulator', title: 'Simulator', tags: ['WDRR', 'Credit', 'Cursor'], content: Simulations },
   { id: 'configuration', title: 'Configuration', tags: ['Policy', 'Rate limits', 'Capacity'], content: Configuration },
   { id: 'operations', title: 'Operations', tags: ['Commands', 'Audit', 'Readback'], content: Operations },
   { id: 'troubleshooting', title: 'Troubleshooting', tags: ['HTTP 404', 'Dispatch blockers', 'Reconciliation'], content: Troubleshooting },
-  { id: 'glossary', title: 'Glossary', tags: ['WDRR', 'FIFO', 'Reference'], content: Glossary },
+  glossarySection,
 ];
 
-function sectionFor(hash) {
-  if (glossaryAnchor(hash)) return sections.find(section => section.id === 'glossary');
+function sectionFor(hash: string) {
+  if (glossaryAnchor(hash)) return glossarySection;
   return sections.find(section => hash === `#docs-${section.id}`) ?? sections[0];
 }
 
