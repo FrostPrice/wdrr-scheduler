@@ -1,60 +1,9 @@
 # Verification guide
 
-Choose checks that exercise the changed behavior. Do not claim the planned
-scheduler is implemented because the scaffold's current unit test passes.
+Choose checks that exercise the changed behavior. Use synthetic fixtures and record
+what ran, what could not run, and the remaining gaps.
 
-## Current Rust workspace
-
-The repository currently has core value-contract tests, a public API
-integration test, a PostgreSQL fixture test, a schema test, a durable
-admission test, partition and capacity provisioning tests, an audit-scope
-upgrade test, and an inspection test. The fixture starts a PostgreSQL
-container by default, or connects to a running test database when
-`WDRR_TEST_DATABASE_URL` is supplied. It deliberately ignores the ambient
-`DATABASE_URL`, which `devenv` may set before its database
-starts.
-Its transaction rollback check proves the fixture works; the schema test
-checks the migration, safe DDL replay, and a capacity constraint. The admission
-test exercises concurrent retries, FIFO, and pending quotas. The partition
-provisioning tests check concurrent create-only retries, conflicts, and audit.
-The audit-scope test checks upgrade from the original schema and SQL replay.
-The inspection test covers bounded keyset pages, queue-head reads, and a
-terminal-head inconsistency. The database tests are ignored in ordinary local
-runs; CI runs them explicitly with Testcontainers. Docker is required for that
-path.
-The [PostgreSQL query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
-uses synthetic sparse and dense queues for implemented admission and inspection
-reads, plus a labeled candidate ring lookup. Run it against a disposable
-database when changing those query shapes or indexes, and record the database
-version, plan nodes, filtered rows, and buffer counts. It does not replace a
-representative load profile or contention measurements.
-The [`Rust` workflow](../workflows/rust.yml) runs format, check, all unit and
-integration tests (including ignored PostgreSQL tests), doctests, and Clippy
-on manual dispatch only. Pull requests, pushes and merges do not automatically
-run hosted CI. Run the relevant
-checks locally while developing; dispatch the workflow when hosted verification
-is needed before a merge. It restores Cargo
-downloads and compiled dependency artifacts after selecting stable Rust;
-successful runs on `main` save the cache for later hosted runs.
-The `checks` job has a 30-minute overall timeout for cold compilation and the
-full sequential feature/test matrix. This is a CI execution budget, not a
-performance target or an increase to individual fixture timeouts. The two
-separate application-reference jobs retain their 15-minute limits.
-These are per-job budgets, not a total workflow usage cap.
-Use measured hosted step timings to reduce repeated compilation
-before increasing timeouts or adding parallel runner jobs.
-CI sets `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and
-`CARGO_INCREMENTAL=0` for all jobs to bound compiled-artifact disk usage.
-This removes debug information and incremental artifacts, while retaining
-debug assertions, overflow checks and the existing test/feature matrix.
-Local development profiles remain unchanged. The `v1-rust-compact` cache
-prefix isolates these artifacts from older, larger caches; change the prefix
-when deliberately invalidating the complete cache namespace. Always-run disk
-reports help distinguish compilation space failures from test failures.
-All tests still execute, including fresh PostgreSQL fixtures. Cache performance
-must be measured in GitHub Actions rather than inferred from local runs.
-The workflow does not measure production throughput. `cargo-nextest` is available in
-the devenv shell. Prefer it locally for Rust tests:
+## Workspace checks
 
 ```sh
 cargo fmt --all -- --check
@@ -69,146 +18,57 @@ The concurrency bound limits simultaneous test containers. Nextest does not
 run doctests, so run `cargo test --workspace --doc` separately. If nextest is
 unavailable, use `cargo test --workspace --all-targets` for the ordinary suite
 and `cargo test --workspace --all-targets -- --include-ignored --test-threads=4`
-for the full suite. For a targeted command below, replace `cargo nextest run`
-with `cargo test` and replace `--run-ignored only` with `-- --ignored`.
+for the full default-feature suite. For a local pass that defers load execution,
+apply the exclusions under [deferred load](#deferred-load-and-production-acceptance).
 
-Run `cargo nextest run -p wdrr-scheduler-postgres --test postgres_integration --run-ignored only`,
-`cargo nextest run -p wdrr-scheduler-postgres --test schema_postgres --run-ignored only`,
-`cargo nextest run -p wdrr-scheduler-postgres --test admission_postgres --run-ignored only`,
-`cargo nextest run -p wdrr-scheduler-postgres --test provisioning_postgres --run-ignored only`,
-`cargo nextest run -p wdrr-scheduler-postgres --test capacity_postgres --run-ignored only`,
-`cargo nextest run -p wdrr-scheduler-postgres --test audit_scope_postgres --run-ignored only`,
-and `cargo nextest run -p wdrr-scheduler-postgres --test inspection_postgres --run-ignored only`
-to check the database paths.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test coordinator_postgres --run-ignored only`
-for partition lease acquisition, expiry, renewal, and fencing. With an
-explicit `WDRR_TEST_DATABASE_URL`, run its two tests separately against fresh
-databases, or run the binary with separate container fixtures.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test ring_postgres --run-ignored only`
-for bounded WDRR preparation, cursor and credit persistence, stale fences,
-and rollback after an expiring lease. Use a fresh database. Rerun the
-[query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
-when changing the ring query or indexes.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test attempt_start_postgres --run-ignored only`
-against a fresh database for marker, provider-rate, and cross-provider
-scoped-user rate serialization, as well as prompt decline and once-only
-reservation release. It also covers bounded expired-handoff recovery,
-concurrent reapers, and late-worker rejection. It also checks post-start
-renewal against the persisted maximum, early repeats, stale tokens, and
-expired leases. Run the claim test against a separate fresh database when
-changing its persisted lease fields; run the schema test for migrations.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test completion_postgres --run-ignored only`
-for fenced successful completion, FIFO and counter updates, concurrent
-idempotency, outbox rollback, and deadline/cancellation guards. It also checks
-terminal failure, concurrent repeats, cross-outcome rejection, and its outbox.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test outbox_dispatch_postgres --run-ignored only`
-against separate fresh databases per test for publisher failure and retry after
-claim expiry, durable acknowledgement, publication outside the claim
-transaction, and stale-claim takeover. The schema test checks safe replay and
-the outbox claim columns.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test expiry_postgres --run-ignored only`
-against separate fresh databases per test for bounded due-job discovery,
-head and non-head FIFO transitions, exact counters, leased-job exclusion,
-concurrent reapers, and outbox rollback. It also covers application-issued
-single-job expiry, caller audit identity, duplicate delivery lookup, early and
-leased-job refusal, partition isolation, bounded batches, cross-command races,
-and retry after partially committed partition passes.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test started_lease_recovery_postgres --run-ignored only`
-against a fresh database for concurrent started-lease recovery, FIFO and
-counter preservation, and exhausted-budget exclusion.
-Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test insufficient_window_postgres --run-ignored only`
-against a separate fresh database for the deadline boundary, competing
-reapers, exact FIFO and counters, outbox, and rollback on publication failure.
-Rerun started-lease and exhausted-lease recovery tests when changing the
-shared terminal path.
-Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test exhausted_lease_recovery_postgres --run-ignored only`
-against a separate fresh database for concurrent terminal recovery, exact
-FIFO and counters, one outbox event, body-size rejection, and rollback on
-outbox failure.
-Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test leased_expiry_postgres --run-ignored only`
-against a separate fresh database for started and unstarted deadline expiry,
-active-lease exclusion, exact reservations, concurrent reapers, and rollback
-on outbox failure. Rerun exhausted-lease recovery tests when changing their
-shared terminal transaction.
-Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test cancellation_postgres --run-ignored only`
-against a separate fresh database for non-head and head FIFO behavior,
-concurrent idempotency, prompt unstarted lease cancellation, started lease
-request persistence, exact counters, audit, and outbox rollback.
-Run the started cancellation and confirmed-success tests in
-`cargo nextest run -p wdrr-scheduler-postgres --test completion_postgres --run-ignored only`
-against separate fresh databases for lease fencing, idempotent acknowledgement,
-exact counters, event-size rollback, and success precedence.
-Run each test in `cargo nextest run -p wdrr-scheduler-postgres --test leased_cancellation_recovery_postgres --run-ignored only`
-against a separate fresh database for the command-to-reaper path, active
-lease exclusion, started and unstarted permit release, competing reapers,
-outbox rollback, and exact counters. Rerun leased expiry and exhausted-lease
-tests when changing their shared terminal transaction.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test retry_postgres --run-ignored only`
-against a fresh database for concurrent worker retry, exact permit release,
-preserved FIFO position, and pending counters.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_hold_postgres --run-ignored only`
-against a fresh database for idempotent hold and release, unchanged FIFO and
-quota, ring exclusion and reentry, and audited actor, target, and reason.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test reconciliation_postgres --run-ignored only`
-against separate fresh databases per test for exact and incomplete counts,
-head drift, count drift, missing and empty queues, and read-only behavior. It
-also checks exact and incomplete partition pending, in-flight, and unstarted
-counts, counter drift, and an absent partition.
-It also checks global capacity absence, exact and incomplete counts, drift,
-and read-only behavior across active jobs.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test head_repair_postgres --run-ignored only`
-against separate fresh databases per test for exact head correction, unchanged
-quotas, reset WDRR credit, idempotence, before/after audit, refusal on count
-mismatch or budget exhaustion, recheck after a concurrent head change, and
-rollback when audit insertion fails.
-Run `cargo nextest run -p wdrr-scheduler-postgres --test counter_repair_postgres --run-ignored only`
-against separate fresh databases per test for partition and global pending
-repair, active-state and expired-lease counts, concurrent duplicate correction,
-missing and empty scopes, budget and policy refusal, locked-writer recount,
-unchanged jobs and user queues, audit values, and rollback on audit failure.
-Run the schema test for the counter-audit migration, catalog shape, and replay.
-Run each test in `cargo nextest run -p wdrr-scheduler-runtime --test outbox_runner --run-ignored only`
-against a separate fresh database for continuous retry after publication
-failure, same-ID delivery, durable acknowledgement, and bounded shutdown of a
-stalled publisher. Check
-`cargo check -p wdrr-scheduler-runtime --lib` independently so its Tokio
-features do not depend on dev-dependency feature unification.
-Run each test in `cargo nextest run -p wdrr-scheduler-runtime --test claim_worker --run-ignored only`
-against a separate fresh database for durable start-before-handler order,
-success/failure outbox, retry and exhausted budget, handler timeout, blocked
-prestart decline, prompt started cancellation acknowledgement, confirmed-success
-precedence, and cancellation-preserving decline. Rerun the PostgreSQL
-attempt-start test when changing decline, and check the standalone runtime
-library build after runtime changes.
-Run `cargo nextest run -p wdrr-scheduler-runtime --test dispatch_postgres --run-ignored only`
-against a fresh PostgreSQL database to verify bounded ring continuation,
-exclusive coordinator ownership, and a prestart claim without a start-rate
-charge.
-Run `cargo nextest run -p wdrr-scheduler-runtime --test partition_runner --run-ignored only`
-against a fresh PostgreSQL database to verify resumed bounded visits, two
-sequential worker executions, exact reservations, durable outbox results, and
-decline of a claim returned after shutdown without starting a provider call.
-Run `cargo nextest run -p wdrr-scheduler-runtime --test recovery_runner --run-ignored only`
-against a fresh PostgreSQL database to verify the continuous loop recovers an
-expired handoff, expires an unleased job, and terminalizes an insufficient
-retry window, with exact counters and outbox.
-With no `WDRR_TEST_DATABASE_URL`, each starts a disposable
-PostgreSQL 17 container. The explicit URL is useful with a running `devenv`
-database or a temporary local database. Use a fresh dedicated database for
-the schema, admission, provisioning, capacity, audit-scope, and inspection
-tests because they apply migrations and insert durable rows. The fixture test
-uses a temporary table on one connection and rolls back its inserted row. New
-database integration tests should use the fixture in
-`crates/wdrr-scheduler-postgres/tests/support/postgres.rs` and
-provide their own isolated schema or data.
-For migration changes, also follow the [migration guide](migrations.md).
+Run the targeted commands below for the areas your change affects. In the
+`devenv` environment, prefix commands with `devenv shell --`. Report missing
+tools such as Clippy when recording coverage.
 
-If using the repository's `devenv` environment, prefix each command with
-`devenv shell --`. Report commands that could not run and why. If Clippy is
-not installed locally, report that gap rather than treating a successful
-format/check/test run as full CI parity.
+### Hosted CI
 
-## Evidence as milestones land
+The [Rust workflow](../workflows/rust.yml) runs on manual dispatch. It checks
+formatting, compilation, workspace tests including ignored PostgreSQL cases,
+the committed OpenAPI snapshot, doctests, and Clippy. Feature-specific steps
+cover runtime tracing, runtime telemetry, and Redis. Standalone library
+checks cover runtime, cache, and management without dev-dependency feature
+unification. Run the relevant checks locally and dispatch hosted verification
+when needed before a merge.
+
+The workspace job has a 30-minute timeout. Each application-reference job has
+15 minutes. Use hosted step timings before changing runner parallelism or these
+budgets. The workflow uses stable Rust and caches downloads and compiled
+artifacts, saving on successful runs on `main`. The `v1-rust-compact` cache
+namespace uses `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`, and
+`CARGO_INCREMENTAL=0` to limit disk use while retaining assertions and overflow
+checks. Change the prefix when deliberately invalidating the namespace. Disk
+reports run even after a failure. Measure cache performance on hosted runs.
+
+## Database fixtures
+
+The shared [PostgreSQL fixture](../../crates/wdrr-scheduler-postgres/tests/support/postgres.rs)
+starts a disposable PostgreSQL 17 container through Testcontainers. To use a
+local server, set `WDRR_TEST_DATABASE_URL` to a fresh dedicated database.
+The fixture ignores ambient `DATABASE_URL`. When using an explicit URL, run
+each test against a separate fresh database wherever tests persist rows or
+change schema. Use separate containers to run those cases together. The
+`postgres_integration` fixture check uses a temporary table and rolls back its
+insert. New database tests should use the shared fixture with isolated schema or
+data. For migrations, also follow the [migration guide](migrations.md).
+
+For Docker-backed runs, replace `PACKAGE` and `BINARY` with the crate and ignored
+test binary from the relevant section:
+
+```sh
+cargo nextest run -p PACKAGE --test BINARY --run-ignored only --test-threads 4
+cargo test -p PACKAGE --test BINARY -- --ignored --test-threads=4
+```
+
+When using a dedicated URL, select one case and set the thread count to one.
+Follow any tighter concurrency,
+role, feature, or multi-store requirements listed with the suite.
+
+## Evidence by change type
 
 | Change | Evidence needed |
 | --- | --- |
@@ -225,12 +85,15 @@ observable invariants and failure behavior. Keep fixtures synthetic and safe
 for a public repository. Record the checks run and any remaining gap in the
 change summary.
 
-The `crates/wdrr-scheduler-core/tests/wdrr_reference.rs` ring is deliberately
-small and in-memory. It
-checks queue-local transitions and bounded scan continuation; it does not
-prove PostgreSQL cursor persistence, FIFO head locking, rate authorization,
-or crash recovery. Add real database tests for those paths when the claim
-repository lands.
+For documentation-only changes, check local links, headings, code fences,
+and references against the current tree. Readability and consistency matter
+more than running a Rust test unrelated to the change.
+
+## Core contracts
+
+The `crates/wdrr-scheduler-core/tests/wdrr_reference.rs` ring covers queue-local
+transitions and bounded scan continuation in memory. Use PostgreSQL tests for
+durable cursor persistence, FIFO locks, rate authorization, and crash recovery.
 
 For public API changes, keep
 `crates/wdrr-scheduler-core/tests/public_api.rs` compiling and extend it when
@@ -238,175 +101,32 @@ an application-facing composition path changes. This test uses only the
 core crate's exports; unit tests inside the member crates may exercise
 private details.
 
-For documentation-only changes, check local links, headings, code fences,
-and references against the current tree. Readability and consistency matter
-more than running a Rust test unrelated to the change.
+## PostgreSQL
 
-Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_repair_postgres --run-ignored only`
-for atomic queue head/count repair, empty transitions, concurrent retries,
-quota/budget refusal, audit rollback, and migration replay checks.
+Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks.
 
-Run `cargo nextest run -p wdrr-scheduler-postgres --test policy_control_postgres --run-ignored only`
-for partition pause/resume, admission and dispatch gates, retained claims,
-started completion while paused, queue weight limits, serialized no-ops,
-funded-credit preservation, policy revalidation after writer locks, and audit
-rollback. Run `schema_postgres` for the before/after audit migration and replay.
+### Fixture, schema, admission, and dispatch
 
-Run `cargo nextest run -p wdrr-scheduler-postgres --test job_inspection_postgres --run-ignored only`
-for lifecycle-state and FIFO metadata, expired started/unstarted leases,
-delivery pagination and job isolation, publication/claim state precedence,
-generation exhaustion, concurrent insertion between pages, sanitized invalid
-state, and read-only transaction compatibility. Rerun `inspection_postgres`
-and `outbox_dispatch_postgres` for regressions in shared inspection/publication
-paths. The diagnostic query-plan fixture records the new access paths.
+- `postgres_integration` verifies fixture rollback.
+- `schema_postgres` checks migrations, safe DDL replay, and a capacity constraint.
+- `admission_postgres` checks concurrent retries, FIFO, and pending quotas.
+- `provisioning_postgres` and `capacity_postgres` check partition and capacity creation,
+  including concurrent create-only retries, conflicts, and audit.
+- `audit_scope_postgres` checks upgrade from the original schema and SQL replay.
+- `inspection_postgres` checks bounded keyset pages, queue-head reads, and a terminal-head inconsistency.
 
-The `job_inspection_postgres` tests also cover global unpublished keyset pages,
-timestamp ties and precision, continuation after publication, cross-job scope,
-empty/published-only health, exact-budget completeness, partial readiness counts,
-claim-generation precedence, and read-only/error behavior. Run the outbox backlog
-plan fixture when changing these query shapes; health aggregation must remain
-after the candidate limit.
+Use `coordinator_postgres` for lease acquisition, expiry, renewal, and fencing.
+Run the two cases against separate fresh databases with an explicit URL.
+Use `ring_postgres` for bounded preparation, cursor/credit persistence, stale
+fences, and rollback on lease expiry. Rerun the query-plan fixture for ring
+query or index changes.
 
-Run `cargo nextest run -p wdrr-scheduler-postgres --test queue_dispatch_postgres --run-ignored only`
-for simultaneous queue/partition/head blockers, all three shared-rate key scopes,
-interval mismatch, due versus future retries, leased-head preservation, absent
-and empty queues, and read-only behavior. Rerun `retry_postgres`, `ring_postgres`,
-and `claim_postgres` for due retry resumption, future readiness revalidation,
-fresh-token fencing, preserved counters, and the next authorized attempt count.
-
-Run `cargo nextest run -p wdrr-scheduler-postgres --test provider_rate_schema_postgres --run-ignored only`
-for legacy backfill, later null-anchor preservation, migration replay, audit
-constraints, and compatibility-trigger shape/behavior. Run `provider_rate_postgres`
-for repeated rate increases/decreases, retained anchors/slots, concurrent no-ops,
-version/timestamp refusals, audit rollback, read-only inspection, legacy starts,
-and downtime. Rerun `attempt_start_postgres` for atomic anchor persistence,
-unchanged blocked/duplicate starts, and changed policy on an existing handoff.
-
-Run `cargo nextest run -p wdrr-scheduler-postgres --test operational_control_schema_postgres --run-ignored only`
-for upgrade from the original concurrency constraint, preservation of existing
-reservations, DDL and migrator replay, catalog checks, and audit validation.
-The `policy_control_postgres` suite also verifies drain admission blocking,
-idempotent admission, pre-drain leases, retries and FIFO completion while
-draining, paused-mode isolation, diagnostic agreement, and audit rollback.
-It covers concurrency decreases below existing reservations, new-claim gating
-until permits are released, versioned concurrent no-ops, read-only inspection,
-locked-policy revalidation, invalid limits, version exhaustion, and rollback.
-Rerun admission, ring, claim, attempt start, retry, queue dispatch inspection,
-and runtime dispatch/partition-runner tests when changing these controls.
-
-Run `cargo nextest run -p wdrr-scheduler-postgres --test unstarted_capacity_schema_postgres --run-ignored only`
-for policy upgrade, live-count preservation, DDL/migrator replay, catalog shape,
-and audit/version constraints. Run `unstarted_capacity_postgres` for serialized
-setters, no-op, missing scopes, over-concurrency and busy-decrease refusals,
-locked-policy revalidation, version overflow, audit rollback, read-only inspection,
-and sanitized errors. Run `claim_capacity_postgres` for both caller/stored cap
-orderings, shared counts across workers, unchanged prestart rate/attempt state,
-existing handoff start/decline, and reducing the cap before concurrency without
-refreshing the caller. Rerun existing claim, attempt-start, decline/recovery,
-policy-control, and runtime dispatch/partition-runner tests for regressions.
-
-Run `cargo nextest run -p wdrr-scheduler-postgres --test partition_health_postgres --run-ignored only`
-for combined blockers, coordinator states, draining, retained over-ceiling
-reservations, invalid metadata, read-only transactions, and nonblocking reads
-while a normal writer holds the partition row. Run `active_queue_inspection_postgres`
-for active-only keyset pages, held/leased/retry heads, lookahead and exact final
-pages, missing/empty scopes, changing membership, sanitized corrupt returned
-heads, valid pages before a corrupt lookahead, and read-only/nonlocking access.
-Run `active_queue_schema_postgres` for the held-inclusive inspection index's
-upgrade, row preservation, catalog predicate, and DDL/migrator replay. Rerun
-existing inspection and queue-dispatch tests for shared decoding regressions.
-Capture `benchmarks/partition_operations_plans.sql` when changing these query
-shapes; compare candidate limits, sparse/dense index access, and exact head
-lookups against the stored evidence. Embedded SQL lives under `src/inspection/sql/`.
-
-Run `cargo nextest run -p wdrr-scheduler-postgres --test retry_wake_schema_postgres --run-ignored only`
-for audit upgrade/replay, preserved retry metadata, scope/value constraints, and
-finite decreasing timestamps. Run `retry_wake_postgres` for concurrent no-ops,
-unchanged retry/counter/credit/rate state, missing/stale/non-retry/non-head refusals,
-cancellation/deadline guards, lock revalidation, version bounds, audit rollback,
-and deadline expiry during audit. Run `retry_wake_flow_postgres` for real scheduled
-retries resuming through fenced claim/start, fresh tokens, FIFO preservation,
-stale-command rejection after claim and later retry, terminal outbox/counters,
-and held/paused behavior. Use inspected lifecycle versions: normal claims advance
-them as well as retry transitions. Rerun existing retry, ring, claim, cancellation,
-expiry, and runtime worker/partition-runner tests for regressions.
-
-## Partition management HTTP boundary
-
-Run `cargo nextest run -p wdrr-scheduler-management --all-targets` for required
-operation/target authorization, credential parsing, sanitized errors, wide integer
-precision, pre-epoch timestamps, and bounded pagination. Run
-`cargo nextest run -p wdrr-scheduler-management --test management_postgres --run-ignored only`
-for all seven setters, authenticated audit identity, no-op audits, policy conflicts,
-missing resources, rejected/oversized bodies, and unchanged denied mutations.
-These tests use the shared PostgreSQL fixture and require Docker or a dedicated
-`WDRR_TEST_DATABASE_URL`.
-
-After contract changes, run
-`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`
-and verify freshness with its `--check` mode. The Rust `openapi_contract`
-tests inspect the generated contract and compare router profiles against
-their actual routes. Run the ignored `management_postgres` integration suite
-for live alias workflows, including colliding names, cursor continuation,
-empty queue readback, authorized changes, authenticated audit, denied and
-invalid requests, no-op repeats, and clear.
-The management crate's production graph must remain independent of PostgreSQL
-and runtime; verify with `cargo tree -p wdrr-scheduler-management --edges normal`.
-
-Run `cargo nextest run -p wdrr-scheduler-postgres --test scoped_job_inspection_postgres --run-ignored only`
-for partition/user/job identity predicates before decoding, missing versus empty
-history, exact/lookahead pages, corruption isolation, later delivery visibility,
-read-only/nonlocking behavior, unchanged counters/audit, and sanitized failures.
-Rerun `job_inspection_postgres` when changing the shared job/delivery decoders.
-Capture `benchmarks/scoped_job_inspection_plans.sql` for scoped query changes;
-compare job probes, scope misses, and deep job/version continuation with its
-stored evidence. Scope witness and delivery metadata must share one statement.
-
-Run `cargo nextest run -p wdrr-scheduler-management --test jobs_http` for exact
-partition/user/job/operation authorization before storage, optional route wiring,
-encoded IDs, all lifecycle views, wide integers, pre-epoch timestamps, sanitized
-errors, identity mismatch, and canonical bounded delivery cursors. Run
-`cargo nextest run -p wdrr-scheduler-management --test jobs_postgres --run-ignored only`
-for real scoped reads, wrong-scope/missing 404, known empty 200, publication states,
-exact final pages, unchanged counters/audit, and unavailable database responses.
-
-Run `cargo test -p wdrr-scheduler-postgres --test scoped_retry_wake_postgres -- --ignored --test-threads=4`
-for scope predicates before routing discovery and under writer locks, no foreign
-version disclosure, wrong-scope lock isolation, mixed legacy/scoped idempotency,
-held/paused preservation, ownership/version changes while waiting, and audit
-rollback. Rerun `retry_wake_postgres` and `retry_wake_flow_postgres` for the shared
-transaction's deadline checks, stale cycles, audit rollback, and real FIFO
-resumption through fenced claim/start. No migration is added by this extension.
-
-Run `cargo test -p wdrr-scheduler-management --lib retry_wake::tests` for exact
-job-operation authorization before body/storage, closed and bounded JSON,
-canonical positive observed versions, authenticated actor forwarding, no-op
-views, and sanitized refusal/version/error responses. Run
-`cargo test -p wdrr-scheduler-management --test retry_wake_postgres -- --ignored --test-threads=4`
-for inspect/wake/repeat/stale flows, concurrent audit idempotency, preserved
-job/queue/capacity/rate/held/paused state, denied/wrong-scope isolation, optional
-route wiring, audit rollback, and unavailable storage.
-
-Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for
-router profile parity, authorization before storage, OpenAPI authentication,
-cache and challenge metadata, wire bounds, and snapshot parity. Edit Rust DTOs,
-metadata, and registrations as contract sources.
-
-Run `cargo test -p wdrr-scheduler-management --test lifecycle_postgres -- --ignored --test-threads=4`
-for opt-in cancellation/expiry authorization, closed/bounded bodies, exact scope,
-repeats, deadline and lease rules, event/audit rollback, lock-wait scope changes,
-version exhaustion, and unavailable storage. The PostgreSQL
-`scoped_lifecycle_postgres` tests exercise all scope predicates without waiting
-on an owner's capacity lock and races with legacy cancellation/expiry writers.
-
-Run `cargo test -p wdrr-scheduler-management --test outbox_http` for global
-operation authorization before query parsing/storage, paired precision-preserving
-cursors, query bounds, page/health wire semantics, and sanitized adapter failures.
-Run `cargo test -p wdrr-scheduler-management --test outbox_postgres -- --ignored --test-threads=4`
-for cross-partition/tied-time continuation, complete/incomplete health classes,
-router composition, unavailable storage, unchanged durable state, and read-only
-connections. Live checks use separate synthetic global/page/health credentials
-and preserve all existing partition/job workflows. No credentials are committed.
+Use `attempt_start_postgres` for marker and provider/shared-user rate
+serialization, prompt decline, once-only release, expired-handoff recovery,
+concurrent reapers, and late-worker refusal. Check post-start renewal against
+the persisted maximum, early repeats, stale tokens, and expired leases. Run
+the claim test separately when persisted lease fields change and the schema
+test for migrations.
 
 The ring preparation regression `rejected_preparation_releases_partition_lock_before_returning`
 pauses SQLx pool-release cleanup with an `after_release` gate. An independent
@@ -415,51 +135,55 @@ stale-owner/fence/expiry or paused-mode refusal. This detects rollback queued by
 transaction drop without relying on sleeps or retries. Ring normal rejection
 paths explicitly await rollback before returning their outcome.
 
-Run `cargo test -p wdrr-scheduler-management --test reconciliation_http` for
-independent exact-scope permissions, authorization before query/body parsing,
-closed/bounded inputs, incomplete/null match flags, decimal strings, typed
-repair outcomes, and read-only constructor isolation. Run
-`cargo test -p wdrr-scheduler-management --test reconciliation_postgres -- --ignored --test-threads=4`
-for detect/repair/recheck/repeat, audit rollback, limit/quota refusal, credit/head
-rules, read-only checks including expired leases, missing scope, and authoritative
-recounts after a writer-lock wait. The live fixture uses a held FIFO with deliberate
-head/count drift and tests both scoped repair workflows after existing job/outbox
-flows. Neither repair changes global capacity or emits outbox events.
+The [PostgreSQL query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
+uses synthetic sparse and dense queues for implemented admission and inspection
+reads, plus a labeled candidate ring lookup. Run it against a disposable
+database when changing those query shapes or indexes, and record the database
+version, plan nodes, filtered rows, and buffer counts. It does not replace a
+representative load profile or contention measurements.
 
-Global capacity HTTP (0078) adds `capacity_http` and `capacity_postgres` management
-tests. Run the latter with ignored tests enabled against isolated PostgreSQL
-fixtures for cross-partition detect/refuse/repair/recheck/repeat, authenticated
-global audit, concurrent no-ops, audit rollback, policy refusal, read-only
-connections, and recount after waiting on the singleton writer lock.
+### Lifecycle and delivery
 
-Eligibility diagnostics (0079) add management `eligibility_http` and ignored
-`eligibility_postgres` tests, plus core public-port/limit checks. Verify partial,
-complete, empty and missing partitions; simultaneous blockers; all shared-rate
-scopes; due retries, leases, held/paused/draining gates; sampled readiness age;
-corrupt sampled/lookahead metadata; authorization before parsing; read-only
-connections and unchanged durable state. The same PostgreSQL test captures
-sparse/dense plans with long terminal history; record candidate bounds, indexed
-head probes, and buffers without treating fixture timing as production evidence.
-
-Metrics/recovery drills (0080) add management metrics_http and ignored
-recovery_drills tests. Verify bounded configuration/label safety, text metadata
-and unique series, independent global authorization before reads, closed queries,
-all-or-error sanitized failures, complete/partial samples, omitted ages, and local
-counter concurrency/saturation. Reproduce coordinator takeover, expired handoff,
-handler-budget exhaustion, partial recovery failure, cycle timeout/shutdown, and publisher
-outage using disposable PostgreSQL; assert fencing, once-only releases, FIFO,
-external uncertainty, stable delivery IDs, and read-only unchanged state. These
-are local deterministic drills, not deployment chaos/restore validation.
-The Rust HTTP and PostgreSQL tests check text success, JSON errors, fixed labels,
-and sample semantics.
-
-For 0081 timing naming/ownership changes, run core timing/handoff/public API tests,
-PostgreSQL claim and attempt-start tests, runtime claim_worker/partition_runner,
-and management recovery_drills. Distinguish an application-caught timeout
-returning Retryable/TerminalFailure from outer handler-budget exhaustion leaving
-an uncertain started lease. Preserve persisted budget arithmetic and verify all
-workspace targets compile with the renamed accessor/error variant. HTTP contracts
-and live workflows are unchanged; no extra live workflow commit is needed.
+- Run `completion_postgres` for fenced successful completion, FIFO and counter
+  updates, concurrent idempotency, outbox rollback, and deadline/cancellation
+  guards. It also checks terminal failure, concurrent repeats, cross-outcome
+  rejection, and its outbox.
+- Run `outbox_dispatch_postgres` for publisher failure and retry after claim
+  expiry, durable acknowledgement, publication outside the claim transaction,
+  and stale-claim takeover. The schema test checks safe replay and the outbox
+  claim columns.
+- Run `expiry_postgres` for bounded due-job discovery, head and non-head FIFO
+  transitions, exact counters, leased-job exclusion, concurrent reapers, and
+  outbox rollback. It also covers application-issued single-job expiry, caller
+  audit identity, duplicate delivery lookup, early and leased-job refusal,
+  partition isolation, bounded batches, cross-command races, and retry after
+  partially committed partition passes.
+- Run `started_lease_recovery_postgres` for concurrent started-lease recovery,
+  FIFO and counter preservation, and exhausted-budget exclusion.
+- Use `insufficient_window_postgres` for the deadline boundary, competing
+  reapers, exact FIFO and counters, outbox, and rollback on publication failure.
+  Rerun started-lease and exhausted-lease recovery tests when changing the
+  shared terminal path.
+- Use `exhausted_lease_recovery_postgres` for concurrent terminal recovery,
+  exact FIFO and counters, one outbox event, body-size rejection, and rollback
+  on outbox failure.
+- Use `leased_expiry_postgres` for started and unstarted deadline expiry,
+  active-lease exclusion, exact reservations, concurrent reapers, and rollback
+  on outbox failure. Rerun exhausted-lease recovery tests when changing their
+  shared terminal transaction.
+- Use `cancellation_postgres` for non-head and head FIFO behavior, concurrent
+  idempotency, prompt unstarted lease cancellation, started lease request
+  persistence, exact counters, audit, and outbox rollback.
+- Run the started cancellation and confirmed-success tests in
+  `completion_postgres` against separate fresh databases for lease fencing,
+  idempotent acknowledgement, exact counters, event-size rollback, and success
+  precedence.
+- Use `leased_cancellation_recovery_postgres` for the command-to-reaper path,
+  active lease exclusion, started and unstarted permit release, competing
+  reapers, outbox rollback, and exact counters. Rerun leased expiry and
+  exhausted-lease tests when changing their shared terminal transaction.
+- Run `retry_postgres` for concurrent worker retry, exact permit release,
+  preserved FIFO position, and pending counters.
 
 Under 0083, quarantine/successor release remains optional, but retention/cleanup
 is required; 0084 implements bounded payload scrubbing. Verify bounded batches,
@@ -467,7 +191,6 @@ eligibility/windows, and protection of active/leased jobs, unpublished events,
 idempotency horizons, and audit/reconciliation/history relationships. Retain
 verification of supported cancellation/expiry, queue hold/release, fencing, and
 outbox. A docs-only scope correction needs link/diff checks, not Rust test reruns.
-
 
 Decision 0084 adds core retention public-contract tests, PostgreSQL
 `retention_postgres` tests (run with ignored tests enabled), and runtime
@@ -481,193 +204,133 @@ timeout replay and shutdown. Run existing admission, lifecycle, publication,
 inspection and recovery tests for shared-schema regressions. HTTP contracts are
 unchanged; generated artifact drift checks suffice without new live workflows.
 
+### Reconciliation, inspection, and policy
 
-The ignored PostgreSQL `retention_load_postgres` comparison runs fresh containers
-for maintenance-off/on profiles with concurrent producers, cancellation,
-admission retries and publication. It refuses WDRR_TEST_DATABASE_URL rather than
-reset an existing database. Follow the bounded profile inputs and measurement
-limits in [the load notes](../../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md).
-The small profile belongs in ordinary ignored-suite verification; larger profiles
-are explicit load commands. Validate invariant/audit/content accounting and
-protected state, and retain raw synthetic observations. Do not infer production
-SLOs, exact per-query wait attribution, vacuum capacity or physical erasure from them.
+Run `queue_hold_postgres` for idempotent hold and release, unchanged FIFO and
+quota, ring exclusion and reentry, and audited actor, target, and reason.
+Run `reconciliation_postgres` for exact and incomplete counts,
+head drift, count drift, missing and empty queues, and read-only behavior. It
+also checks exact and incomplete partition pending, in-flight, and unstarted
+counts, counter drift, and an absent partition.
+It also checks global capacity absence, exact and incomplete counts, drift,
+and read-only behavior across active jobs.
+Run `head_repair_postgres` for exact head correction, unchanged
+quotas, reset WDRR credit, idempotence, before/after audit, refusal on count
+mismatch or budget exhaustion, recheck after a concurrent head change, and
+rollback when audit insertion fails.
+Run `counter_repair_postgres` for partition and global pending
+repair, active-state and expired-lease counts, concurrent duplicate correction,
+missing and empty scopes, budget and policy refusal, locked-writer recount,
+unchanged jobs and user queues, audit values, and rollback on audit failure.
+Run the schema test for the counter-audit migration, catalog shape, and replay.
 
+Run `queue_repair_postgres` for atomic queue head/count repair, empty transitions, concurrent retries,
+quota/budget refusal, audit rollback, and migration replay checks.
 
-Extended retention load validation defaults to two trials with alternating mode
-order, configurable deterministic entropy and optional pacing/settling. Test-only
-SQLx tracing records actual acquisition latency; a separate bounded PostgreSQL
-observer samples waits without query/payload capture. Run the instrumentation
-calibration and dropped-pass restart tests in the same test binary. Preserve
-lower-bound/missed-sample/truncation semantics and identify acquisition setup time
-separately from claims about pure pool queueing. The longer command observes
-lagging dead-tuple/autovacuum statistics without forcing VACUUM or changing policy.
-Captures document these limits and do not close deployment/production acceptance.
+Run `policy_control_postgres` for partition pause/resume, admission and dispatch gates, retained claims,
+started completion while paused, queue weight limits, serialized no-ops,
+funded-credit preservation, policy revalidation after writer locks, and audit
+rollback. Run `schema_postgres` for the before/after audit migration and replay.
 
+Run `job_inspection_postgres` for lifecycle-state and FIFO metadata, expired started/unstarted leases,
+delivery pagination and job isolation, publication/claim state precedence,
+generation exhaustion, concurrent insertion between pages, sanitized invalid
+state, and read-only transaction compatibility. Rerun `inspection_postgres`
+and `outbox_dispatch_postgres` for regressions in shared inspection/publication
+paths. The diagnostic query-plan fixture records the new access paths.
 
-Decision 0085 adds runtime `durable_dispatch_postgres`: two unit checks
-and ten ignored PostgreSQL integration scenarios. Use the existing
-fixture with per-test database isolation. Run the full binary with ignored tests
-included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
-funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
-coordinator contention/takeover, provider spacing and shared tenant-user starts
-across providers. A contention race may defer its current owner; assert safety
-before bounded progress rather than assuming an immediate claim. Capture commands
-and timing boundaries are in [the runtime baseline](../../crates/wdrr-scheduler-runtime/benchmarks/README.md).
-Do not call claim authorizations network starts or infer production fairness/SLOs
-from finite small rings. Rerun existing WDRR reference, ring, claim, attempt-start,
-dispatch, ClaimWorker and partition-runner tests when changing this integrated path.
-Seeded cases print reproducible inputs and compare unequal FIFOs with the oracle.
-Channel-gated real ClaimWorker futures verify bounded overlapping handlers and
-out-of-order completion; their changing eligibility does not imply the sequential
-oracle prefix or production throughput.
+The `job_inspection_postgres` tests also cover global unpublished keyset pages,
+timestamp ties and precision, continuation after publication, cross-job scope,
+empty/published-only health, exact-budget completeness, partial readiness counts,
+claim-generation precedence, and read-only/error behavior. Run the outbox backlog
+plan fixture when changing these query shapes; health aggregation must remain
+after the candidate limit.
 
-The larger draining-ring scenario compares 8 and 32 users across scan budgets
-one and four, retaining work after most users drain. Exact oracle and cross-budget
-trace assertions cover FIFO, credit and counters. Keep search bounds proportional
-to bounded queue cardinality; observations remain synthetic rather than sustained
-load or production fairness evidence.
+Run `queue_dispatch_postgres` for simultaneous queue/partition/head blockers, all three shared-rate key scopes,
+interval mismatch, due versus future retries, leased-head preservation, absent
+and empty queues, and read-only behavior. Rerun `retry_postgres`, `ring_postgres`,
+and `claim_postgres` for due retry resumption, future readiness revalidation,
+fresh-token fencing, preserved counters, and the next authorized attempt count.
 
-The empty-queue reactivation scenario admits three successive waves for the same
-users and compares each wave with a fresh oracle. Refill must use new job IDs and
-continue durable FIFO sequences without rewriting scheduling state or resetting
-weights. Verify drained credit, stored weights, counters, cumulative outbox totals
-and identical traces across scan budgets; this is sequential refill coverage.
+Run `provider_rate_schema_postgres` for legacy backfill, later null-anchor preservation, migration replay, audit
+constraints, and compatibility-trigger shape/behavior. Run `provider_rate_postgres`
+for repeated rate increases/decreases, retained anchors/slots, concurrent no-ops,
+version/timestamp refusals, audit rollback, read-only inspection, legacy starts,
+and downtime. Rerun `attempt_start_postgres` for atomic anchor persistence,
+unchanged blocked/duplicate starts, and changed policy on an existing handoff.
 
-The concurrent-admission scenario holds real started ClaimWorker handlers while
-three admission futures and a released worker completion run together. Verify
-leased-head successors, new-user arrival, drained-user refill, continued FIFO
-sequences, other-user progress, exact queue/partition/global counters, bounded
-reservations and one attempt/outbox intent per job across scan budgets one and
-four. Leased-only bounded scans may return Continue without capacity refusal.
-Do not assume a transaction acquisition order or compare changing eligibility
-with the sequential oracle. Controlled overlap does not establish sustained load.
+Run `operational_control_schema_postgres` for upgrade from the original concurrency constraint, preservation of existing
+reservations, DDL and migrator replay, catalog checks, and audit validation.
+The `policy_control_postgres` suite also verifies drain admission blocking,
+idempotent admission, pre-drain leases, retries and FIFO completion while
+draining, paused-mode isolation, diagnostic agreement, and audit rollback.
+It covers concurrency decreases below existing reservations, new-claim gating
+until permits are released, versioned concurrent no-ops, read-only inspection,
+locked-policy revalidation, invalid limits, version exhaustion, and rollback.
+Rerun admission, ring, claim, attempt start, retry, queue dispatch inspection,
+and runtime dispatch/partition-runner tests when changing these controls.
 
-The same-queue completion scenario repeats admission-before-completion,
-completion-before-admission, and concurrent polling for the last job in one FIFO
-while another user remains leased. Check the intermediate empty state in the
-completion-first control, exact successor head/allocator sequences and weight,
-continued worker progress, counters and one attempt/outbox per job under budgets
-one and four. Ordered controls cover both boundary states; concurrent polling
-does not establish both lock acquisition orders.
+Run `unstarted_capacity_schema_postgres` for policy upgrade, live-count preservation, DDL/migrator replay, catalog shape,
+and audit/version constraints. Run `unstarted_capacity_postgres` for serialized
+setters, no-op, missing scopes, over-concurrency and busy-decrease refusals,
+locked-policy revalidation, version overflow, audit rollback, read-only inspection,
+and sanitized errors. Run `claim_capacity_postgres` for both caller/stored cap
+orderings, shared counts across workers, unchanged prestart rate/attempt state,
+existing handoff start/decline, and reducing the cap before concurrency without
+refreshing the caller. Rerun existing claim, attempt-start, decline/recovery,
+policy-control, and runtime dispatch/partition-runner tests for regressions.
 
-The ignored runtime `dispatch_load_postgres` workload refuses existing databases
-and compares sparse/dense active subsets in fresh containers. Run its unit input
-check, held-lock/pool-occupancy calibration, and default bounded workload. See
-[profile commands and measurement limits](../../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
-for larger explicit runs. Require actual producer/handler overlap, FIFO ordinal
-entry, bounded handlers/reservations, exact sampled committed counters/heads,
-final job identity/sequence/payload and one success/outbox intent per job. Sampled
-pool occupancy is not acquisition latency; lock rows/ages are neither complete
-wait counts nor exact total waits. Drop outstanding JoinSets on failure/timeout.
-Finite arrivals and draining do not establish a steady state or production SLO.
+Run `partition_health_postgres` for combined blockers, coordinator states, draining, retained over-ceiling
+reservations, invalid metadata, read-only transactions, and nonblocking reads
+while a normal writer holds the partition row. Run `active_queue_inspection_postgres`
+for active-only keyset pages, held/leased/retry heads, lookahead and exact final
+pages, missing/empty scopes, changing membership, sanitized corrupt returned
+heads, valid pages before a corrupt lookahead, and read-only/nonlocking access.
+Run `active_queue_schema_postgres` for the held-inclusive inspection index's
+upgrade, row preservation, catalog predicate, and DDL/migrator replay. Rerun
+existing inspection and queue-dispatch tests for shared decoding regressions.
+Capture `benchmarks/partition_operations_plans.sql` when changing these query
+shapes; compare candidate limits, sparse/dense index access, and exact head
+lookups against the stored evidence. Embedded SQL lives under `src/inspection/sql/`.
 
-Repeated dispatch load trials default to two, accept 1–4 and alternate
-sparse/dense order with a fresh database per profile/trial. Verify trial bounds
-and schedule without environment mutation, then run the complete default suite
-and the documented constrained pool/worker/handler configuration. Every workload
-observation/distribution must identify trial, position and profile. Preserve
-individual quantiles and invariant checks rather than averaging percentiles;
-combined configuration changes cannot isolate individual parameter effects.
-Legacy captures retain their original single-trial inputs and meaning.
+Run `retry_wake_schema_postgres` for audit upgrade/replay, preserved retry metadata, scope/value constraints, and
+finite decreasing timestamps. Run `retry_wake_postgres` for concurrent no-ops,
+unchanged retry/counter/credit/rate state, missing/stale/non-retry/non-head refusals,
+cancellation/deadline guards, lock revalidation, version bounds, audit rollback,
+and deadline expiry during audit. Run `retry_wake_flow_postgres` for real scheduled
+retries resuming through fenced claim/start, fresh tokens, FIFO preservation,
+stale-command rejection after claim and later retry, terminal outbox/counters,
+and held/paused behavior. Use inspected lifecycle versions: normal claims advance
+them as well as retry transitions. Rerun existing retry, ring, claim, cancellation,
+expiry, and runtime worker/partition-runner tests for regressions.
 
-Registered dispatch-load populations accept 32–2,048 queues (default 128),
-independently of the active subsets and job inputs. Verify bounds and that the
-maximum active population fits, then capture repeated 128/1,024 configurations.
-Check complete inactive-row snapshots before/after, exact seed/job/outbox counts,
-continued workload sequence two and all existing invariants. Profile labels must
-include registered cardinality; setup timing is separate. Larger observer scans
-and retained seed history confound index/latency attribution, so do not present
-these captures as proofs of asymptotic traversal bounds or production SLOs.
+Run `scoped_job_inspection_postgres` for partition/user/job identity predicates before decoding, missing versus empty
+history, exact/lookahead pages, corruption isolation, later delivery visibility,
+read-only/nonlocking behavior, unchanged counters/audit, and sanitized failures.
+Rerun `job_inspection_postgres` when changing the shared job/delivery decoders.
+Capture `benchmarks/scoped_job_inspection_plans.sql` for scoped query changes;
+compare job probes, scope misses, and deep job/version continuation with its
+stored evidence. Scope witness and delivery metadata must share one statement.
 
-Decision 0086 adds five ignored runtime `concurrent_resilience_postgres` drills.
-Refuse existing databases; use disposable fixtures for started-worker abort with
-natural lease expiry, scoped coordinator expiry/takeover, and termination of only
-the dedicated named waiting writer backend. Verify actual overlapping handler
-entry, current-token completion after takeover, stale scheduling/job authority,
-once-only retry recovery/audit, same-input admission reconnect/repeat, exact FIFO
-sequences, counters and terminal outbox totals. Control queries use a separate
-pool to avoid waiting behind injected foreground locks. Test dispatch barriers
-make token-check order deterministic; they are not production recovery authority.
-Run the existing durable dispatch binary for shared-path regressions; see the
-[fixture commands and limits](../../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md).
-Connection termination before commit does not prove database failover or
-ambiguous-commit recovery; worker future cancellation does not cancel providers.
+Run the ignored `scoped_retry_wake_postgres` suite
+for scope predicates before routing discovery and under writer locks, no foreign
+version disclosure, wrong-scope lock isolation, mixed legacy/scoped idempotency,
+held/paused preservation, ownership/version changes while waiting, and audit
+rollback. Rerun `retry_wake_postgres` and `retry_wake_flow_postgres` for the shared
+transaction's deadline checks, stale cycles, audit rollback, and real FIFO
+resumption through fenced claim/start.
 
-The fourth 0086 resilience drill targets successful completion through a separate
-named pool after a real handler returns. Terminate the waiting backend while a
-control lock prevents terminal commit, require worker Success(Unavailable), and
-check retained lease/token/head/attempt plus zero outbox intents. Reconnect and
-complete with the original attempt/event, close the pool, then race two fresh
-connection replays and require the same delivery/version with no handler replay
-or additional reservation release. Run all four drills and the merged durable
-dispatch suite for helper/integration regressions. Known pre-commit interruption
-and fresh post-commit replay do not prove an actual lost commit acknowledgement.
+Decision 0103 adds `partition_wake_postgres` for bounded read-only advice. Verify
+max(readiness/provider/user time) then min(head opportunities), all shared scopes,
+retry heads, policy-version distinctions and deadline equality. Non-timed blockers
+and incomplete prefixes must produce no time. A corrupt lookahead is not decoded;
+the same row inside the prefix is an error. Missing and empty differ. Read-only
+connections must observe without waiting on partition/queue/job writer row locks,
+and full stored snapshots must remain unchanged. Fixture lease/drift inputs do
+not authorize execution. Retain queue dispatch/eligibility regressions. Runtime
+integration must separately prove its polling deadline cap and bounded fallback.
 
-The fifth 0086 drill injects an unavailable response only after the real
-PostgreSQL success completion commits. Its test adapter reports the committed
-receipt out of band to the controller while ClaimWorker receives only
-Success(Unavailable). Require durable success/cleared lease, exact counters, two
-fresh-connection AlreadyCompleted results with the original delivery/version,
-no handler replay and no recovery work/audit. Run all five drills and the durable
-dispatch suite after shared helper changes. This is repository-port response
-suppression, not a PostgreSQL wire/proxy failure or deployment failover test.
-
-
-Decision 0087 adds `PartitionPool` supervisor unit tests and a PostgreSQL pool
-scenario in runtime `partition_runner`. Run both `cargo test -p
-wdrr-scheduler-runtime --lib` and the complete `partition_runner` binary with
-ignored tests included. The barrier requires two real started handlers to overlap in each of three waves
-with four worker lanes, two permits and two three-job FIFOs. At handler entry,
-verify terminal predecessors, the current FIFO head and reservation bounds;
-shutdown must drain all six completions, clear heads/credit and release exact
-partition/global reservations. This is a regression for local dispatch contention
-that previously prevented any handler from starting with four lanes. Check duplicate
-worker refusal and retain the sequential/shutdown-after-claim regression cases.
-The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
-a semaphore-blocked sibling. Require the pool to stay pending until release,
-return the real completion error, retain the failed job's started lease, commit
-the sibling once and leave four successors untouched. Remove the trigger and
-complete/replay the original attempt with identical receipt and no handler replay.
-Check exact partition/global capacity and outbox totals. Synthetic supervisor
-tests independently exercise stop/error draining; neither fixture proves provider
-cancellation or deployment failover.
-
-
-The 0087 cross-partition pool scenario holds a real partition writer row lock.
-Require another partition to commit while `pg_stat_activity` confirms the first
-coordinator query is waiting on a lock. Its observation timeout is shorter than
-the blocked dispatch timeout, so serializing unrelated partitions cannot pass by
-merely timing out and retrying. Stop before releasing the writer, then verify no
-attempt/lease for the delayed job and exact partition/global/outbox counts.
-
-
-Decision 0088 adds the default-disabled runtime `tracing` feature. Run ordinary
-runtime all-target tests/checks, feature-enabled all-target Clippy and the
-`tracing` capture test. Include PostgreSQL worker, pool, outbox, recovery and
-retention binaries with the feature enabled to cover instrumentation on success,
-error, timeout and shutdown paths. The capture test uses a per-future subscriber,
-stopped runners, closed lazy storage and synthetic private-looking inputs; it
-checks only fixed operation names and lane count, balanced span enter/exit, and
-no subscriber left installed. Core's normal dependency tree must remain free of
-tracing. No HTTP contract/live workflow changes are required. Collector overhead
-and deployment exporter delivery require separate application validation.
-
-CI retains its default-feature workspace/database suite and adds explicit runtime
-tracing all-target compilation, capture and Clippy checks. Feature capture does
-not replace default-mode or PostgreSQL verification; hosted workflow execution
-must be inspected separately from matching local commands.
-
-
-Decision 0089 adds core `retry_backoff` public tests and runtime
-`backoff_decisions` delegation/source tests. Run the full core suite and runtime
-`claim_worker` binary with ignored PostgreSQL tests included. Its live-backoff
-cases exercise both fraction endpoints against database-time readiness bounds,
-FIFO/head and exact pending/reservation counts, plus exhausted-budget terminal
-failure without sampling and deadline refusal retaining the started lease.
-Retain cancellation, timeout, retry and success regressions. Run runtime doctests
-for the wiring example and all-feature Clippy/compilation; no HTTP or migration
-artifacts change. Core must remain free of RNG/clock/database dependencies.
-
+### Known-abort transaction retries
 
 Decision 0090 adds PostgreSQL `admission_retry_postgres`. Enable its ignored tests
 for injected `40001`/`40P01` success/exhaustion, nonretryable SQLSTATEs, legacy
@@ -680,7 +343,6 @@ existing admission and retention binaries, the public wiring doctest and workspa
 all-feature compilation/Clippy. No migration or HTTP artifacts change. Actual
 network/unknown-commit recovery is not established by these tests.
 
-
 Decision 0091 adds PostgreSQL `dispatch_retry_postgres`: ten ignored cases for
 coordinator/ring/claim abort retry and exact rollback, exhaustion, nonretryable
 errors, legacy construction, post-backoff takeover/hold/pause revalidation,
@@ -692,7 +354,6 @@ shared loop's actual serialization conflict is in `admission_retry_postgres`.
 Retain coordinator/ring/claim/capacity regressions plus runtime `dispatch_postgres`,
 `durable_dispatch_postgres` and `partition_runner`. Run all-feature workspace
 compilation/Clippy and formatting/links. No schema or HTTP artifacts change.
-
 
 Decision 0092 adds nine ignored PostgreSQL `worker_retry_postgres` cases for
 attempt-start, decline and renewal transaction retries. Snapshot original durable
@@ -708,7 +369,6 @@ recovery/pool and direct attempt-start tests, plus admission/dispatch retry
 regressions. Existing CI includes new ignored tests automatically; inspect its
 hosted result separately. No schema or HTTP workflow artifacts change.
 
-
 Decision 0093 adds six ignored PostgreSQL `outcome_retry_postgres` cases spanning
 success/failure/started-cancellation receipts, exhaustion/nonretryable/legacy/domain
 errors, full durable snapshots, cancellation/expiry/competing completion during
@@ -722,14 +382,6 @@ all-feature compilation/Clippy/doctests and formatting/links. Injected SQLSTATEs
 and repository-port response suppression do not establish real engine-deadlock,
 wire acknowledgement loss or deployment failover acceptance. No schema or HTTP
 artifacts change.
-
-
-Under user-directed decision 0094, defer dedicated load execution until after
-main implementation. Keep functional correctness/race/failure/regression checks
-active. Exclude `retention_load_postgres` and `dispatch_load_postgres` when selecting
-the current phase's ignored PostgreSQL suite, and record those exact exclusions;
-do not describe that run as the complete ignored/load suite. Preserve load code,
-historical captures and future acceptance criteria. Existing CI remains unchanged.
 
 Decision 0095 adds cancellation conflict cases to `cancellation_postgres`. Include
 ignored tests for pending/retry/unstarted/started transitions, exact snapshots
@@ -764,13 +416,6 @@ snapshots, token/lease/reason races, drop and second-candidate failure preservin
 the first terminal commit. Injected SQLSTATEs are not engine deadlock or unknown
 wire-commit proof. Retain all direct recovery binaries and runtime drills.
 
-The configured runtime `recovery_runner` scenario (0096) injects one abort in each
-of handoff, unleased expiry and insufficient-window categories. Require one final
-audit per category and exact outbox/counter state. Later-category exhaustion must
-retain prior category commits and the started lease; a later clean pass finishes
-only that job. Keep legacy continuous-run and settings tests. Use independent
-fixture sequences for attempts; they are not durable transition counts.
-
 Decision 0097 extends `outbox_dispatch_postgres` with separate claim/ack faults,
 exact snapshots before claim or after committed claim, one publisher invocation,
 exhaustion/nonretryable/legacy/domain behavior and dropped/expired/taken-over
@@ -783,14 +428,6 @@ removed bytes and continuation, admission replay, nonretryable/legacy/domain/dro
 snapshots, competing maintenance, locked/new blockers and fresh database age cutoff.
 Count fixture sequences separately from committed scrub audits. Run this functional
 binary while dedicated `retention_load_postgres` stays deferred under 0094.
-
-The configured 0097 runtime cases use real PostgreSQL adapters: `outbox_runner`
-retries claim or ack then honors publisher-requested shutdown after one accepted
-publish and committed acknowledgement. `retention_runner` returns one committed
-pass/report through an audit abort and stops without scrubbing the disabled class.
-Retain legacy failed-publisher/stalled-publish, cursor/timeout/shutdown tests and
-shared admission/classifier regressions. Run default compilation/settings and
-feature-enabled functional cases, workspace all-feature checks and doctests.
 
 Decision 0098 adds `queue_control_retry_postgres` with live leased/FIFO/credit/rate
 fixtures, one committed hold/release or increase/decrease audit, exact rollback
@@ -840,99 +477,7 @@ exhaustion/nonretryable/legacy/drop, missing/incomplete/over-policy observations
 and fresh membership after competing repair plus real admission. Policy/counter
 corruption in fixtures does not imply a supported quota mutation API.
 
-Decision 0103 adds `partition_wake_postgres` for bounded read-only advice. Verify
-max(readiness/provider/user time) then min(head opportunities), all shared scopes,
-retry heads, policy-version distinctions and deadline equality. Non-timed blockers
-and incomplete prefixes must produce no time. A corrupt lookahead is not decoded;
-the same row inside the prefix is an error. Missing and empty differ. Read-only
-connections must observe without waiting on partition/queue/job writer row locks,
-and full stored snapshots must remain unchanged. Fixture lease/drift inputs do
-not authorize execution. Retain queue dispatch/eligibility regressions. Runtime
-integration must separately prove its polling deadline cap and bounded fallback.
-
-
-The 0103 runtime wake tests use Tokio test-time controls only as a dev feature.
-Exercise relative database timing, floor after read, original poll cap, timeout,
-malformed/incomplete/error fallback, false watch updates and shutdown/closed
-channels. Public-port runner tests must distinguish prompt continuations from an
-already configured yield and retain error/capacity retry behavior. A stalled
-hint cannot hold the pool dispatch lock; validate all lanes before starting.
-Run `partition_runner` real PostgreSQL cases through legacy and hint entry points,
-including a future retry FIFO, worker waves, cross-partition progress and sibling
-drain after completion error. Retain tracing privacy/capture checks; no new span
-fields or global subscriber are needed. Dedicated load execution stays deferred.
-
-
-The 0104 cache codec checks must round-trip all seven families, all shared scopes,
-wide values above JavaScript's exact integer range, nullable and pre-epoch/
-sub-microsecond observations, modes/status/blockers and bounded queue pages.
-Check exact and over-limit encoding, over-limit rejection before parsing, closed
-and duplicate fields, wrong deployment/key/family, unsupported schema, canonical
-decimal fields and malformed projections. Preserve source page data and exclude
-payload/credential/mutation-token fields. Keep serialization in the optional
-member and inspect the core normal dependency tree. These checks do not prove
-cache expiry, Redis availability, fallback or rebuild; test those separately.
-
-
-The 0104/0105 L1 checks additionally exercise exact expiry/remaining residency,
-LRU capacity, explicit loss, known-version floors, absence/errors/invalid sources,
-oversized uncached success, bounded partial refresh and source timeout/cancellation.
-Use deterministic injected elapsed clocks, paused Tokio time and notified in-flight
-reads for clear/regression generations. Test TTL addition overflow independently
-of wall time. Run cache doctests, default/all-feature workspace checks and Clippy;
-core's normal dependency tree must remain empty. L1 evidence does not substitute
-for real Redis expiry/outage/rebuild, PostgreSQL composition or deferred load work.
-
-
-Redis-feature checks run separately from default cache builds. With Docker, run
-`cargo nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2`.
-Seven ignored real Redis fixtures cover exact identity/byte bounds, persistent/
-expired/overlong/wrong-type data, corruption, minimum versions, L1 promotion TTL,
-local/Redis exact-key loss, bounded rebuild and outage source fallback. A local
-silent TCP endpoint checks bounded handshake and absence of automatic retries.
-It needs local socket permission. Use a fixed-endpoint bounded CLIENT PAUSE for
-reconnect checks: Docker stop/start may remap ephemeral ports. Three additional PostgreSQL/Redis fixtures now verify source composition, exact
-loss/rebuild, durable-state preservation, version floors and gated authoritative
-progress under stale advice/loss. User-deferred load validation remains separate.
-
-
-The cache feature CI command includes three compound PostgreSQL/Redis fixtures;
-two test threads permit at most four simultaneous containers. All seven source
-families must round-trip/rebuild without durable writes. Real stale ready advice
-must fail current hold/FIFO/fence/start gates, and source failures must stay errors.
-Continuous sequential/pool runs must keep polling and shut down under far-future
-L1/Redis advice and Redis loss without leasing future work. Their broad timeout
-is a functional deadlock guard, not a latency SLO. Wrapper consumer tests retain
-exact limits/timestamps, provenance, incomplete/absent/error semantics and timeout
-mapping. Keep default library dependency audits separate from dev integrations.
-
-
-Runtime telemetry (0106) checks must use a scoped subscriber and real SDK exporter
-without installing globals. Verify explicit finite/ordered/capped bucket bounds,
-exact operation cardinality and targets, privacy from fields/events, unrelated/
-long-running span exclusion, subscriber isolation and safe duplicate installation.
-Actual dispatch, worker/handler timeout, outbox failure, recovery and retention
-paths must close expected spans without authorizing extra work. Preserve default
-and tracing-only behavior. Run ordinary runtime suites in default/telemetry modes,
-SDK/tracing capture tests, and selected real worker success, handler-budget recovery
-and stalled-publication shutdown cases with telemetry enabled. The selected suite
-is not the full ignored/load suite. Deterministic load-profile input/order unit
-checks are functional; dedicated workload trials remain deferred under 0094.
-The exporter/dashboard reference is now validated by the workflow below.
-
-
-Run `python3 scripts/check-telemetry.py` for static reference checks, `--stdout`
-for actual local SDK exports, and `--docker` for the finite real pipeline. Docker
-mode validates unavailable-exporter teardown, Collector config, Prometheus config/
-exposition and exact count/buckets/resources, three exported traces, both Grafana
-provisioned dashboards, every PromQL expression and the live datasource proxy.
-It strips ambient OTEL fixture settings and uses unique ephemeral loopback projects
-with scoped cleanup. Preserve Prometheus `exported_job`/`exported_instance` resource
-mapping checks. Numeric bucket comparison accommodates canonical float spelling.
-Management panels correctly return no data until an application-authenticated
-scrape is supplied; do not fabricate populated state. Grafana first-start readiness
-is a bounded functional guard, not a deployment SLO. No load workload is executed.
-
+### Audit reporting source
 
 0107 reporting foundation checks must preserve dependency-free core and redacted
 record Debug, explicit byte/backfill/lease bounds and typed sink refusals. Real
@@ -944,7 +489,8 @@ The restricted-role test needs Docker or a CREATEROLE-capable dedicated test URL
 it must prove missing ledger grants roll back audit, INSERT/SELECT(audit_id) allow
 capture, and receipt UPDATE is not granted. Exercise representative existing
 provisioning/shared-rate/terminal/retention writers after schema changes; these
-checks do not complete the future delivery/runner/sink package or load validation.
+checks cover the reporting foundation. Run the delivery and runtime suites for
+claim/ack, sink replay, and orchestration.
 
 The reporting writer fixtures additionally verify same-binding concurrency,
 source/destination conflict refusals, exact actor/reason audit and capture,
@@ -971,6 +517,223 @@ across session timezone/DateStyle changes. Nonfinite/BC/five-digit years refuse
 without claiming. Inject both known-abort SQLSTATEs independently into claim/ack
 and prove rollback, single committed generation and nonretryable refusal. JSON
 parsing is test-only; production core/PostgreSQL dependencies stay unchanged.
+
+## Runtime
+
+Use the `wdrr-scheduler-runtime` crate for runner and feature checks.
+
+### Worker, dispatch, and recovery
+
+- Use `outbox_runner` for continuous retry after publication failure, same-ID
+  delivery, durable acknowledgement, and bounded shutdown of a stalled
+  publisher. Check `cargo check -p wdrr-scheduler-runtime --lib` independently
+  so its Tokio features do not depend on dev-dependency feature unification.
+- Use `claim_worker` for durable start-before-handler order, success/failure
+  outbox, retry and exhausted budget, handler timeout, blocked prestart decline,
+  prompt started cancellation acknowledgement, confirmed-success precedence, and
+  cancellation-preserving decline. Rerun the PostgreSQL attempt-start test when
+  changing decline, and check the standalone runtime library build after runtime
+  changes.
+- Run `dispatch_postgres` to verify bounded ring continuation, exclusive
+  coordinator ownership, and a prestart claim without a start-rate charge.
+- Run `partition_runner` to verify resumed bounded visits, two sequential worker
+  executions, exact reservations, durable outbox results, and decline of a claim
+  returned after shutdown without starting a provider call.
+- Run `recovery_runner` to verify the continuous loop recovers an expired
+  handoff, expires an unleased job, and terminalizes an insufficient retry
+  window, with exact counters and outbox.
+
+For 0081 timing naming/ownership changes, run core timing/handoff/public API tests,
+PostgreSQL claim and attempt-start tests, runtime claim_worker/partition_runner,
+and management recovery_drills. Distinguish an application-caught timeout
+returning Retryable/TerminalFailure from outer handler-budget exhaustion leaving
+an uncertain started lease. Preserve persisted budget arithmetic and verify all
+workspace targets compile with the renamed accessor/error variant. HTTP contracts
+and live workflows are unchanged by the timing rename.
+
+Decision 0085 adds runtime `durable_dispatch_postgres`: two unit checks
+and ten ignored PostgreSQL integration scenarios. Use the existing
+fixture with per-test database isolation. Run the full binary with ignored tests
+included for weighted/mixed-cost order across scan budgets, exact FIFO/credit/
+funded-state/counters, held/retry/leased blockers, capacity refusal without debit,
+coordinator contention/takeover, provider spacing and shared tenant-user starts
+across providers. A contention race may defer its current owner; assert safety
+before bounded progress rather than assuming an immediate claim. Capture commands
+and timing boundaries are in [the runtime baseline](../../crates/wdrr-scheduler-runtime/benchmarks/README.md).
+Do not call claim authorizations network starts or infer production fairness/SLOs
+from finite small rings. Rerun existing WDRR reference, ring, claim, attempt-start,
+dispatch, ClaimWorker and partition-runner tests when changing this integrated path.
+Seeded cases print reproducible inputs and compare unequal FIFOs with the oracle.
+Channel-gated real ClaimWorker futures verify bounded overlapping handlers and
+out-of-order completion; their changing eligibility does not imply the sequential
+oracle prefix or production throughput.
+
+The larger draining-ring scenario compares 8 and 32 users across scan budgets
+one and four, retaining work after most users drain. Exact oracle and cross-budget
+trace assertions cover FIFO, credit and counters. Keep search bounds proportional
+to bounded queue cardinality; observations remain synthetic rather than sustained
+load or production fairness evidence.
+
+The empty-queue reactivation scenario admits three successive waves for the same
+users and compares each wave with a fresh oracle. Refill must use new job IDs and
+continue durable FIFO sequences without rewriting scheduling state or resetting
+weights. Verify drained credit, stored weights, counters, cumulative outbox totals
+and identical traces across scan budgets; this is sequential refill coverage.
+
+The concurrent-admission scenario holds real started ClaimWorker handlers while
+three admission futures and a released worker completion run together. Verify
+leased-head successors, new-user arrival, drained-user refill, continued FIFO
+sequences, other-user progress, exact queue/partition/global counters, bounded
+reservations and one attempt/outbox intent per job across scan budgets one and
+four. Leased-only bounded scans may return Continue without capacity refusal.
+Do not assume a transaction acquisition order or compare changing eligibility
+with the sequential oracle. Controlled overlap does not establish sustained load.
+
+The same-queue completion scenario repeats admission-before-completion,
+completion-before-admission, and concurrent polling for the last job in one FIFO
+while another user remains leased. Check the intermediate empty state in the
+completion-first control, exact successor head/allocator sequences and weight,
+continued worker progress, counters and one attempt/outbox per job under budgets
+one and four. Ordered controls cover both boundary states; concurrent polling
+does not establish both lock acquisition orders.
+
+Decision 0086 adds five ignored runtime `concurrent_resilience_postgres` drills.
+Refuse existing databases; use disposable fixtures for started-worker abort with
+natural lease expiry, scoped coordinator expiry/takeover, and termination of only
+the dedicated named waiting writer backend. Verify actual overlapping handler
+entry, current-token completion after takeover, stale scheduling/job authority,
+once-only retry recovery/audit, same-input admission reconnect/repeat, exact FIFO
+sequences, counters and terminal outbox totals. Control queries use a separate
+pool to avoid waiting behind injected foreground locks. Test dispatch barriers
+make token-check order deterministic; they are not production recovery authority.
+Run the existing durable dispatch binary for shared-path regressions; see the
+[fixture commands and limits](../../crates/wdrr-scheduler-runtime/benchmarks/concurrent_resilience.md).
+Connection termination before commit does not prove database failover or
+ambiguous-commit recovery; worker future cancellation does not cancel providers.
+
+The fourth 0086 resilience drill targets successful completion through a separate
+named pool after a real handler returns. Terminate the waiting backend while a
+control lock prevents terminal commit, require worker Success(Unavailable), and
+check retained lease/token/head/attempt plus zero outbox intents. Reconnect and
+complete with the original attempt/event, close the pool, then race two fresh
+connection replays and require the same delivery/version with no handler replay
+or additional reservation release. Run all four drills and the merged durable
+dispatch suite for helper/integration regressions. Known pre-commit interruption
+and fresh post-commit replay do not prove an actual lost commit acknowledgement.
+
+The fifth 0086 drill injects an unavailable response only after the real
+PostgreSQL success completion commits. Its test adapter reports the committed
+receipt out of band to the controller while ClaimWorker receives only
+Success(Unavailable). Require durable success/cleared lease, exact counters, two
+fresh-connection AlreadyCompleted results with the original delivery/version,
+no handler replay and no recovery work/audit. Run all five drills and the durable
+dispatch suite after shared helper changes. This is repository-port response
+suppression, not a PostgreSQL wire/proxy failure or deployment failover test.
+
+Decision 0087 adds `PartitionPool` supervisor unit tests and a PostgreSQL pool
+scenario in runtime `partition_runner`. Run both `cargo test -p
+wdrr-scheduler-runtime --lib` and the complete `partition_runner` binary with
+ignored tests included. The barrier requires two real started handlers to overlap in each of three waves
+with four worker lanes, two permits and two three-job FIFOs. At handler entry,
+verify terminal predecessors, the current FIFO head and reservation bounds;
+shutdown must drain all six completions, clear heads/credit and release exact
+partition/global reservations. This is a regression for local dispatch contention
+that previously prevented any handler from starting with four lanes. Check duplicate
+worker refusal and retain the sequential/shutdown-after-claim regression cases.
+The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
+a semaphore-blocked sibling. Require the pool to stay pending until release,
+return the real completion error, retain the failed job's started lease, commit
+the sibling once and leave four successors untouched. Remove the trigger and
+complete/replay the original attempt with identical receipt and no handler replay.
+Check exact partition/global capacity and outbox totals. Synthetic supervisor
+tests independently exercise stop/error draining; neither fixture proves provider
+cancellation or deployment failover.
+
+The 0087 cross-partition pool scenario holds a real partition writer row lock.
+Require another partition to commit while `pg_stat_activity` confirms the first
+coordinator query is waiting on a lock. Its observation timeout is shorter than
+the blocked dispatch timeout, so serializing unrelated partitions cannot pass by
+merely timing out and retrying. Stop before releasing the writer, then verify no
+attempt/lease for the delayed job and exact partition/global/outbox counts.
+
+Decision 0089 adds core `retry_backoff` public tests and runtime
+`backoff_decisions` delegation/source tests. Run the full core suite and runtime
+`claim_worker` binary with ignored PostgreSQL tests included. Its live-backoff
+cases exercise both fraction endpoints against database-time readiness bounds,
+FIFO/head and exact pending/reservation counts, plus exhausted-budget terminal
+failure without sampling and deadline refusal retaining the started lease.
+Retain cancellation, timeout, retry and success regressions. Run runtime doctests
+for the wiring example and all-feature Clippy/compilation; no HTTP or migration
+artifacts change. Core must remain free of RNG/clock/database dependencies.
+
+The configured runtime `recovery_runner` scenario (0096) injects one abort in each
+of handoff, unleased expiry and insufficient-window categories. Require one final
+audit per category and exact outbox/counter state. Later-category exhaustion must
+retain prior category commits and the started lease; a later clean pass finishes
+only that job. Keep legacy continuous-run and settings tests. Use independent
+fixture sequences for attempts; they are not durable transition counts.
+
+The configured 0097 runtime cases use real PostgreSQL adapters: `outbox_runner`
+retries claim or ack then honors publisher-requested shutdown after one accepted
+publish and committed acknowledgement. `retention_runner` returns one committed
+pass/report through an audit abort and stops without scrubbing the disabled class.
+Retain legacy failed-publisher/stalled-publish, cursor/timeout/shutdown tests and
+shared admission/classifier regressions. Run default compilation/settings and
+feature-enabled functional cases, workspace all-feature checks and doctests.
+
+The 0103 runtime wake tests use Tokio test-time controls only as a dev feature.
+Exercise relative database timing, floor after read, original poll cap, timeout,
+malformed/incomplete/error fallback, false watch updates and shutdown/closed
+channels. Public-port runner tests must distinguish prompt continuations from an
+already configured yield and retain error/capacity retry behavior. A stalled
+hint cannot hold the pool dispatch lock; validate all lanes before starting.
+Run `partition_runner` real PostgreSQL cases through legacy and hint entry points,
+including a future retry FIFO, worker waves, cross-partition progress and sibling
+drain after completion error. Retain tracing privacy/capture checks; no new span
+fields or global subscriber are needed. Dedicated load execution stays deferred.
+
+### Tracing and telemetry
+
+Decision 0088 adds the default-disabled runtime `tracing` feature. Run ordinary
+runtime all-target tests/checks, feature-enabled all-target Clippy and the
+`tracing` capture test. Include PostgreSQL worker, pool, outbox, recovery and
+retention binaries with the feature enabled to cover instrumentation on success,
+error, timeout and shutdown paths. The capture test uses a per-future subscriber,
+stopped runners, closed lazy storage and synthetic private-looking inputs; it
+checks only fixed operation names and lane count, balanced span enter/exit, and
+no subscriber left installed. Core's normal dependency tree must remain free of
+tracing. Collector overhead and deployment exporter delivery require separate
+application validation.
+
+Feature capture complements the default-mode and PostgreSQL checks. Inspect
+hosted workflow results separately from local runs.
+
+Runtime telemetry (0106) checks must use a scoped subscriber and real SDK exporter
+without installing globals. Verify explicit finite/ordered/capped bucket bounds,
+exact operation cardinality and targets, privacy from fields/events, unrelated/
+long-running span exclusion, subscriber isolation and safe duplicate installation.
+Actual dispatch, worker/handler timeout, outbox failure, recovery and retention
+paths must close expected spans without authorizing extra work. Preserve default
+and tracing-only behavior. Run ordinary runtime suites in default/telemetry modes,
+SDK/tracing capture tests, and selected real worker success, handler-budget recovery
+and stalled-publication shutdown cases with telemetry enabled. The selected suite
+is not the full ignored/load suite. Deterministic load-profile input/order unit
+checks are functional; dedicated workload trials remain deferred under 0094.
+The exporter/dashboard reference is now validated by the workflow below.
+
+Run `python3 scripts/check-telemetry.py` for static reference checks, `--stdout`
+for actual local SDK exports, and `--docker` for the finite real pipeline. Docker
+mode validates unavailable-exporter teardown, Collector config, Prometheus config/
+exposition and exact count/buckets/resources, three exported traces, both Grafana
+provisioned dashboards, every PromQL expression and the live datasource proxy.
+It strips ambient OTEL fixture settings and uses unique ephemeral loopback projects
+with scoped cleanup. Preserve Prometheus `exported_job`/`exported_instance` resource
+mapping checks. Numeric bucket comparison accommodates canonical float spelling.
+Management panels correctly return no data until an application-authenticated
+scrape is supplied; do not fabricate populated state. Grafana first-start readiness
+is a bounded functional guard, not a deployment SLO. No load workload is executed.
+
+### Audit reporting runner and reference
 
 Pure runtime reporting tests check explicit settings, exact operation order,
 no later calls after source/sink failure, receipt replay/loss, and every stage's
@@ -1005,3 +768,207 @@ refusal. Strip ambient application configuration, use loopback ephemeral ports
 and unique container names, and clean only owned resources even on failure. The
 separate audit-reporting-reference job supplements, rather than replaces, default
 Rust dual-store tests. These finite workflow budgets are not deployment/load SLOs.
+
+## Partition management HTTP boundary
+
+Use the `wdrr-scheduler-management` crate for the HTTP suites below. References
+to the PostgreSQL crate identify cross-layer regression coverage.
+
+Run `cargo nextest run -p wdrr-scheduler-management --all-targets` for required
+operation/target authorization, credential parsing, sanitized errors, wide integer
+precision, pre-epoch timestamps, and bounded pagination. Run
+`management_postgres`
+for setter coverage, authenticated audit identity, no-op audits, policy conflicts,
+missing resources, rejected/oversized bodies, and unchanged denied mutations.
+
+After contract changes, run
+`cargo run -p wdrr-scheduler-management --example export_openapi -- --write`
+and verify freshness with its `--check` mode. The Rust `openapi_contract`
+tests inspect the generated contract and compare router profiles against
+their actual routes. Run the ignored `management_postgres` integration suite
+for live alias workflows, including colliding names, cursor continuation,
+empty queue readback, authorized changes, authenticated audit, denied and
+invalid requests, no-op repeats, and clear.
+The management crate's production graph must remain independent of PostgreSQL
+and runtime; verify with `cargo tree -p wdrr-scheduler-management --edges normal`.
+
+Run `cargo nextest run -p wdrr-scheduler-management --test jobs_http` for exact
+partition/user/job/operation authorization before storage, optional route wiring,
+encoded IDs, all lifecycle views, wide integers, pre-epoch timestamps, sanitized
+errors, identity mismatch, and canonical bounded delivery cursors. Run
+`jobs_postgres`
+for real scoped reads, wrong-scope/missing 404, known empty 200, publication states,
+exact final pages, unchanged counters/audit, and unavailable database responses.
+
+Run `cargo test -p wdrr-scheduler-management --lib retry_wake::tests` for exact
+job-operation authorization before body/storage, closed and bounded JSON,
+canonical positive observed versions, authenticated actor forwarding, no-op
+views, and sanitized refusal/version/error responses. Run
+the ignored `retry_wake_postgres` suite
+for inspect/wake/repeat/stale flows, concurrent audit idempotency, preserved
+job/queue/capacity/rate/held/paused state, denied/wrong-scope isolation, optional
+route wiring, audit rollback, and unavailable storage.
+
+Run `cargo test -p wdrr-scheduler-management --test openapi_contract` for
+router profile parity, authorization before storage, OpenAPI authentication,
+cache and challenge metadata, wire bounds, and snapshot parity. Edit Rust DTOs,
+metadata, and registrations as contract sources.
+
+Run the ignored `lifecycle_postgres` suite
+for opt-in cancellation/expiry authorization, closed/bounded bodies, exact scope,
+repeats, deadline and lease rules, event/audit rollback, lock-wait scope changes,
+version exhaustion, and unavailable storage. The PostgreSQL
+`scoped_lifecycle_postgres` tests exercise all scope predicates without waiting
+on an owner's capacity lock and races with legacy cancellation/expiry writers.
+
+Run `cargo test -p wdrr-scheduler-management --test outbox_http` for global
+operation authorization before query parsing/storage, paired precision-preserving
+cursors, query bounds, page/health wire semantics, and sanitized adapter failures.
+Run the ignored `outbox_postgres` suite
+for cross-partition/tied-time continuation, complete/incomplete health classes,
+router composition, unavailable storage, unchanged durable state, and read-only
+connections. Live checks use separate synthetic global/page/health credentials
+and preserve all existing partition/job workflows. No credentials are committed.
+
+Run `cargo test -p wdrr-scheduler-management --test reconciliation_http` for
+independent exact-scope permissions, authorization before query/body parsing,
+closed/bounded inputs, incomplete/null match flags, decimal strings, typed
+repair outcomes, and read-only constructor isolation. Run
+the ignored `reconciliation_postgres` suite
+for detect/repair/recheck/repeat, audit rollback, limit/quota refusal, credit/head
+rules, read-only checks including expired leases, missing scope, and authoritative
+recounts after a writer-lock wait. The live fixture uses a held FIFO with deliberate
+head/count drift and tests both scoped repair workflows after existing job/outbox
+flows. Neither repair changes global capacity or emits outbox events.
+
+Global capacity HTTP (0078) adds `capacity_http` and `capacity_postgres` management
+tests. Run the latter with ignored tests enabled against isolated PostgreSQL
+fixtures for cross-partition detect/refuse/repair/recheck/repeat, authenticated
+global audit, concurrent no-ops, audit rollback, policy refusal, read-only
+connections, and recount after waiting on the singleton writer lock.
+
+Eligibility diagnostics (0079) add management `eligibility_http` and ignored
+`eligibility_postgres` tests, plus core public-port/limit checks. Verify partial,
+complete, empty and missing partitions; simultaneous blockers; all shared-rate
+scopes; due retries, leases, held/paused/draining gates; sampled readiness age;
+corrupt sampled/lookahead metadata; authorization before parsing; read-only
+connections and unchanged durable state. The management PostgreSQL test captures
+sparse/dense plans with long terminal history; record candidate bounds, indexed
+head probes, and buffers without treating fixture timing as production evidence.
+
+Metrics/recovery drills (0080) add management metrics_http and ignored
+recovery_drills tests. Verify bounded configuration/label safety, text metadata
+and unique series, independent global authorization before reads, closed queries,
+all-or-error sanitized failures, complete/partial samples, omitted ages, and local
+counter concurrency/saturation. Reproduce coordinator takeover, expired handoff,
+handler-budget exhaustion, partial recovery failure, cycle timeout/shutdown, and publisher
+outage using disposable PostgreSQL; assert fencing, once-only releases, FIFO,
+external uncertainty, stable delivery IDs, and read-only unchanged state. These
+are local deterministic drills, not deployment chaos/restore validation.
+The Rust HTTP and PostgreSQL tests check text success, JSON errors, fixed labels,
+and sample semantics.
+
+## Cache
+
+The 0104 cache codec checks must round-trip all seven families, all shared scopes,
+wide values above JavaScript's exact integer range, nullable and pre-epoch/
+sub-microsecond observations, modes/status/blockers and bounded queue pages.
+Check exact and over-limit encoding, over-limit rejection before parsing, closed
+and duplicate fields, wrong deployment/key/family, unsupported schema, canonical
+decimal fields and malformed projections. Preserve source page data and exclude
+payload/credential/mutation-token fields. Keep serialization in the optional
+member and inspect the core normal dependency tree. These checks do not prove
+cache expiry, Redis availability, fallback or rebuild; test those separately.
+
+The 0104/0105 L1 checks additionally exercise exact expiry/remaining residency,
+LRU capacity, explicit loss, known-version floors, absence/errors/invalid sources,
+oversized uncached success, bounded partial refresh and source timeout/cancellation.
+Use deterministic injected elapsed clocks, paused Tokio time and notified in-flight
+reads for clear/regression generations. Test TTL addition overflow independently
+of wall time. Run cache doctests, default/all-feature workspace checks and Clippy;
+core's normal dependency tree must remain empty. L1 evidence does not substitute
+for real Redis expiry/outage/rebuild, PostgreSQL composition or deferred load work.
+
+Redis-feature checks run separately from default cache builds. With Docker, run
+`cargo nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2`.
+Seven ignored real Redis fixtures cover exact identity/byte bounds, persistent/
+expired/overlong/wrong-type data, corruption, minimum versions, L1 promotion TTL,
+local/Redis exact-key loss, bounded rebuild and outage source fallback. A local
+silent TCP endpoint checks bounded handshake and absence of automatic retries.
+It needs local socket permission. Use a fixed-endpoint bounded CLIENT PAUSE for
+reconnect checks: Docker stop/start may remap ephemeral ports. Three additional PostgreSQL/Redis fixtures now verify source composition, exact
+loss/rebuild, durable-state preservation, version floors and gated authoritative
+progress under stale advice/loss. User-deferred load validation remains separate.
+
+The cache feature CI command includes three compound PostgreSQL/Redis fixtures;
+two test threads permit at most four simultaneous containers. All seven source
+families must round-trip/rebuild without durable writes. Real stale ready advice
+must fail current hold/FIFO/fence/start gates, and source failures must stay errors.
+Continuous sequential/pool runs must keep polling and shut down under far-future
+L1/Redis advice and Redis loss without leasing future work. Their broad timeout
+is a functional deadlock guard, not a latency SLO. Wrapper consumer tests retain
+exact limits/timestamps, provenance, incomplete/absent/error semantics and timeout
+mapping. Keep default library dependency audits separate from dev integrations.
+
+## Deferred load and production acceptance
+
+[Decision 0094](../../docs/decisions/delivery.md#decision-0094) defers dedicated
+load execution and production acceptance. Keep functional correctness/race/failure/regression checks
+active. Exclude `retention_load_postgres` and `dispatch_load_postgres` when selecting
+the current phase's ignored PostgreSQL suite, and record those exact exclusions;
+do not describe that run as the complete ignored/load suite. Preserve load code,
+historical captures and future acceptance criteria. The hosted workflow retains
+its existing ignored-suite coverage.
+
+### Retention workloads
+
+The ignored PostgreSQL `retention_load_postgres` comparison runs fresh containers
+for maintenance-off/on profiles with concurrent producers, cancellation,
+admission retries and publication. It refuses WDRR_TEST_DATABASE_URL rather than
+reset an existing database. Follow the bounded profile inputs and measurement
+limits in [the load notes](../../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md).
+The full hosted ignored suite includes the small profile. Larger profiles use
+explicit load commands. Validate invariant/audit/content accounting and
+protected state, and retain raw synthetic observations. Do not infer production
+SLOs, exact per-query wait attribution, vacuum capacity or physical erasure from them.
+
+Extended retention load validation defaults to two trials with alternating mode
+order, configurable deterministic entropy and optional pacing/settling. Test-only
+SQLx tracing records actual acquisition latency; a separate bounded PostgreSQL
+observer samples waits without query/payload capture. Run the instrumentation
+calibration and dropped-pass restart tests in the same test binary. Preserve
+lower-bound/missed-sample/truncation semantics and identify acquisition setup time
+separately from claims about pure pool queueing. The longer command observes
+lagging dead-tuple/autovacuum statistics without forcing VACUUM or changing policy.
+Captures document these limits and do not close deployment/production acceptance.
+
+### Dispatch workloads
+
+The ignored runtime `dispatch_load_postgres` workload refuses existing databases
+and compares sparse/dense active subsets in fresh containers. Run its unit input
+check, held-lock/pool-occupancy calibration, and default bounded workload. See
+[profile commands and measurement limits](../../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
+for larger explicit runs. Require actual producer/handler overlap, FIFO ordinal
+entry, bounded handlers/reservations, exact sampled committed counters/heads,
+final job identity/sequence/payload and one success/outbox intent per job. Sampled
+pool occupancy is not acquisition latency; lock rows/ages are neither complete
+wait counts nor exact total waits. Drop outstanding JoinSets on failure/timeout.
+Finite arrivals and draining do not establish a steady state or production SLO.
+
+Repeated dispatch load trials default to two, accept 1–4 and alternate
+sparse/dense order with a fresh database per profile/trial. Verify trial bounds
+and schedule without environment mutation, then run the complete default suite
+and the documented constrained pool/worker/handler configuration. Every workload
+observation/distribution must identify trial, position and profile. Preserve
+individual quantiles and invariant checks rather than averaging percentiles;
+combined configuration changes cannot isolate individual parameter effects.
+Legacy captures retain their original single-trial inputs and meaning.
+
+Registered dispatch-load populations accept 32–2,048 queues (default 128),
+independently of the active subsets and job inputs. Verify bounds and that the
+maximum active population fits, then capture repeated 128/1,024 configurations.
+Check complete inactive-row snapshots before/after, exact seed/job/outbox counts,
+continued workload sequence two and all existing invariants. Profile labels must
+include registered cardinality; setup timing is separate. Larger observer scans
+and retained seed history confound index/latency attribution, so do not present
+these captures as proofs of asymptotic traversal bounds or production SLOs.

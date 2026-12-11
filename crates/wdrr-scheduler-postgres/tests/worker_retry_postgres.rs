@@ -1,37 +1,20 @@
 mod support {
     pub mod postgres;
+    #[allow(dead_code)] // This suite uses the shared retry policy only.
+    pub mod transaction_retry;
 }
 use std::{
     num::NonZeroU16,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
     time::{Duration, SystemTime},
 };
-use support::postgres::PostgresFixture;
+use support::{
+    postgres::PostgresFixture,
+    transaction_retry::{Samples, policy},
+};
 use wdrr_scheduler_core::*;
 use wdrr_scheduler_postgres::*;
 
-#[derive(Default)]
-struct Samples {
-    calls: AtomicUsize,
-    sampled: tokio::sync::Notify,
-}
-impl TransactionRetryJitter for Samples {
-    fn next_jitter(&self) -> u64 {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.sampled.notify_one();
-        u64::MAX
-    }
-}
-fn policy(samples: Arc<Samples>, attempts: u16, delay: Duration) -> TransactionRetryPolicy {
-    TransactionRetryPolicy {
-        max_attempts: NonZeroU16::new(attempts).unwrap(),
-        backoff: RetryBackoff::new(delay, delay).unwrap(),
-        jitter: samples,
-    }
-}
 fn key() -> PartitionKey {
     PartitionKey::new(
         NamespaceId::new("sample").unwrap(),

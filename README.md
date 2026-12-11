@@ -12,11 +12,22 @@ clients, authentication, hosting, operational settings and production acceptance
 
 ## How it works
 
-1. Admit a job idempotently into its user/provider queue.
-2. A fenced coordinator visits eligible FIFO heads and assigns WDRR credit.
-3. A claim reserves concurrency; attempt start commits provider and user rate slots.
-4. The application handler runs outside database transactions.
-5. Completion or safe recovery updates lifecycle, FIFO, counters and outbox together.
+A partition is identified by namespace, tenant, and provider. Each effective
+user has a FIFO within that partition.
+
+```mermaid
+flowchart LR
+    Admit["Admit to user FIFO<br/>PostgreSQL"] --> Claim["Fenced WDRR claim<br/>PostgreSQL"]
+    Claim --> Start["Commit rate slots and attempt start<br/>PostgreSQL"]
+    Start --> Handler["Run application handler<br/>Outside the transaction"]
+    Handler --> Outcome["Record outcome<br/>PostgreSQL"]
+```
+
+A claim reserves capacity. Attempt start commits provider and user rate slots
+before the handler runs. A live retry keeps the job at the FIFO head. A terminal
+transition advances the head and updates counters and the outbox together.
+See [worker lifecycle and recovery](docs/0002-wdrr-scheduler-design.md#worker-lifecycle-and-failure-recovery)
+for the paths after a failure or a lost lease.
 
 Weights control relative share under contention. Rate limits set absolute
 ceilings. A blocked user does not stop other eligible users. Lease fencing
@@ -39,18 +50,15 @@ optional HTTP adapter from `wdrr_scheduler_management`. See its
 [integration guide and API checks](crates/wdrr-scheduler-management/README.md).
 
 See the [workspace decision](docs/decisions/delivery.md#decision-0023) for the
-crate graph. Run checks for every package with
-`cargo nextest run --workspace --all-targets`. With Docker running, include
-the PostgreSQL tests using
-`cargo nextest run --workspace --all-targets --run-ignored all --test-threads 4`.
-Nextest is available in the devenv shell. If it is unavailable, use
-`cargo test --workspace --all-targets` or
-`cargo test --workspace --all-targets -- --include-ignored --test-threads=4`.
-Run doctests separately with `cargo test --workspace --doc`.
+crate graph.
 
-The scheduler is designed for containerized applications with multiple
-replicas. All replicas share one durable scheduler state; no pod-local cursor,
-rate bucket, deficit, or queue is authoritative.
+## Verify locally
+
+Run the default-feature tests with `cargo test --workspace --all-targets` or
+`cargo nextest run --workspace --all-targets`. Run doctests separately with
+`cargo test --workspace --doc`. The [verification guide](.github/agent-guides/verification.md)
+covers disposable PostgreSQL fixtures, Redis and telemetry features, and how
+to select functional checks while deferring dedicated load runs.
 
 ## Supported operations
 

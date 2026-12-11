@@ -51,15 +51,24 @@ struct EligibilityQuery {
     #[param(minimum = 1, maximum = 1000, default = 100, nullable = false)]
     limit: Option<u16>,
 }
-#[utoipa::path(get,path="/v1/partitions/{namespace}/{tenant}/{provider}/eligibility",operation_id="inspectPartitionEligibility",tag="Diagnostics",summary="Observe bounded queue eligibility and readiness age",description="Independent exact-partition InspectEligibility permission. Classifies an oldest ring-position prefix of stored active queues. Incomplete counts and oldest readiness describe only that prefix. Blocker counts may overlap. Age measures time since persisted readiness, not continuous eligibility or admission age. Never establishes execution authority, reconciliation, or completed drain.",params(PartitionPath,EligibilityQuery),responses(
-(status=200,description="Bounded read-only observation.",body=dto::PartitionEligibility),
-(status=400,description="Invalid query.",body=dto::ErrorResponse),
-(status=401,description="Missing or invalid Bearer credential.",body=dto::ErrorResponse),
-(status=403,description="Exact operation/scope denied.",body=dto::ErrorResponse),
-(status=404,description="Missing partition.",body=dto::ErrorResponse),
-(status=500,description="Inconsistent stored or adapter state.",body=dto::ErrorResponse),
-(status=503,description="Authorization or repository unavailable.",body=dto::ErrorResponse)
-))]
+#[utoipa::path(
+    get,
+    path = "/v1/partitions/{namespace}/{tenant}/{provider}/eligibility",
+    operation_id = "inspectPartitionEligibility",
+    tag = "Diagnostics",
+    summary = "Observe bounded queue eligibility and readiness age",
+    description = "Independent exact-partition InspectEligibility permission. Classifies an oldest ring-position prefix of stored active queues. Incomplete counts and oldest readiness describe only that prefix. Blocker counts may overlap. Age measures time since persisted readiness, not continuous eligibility or admission age. Never establishes execution authority, reconciliation, or completed drain.",
+    params(PartitionPath, EligibilityQuery),
+    responses(
+        (status = 200, description = "Bounded read-only observation.", body = dto::PartitionEligibility),
+        (status = 400, description = "Invalid query.", body = dto::ErrorResponse),
+        (status = 401, description = "Missing or invalid Bearer credential.", body = dto::ErrorResponse),
+        (status = 403, description = "Exact operation/scope denied.", body = dto::ErrorResponse),
+        (status = 404, description = "Missing partition.", body = dto::ErrorResponse),
+        (status = 500, description = "Inconsistent stored or adapter state.", body = dto::ErrorResponse),
+        (status = 503, description = "Authorization or repository unavailable.", body = dto::ErrorResponse)
+    )
+)]
 async fn eligibility(
     auth: AuthorizedPartition,
     State(state): State<EligibilityState>,

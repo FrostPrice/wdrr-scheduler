@@ -27,15 +27,10 @@ library contract. Its acceptance checklist and verification are maintained in
 | 7 — Load and cutover | Preserved load fixtures and measurement tooling | Deferred workload/performance/storage validation and provider cutover |
 | 8 — Optional partitioned mode | No required implementation | Measurement-gated future work; strict semantics must never change silently |
 
-## Required invariants
-
-- PostgreSQL owns FIFO, WDRR credit, rate slots, quota and lease state across replicas.
-- Claims require a current coordinator fence; lifecycle writes require the current job lease.
-- Provider calls run outside transactions. External execution is not exactly once.
-- Weights cannot bypass rate or concurrency ceilings; blocked users cannot stall eligible users.
-- Terminal transitions update FIFO, counters and transactional outbox atomically.
-- Cache and read-only observations never authorize execution or repair.
-- Admission retries remain idempotent after payload scrubbing; identity and audit history remain retained.
+The [scheduler design](0002-wdrr-scheduler-design.md#guarantees-and-limits)
+defines the required scheduling and lifecycle guarantees. The
+[inventory](implementation-status.md#required-invariants) maps them to source
+and test evidence.
 
 ## Next phase
 

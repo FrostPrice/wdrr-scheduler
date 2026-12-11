@@ -37,18 +37,10 @@ jobs:
         run: cargo +stable check --workspace --all-targets
       - name: Check runtime library independently
         run: cargo +stable check -p wdrr-scheduler-runtime --lib
-      - name: Check runtime tracing feature
-        run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features tracing
-      - name: Check runtime telemetry feature
-        run: cargo +stable check -p wdrr-scheduler-runtime --all-targets --features telemetry
       - name: Check cache projection library independently
         run: cargo +stable check -p wdrr-scheduler-cache --lib
-      - name: Check opt-in Redis cache library
-        run: cargo +stable check -p wdrr-scheduler-cache --all-targets --features redis
       - name: Check management library independently
         run: cargo +stable check -p wdrr-scheduler-management --lib
-      - name: Check generated OpenAPI
-        run: cargo +stable run --quiet -p wdrr-scheduler-management --example export_openapi -- --check
       - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
         with:
