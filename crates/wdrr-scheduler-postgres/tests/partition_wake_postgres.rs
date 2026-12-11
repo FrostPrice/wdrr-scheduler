@@ -1,13 +1,14 @@
 mod support {
+    pub mod inspection_queue;
     pub mod postgres;
 }
 use std::time::{Duration, SystemTime};
-use support::postgres::PostgresFixture;
+use support::{inspection_queue::seed, postgres::PostgresFixture};
 use wdrr_scheduler_core::{
     EligibilityLimit, InspectionError, NamespaceId, PartitionKey,
     PartitionWakeInspectionRepository, ProviderId, TenantId,
 };
-use wdrr_scheduler_postgres::{PostgresInspectionRepository, migrate_postgres};
+use wdrr_scheduler_postgres::PostgresInspectionRepository;
 fn key() -> PartitionKey {
     PartitionKey::new(
         NamespaceId::new("sample").unwrap(),
@@ -15,17 +16,6 @@ fn key() -> PartitionKey {
         ProviderId::new("provider").unwrap(),
     )
 }
-async fn seed(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
-    migrate_postgres(&fixture.pool).await?;
-    sqlx::query("INSERT INTO scheduler_capacity (max_pending, pending_count) VALUES (10, 1)")
-        .execute(&fixture.pool)
-        .await?;
-    sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted, pending_count) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 1, 1, 16, 10, 10, 1, 2, 2, 1)").execute(&fixture.pool).await?;
-    sqlx::query("INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, next_sequence, head_sequence, weight, pending_count) VALUES ('sample', 'tenant', 'provider', 'user', 2, 1, 1, 1)").execute(&fixture.pool).await?;
-    sqlx::query("INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user, user_sequence, application_reference, cost, payload_kind, payload_version, payload_bytes, expires_at) VALUES ('job', 'sample', 'tenant', 'provider', 'user', 1, 'request', 1, 'inline', 1, ''::bytea, clock_timestamp() + interval '1 hour')").execute(&fixture.pool).await?;
-    Ok(())
-}
-
 async fn other(f: &PostgresFixture) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO scheduler_user_queues (namespace,tenant,provider,effective_user,next_sequence,head_sequence,weight,pending_count) VALUES ('sample','tenant','provider','other',2,1,1,1)").execute(&f.pool).await?;
     sqlx::query("INSERT INTO scheduler_jobs (job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at) VALUES ('other-job','sample','tenant','provider','other',1,'other-request',1,'inline',1,''::bytea,clock_timestamp()+interval '1 hour')").execute(&f.pool).await?;
