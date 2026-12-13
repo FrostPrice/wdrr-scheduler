@@ -49,17 +49,28 @@ export function App() {
 
 function ConsoleStartup({ preferences }: { preferences: PreferenceProps }) {
   const { t } = useLocale();
+  const [conflict, setConflict] = useState(false);
   const [connected, setConnected] = useState<Connection>();
   const [revision, setRevision] = useState(0);
   const result = useObservation<ConnectionState>('/connection', revision);
   const state = connected ?? result.data;
   const retry = () => setRevision(value => value + 1);
 
-  if (state?.url != null) return <ConsoleShell preferences={preferences} connection={state} />;
+  if (state?.url != null && (!conflict || connected)) return <ConsoleShell preferences={preferences} connection={state} />;
   return <main className="startup">
     <div className="startup-content">
       {state && !result.loading && !result.error
-        ? <ConnectionSetup readOnly={state.read_only} connected={setConnected} refresh={retry} />
+        ? state.url != null
+          ? <Panel title={t('Console connection')}>
+            <p role="alert">{t('Another tab configured this launcher. Your settings were not applied.')}</p>
+            <p>{state.url}</p>
+            <p>{t(state.read_only ? 'Read-only session' : 'Writable session')}</p>
+            <button className="primary" onClick={() => setConnected(state)}>{t('Open existing session')}</button>
+          </Panel>
+          : <ConnectionSetup readOnly={state.read_only} connected={setConnected} onConflict={() => {
+            setConflict(true);
+            retry();
+          }} />
         : <Panel title={t('Console connection')}>
           <Status result={result} />
           {result.error && <button onClick={retry}>{t('Try again')}</button>}
