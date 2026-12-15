@@ -10,10 +10,10 @@ const validationMessages: Record<string, string> = {
   invalid_console_setup: 'Check the connection details and try again.',
 };
 
-export function ConnectionSetup({ readOnly, connected, refresh }: {
+export function ConnectionSetup({ readOnly, connected, onConflict }: {
   readOnly: boolean;
   connected: (connection: Connection) => void;
-  refresh: () => void;
+  onConflict: () => void;
 }) {
   const { t } = useLocale();
   const tokenInput = useRef<HTMLInputElement>(null);
@@ -40,7 +40,7 @@ export function ConnectionSetup({ readOnly, connected, refresh }: {
       const { code } = toRequestError(cause);
       if (code === 'console_already_configured') {
         field.value = '';
-        refresh();
+        onConflict();
         return;
       }
       setError(validationMessages[code] ?? 'The launcher could not save the connection. Try again.');

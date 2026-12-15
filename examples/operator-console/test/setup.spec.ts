@@ -38,10 +38,16 @@ test('configures the launcher from the browser and opens the console', async ({ 
     await expect(page.getByText('Restart the launcher to change the management URL or bearer token.')).toBeVisible();
     await expect(token).toHaveCount(0);
 
-    // A tab opened before setup observes the installed session after a late submit.
+    // A late submit must not silently open a different, writable session.
     await secondTab.getByLabel('Management API URL').fill('http://127.0.0.1:1');
     await secondTab.getByLabel('Bearer token').fill('synthetic-second-tab-token');
+    await secondTab.getByLabel('Read-only session').check();
     await secondTab.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(secondTab.getByRole('alert')).toContainText('Your settings were not applied');
+    await expect(secondTab.getByText(servers.upstream, { exact: true })).toBeVisible();
+    await expect(secondTab.getByText('Writable session')).toBeVisible();
+    await expect(secondTab.getByRole('heading', { name: 'Dashboard', exact: true })).toHaveCount(0);
+    await secondTab.getByRole('button', { name: 'Open existing session' }).click();
     await expect(secondTab.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
     await expect(secondTab.getByText(servers.upstream, { exact: true })).toBeVisible();
     await secondTab.close();
