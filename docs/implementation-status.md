@@ -78,7 +78,7 @@ for domain directories.
 | ID | Roadmap requirement | Status, evidence, remaining action |
 | --- | --- | --- |
 | M3.01 | Durable owner/expiry/renewal/fencing | Present: coordinator adapter/tests and runtime takeover fixtures. |
-| M3.02 | Persisted bounded active ring/cursor | Present: ring adapter, ring tests and scan-budget oracle comparisons. |
+| M3.02 | Persisted bounded active ring/cursor | Present: [0115](decisions/postgres.md#decision-0115), `ring_postgres` and `durable_dispatch_postgres` cover turn boundaries, takeover, reactivation, blocked laps, deadline skips, shared-rate races and retained credit. `attempt_start_postgres` checks rollback after each rate write. |
 | M3.03 | Durable quantum/credit/debit/cursor with revalidation | Present: preparation/claim transactions and exact durable oracle tests. |
 | M3.04 | Reserve concurrency/unstarted capacity without charging rates | Present: claim/start/decline/recovery adapters and capacity tests. |
 | M3.05 | Fenced leases and no-work wake hints | Present: fenced leases and 0103 bounded database-time wake advice with explicit runner/pool integration. Complete-prefix hints combine readiness/shared slots; monotonic waits include read time and cannot extend normal polling. Prompt scans, fallback, shutdown, all-lane validation and lock independence have public-port/PG coverage. Cache projection/rebuild remains separate. |
