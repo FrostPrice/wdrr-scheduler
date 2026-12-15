@@ -172,7 +172,7 @@ test('plans provider and user rates and reads the effective queue ceiling', asyn
   await requests.fill('1000001');
   await expect(page.getByText('The fastest supported rate is one start per microsecond.')).toBeVisible();
   await requests.fill('3');
-  await page.getByLabel('Duration', { exact: true }).fill('10');
+  await page.getByLabel('Window length', { exact: true }).fill('10');
   await expect(calculatedRate).toContainText('Rounded up to keep the configured rate at or below your target.');
 
   await view(page, 'User rates').click();
@@ -198,9 +198,9 @@ test('explains calculator inputs and loads the worked example in read-only mode'
   await view(page, 'Rate calculator').click();
   for (const [role, name, help] of [
     ['textbox', 'Requests', 'How many requests you want to start in the window.'],
-    ['textbox', 'Duration', 'The length of the window as a whole number.'],
-    ['combobox', 'Time unit', 'The unit for the duration, from milliseconds to weeks.'],
-    ['textbox', 'Average time in flight (ms)', 'Average time from reserving a slot to releasing it. Enter 2000 for two seconds.'],
+    ['textbox', 'Window length', 'How much time the request target covers. Use 1 with Minutes for a one-minute window.'],
+    ['combobox', 'Time unit', 'The unit for Window length, from milliseconds to weeks.'],
+    ['textbox', 'Average time in flight (ms)', 'Average time from job claim until the scheduler records the outcome or releases the claim. Enter 2000 for two seconds.'],
     ['textbox', 'Maximum in flight', 'How many slots can be occupied at the same time.'],
     ['checkbox', 'Plan for one user queue', 'Uses one slot for a single user queue within a provider partition.'],
   ] as const) {
@@ -221,6 +221,7 @@ test('explains calculator inputs and loads the worked example in read-only mode'
 
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('pt-BR');
   await expect(page.getByRole('heading', { name: 'Como a calculadora funciona' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Duração do período', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Usar valores do exemplo' })).toBeVisible();
 });
 

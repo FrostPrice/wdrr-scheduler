@@ -34,7 +34,7 @@ function positiveInteger(value: string): bigint | null {
 export function intervalForTarget(requests: string, window: string, unit: TimeUnit) {
   const count = positiveInteger(requests.trim());
   const duration = positiveInteger(window.trim());
-  if (count === null || duration === null) return { error: 'Enter a positive whole number for requests and duration.' } as const;
+  if (count === null || duration === null) return { error: 'Enter positive whole numbers for requests and window length.' } as const;
 
   const windowUs = duration * BigInt(timeUnits[unit]);
   if (count > windowUs) return { error: 'The fastest supported rate is one start per microsecond.' } as const;

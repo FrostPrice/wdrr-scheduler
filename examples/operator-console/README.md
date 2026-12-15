@@ -92,18 +92,21 @@ and available capacity. Actual start and completion throughput depend on queue
 contention, readiness, concurrency, and job duration.
 
 Open **Rate calculator** in the sidebar, with or without a watched partition.
-Enter a whole request count and duration, such as 120 requests in 1 minute.
+For 120 requests per minute, enter **Requests** `120`, **Window length** `1`,
+and **Time unit** **Minutes**.
 The calculator supports milliseconds through weeks and rounds the interval up
 to a whole microsecond when needed to stay within the requested rate.
 Each input has a description beside it. **How the calculator works** shows
 the formulas, a worked example you can load into the form, and a comparison of
 common request targets and slot limits.
 
-Enter the average time from reserving a slot to releasing it. The calculator
-shows how many concurrent slots the calculated rate requires and estimates
-sustainable starts using the lower of that rate and the slot limit divided by
-the average time in flight. A watched partition supplies the initial slot
-limit and makes its current throughput estimate available. You can override the
+Enter the average time from claiming a job to freeing its in-flight slot.
+The scheduler frees the slot when it commits the outcome, schedules a retry,
+or releases the claim. The calculator shows how many concurrent slots the
+calculated rate requires and estimates sustainable starts using the lower of
+that rate and the slot limit divided by the average time in flight. A watched
+partition supplies the initial slot limit and makes its current throughput
+estimate available. You can override the
 slot limit for planning or select **Plan for one user queue** to use one slot
 within a provider partition. For example, 120 requests per minute with an
 average of two seconds in flight requires four slots. Two slots would sustain

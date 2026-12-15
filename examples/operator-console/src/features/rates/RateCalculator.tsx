@@ -43,11 +43,11 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
             <p className="status" id="rate-requests-help">{t('How many requests you want to start in the window.')}</p>
           </div>
           <div className="rate-field">
-            <label>{t('Duration')}
+            <label>{t('Window length')}
               <input value={plan.duration} onChange={event => setPlan({ ...plan, duration: event.currentTarget.value })}
                 inputMode="numeric" aria-describedby="rate-duration-help" />
             </label>
-            <p className="status" id="rate-duration-help">{t('The length of the window as a whole number.')}</p>
+            <p className="status" id="rate-duration-help">{t('How much time the request target covers. Use 1 with Minutes for a one-minute window.')}</p>
           </div>
           <div className="rate-field">
             <label>{t('Time unit')}
@@ -58,7 +58,7 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
                 {units.map(unit => <option key={unit} value={unit}>{t(unit)}</option>)}
               </select>
             </label>
-            <p className="status" id="rate-unit-help">{t('The unit for the duration, from milliseconds to weeks.')}</p>
+            <p className="status" id="rate-unit-help">{t('The unit for Window length, from milliseconds to weeks.')}</p>
           </div>
         </div>
         {target?.error && <p className="warning" role="status">{t(target.error)}</p>}
@@ -70,7 +70,7 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
               <input value={plan.averageInFlight} inputMode="decimal" placeholder="500" aria-describedby="in-flight-time-help"
                 onChange={event => setPlan({ ...plan, averageInFlight: event.currentTarget.value })} />
             </label>
-            <p className="status" id="in-flight-time-help">{t('Average time from reserving a slot to releasing it. Enter 2000 for two seconds.')}</p>
+            <p className="status" id="in-flight-time-help">{t('Average time from job claim until the scheduler records the outcome or releases the claim. Enter 2000 for two seconds.')}</p>
           </div>
           <div className="rate-field">
             <label>{t('Maximum in flight')}
@@ -98,7 +98,7 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
     </div>
     <div className="rate-plan-column">
       <Panel title={t('Calculated rate')}>
-        {interval === null ? <p className="empty">{t('Enter a request count and duration to calculate a rate.')}</p> : <>
+        {interval === null ? <p className="empty">{t('Enter a request count and window length to calculate a rate.')}</p> : <>
           <dl className="rate-interval">
             <dt>{t('Start interval (µs)')}</dt><dd>{interval.toLocaleString(locale)}</dd>
           </dl>

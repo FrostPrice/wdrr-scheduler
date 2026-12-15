@@ -26,7 +26,7 @@ test('keeps the full decimal interval and enforces the scheduler range', () => {
 
 test('validates whole positive inputs and shows very slow rates above zero', () => {
   for (const input of ['0', '-1', '1.5', '1e3', '']) {
-    const error = { error: 'Enter a positive whole number for requests and duration.' };
+    const error = { error: 'Enter positive whole numbers for requests and window length.' };
     assert.deepEqual(intervalForTarget(input, '1', 'Days'), error);
     assert.deepEqual(intervalForTarget('1', input, 'Days'), error);
   }
