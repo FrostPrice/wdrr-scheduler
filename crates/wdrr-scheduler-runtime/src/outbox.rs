@@ -111,11 +111,8 @@ impl OutboxRunner {
                 | Err(_) => self.settings.retry_delay,
                 Ok(Err(error)) => return Err(OutboxRunError::Dispatch(error)),
             };
-            tokio::select! {
-                _ = time::sleep(delay) => {},
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() { return Ok(()); }
-                }
+            if crate::polling::stopped_during(stop, delay).await {
+                return Ok(());
             }
         }
     }

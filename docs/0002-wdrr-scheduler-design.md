@@ -306,7 +306,8 @@ continuation when the visit budget ends or a provisional candidate changes;
 the [sequential partition runner](decisions/runtime.md#decision-0046) now
 polls this step with one ready worker lane. The opt-in
 [bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
-collection of these lanes, stops siblings after errors, and drains running workers.
+collection of these lanes, validates every lane before starting either pool
+entry point, stops siblings after errors, and drains running workers.
 A local per-partition mutex serializes each pool's dispatch steps through claim;
 it ends before worker execution. It reduces local `SKIP LOCKED` contention without
 granting scheduling authority or replacing durable locks and fences.
@@ -596,6 +597,8 @@ creation and retries by claim expiry, with delivery ID breaking ties. This
 lets waiting rows progress even after a retry delay longer than the lease.
 The [outbox runtime](decisions/runtime.md#decision-0043) supplies a stoppable, bounded
 polling loop with caller-configured delays and no bundled transport.
+Polling delays in the runtime survive repeated false shutdown signals.
+A true signal or closed sender interrupts the wait.
 
 L1 process memory may cache parsed policy and brief read results. L2 Redis may
 cache versioned configuration, candidate/wake hints, and management summaries.

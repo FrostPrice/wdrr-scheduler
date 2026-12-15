@@ -268,7 +268,11 @@ async fn run(
     };
     let result = if pool_mode {
         let second = WorkerId::new("second-worker").unwrap();
-        let pool = PartitionPool::new(vec![lane(&worker), lane(&second)]).unwrap();
+        let mut other = lane(&second);
+        if !enabled {
+            other.dispatch.coordinator_lease = Duration::from_millis(5);
+        }
+        let pool = PartitionPool::new(vec![lane(&worker), other]).unwrap();
         let result = if enabled {
             pool.run_with_wake_hints(&mut rx, &hints).await
         } else {
@@ -372,8 +376,10 @@ async fn pool_releases_dispatch_lock_before_a_stalled_hint_and_drains_on_stop() 
 }
 #[tokio::test(start_paused = true)]
 async fn pool_validates_every_lane_before_any_dispatch() {
-    let (result, calls, times) = run(Mode::Idle, true, 101, 1, true).await;
-    assert_eq!(result, Err(PartitionRunError::InvalidTiming));
-    assert_eq!(calls, 0);
-    assert!(times.is_empty());
+    for enabled in [false, true] {
+        let (result, calls, times) = run(Mode::Idle, enabled, 101, 1, true).await;
+        assert_eq!(result, Err(PartitionRunError::InvalidTiming));
+        assert_eq!(calls, 0);
+        assert!(times.is_empty());
+    }
 }

@@ -536,6 +536,12 @@ Use the `wdrr-scheduler-runtime` crate for runner and feature checks.
 
 ### Worker, dispatch, and recovery
 
+Verify pool rejection before any lane polls with and without wake hints.
+Use paused Tokio time to preserve each polling deadline across repeated false
+notifications. Run `outbox_runner` with a retry delay equal to the lease and
+with a restarted publisher. Check the idle discovery plans using
+[`recovery_plans.sql`](../../crates/wdrr-scheduler-postgres/benchmarks/recovery_plans.sql).
+
 - Use `outbox_runner` for continuous retry after publication failure, same-ID
   delivery, durable acknowledgement, and bounded shutdown of a stalled
   publisher. Check `cargo check -p wdrr-scheduler-runtime --lib` independently

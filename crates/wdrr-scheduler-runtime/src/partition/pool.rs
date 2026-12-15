@@ -85,10 +85,6 @@ impl<'a> PartitionPool<'a> {
         stop: &mut watch::Receiver<bool>,
         hints: &PartitionWakeHints<'_>,
     ) -> Result<(), PartitionPoolError> {
-        for (index, lane) in self.lanes.iter().enumerate() {
-            lane.validate_options(Some(hints))
-                .map_err(|error| PartitionPoolError::Lane { index, error })?;
-        }
         self.run_with_options(stop, Some(hints)).await
     }
 
@@ -101,6 +97,10 @@ impl<'a> PartitionPool<'a> {
         stop: &mut watch::Receiver<bool>,
         hints: Option<&PartitionWakeHints<'_>>,
     ) -> Result<(), PartitionPoolError> {
+        for (index, lane) in self.lanes.iter().enumerate() {
+            lane.validate_options(hints)
+                .map_err(|error| PartitionPoolError::Lane { index, error })?;
+        }
         let (shutdown, _) = watch::channel(false);
         let lanes = self.lanes.iter().enumerate().map(|(index, lane)| {
             let mut receiver = shutdown.subscribe();

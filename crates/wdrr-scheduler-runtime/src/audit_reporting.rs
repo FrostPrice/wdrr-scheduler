@@ -213,13 +213,8 @@ impl<R: AuditExportRepository> AuditReporter<R> {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let pause = time::sleep(delay);
-            tokio::pin!(pause);
-            loop {
-                tokio::select! {
-                    _=&mut pause => break,
-                    changed=stop.changed()=> {if changed.is_err() || *stop.borrow() {return Ok(());}}
-                }
+            if crate::polling::stopped_during(stop, delay).await {
+                return Ok(());
             }
         }
     }
