@@ -8,6 +8,14 @@ export const timeUnits = {
 } as const;
 
 export type TimeUnit = keyof typeof timeUnits;
+export type RatePlan = {
+  requests: string;
+  duration: string;
+  unit: TimeUnit;
+  averageInFlight: string;
+  maxInFlight?: string;
+  singleQueue: boolean;
+};
 
 const maxStartInterval = 9_223_372_036_854_775_807n;
 

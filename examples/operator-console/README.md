@@ -95,6 +95,9 @@ Open **Rate calculator** in the sidebar, with or without a watched partition.
 Enter a whole request count and duration, such as 120 requests in 1 minute.
 The calculator supports milliseconds through weeks and rounds the interval up
 to a whole microsecond when needed to stay within the requested rate.
+Each input has a description beside it. **How the calculator works** shows
+the formulas, a worked example you can load into the form, and a comparison of
+common request targets and slot limits.
 
 Enter the average time from reserving a slot to releasing it. The calculator
 shows how many concurrent slots the calculated rate requires and estimates
