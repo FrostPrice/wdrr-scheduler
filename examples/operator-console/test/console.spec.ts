@@ -193,12 +193,40 @@ test('plans provider and user rates and reads the effective queue ceiling', asyn
   await expect(queueEstimate).toHaveText('0.3');
 });
 
+test('explains calculator inputs and loads the worked example in read-only mode', async ({ page, servers }) => {
+  await page.goto(servers.readOnlyOrigin);
+  await view(page, 'Rate calculator').click();
+  for (const [role, name, help] of [
+    ['textbox', 'Requests', 'How many requests you want to start in the window.'],
+    ['textbox', 'Duration', 'The length of the window as a whole number.'],
+    ['combobox', 'Time unit', 'The unit for the duration, from milliseconds to weeks.'],
+    ['textbox', 'Average time in flight (ms)', 'Average time from reserving a slot to releasing it. Enter 2000 for two seconds.'],
+    ['textbox', 'Maximum in flight', 'How many slots can be occupied at the same time.'],
+    ['checkbox', 'Plan for one user queue', 'Uses one slot for a single user queue within a provider partition.'],
+  ] as const) {
+    await expect(page.getByRole(role, { name, exact: true })).toHaveAccessibleDescription(help);
+  }
+
+  const guide = panel(page, 'How the calculator works');
+  await expect(guide.getByText('Worked example', { exact: true })).toBeVisible();
+  const scenarios = guide.getByRole('region', { name: 'Common scenarios' });
+  const fastScenario = scenarios.getByRole('row').filter({ hasText: '10 requests per second' });
+  await expect(fastScenario.getByRole('cell', { name: '600', exact: true })).toBeVisible();
+  await guide.getByRole('button', { name: 'Use example inputs' }).click();
+  await expect(page.getByLabel('Requests', { exact: true })).toBeFocused();
+  await expect(panel(page, 'Calculated rate')).toContainText('500,000');
+  const estimate = panel(page, 'Estimated throughput');
+  await expect(estimate.getByText('Slots needed at the calculated rate', { exact: true }).locator('..').locator('dd')).toHaveText('4');
+  await expect(estimate.getByText('Starts per minute', { exact: true }).locator('..').locator('dd')).toHaveText('60');
+
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('pt-BR');
+  await expect(page.getByRole('heading', { name: 'Como a calculadora funciona' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Usar valores do exemplo' })).toBeVisible();
+});
+
 test('keeps fixture permissions separate and suppresses commands in read-only mode', async ({ page, request, servers }) => {
   await page.goto(servers.readOnlyOrigin);
   await expect(page.getByText('Read-only session')).toBeVisible();
-  await view(page, 'Rate calculator').click();
-  await page.getByLabel('Requests', { exact: true }).fill('120');
-  await expect(startsPerSecond(panel(page, 'Calculated rate'))).toHaveText('2');
   await watchSamplePartition(page);
   await view(page, 'Partition overview').click();
   await expect(panel(page, 'Partition health')).toContainText(/coordinator/i);
