@@ -1,0 +1,44 @@
+export const timeUnits = {
+  Milliseconds: 1_000,
+  Seconds: 1_000_000,
+  Minutes: 60_000_000,
+  Hours: 3_600_000_000,
+  Days: 86_400_000_000,
+  Weeks: 604_800_000_000,
+} as const;
+
+export type TimeUnit = keyof typeof timeUnits;
+
+const maxStartInterval = 9_223_372_036_854_775_807n;
+
+export function parseStartInterval(value: string): bigint | null {
+  if (!/^[1-9][0-9]{0,18}$/.test(value)) return null;
+  const interval = BigInt(value);
+  return interval <= maxStartInterval ? interval : null;
+}
+
+function positiveInteger(value: string): bigint | null {
+  if (!/^[0-9]+$/.test(value)) return null;
+  const integer = BigInt(value);
+  return integer > 0n ? integer : null;
+}
+
+export function intervalForTarget(requests: string, window: string, unit: TimeUnit) {
+  const count = positiveInteger(requests.trim());
+  const duration = positiveInteger(window.trim());
+  if (count === null || duration === null) return { error: 'Enter a positive whole number for requests and duration.' } as const;
+
+  const windowUs = duration * BigInt(timeUnits[unit]);
+  if (count > windowUs) return { error: 'The fastest supported rate is one start per microsecond.' } as const;
+  const interval = (windowUs + count - 1n) / count;
+  if (interval > maxStartInterval) return { error: 'This rate requires an interval longer than the scheduler supports.' } as const;
+  return { interval: interval.toString(), rounded: windowUs % count !== 0n } as const;
+}
+
+export function startRate(interval: bigint, unit: TimeUnit, locale: string) {
+  const rate = timeUnits[unit] / Number(interval);
+  return new Intl.NumberFormat(locale, {
+    maximumSignificantDigits: 4,
+    notation: rate < 0.001 ? 'scientific' : 'standard',
+  }).format(rate);
+}

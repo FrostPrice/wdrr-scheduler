@@ -175,6 +175,14 @@ dialog { width: min(38rem, calc(100vw - 2rem)); color: inherit; background: var(
 dialog::backdrop { background: #060a12c9; }
 dialog form { display: grid; gap: .85rem; }
 dialog .actions { justify-content: end; }
+.rate-estimate { display: grid; gap: .55rem; padding: .75rem; border: 1px solid var(--edge); border-radius: 8px; }
+.rate-estimate h3 { margin: 0; font-size: .9rem; }
+.rate-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .55rem .75rem; margin: 0; }
+.rate-values dd { color: var(--accent); font-weight: 650; }
+.rate-editor, .rate-calculator { display: grid; gap: .65rem; }
+.rate-calculator { justify-items: start; margin-top: .65rem; }
+.rate-target { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .55rem; width: 100%; }
+.rate-calculator [role="status"]:empty { display: none; }
 .route { font: .8rem ui-monospace, monospace; overflow-wrap: anywhere; color: var(--accent); }
 .activity { margin: 0; padding: 0; list-style: none; }
 .activity li { border-top: 1px solid var(--edge); padding: .85rem 0; display: grid; gap: .3rem; }

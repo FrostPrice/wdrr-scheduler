@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import type { CommandBody } from '../../api';
 import { Fields } from '../../components/Observations';
 import { useLocale } from '../../i18n';
+import { RateCommandField } from '../rates/RateCommandField';
+import { parseStartInterval } from '../rates/rates';
 import type { Command } from './commands';
 
 export function CommandDialog({ command, server, close, send }: {
@@ -34,7 +36,7 @@ export function CommandDialog({ command, server, close, send }: {
         setError('Enter a display alias of at most 255 UTF-8 bytes.');
         return;
       }
-      if (isDecimal && BigInt(value) > 9223372036854775807n) {
+      if (isDecimal && parseStartInterval(value) === null) {
         setError('Enter an interval at most 9223372036854775807.');
         return;
       }
@@ -55,12 +57,13 @@ export function CommandDialog({ command, server, close, send }: {
       <p className="route">{command.method} {route}</p>
       {note && <p>{t(note)}</p>}
       {values && <Fields data={values} />}
-      {field && <label>{t(field.label)}
-        <input name="value" required={!isAlias} defaultValue={field.value} autoFocus
-          maxLength={isAlias ? 255 : undefined}
-          type={isDecimal || isAlias ? 'text' : 'number'} min={1} max={2147483647} step={1}
-          pattern={isDecimal ? '[1-9][0-9]{0,18}' : undefined} inputMode={isAlias ? undefined : "numeric"} />
-      </label>}
+      {field?.key === 'start_interval_us'
+        ? <RateCommandField label={field.label} initialValue={field.value} clearError={() => setError('')} />
+        : field && <label>{t(field.label)}
+          <input name="value" required={!isAlias} defaultValue={field.value} autoFocus
+            maxLength={isAlias ? 255 : undefined}
+            type={isAlias ? 'text' : 'number'} min={1} max={2147483647} step={1} inputMode={isAlias ? undefined : 'numeric'} />
+        </label>}
       <label>{t('Audit reason')}<input name="reason" required maxLength={255} placeholder="maintenance" autoFocus={!field} /></label>
       {error && <p className="warning" role="alert">{t(error)}</p>}
       <div className="actions"><button type="button" onClick={close}>{t('Back')}</button><button className="primary">{t('Confirm')}</button></div>

@@ -9,6 +9,7 @@ import type { Scope, SelectUser } from '../scope';
 import { Action, decimal, needsFresh } from './commands/CommandAction';
 import { readback } from './commands/commands';
 import type { Controls } from './commands/commands';
+import { StartRateEstimate } from './rates/StartRateEstimate';
 
 export function UserRates({ scope, user, setUser, revision, control }: Controls & SelectUser & { scope: Scope }) {
   const { t } = useLocale();
@@ -37,6 +38,9 @@ export function UserRates({ scope, user, setUser, revision, control }: Controls 
       {user ? <p className="target">{target}</p> : <p className="empty">{t('Enter a user to inspect the selected rate key.')}</p>}
       {data && <>
         <Fields data={data} />
+        <StartRateEstimate interval={data.start_interval_us}
+          note={level === 'provider' ? 'This ceiling applies to this user within the selected provider partition.'
+            : 'This ceiling is shared by this user across providers in the selected scope.'} />
         <Action control={control} title="Set user rate" {...{ path, target }}
           field={decimal(data.start_interval_us)} unavailable={needsFresh(result)}
           verify={readback<Schema['RatePolicy']>(path)} note="Changes the minimum start spacing for this exact user rate scope." />

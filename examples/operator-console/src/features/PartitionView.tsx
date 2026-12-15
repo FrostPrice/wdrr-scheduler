@@ -8,6 +8,7 @@ import { Action, aliasField, aliasNote, decimal, needsFresh, numeric } from './c
 import { readback } from './commands/commands';
 import type { CommandOptions, ScopedControls } from './commands/commands';
 import { ActiveQueues } from './queues/ActiveQueues';
+import { StartRateEstimate } from './rates/StartRateEstimate';
 
 function partitionState(data: Schema['PartitionHealth']) {
   return {
@@ -48,6 +49,8 @@ export function PartitionView({ path, target, revision, health, control, openQue
           next_provider_slot: data.provider_next_slot_at,
           user_rate_scope: partition.user_rate_scope,
         }} />
+        <StartRateEstimate interval={data.provider_start_interval_us}
+          note="All users in this partition share this ceiling. Actual starts depend on eligible demand and available capacity." />
         <Details data={data} />
       </>}
       <Status result={health} />

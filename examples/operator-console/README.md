@@ -80,6 +80,25 @@ queue inspector shows observed dispatch blockers, provider and user start slots,
 and the first job's readiness and deadline. On wide screens the inspector sits
 beside the list. Closing it returns focus to the selected queue.
 
+### Throughput estimates and rate calculator
+
+**Partition health** shows the provider partition's shared ceiling in attempt
+starts per second, minute, and hour. **User rates** shows the same estimate for
+the selected user rate key. Tenant and namespace user limits are shared across
+the providers in their scope. The queue inspector uses the stricter of the
+observed provider and user start intervals. These ceilings assume eligible work
+and available capacity. Actual start and completion throughput depend on queue
+contention, readiness, concurrency, and job duration.
+
+In **Set provider rate** or **Set user rate**, open **Rate calculator** and enter
+a whole request count and duration, such as 120 requests in 1 minute. Select
+**Use interval** to fill the microsecond field with `500000` and preview the rate.
+The calculator supports milliseconds through weeks and rounds up to the next
+whole microsecond when needed to stay within the requested rate. Enter an audit
+reason and select **Confirm** to save the setting.
+
+### Audited commands
+
 Review the exact target and enter an audit reason before confirming a command.
 The management API authorizes each operation and supplies the audit actor.
 Routes and permissions depend on the application's management profile, so each
