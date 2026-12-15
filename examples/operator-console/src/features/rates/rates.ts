@@ -35,8 +35,33 @@ export function intervalForTarget(requests: string, window: string, unit: TimeUn
   return { interval: interval.toString(), rounded: windowUs % count !== 0n } as const;
 }
 
-export function startRate(interval: bigint, unit: TimeUnit, locale: string) {
-  const rate = timeUnits[unit] / Number(interval);
+export function parseInFlightLimit(value: string): bigint | null {
+  const limit = positiveInteger(value.trim());
+  return limit !== null && limit <= 2_147_483_647n ? limit : null;
+}
+
+export function parseInFlightTime(value: string): bigint | null {
+  const match = /^([0-9]+)(?:[.,]([0-9]{1,3}))?$/.exec(value.trim());
+  if (!match) return null;
+  const micros = BigInt(match[1]) * 1000n + BigInt((match[2] ?? '').padEnd(3, '0'));
+  return micros > 0n && micros <= maxStartInterval ? micros : null;
+}
+
+export function slotsForRate(interval: bigint, timeInFlight: bigint) {
+  return (timeInFlight + interval - 1n) / interval;
+}
+
+export function estimateCapacity(interval: bigint, timeInFlight: bigint, maxInFlight: bigint) {
+  const capacityLimited = maxInFlight < slotsForRate(interval, timeInFlight);
+  return {
+    capacityLimited,
+    interval: capacityLimited ? timeInFlight : interval,
+    starts: capacityLimited ? maxInFlight : 1n,
+  };
+}
+
+export function startRate(interval: bigint, unit: TimeUnit, locale: string, starts = 1n) {
+  const rate = timeUnits[unit] * Number(starts) / Number(interval);
   return new Intl.NumberFormat(locale, {
     maximumSignificantDigits: 4,
     notation: rate < 0.001 ? 'scientific' : 'standard',

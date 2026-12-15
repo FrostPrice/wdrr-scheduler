@@ -63,6 +63,7 @@ upstream redirects and oversized responses, and local session and origin checks.
 | Partition overview | Watch coordinator status, capacity, bounded dispatch eligibility, and paged active queues. Pause, resume, drain, stop drain, or set provider limits and start spacing.                         |
 | Queues & jobs      | Inspect dispatch blockers, look up any queue or scoped job by exact ID, and page job deliveries. Hold or release a queue, set weight, cancel or expire a job, or wake an inspected retry head. |
 | User rates         | Inspect and set the existing start interval for an exact provider, tenant, or namespace user key.                                                                                              |
+| Rate calculator    | Convert a request target to a start interval and estimate throughput using concurrency and average time in flight.                                                                            |
 | Reconciliation     | Run bounded global, partition, and queue checks. Request a repair after a complete scan detects drift.                                                                                         |
 | Outbox and metrics | Inspect bounded outbox health and unpublished deliveries, and filter the Prometheus response.                                                                                                  |
 | Documentation      | Learn how WDRR schedules work, try synthetic configuration examples, follow underlined terms to their glossary definitions, and troubleshoot missing routes or targets.                        |
@@ -90,12 +91,25 @@ observed provider and user start intervals. These ceilings assume eligible work
 and available capacity. Actual start and completion throughput depend on queue
 contention, readiness, concurrency, and job duration.
 
-In **Set provider rate** or **Set user rate**, open **Rate calculator** and enter
-a whole request count and duration, such as 120 requests in 1 minute. Select
-**Use interval** to fill the microsecond field with `500000` and preview the rate.
-The calculator supports milliseconds through weeks and rounds up to the next
-whole microsecond when needed to stay within the requested rate. Enter an audit
-reason and select **Confirm** to save the setting.
+Open **Rate calculator** in the sidebar, with or without a watched partition.
+Enter a whole request count and duration, such as 120 requests in 1 minute.
+The calculator supports milliseconds through weeks and rounds the interval up
+to a whole microsecond when needed to stay within the requested rate.
+
+Enter the average time from reserving a slot to releasing it. The calculator
+shows how many concurrent slots the calculated rate requires and estimates
+sustainable starts using the lower of that rate and the slot limit divided by
+the average time in flight. A watched partition supplies the initial slot
+limit and makes its current throughput estimate available. You can override the
+slot limit for planning or select **Plan for one user queue** to use one slot
+within a provider partition. For example, 120 requests per minute with an
+average of two seconds in flight requires four slots. Two slots would sustain
+about 60 starts per minute under those assumptions.
+
+In **Set provider rate** or **Set user rate**, select **Use calculated interval**
+to fill the interval field and preview the proposed rate. Enter an audit reason
+and select **Confirm** to save that interval. Use **Set concurrency** to change
+the provider's configured in-flight limit.
 
 ### Audited commands
 
