@@ -19,6 +19,7 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0032 — Bounded post-start lease renewal](#decision-0032)
 - [0063 — Due retry resumption through fenced claims](#decision-0063)
 - [0112 — Provider and user queue display aliases](#decision-0112)
+- [0115 — Bounded turns and deadline-aware dispatch](#decision-0115)
 
 <a id="decision-0021"></a>
 ## 0021 — PostgreSQL admission schema and transaction
@@ -667,3 +668,24 @@ Multiple targets can share the same alias.
 Acceptance covers migration replay, optional values, alias collisions and
 pagination, admission retries, audited rename and clear, audit rollback,
 inspection, and preservation of queue state.
+
+<a id="decision-0115"></a>
+## 0115 — Bounded turns and deadline-aware dispatch
+
+Accepted. Amends [0027](#decision-0027) and [0028](#decision-0028).
+
+The coordinator snapshots the highest active position as the inclusive end
+of a turn. Preparation and claim share this persisted boundary across bounded
+batches and coordinator takeover. On wrap, advance the turn and snapshot a new
+tail. Empty queues returning to service receive a new position. This prevents
+a stream of arrivals from indefinitely extending a turn.
+
+Preparation requires the same timing and handoff inputs as claim. An eligible
+head must have strictly more time left than the rounded handoff, handler and
+safety budgets combined. A user slot lost before claim requires bounded
+continuation. Only a provider slot blocks the entire lane.
+
+Acceptance requires progress under continuous admissions and shared-rate
+races, retained credit across terminal FIFO gaps, one pass over blocked
+queues, immediate rollback on fence loss and no start authorization when
+either rate write consumes the remaining budget.
