@@ -122,7 +122,9 @@ impl PostgresRingPreparationRepository {
         {
             clear_visit(&mut tx, key, position).await?;
         }
-        let first = cursor.position;
+        let mut first = cursor.position;
+        let mut lowest = first;
+        let mut lap_end = cursor.end;
         let mut needs_credit = false;
         for _ in 0..budget.get() {
             let Some((position, user)) = selected else {
@@ -136,6 +138,7 @@ impl PostgresRingPreparationRepository {
                 )
                 .await;
             };
+            lowest = lowest.min(Some(position));
             // This is a provisional read. A later claim must lock and recheck
             // the scoped rate row before it can debit credit or reserve capacity.
             let rate_due = user_rate_due(&mut tx, key, scope, &user, now).await?;
@@ -223,8 +226,23 @@ impl PostgresRingPreparationRepository {
                 .await?;
             // At this fixed time a blocked lap cannot earn any more credit.
             // Persist the next position so a new transaction can observe changes.
-            if cursor.position == first && !needs_credit {
-                break;
+            if cursor.position == first {
+                if !needs_credit {
+                    if cursor.end <= lap_end {
+                        break;
+                    }
+                    // Wrap admitted a new tail. The old span is all blocked,
+                    // so resume at the first unseen position without rescanning.
+                    // The next wrap reaches the lowest position we already
+                    // visited, even when this walk began mid-turn.
+                    first = lowest;
+                    cursor.position = lap_end;
+                    selected = cursor
+                        .seek(&mut tx, key, true, RingPreparationError::InconsistentState)
+                        .await?;
+                }
+                lap_end = cursor.end;
+                needs_credit = false;
             }
         }
         finish(

@@ -168,13 +168,14 @@ async fn pages_observe_membership_changes_without_promising_a_cross_page_snapsho
         )
         .await?
         .unwrap();
-    assert_eq!(names(&remaining), ["c", "d", "new"]);
+    // Reactivation allocates a fresh position after the original page.
+    assert_eq!(names(&remaining), ["c", "d", "inactive", "new"]);
     assert_eq!(remaining.next_after_ring_position, None);
     let fresh = repo
         .active_queues(&key("provider"), &ActiveQueuePage::new(None, 100)?)
         .await?
         .unwrap();
-    assert_eq!(names(&fresh), ["inactive", "a", "c", "d", "new"]);
+    assert_eq!(names(&fresh), ["a", "c", "d", "inactive", "new"]);
     Ok(())
 }
 

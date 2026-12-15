@@ -987,3 +987,41 @@ async fn blocked_lap_stops_without_rewriting_unchanged_credit() -> Result<()> {
     assert_eq!(turn, 6);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn blocked_lap_with_a_new_tail_visits_each_queue_once() -> Result<()> {
+    let h = Harness::new().await?;
+    let p = key("extended");
+    h.provision(&p, 1, "provider", 1, 1).await?;
+    let owner = CoordinatorId::new("owner")?;
+    for i in 0..2 {
+        h.admit_queue(&p, i, 1, &[1]).await?;
+    }
+    let block = "UPDATE scheduler_jobs SET ready_at=clock_timestamp()+interval '1 hour'";
+    sqlx::query(block).execute(&h.pool).await?;
+    // Stop at B with the original turn bounded by B, then extend the ring.
+    assert_eq!(
+        h.dispatch(&p, &owner, 1, 1)
+            .dispatch_once(&h.worker, &h.token())
+            .await?,
+        DispatchOutcome::Continue
+    );
+    h.admit_queue(&p, 2, 1, &[1]).await?;
+    sqlx::query(block).execute(&h.pool).await?;
+    // Visit B, A, then the unseen C. Wrapping to A completes the blocked lap.
+    assert_eq!(
+        h.dispatch(&p, &owner, 256, 1)
+            .dispatch_once(&h.worker, &h.token())
+            .await?,
+        DispatchOutcome::Continue
+    );
+    let cursor: (String, i64) = sqlx::query_as(
+        "SELECT effective_user, ring_turn FROM scheduler_partitions \
+         JOIN scheduler_user_queues ON ring_position=ring_cursor",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(cursor, ("user-0".into(), 2));
+    Ok(())
+}

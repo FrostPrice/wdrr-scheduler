@@ -275,13 +275,12 @@ queue-local credit transitions and deterministic reference scenarios. Its
 `Affordable` result is not a durable claim or provider-call authorization.
 
 [Deadline-aware preparation](decisions/postgres.md#decision-0115) and claim
-require an active FIFO head with more time remaining than the combined
-handoff, handler and safety budgets, `available_at`
-reached, and no queue hold. A candidate claim additionally requires provider
-concurrency and a prospective provider/user rate opportunity; a user-only rate
-conflict resumes bounded traversal. Attempt start rechecks both rates,
-charges them and checks the handoff and remaining lease and business
-deadlines again after both writes, before commit. A leased or
+require an active FIFO head whose `ready_at` has arrived and whose queue is
+not held. The time left before expiry must exceed the combined handoff,
+handler and safety budgets. Claim also requires provider capacity and
+available provider and user rate slots. A user-only rate conflict resumes
+bounded traversal. Attempt start rechecks and charges both rates, then
+rechecks the handoff, lease and business deadlines before commit. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
 or retry readiness. [Due retry resumption](decisions/postgres.md#decision-0063) now
 accepts `retry_wait` heads directly in preparation and fenced claim once
@@ -291,9 +290,11 @@ temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.
 An empty queue resets its deficit and rejoins at a fresh tail position on new work.
 Preparation and claim persist the inclusive tail at turn entry. New positions
-wait for the next turn, including across coordinator changes. After a lap of
-blocked heads, preparation returns `Continue` without rewriting unchanged
-credit. Ready over-cost heads can earn credit across laps within the visit budget.
+wait for the next turn, including across coordinator changes. When a wrap
+exposes new positions after a blocked lap, preparation can visit them within
+the remaining budget. Otherwise it returns `Continue` after a blocked lap.
+Unchanged credit requires no write. Ready heads that need more credit can
+earn it across laps within the visit budget.
 
 The [bounded runtime dispatch step](decisions/runtime.md#decision-0045) now joins
 lease acquisition, ring preparation, and one claim. It returns an explicit
