@@ -103,6 +103,17 @@ struct BacklogQuery {
     after_delivery_id: Option<String>,
 }
 fn cursor_time(value: &str) -> Result<SystemTime, ApiError> {
+    // Chrono discards digits beyond nanoseconds, so check the original
+    // fraction before parsing. Extra zeroes preserve the same boundary.
+    if let Some((_, fraction)) = value.split_once('.')
+        && fraction
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .skip(6)
+            .any(|digit| digit != b'0')
+    {
+        return Err(ApiError::invalid());
+    }
     let date = DateTime::parse_from_rfc3339(value).map_err(|_| ApiError::invalid())?;
     // Leap seconds and fractional precision below PostgreSQL microseconds cannot
     // round-trip safely as keyset cursor values.

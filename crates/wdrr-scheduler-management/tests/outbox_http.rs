@@ -194,6 +194,8 @@ async fn queries_are_closed_bounded_and_cursor_pairs_are_lossless() {
         "after_delivery_id=id",
         "after_created_at=1969-12-31T23%3A59%3A59.999999Z",
         "after_created_at=bad&after_delivery_id=id",
+        "after_created_at=2026-01-01T00%3A00%3A00.1234560001Z&after_delivery_id=id",
+        "after_created_at=2026-01-01T00%3A00%3A00.12345600000001%2B01%3A00&after_delivery_id=id",
         "after_created_at=1970-01-01T00%3A00%3A00.000000001Z&after_delivery_id=id",
         "after_created_at=2016-12-31T23%3A59%3A60Z&after_delivery_id=id",
         "after_created_at=1970-01-01T00%3A00%3A00Z&after_delivery_id=",
@@ -230,6 +232,15 @@ async fn queries_are_closed_bounded_and_cursor_pairs_are_lossless() {
             UNIX_EPOCH - Duration::from_micros(1)
         );
     }
+    assert_eq!(read(&app,"/v1/outbox/unpublished?after_created_at=1970-01-01T00%3A00%3A00.1234560000Z&after_delivery_id=id").await.0,200);
+    assert_eq!(
+        repo.pages.lock().unwrap()[1]
+            .after
+            .as_ref()
+            .unwrap()
+            .created_at,
+        UNIX_EPOCH + Duration::from_micros(123456)
+    );
     assert_eq!(read(&app, "/v1/outbox/health?limit=1000").await.0, 200);
     assert_eq!(repo.limits.lock().unwrap().as_slice(), [1000]);
 }

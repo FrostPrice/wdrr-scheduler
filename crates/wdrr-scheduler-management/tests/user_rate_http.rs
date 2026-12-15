@@ -239,6 +239,11 @@ async fn authorized_mutations_reject_unknown_fields_invalid_intervals_and_media(
         );
     }
     for body in [
+        r#"["2000","maintenance"]"#,
+        "null",
+        "true",
+        "42",
+        r#"{"start_interval_us":"2000","reason":"one","reason":"two"}"#,
         r#"{"start_interval_us":"2000","reason":"maintenance","actor":"spoof"}"#,
         r#"{"start_interval_us":2000,"reason":"maintenance"}"#,
         r#"{"start_interval_us":"2000","reason":""}"#,
