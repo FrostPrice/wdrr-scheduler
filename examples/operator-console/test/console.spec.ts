@@ -110,7 +110,35 @@ test('repairs global capacity and updates a user rate with audited readback', as
 
 test('plans provider and user rates and reads the effective queue ceiling', async ({ page, servers }) => {
   await page.goto(servers.origin);
+  await view(page, 'Rate calculator').click();
+  const requests = page.getByLabel('Requests', { exact: true });
+  await requests.fill('120');
+  await page.getByLabel('Average time in flight (ms)', { exact: true }).fill('2000');
+  const calculatedRate = panel(page, 'Calculated rate');
+  const estimatedThroughput = panel(page, 'Estimated throughput');
+  const slotsNeeded = estimatedThroughput.getByText('Slots needed at the calculated rate', { exact: true }).locator('..').locator('dd');
+  await expect(calculatedRate).toContainText('500,000');
+  await expect(startsPerSecond(calculatedRate)).toHaveText('2');
+  await expect(slotsNeeded).toHaveText('4');
+  await expect(estimatedThroughput).toContainText('Enter an in-flight limit to estimate throughput.');
+
   await watchSamplePartition(page);
+  const slots = page.getByLabel('Maximum in flight', { exact: true });
+  await expect(slots).toHaveValue('2');
+  await expect(startsPerSecond(estimatedThroughput)).toHaveText('1');
+  await expect(estimatedThroughput).toContainText('The in-flight limit is too low to sustain the calculated rate.');
+  await expect(startsPerSecond(panel(page, 'Current provider estimate'))).toHaveText('1');
+  await slots.fill('4');
+  await expect(startsPerSecond(estimatedThroughput)).toHaveText('2');
+  const singleQueue = page.getByRole('checkbox', { name: 'Plan for one user queue' });
+  await singleQueue.check();
+  await expect(slots).toHaveValue('1');
+  await expect(startsPerSecond(estimatedThroughput)).toHaveText('0.5');
+  await singleQueue.uncheck();
+  await expect(slots).toHaveValue('4');
+  await page.getByRole('button', { name: 'Use partition limit' }).click();
+  await expect(slots).toHaveValue('2');
+
   await view(page, 'Partition overview').click();
   const providerEstimate = startsPerSecond(panel(page, 'Partition health'));
   await expect(providerEstimate).toHaveText('1,000');
@@ -118,14 +146,9 @@ test('plans provider and user rates and reads the effective queue ceiling', asyn
   await page.getByRole('button', { name: 'Set provider rate', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Audit reason').fill('Synthetic provider rate plan');
-  await dialog.getByText('Rate calculator', { exact: true }).click();
-  const requests = dialog.getByLabel('Requests', { exact: true });
-  await requests.fill('120');
-  await requests.press('Enter');
-  await expect(dialog.getByText('Calculated interval 500,000 µs')).toBeVisible();
   const interval = dialog.getByLabel('Start interval (µs)', { exact: true });
   await expect(interval).toHaveValue('1000');
-  await dialog.getByRole('button', { name: 'Use interval' }).click();
+  await dialog.getByRole('button', { name: 'Use calculated interval', exact: true }).click();
   await expect(interval).toHaveValue('500000');
   await expect(startsPerSecond(dialog)).toHaveText('2');
   await expect(providerEstimate).toHaveText('1,000');
@@ -143,19 +166,20 @@ test('plans provider and user rates and reads the effective queue ceiling', asyn
   const queueEstimate = startsPerSecond(panel(page, 'Queue investigation'));
   await expect(queueEstimate).toHaveText('2');
 
+  await view(page, 'Rate calculator').click();
+  await expect(requests).toHaveValue('120');
+  await page.getByRole('combobox', { name: 'Time unit', exact: true }).selectOption('Seconds');
+  await requests.fill('1000001');
+  await expect(page.getByText('The fastest supported rate is one start per microsecond.')).toBeVisible();
+  await requests.fill('3');
+  await page.getByLabel('Duration', { exact: true }).fill('10');
+  await expect(calculatedRate).toContainText('Rounded up to keep the configured rate at or below your target.');
+
   await view(page, 'User rates').click();
   const userEstimate = startsPerSecond(panel(page, 'User start rate'));
   await expect(userEstimate).toBeVisible();
   await page.getByRole('button', { name: 'Set user rate', exact: true }).click();
-  await dialog.getByText('Rate calculator', { exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'Time unit', exact: true }).selectOption('Seconds');
-  await requests.fill('1000001');
-  await expect(dialog.getByRole('button', { name: 'Use interval' })).toBeDisabled();
-  await expect(dialog.getByText('The fastest supported rate is one start per microsecond.')).toBeVisible();
-  await requests.fill('3');
-  await dialog.getByLabel('Duration', { exact: true }).fill('10');
-  await expect(dialog.getByText('Rounded up to keep the configured rate at or below your target.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Use interval' }).click();
+  await dialog.getByRole('button', { name: 'Use calculated interval', exact: true }).click();
   await expect(interval).toHaveValue('3333334');
   await dialog.getByLabel('Audit reason').fill('Synthetic user rate plan');
   const userResponse = page.waitForResponse(response =>
@@ -172,6 +196,9 @@ test('plans provider and user rates and reads the effective queue ceiling', asyn
 test('keeps fixture permissions separate and suppresses commands in read-only mode', async ({ page, request, servers }) => {
   await page.goto(servers.readOnlyOrigin);
   await expect(page.getByText('Read-only session')).toBeVisible();
+  await view(page, 'Rate calculator').click();
+  await page.getByLabel('Requests', { exact: true }).fill('120');
+  await expect(startsPerSecond(panel(page, 'Calculated rate'))).toHaveText('2');
   await watchSamplePartition(page);
   await view(page, 'Partition overview').click();
   await expect(panel(page, 'Partition health')).toContainText(/coordinator/i);
