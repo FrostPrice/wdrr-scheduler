@@ -115,9 +115,11 @@ async fn shutdown_bounds_a_stalled_publish_and_leaves_its_claim_unacknowledged()
     let publisher = NeverReturns {
         entered: Notify::new(),
     };
+    // Dispatch includes the database claim. Allow it to commit even on a
+    // busy host so the stalled publisher is what exercises the timeout.
     let settings = OutboxRunSettings::new(
-        Duration::from_secs(1),
-        Duration::from_millis(100),
+        Duration::from_secs(4),
+        Duration::from_secs(3),
         Duration::from_millis(5),
         Duration::from_millis(5),
     )?;
@@ -126,7 +128,7 @@ async fn shutdown_bounds_a_stalled_publish_and_leaves_its_claim_unacknowledged()
         settings,
     );
     let (stop_tx, mut stop_rx) = watch::channel(false);
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(8), async {
         tokio::join!(runner.run(&publisher, &mut stop_rx), async {
             publisher.entered.notified().await;
             stop_tx.send(true).unwrap();
@@ -138,6 +140,42 @@ async fn shutdown_bounds_a_stalled_publish_and_leaves_its_claim_unacknowledged()
         "SELECT claim_generation, published_at IS NOT NULL FROM scheduler_outbox WHERE delivery_id = 'delivery'",
     ).fetch_one(&fixture.pool).await?;
     assert_eq!((generation, published), (1, false));
+
+    // A restarted runner has no local history of the timed-out claim.
+    sqlx::query("INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, payload_version, body, created_at) \
+        SELECT 'later',job_id,2,event_type,payload_version,body,created_at+interval '1 microsecond' FROM scheduler_outbox WHERE delivery_id='delivery'")
+        .execute(&fixture.pool).await?;
+    // Let PostgreSQL observe the actual lease expiry before the restart.
+    sqlx::query("SELECT pg_sleep_until(claim_expires_at) FROM scheduler_outbox WHERE delivery_id='delivery'")
+        .execute(&fixture.pool).await?;
+    let (stop, mut rx) = watch::channel(false);
+    let retry = FailOldest {
+        stop,
+        attempts: AtomicUsize::new(0),
+    };
+    let restarted = OutboxRunner::new(
+        PostgresOutboxDispatcher::new(fixture.pool.clone()),
+        settings,
+    );
+    tokio::time::timeout(Duration::from_secs(5), restarted.run(&retry, &mut rx)).await??;
+    assert_eq!(retry.attempts.load(Ordering::SeqCst), 0);
+    assert_waiting_delivery_published_once(&fixture).await?;
+    Ok(())
+}
+
+async fn assert_waiting_delivery_published_once(
+    fixture: &PostgresFixture,
+) -> Result<(), sqlx::Error> {
+    let states: Vec<(String, bool, i64)> = sqlx::query_as(
+        "SELECT delivery_id, published_at IS NOT NULL, claim_generation \
+         FROM scheduler_outbox ORDER BY delivery_id",
+    )
+    .fetch_all(&fixture.pool)
+    .await?;
+    assert_eq!(
+        states,
+        vec![("delivery".into(), false, 1), ("later".into(), true, 1)]
+    );
     Ok(())
 }
 
@@ -211,5 +249,53 @@ async fn configured_dispatch_retries_finish_ack_before_shutdown_without_publishe
             .await?;
         assert_eq!(attempts, 2);
     }
+    Ok(())
+}
+
+struct FailOldest {
+    stop: watch::Sender<bool>,
+    attempts: AtomicUsize,
+}
+
+impl OutboxPublisher for FailOldest {
+    fn publish<'a>(&'a self, envelope: &'a OutboxEnvelope) -> PublishFuture<'a> {
+        Box::pin(async move {
+            if envelope.delivery_id.as_str() == "delivery" {
+                self.attempts.fetch_add(1, Ordering::SeqCst);
+                return Err(PublishError::new(ErrorCode::new("always-fails").unwrap()));
+            }
+            assert_eq!(envelope.delivery_id.as_str(), "later");
+            self.stop.send(true).unwrap();
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn expired_failed_claim_rejoins_behind_waiting_deliveries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    sqlx::query("INSERT INTO scheduler_outbox (delivery_id, job_id, transition_version, event_type, payload_version, body) \
+        VALUES ('later','job',2,'job.completed',1,''::bytea)").execute(&fixture.pool).await?;
+    let (stop, mut rx) = watch::channel(false);
+    let publisher = FailOldest {
+        stop,
+        attempts: AtomicUsize::new(0),
+    };
+    let settings = OutboxRunSettings::new(
+        Duration::from_secs(1),
+        Duration::from_millis(500),
+        Duration::from_millis(10),
+        Duration::from_secs(1),
+    )?;
+    let runner = OutboxRunner::new(
+        PostgresOutboxDispatcher::new(fixture.pool.clone()),
+        settings,
+    );
+    tokio::time::timeout(Duration::from_secs(5), runner.run(&publisher, &mut rx)).await??;
+    assert_eq!(publisher.attempts.load(Ordering::SeqCst), 1);
+    assert_waiting_delivery_published_once(&fixture).await?;
     Ok(())
 }

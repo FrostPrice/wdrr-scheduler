@@ -174,6 +174,10 @@ one FIFO head and pending count together after an exact bounded recount under
 partition and queue locks. Head changes reset WDRR credit; counter-only changes
 preserve it. Partition and global counters require separate repair commands.
 
+Lock-free recovery discovery compares deadlines against PostgreSQL statement
+time to permit index range scans. Writers revalidate against fresh database
+time under the required locks.
+
 Use partial indexes for active heads, expired jobs, expired leases, and outbox
 backlog. The ring query must touch active queue rows rather than scan all known
 users or all jobs. Validate ring/index choices with `EXPLAIN (ANALYZE, BUFFERS)`
@@ -587,6 +591,9 @@ mechanism; a wake-up is never a work
 record. The [outbox dispatch adapter](decisions/lifecycle.md#decision-0035)
 uses a database claim lease and generation fence so transport calls happen
 outside transactions and stale publishers cannot acknowledge newer claims.
+[Next eligibility](decisions/lifecycle.md#decision-0116) orders new rows by
+creation and retries by claim expiry, with delivery ID breaking ties. This
+lets waiting rows progress even after a retry delay longer than the lease.
 The [outbox runtime](decisions/runtime.md#decision-0043) supplies a stoppable, bounded
 polling loop with caller-configured delays and no bundled transport.
 
