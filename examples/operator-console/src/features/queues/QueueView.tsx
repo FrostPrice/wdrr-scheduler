@@ -8,6 +8,7 @@ import { useLocale } from '../../i18n';
 import { Action, aliasField, aliasNote, needsFresh, numeric } from '../commands/CommandAction';
 import { readback } from '../commands/commands';
 import type { ScopedControls } from '../commands/commands';
+import { StartRateEstimate } from '../rates/StartRateEstimate';
 import type { SelectUser } from '../../scope';
 import { ActiveQueues } from './ActiveQueues';
 import { JobInspector } from './JobInspector';
@@ -33,6 +34,9 @@ export function QueueView({ path, target, displayTarget, user, setUser, job, set
   const dispatch = useObservation<Schema['QueueDispatch']>(observationPath, revision);
   const queue = dispatch.data?.queue;
   const head = queue?.head;
+  const userInterval = dispatch.data && !dispatch.data.blockers.includes('user_rate_policy_mismatch')
+    ? dispatch.data.stored_user_start_interval_us ?? dispatch.data.user_start_interval_us
+    : undefined;
   const verify = readback(observationPath, queueState);
 
   function close() {
@@ -69,6 +73,9 @@ export function QueueView({ path, target, displayTarget, user, setUser, job, set
             next_provider_slot: dispatch.data.provider_next_slot_at, next_user_slot: dispatch.data.user_next_allowed_at,
             observed_at: dispatch.data.observed_at,
           }} />
+          {userInterval !== undefined && <StartRateEstimate title="Estimated queue start-rate ceiling" interval={userInterval}
+            providerInterval={dispatch.data.provider_start_interval_us}
+            note="The lower of the provider and user ceilings. Actual starts depend on other queues, job readiness, and how long jobs occupy a slot." />}
           <h3>{t('Head job')}</h3>
           {head ? <>
             <Fields data={{ job_id: head.id, state: head.state, ready_at: head.ready_at, business_deadline: head.expires_at }} />

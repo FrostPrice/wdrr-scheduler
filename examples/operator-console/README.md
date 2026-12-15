@@ -63,6 +63,7 @@ upstream redirects and oversized responses, and local session and origin checks.
 | Partition overview | Watch coordinator status, capacity, bounded dispatch eligibility, and paged active queues. Pause, resume, drain, stop drain, or set provider limits and start spacing.                         |
 | Queues & jobs      | Inspect dispatch blockers, look up any queue or scoped job by exact ID, and page job deliveries. Hold or release a queue, set weight, cancel or expire a job, or wake an inspected retry head. |
 | User rates         | Inspect and set the existing start interval for an exact provider, tenant, or namespace user key.                                                                                              |
+| Rate calculator    | Convert a request target to a start interval and estimate throughput using concurrency and average time in flight.                                                                            |
 | Reconciliation     | Run bounded global, partition, and queue checks. Request a repair after a complete scan detects drift.                                                                                         |
 | Outbox and metrics | Inspect bounded outbox health and unpublished deliveries, and filter the Prometheus response.                                                                                                  |
 | Documentation      | Learn how WDRR schedules work, try synthetic configuration examples, follow underlined terms to their glossary definitions, and troubleshoot missing routes or targets.                        |
@@ -79,6 +80,44 @@ queue membership changes. The hold badge reports the manual hold state, and the
 queue inspector shows observed dispatch blockers, provider and user start slots,
 and the first job's readiness and deadline. On wide screens the inspector sits
 beside the list. Closing it returns focus to the selected queue.
+
+### Throughput estimates and rate calculator
+
+**Partition health** shows the provider partition's shared ceiling in attempt
+starts per second, minute, and hour. **User rates** shows the same estimate for
+the selected user rate key. Tenant and namespace user limits are shared across
+the providers in their scope. The queue inspector uses the stricter of the
+observed provider and user start intervals. These ceilings assume eligible work
+and available capacity. Actual start and completion throughput depend on queue
+contention, readiness, concurrency, and job duration.
+
+Open **Rate calculator** in the sidebar, with or without a watched partition.
+For 120 requests per minute, enter **Requests** `120`, **Window length** `1`,
+and **Time unit** **Minutes**.
+The calculator supports milliseconds through weeks and rounds the interval up
+to a whole microsecond when needed to stay within the requested rate.
+Each input has a description beside it. **How the calculator works** shows
+the formulas, a worked example you can load into the form, and a comparison of
+common request targets and slot limits.
+
+Enter the average time from claiming a job to freeing its in-flight slot.
+The scheduler frees the slot when it commits the outcome, schedules a retry,
+or releases the claim. The calculator shows how many concurrent slots the
+calculated rate requires and estimates sustainable starts using the lower of
+that rate and the slot limit divided by the average time in flight. A watched
+partition supplies the initial slot limit and makes its current throughput
+estimate available. You can override the
+slot limit for planning or select **Plan for one user queue** to use one slot
+within a provider partition. For example, 120 requests per minute with an
+average of two seconds in flight requires four slots. Two slots would sustain
+about 60 starts per minute under those assumptions.
+
+In **Set provider rate** or **Set user rate**, select **Use calculated interval**
+to fill the interval field and preview the proposed rate. Enter an audit reason
+and select **Confirm** to save that interval. Use **Set concurrency** to change
+the provider's configured in-flight limit.
+
+### Audited commands
 
 Review the exact target and enter an audit reason before confirming a command.
 The management API authorizes each operation and supplies the audit actor.

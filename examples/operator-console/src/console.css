@@ -175,6 +175,23 @@ dialog { width: min(38rem, calc(100vw - 2rem)); color: inherit; background: var(
 dialog::backdrop { background: #060a12c9; }
 dialog form { display: grid; gap: .85rem; }
 dialog .actions { justify-content: end; }
+.rate-estimate { display: grid; gap: .55rem; padding: .75rem; border: 1px solid var(--edge); border-radius: 8px; }
+.rate-estimate h3 { margin: 0; font-size: .9rem; }
+.rate-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .55rem .75rem; margin: 0; }
+.rate-values dd { color: var(--accent); font-weight: 650; }
+.rate-planner { align-items: start; }
+.rate-plan-column { display: grid; gap: .9rem; min-width: 0; }
+.rate-target { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .55rem; width: 100%; }
+.rate-field { display: grid; align-content: start; gap: .35rem; min-width: 0; }
+.rate-interval { margin: 0; }
+.rate-interval dd { color: var(--accent); font-size: 1.7rem; font-weight: 650; }
+.rate-planner h3 { margin: .75rem 0 0; font-size: .9rem; }
+.rate-help { gap: 1rem; font-size: .9rem; line-height: 1.5; }
+.rate-help dl, .rate-worked-example ol { display: grid; gap: .55rem; margin: 0; }
+.rate-help dt { color: var(--text); font-size: .9rem; font-weight: 650; }
+.rate-worked-example { display: grid; gap: .55rem; justify-items: start; }
+.rate-worked-example h3 { margin: 0; }
+.rate-worked-example ol { padding-inline-start: 1.2rem; }
 .route { font: .8rem ui-monospace, monospace; overflow-wrap: anywhere; color: var(--accent); }
 .activity { margin: 0; padding: 0; list-style: none; }
 .activity li { border-top: 1px solid var(--edge); padding: .85rem 0; display: grid; gap: .3rem; }

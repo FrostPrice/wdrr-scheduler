@@ -16,6 +16,9 @@ import { Guide } from '../features/documentation/Guide';
 import { glossaryAnchor } from '../features/documentation/Glossary';
 import { QueueView } from '../features/queues/QueueView';
 import { identityLabel } from '../features/queues/aliases';
+import { RateCalculator } from '../features/rates/RateCalculator';
+import { intervalForTarget } from '../features/rates/rates';
+import type { RatePlan } from '../features/rates/rates';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { useObservation } from '../hooks/useObservation';
 import { Locale, useLocale } from '../i18n';
@@ -30,6 +33,7 @@ const views = {
   partition: { title: 'Partition overview', icon: '◫', scoped: true },
   queues: { title: 'Queues & jobs', icon: '≡', scoped: true },
   rates: { title: 'User rates', icon: '↗', scoped: true },
+  calculator: { title: 'Rate calculator', icon: '÷', scoped: false },
   reconciliation: { title: 'Reconciliation', icon: '◇', scoped: false },
   outbox: { title: 'Outbox', icon: '⇥', scoped: false },
   metrics: { title: 'Metrics', icon: '∿', scoped: false },
@@ -75,6 +79,9 @@ function ConsoleShell({ preferences, connection }: { preferences: PreferenceProp
   const [scope, setScope] = useState<Scope | null>(null);
   const [user, setUser] = useState('');
   const [job, setJob] = useState('');
+  const [ratePlan, setRatePlan] = useState<RatePlan>({
+    requests: '', duration: '1', unit: 'Minutes', averageInFlight: '', singleQueue: false,
+  });
   const [auto, setAuto] = useState(true);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
@@ -88,12 +95,14 @@ function ConsoleShell({ preferences, connection }: { preferences: PreferenceProp
     return () => window.removeEventListener('hashchange', openDocumentation);
   }, []);
 
-  const live = view !== 'activity' && view !== 'guide';
+  const live = view !== 'activity' && view !== 'guide' && (view !== 'calculator' || scope !== null);
   useAutoRefresh(auto && live && !command && !sending ? view : null, refresh);
 
   const path = scope && `/api/v1/partitions/${scope.map(segment).join('/')}`;
   const target = scope?.join(' / ') ?? '';
   const partitionHealth = useObservation<Schema['PartitionHealth']>(scope && `${path}/health`, revision);
+  const rateTarget = ratePlan.requests.trim() && ratePlan.duration.trim()
+    ? intervalForTarget(ratePlan.requests, ratePlan.duration, ratePlan.unit) : null;
   const providerAlias = partitionHealth.data?.partition.display_alias;
   const displayTarget = scope && providerAlias ? [scope[0], scope[1], identityLabel(scope[2], providerAlias)].join(' / ') : target;
   function selectUser(value: string) {
@@ -125,6 +134,9 @@ function ConsoleShell({ preferences, connection }: { preferences: PreferenceProp
           setJob={value => value === job ? refresh() : setJob(value)} />;
       case 'rates':
         return scope && <UserRates key={path} {...common} {...{ scope, user }} setUser={selectUser} />;
+      case 'calculator':
+        return <RateCalculator plan={ratePlan} setPlan={setRatePlan} target={rateTarget} health={partitionHealth}
+          canApply={!connection.read_only} />;
       case 'reconciliation':
         return <Reconciliation {...common} {...{ path, target, user }} setUser={selectUser} />;
       case 'outbox':
@@ -154,6 +166,7 @@ function ConsoleShell({ preferences, connection }: { preferences: PreferenceProp
         <div className="connection">
           <span className="connection-mode"><i aria-hidden="true" />{t(connection.read_only ? 'Read-only session' : 'Local session')}</span>
           <small>{connection.url}</small>
+          <small>{t('Restart the launcher to change the management URL or bearer token.')}</small>
         </div>
       </div>
     </aside>
@@ -177,6 +190,6 @@ function ConsoleShell({ preferences, connection }: { preferences: PreferenceProp
       {renderView()}
     </main>
     {command && <CommandDialog command={command} server={connection.url}
-      close={commands.closeCommand} send={commands.send} />}
+      calculatedInterval={rateTarget?.interval} close={commands.closeCommand} send={commands.send} />}
   </div>;
 }
