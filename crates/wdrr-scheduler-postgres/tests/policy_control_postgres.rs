@@ -52,6 +52,7 @@ async fn seed(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn pause_is_audited_idempotent_and_gates_admission_and_dispatch()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed(&fixture).await?;
     let controls = PostgresPartitionPauseRepository::new(fixture.pool.clone());
@@ -78,8 +79,15 @@ async fn pause_is_audited_idempotent_and_gates_admission_and_dispatch()
         .fence;
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
     assert_eq!(
-        ring.prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
-            .await?,
+        ring.prepare(
+            &cmd.partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::PartitionUnavailable
     );
     let claim = ClaimedJob {
@@ -101,8 +109,15 @@ async fn pause_is_audited_idempotent_and_gates_admission_and_dispatch()
         PartitionPauseOutcome::Changed
     );
     assert!(matches!(
-        ring.prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
-            .await?,
+        ring.prepare(
+            &cmd.partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::Candidate(_)
     ));
     assert_eq!(
@@ -175,23 +190,6 @@ async fn pause_refuses_draining_missing_and_rolls_back_failed_audit()
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn pause_preserves_unstarted_lease_and_started_worker_can_finish()
 -> Result<(), Box<dyn std::error::Error>> {
-    let fixture = PostgresFixture::start().await?;
-    seed(&fixture).await?;
-    let cmd = pause(true);
-    let controls = PostgresPartitionPauseRepository::new(fixture.pool.clone());
-    let owner = CoordinatorId::new("coordinator")?;
-    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
-        .acquire(&cmd.partition, &owner, Duration::from_secs(60))
-        .await?
-        .unwrap()
-        .fence;
-    let candidate = match PostgresRingPreparationRepository::new(fixture.pool.clone())
-        .prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
-        .await?
-    {
-        RingPreparationOutcome::Candidate(candidate) => candidate,
-        other => panic!("unexpected preparation: {other:?}"),
-    };
     let timing = ExecutionTiming::new(
         Duration::from_millis(10),
         Duration::from_secs(30),
@@ -204,6 +202,30 @@ async fn pause_preserves_unstarted_lease_and_started_worker_can_finish()
         ProviderLimits::new(Duration::from_micros(1), 2)?,
         timing,
     )?;
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let cmd = pause(true);
+    let controls = PostgresPartitionPauseRepository::new(fixture.pool.clone());
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&cmd.partition, &owner, Duration::from_secs(60))
+        .await?
+        .unwrap()
+        .fence;
+    let candidate = match PostgresRingPreparationRepository::new(fixture.pool.clone())
+        .prepare(
+            &cmd.partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        )
+        .await?
+    {
+        RingPreparationOutcome::Candidate(candidate) => candidate,
+        other => panic!("unexpected preparation: {other:?}"),
+    };
     let claim = match PostgresClaimRepository::new(fixture.pool.clone())
         .claim(
             &cmd.partition,
@@ -268,6 +290,7 @@ fn weight_command(value: u32) -> QueueWeightCommand {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn weight_changes_preserve_funded_credit_and_only_new_visits_earn_new_quantum()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed(&fixture).await?;
     let repository = PostgresQueueWeightRepository::new(fixture.pool.clone());
@@ -292,14 +315,28 @@ async fn weight_changes_preserve_funded_credit_and_only_new_visits_earn_new_quan
         .fence;
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
     assert!(matches!(
-        ring.prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
-            .await?,
+        ring.prepare(
+            &cmd.partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::Candidate(_)
     ));
     repository.set_weight(&weight_command(1)).await?;
     assert!(matches!(
-        ring.prepare(&cmd.partition, &owner, fence, NonZeroU16::new(1).unwrap())
-            .await?,
+        ring.prepare(
+            &cmd.partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::Candidate(_)
     ));
     let queue: (i32, i64, bool, i64, Option<i64>, bool) = sqlx::query_as("SELECT weight, deficit, visit_funded, pending_count, head_sequence, held FROM scheduler_user_queues").fetch_one(&fixture.pool).await?;
@@ -409,21 +446,6 @@ async fn claim_next(
     token: &str,
     cap: u32,
 ) -> Result<ClaimOutcome, Box<dyn std::error::Error>> {
-    let key = pause(false).partition;
-    let owner = CoordinatorId::new("coordinator")?;
-    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
-        .acquire(&key, &owner, Duration::from_secs(60))
-        .await?
-        .unwrap()
-        .fence;
-    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
-    let candidate = match ring
-        .prepare(&key, &owner, fence, NonZeroU16::new(10).unwrap())
-        .await?
-    {
-        RingPreparationOutcome::Candidate(candidate) => candidate,
-        other => panic!("unexpected preparation: {other:?}"),
-    };
     let timing = ExecutionTiming::new(
         Duration::from_millis(10),
         Duration::from_secs(30),
@@ -436,6 +458,28 @@ async fn claim_next(
         ProviderLimits::new(Duration::from_micros(1), cap.max(2))?,
         timing,
     )?;
+    let key = pause(false).partition;
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&key, &owner, Duration::from_secs(60))
+        .await?
+        .unwrap()
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let candidate = match ring
+        .prepare(
+            &key,
+            &owner,
+            fence,
+            NonZeroU16::new(10).unwrap(),
+            timing,
+            handoff,
+        )
+        .await?
+    {
+        RingPreparationOutcome::Candidate(candidate) => candidate,
+        other => panic!("unexpected preparation: {other:?}"),
+    };
     Ok(PostgresClaimRepository::new(fixture.pool.clone())
         .claim(
             &key,

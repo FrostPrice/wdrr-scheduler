@@ -1,13 +1,15 @@
 //! Fenced, bounded PostgreSQL ring preparation without creating a job lease.
 
+use super::timing::ClaimTiming;
 use std::num::NonZeroU16;
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
-    CoordinatorId, CreditDecision, EffectiveUserId, JobCost, JobId, PartitionKey, PreparedHead,
-    QueueReadiness, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
-    RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit, Weight,
+    CoordinatorId, CreditDecision, EffectiveUserId, ExecutionTiming, HandoffLimits, JobCost, JobId,
+    PartitionKey, PreparedHead, QueueReadiness, RingPreparationError, RingPreparationFuture,
+    RingPreparationOutcome, RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit,
+    Weight,
 };
 
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
@@ -40,7 +42,11 @@ impl PostgresRingPreparationRepository {
         owner: &CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
+        timing: ExecutionTiming,
+        handoff: HandoffLimits,
     ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
+        let limits =
+            ClaimTiming::new(timing, handoff).ok_or(RingPreparationError::InvalidLimits)?;
         let mut tx = self
             .pool
             .begin()
@@ -92,6 +98,9 @@ impl PostgresRingPreparationRepository {
             tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
+        let required_end = now
+            .checked_add_signed(chrono::Duration::microseconds(limits.required_us))
+            .ok_or(RingPreparationError::InvalidLimits)?;
         let config = WdrConfig::new(
             positive_u32(partition.try_get("base_quantum").map_err(inconsistent)?)?,
             positive_u32(partition.try_get("max_weight").map_err(inconsistent)?)?,
@@ -187,7 +196,7 @@ impl PostgresRingPreparationRepository {
             } else {
                 None
             };
-            let readiness = readiness(head.as_ref(), now)?;
+            let readiness = readiness(head.as_ref(), now, required_end)?;
             let decision = credit
                 .visit(config, weight, readiness)
                 .map_err(|_| RingPreparationError::InconsistentState)?;
@@ -246,10 +255,12 @@ impl RingPreparationRepository for PostgresRingPreparationRepository {
         owner: &'a CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
+        timing: ExecutionTiming,
+        handoff: HandoffLimits,
     ) -> RingPreparationFuture<'a> {
         Box::pin(retry_transaction(
             self.transaction_retry.as_ref(),
-            move || self.prepare_inner(partition, owner, fence, budget),
+            move || self.prepare_inner(partition, owner, fence, budget, timing, handoff),
             unavailable,
         ))
     }
@@ -280,6 +291,7 @@ fn positive_u64_or_zero(value: i64) -> Result<u64, RingPreparationError> {
 fn readiness(
     head: Option<&PgRow>,
     now: DateTime<Utc>,
+    required_end: DateTime<Utc>,
 ) -> Result<QueueReadiness, RingPreparationError> {
     let Some(head) = head else {
         return Ok(QueueReadiness::Blocked);
@@ -299,7 +311,7 @@ fn readiness(
         || head
             .try_get::<DateTime<Utc>, _>("expires_at")
             .map_err(inconsistent)?
-            <= now
+            <= required_end
     {
         return Ok(QueueReadiness::Blocked);
     }

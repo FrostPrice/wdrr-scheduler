@@ -77,3 +77,27 @@ impl PostgresFixture {
         })
     }
 }
+
+#[allow(dead_code)]
+pub fn dispatch_limits() -> (
+    wdrr_scheduler_core::ExecutionTiming,
+    wdrr_scheduler_core::HandoffLimits,
+) {
+    use std::time::Duration;
+    use wdrr_scheduler_core::{ExecutionTiming, HandoffLimits, ProviderLimits};
+    let timing = ExecutionTiming::new(
+        Duration::from_secs(1),
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+    )
+    .unwrap();
+    let handoff = HandoffLimits::new(
+        1,
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+        ProviderLimits::new(Duration::from_secs(1), 1).unwrap(),
+        timing,
+    )
+    .unwrap();
+    (timing, handoff)
+}

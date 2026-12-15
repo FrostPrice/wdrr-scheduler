@@ -25,6 +25,18 @@ fn key() -> PartitionKey {
 async fn fixture(
     handoff_timeout: Duration,
 ) -> Result<(PostgresFixture, ClaimedJob), Box<dyn std::error::Error>> {
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(100),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        1,
+        handoff_timeout,
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 2)?,
+        timing,
+    )?;
     let f = PostgresFixture::start().await?;
     migrate_postgres(&f.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
@@ -58,23 +70,18 @@ async fn fixture(
         .unwrap();
     let RingPreparationOutcome::Candidate(head) =
         PostgresRingPreparationRepository::new(f.pool.clone())
-            .prepare(&key, &owner, lease.fence, NonZeroU16::new(1).unwrap())
+            .prepare(
+                &key,
+                &owner,
+                lease.fence,
+                NonZeroU16::new(1).unwrap(),
+                timing,
+                handoff,
+            )
             .await?
     else {
         panic!("expected candidate")
     };
-    let timing = ExecutionTiming::new(
-        Duration::from_millis(100),
-        Duration::from_secs(30),
-        Duration::from_secs(60),
-    )?;
-    let handoff = HandoffLimits::new(
-        1,
-        handoff_timeout,
-        Duration::from_millis(1),
-        ProviderLimits::new(Duration::from_micros(1), 2)?,
-        timing,
-    )?;
     let ClaimOutcome::Claimed(claim) = PostgresClaimRepository::new(f.pool.clone())
         .claim(
             &key,

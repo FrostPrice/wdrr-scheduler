@@ -6,6 +6,7 @@ mod coordinator;
 pub(crate) mod decline;
 mod lease_renewal;
 mod ring;
+mod timing;
 
 pub use attempt_start::PostgresAttemptStartRepository;
 pub use claim::PostgresClaimRepository;

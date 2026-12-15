@@ -1,7 +1,8 @@
 //! Authoritative fenced claim of a previously prepared FIFO head.
 
+use super::timing::ClaimTiming;
 use std::num::NonZeroU16;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
@@ -50,19 +51,13 @@ impl PostgresClaimRepository {
         timing: ExecutionTiming,
         handoff: HandoffLimits,
     ) -> Result<ClaimOutcome, TransactionFailure<ClaimError>> {
-        let lease_us = floor_micros(timing.lease_duration())?;
-        let max_lease_us = floor_micros(timing.max_lease_lifetime())?;
-        if lease_us <= 0 || max_lease_us < lease_us {
-            return Err(ClaimError::InvalidLimits.into());
-        }
-        let handoff_us = exact_micros(handoff.handoff_timeout())?;
-        let required_us = ceil_micros(handoff.handoff_timeout())?
-            .checked_add(ceil_micros(timing.handler_timeout())?)
-            .and_then(|sum| sum.checked_add(ceil_micros(handoff.safety_margin()).ok()?))
-            .ok_or(ClaimError::InvalidLimits)?;
-        if required_us > lease_us {
-            return Err(ClaimError::InvalidLimits.into());
-        }
+        let ClaimTiming {
+            lease_us,
+            max_lease_us,
+            handoff_us,
+            start_budget_us,
+            required_us,
+        } = ClaimTiming::new(timing, handoff).ok_or(ClaimError::InvalidLimits)?;
 
         let mut tx = self
             .pool
@@ -168,7 +163,8 @@ impl PostgresClaimRepository {
             .flatten()
             .is_some_and(|due| due > now)
         {
-            return Ok(ClaimOutcome::RateUnavailable);
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
+            return Ok(ClaimOutcome::UserRateUnavailable);
         }
         let policy_version = if let Some(ref rate) = rate {
             // Version one still detects conflicting initial partition defaults.
@@ -292,7 +288,8 @@ impl PostgresClaimRepository {
         {
             return Ok(ClaimOutcome::StaleCandidate);
         }
-        let next_cost = next_ready_cost(&mut tx, key, candidate, sequence, now).await?;
+        let next_cost =
+            next_ready_cost(&mut tx, key, candidate, sequence, now, required_end).await?;
         let movement = credit
             .commit_claim(config, cost, next_cost)
             .map_err(|_| ClaimError::InconsistentState)?;
@@ -366,11 +363,7 @@ impl PostgresClaimRepository {
         .bind(handoff_end)
         .bind(required_end)
         .bind(required_us)
-        .bind(
-            ceil_micros(timing.handler_timeout())?
-                .checked_add(ceil_micros(handoff.safety_margin())?)
-                .ok_or(ClaimError::InvalidLimits)?,
-        )
+        .bind(start_budget_us)
         .bind(scope)
         .bind(policy_version)
         .bind(max_lease_end)
@@ -480,31 +473,19 @@ fn positive_u64(value: i64) -> Result<u64, ClaimError> {
 fn nonnegative_u64(value: i64) -> Result<u64, ClaimError> {
     u64::try_from(value).map_err(|_| ClaimError::InconsistentState)
 }
-fn floor_micros(duration: Duration) -> Result<i64, ClaimError> {
-    i64::try_from(duration.as_micros()).map_err(|_| ClaimError::InvalidLimits)
-}
-fn ceil_micros(duration: Duration) -> Result<i64, ClaimError> {
-    let extra = u128::from(!duration.subsec_nanos().is_multiple_of(1_000));
-    i64::try_from(duration.as_micros() + extra).map_err(|_| ClaimError::InvalidLimits)
-}
-fn exact_micros(duration: Duration) -> Result<i64, ClaimError> {
-    if !duration.subsec_nanos().is_multiple_of(1_000) {
-        return Err(ClaimError::InvalidLimits);
-    }
-    floor_micros(duration)
-}
-
 async fn next_ready_cost(
     tx: &mut Transaction<'_, Postgres>,
     key: &PartitionKey,
     candidate: &PreparedHead,
     sequence: i64,
     now: DateTime<Utc>,
+    required_end: DateTime<Utc>,
 ) -> Result<Option<JobCost>, TransactionFailure<ClaimError>> {
     let next = sqlx::query(
         "SELECT cost, state, ready_at, expires_at, cancellation_requested FROM scheduler_jobs \
          WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
-         AND user_sequence > $5 ORDER BY user_sequence LIMIT 1",
+         AND user_sequence > $5 AND state IN ('pending', 'retry_wait', 'leased') \
+         ORDER BY user_sequence LIMIT 1",
     )
     .bind(key.namespace.as_str())
     .bind(key.tenant.as_str())
@@ -515,10 +496,12 @@ async fn next_ready_cost(
     .await
     .map_err(TransactionFailure::Storage)?;
     let Some(next) = next else { return Ok(None) };
-    if next.try_get::<&str, _>("state").map_err(inconsistent)? != "pending"
-        || next
-            .try_get::<bool, _>("cancellation_requested")
-            .map_err(inconsistent)?
+    if !matches!(
+        next.try_get::<&str, _>("state").map_err(inconsistent)?,
+        "pending" | "retry_wait"
+    ) || next
+        .try_get::<bool, _>("cancellation_requested")
+        .map_err(inconsistent)?
         || next
             .try_get::<DateTime<Utc>, _>("ready_at")
             .map_err(inconsistent)?
@@ -526,7 +509,7 @@ async fn next_ready_cost(
         || next
             .try_get::<DateTime<Utc>, _>("expires_at")
             .map_err(inconsistent)?
-            <= now
+            <= required_end
     {
         return Ok(None);
     }

@@ -116,6 +116,8 @@ impl RingPreparationRepository for IdlePorts {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
+        _: ExecutionTiming,
+        _: HandoffLimits,
     ) -> RingPreparationFuture<'a> {
         unreachable!("demo never owns a lease")
     }

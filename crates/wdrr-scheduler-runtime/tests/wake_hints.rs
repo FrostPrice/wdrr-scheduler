@@ -17,6 +17,7 @@ enum Mode {
     Rate,
     Capacity,
     Continue,
+    UserRate,
     StaleCandidate,
     StaleCoordinator,
     PartitionUnavailable,
@@ -72,6 +73,8 @@ impl RingPreparationRepository for DispatchPorts {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
+        _: ExecutionTiming,
+        _: HandoffLimits,
     ) -> RingPreparationFuture<'a> {
         Box::pin(async move {
             Ok(match self.mode {
@@ -79,12 +82,14 @@ impl RingPreparationRepository for DispatchPorts {
                 Mode::StaleCoordinator => RingPreparationOutcome::StaleCoordinator,
                 Mode::PartitionUnavailable => RingPreparationOutcome::PartitionUnavailable,
                 Mode::RingError => return Err(RingPreparationError::Unavailable),
-                Mode::Rate | Mode::Capacity | Mode::StaleCandidate | Mode::ClaimError => {
-                    RingPreparationOutcome::Candidate(PreparedHead {
-                        effective_user: EffectiveUserId::new("user").unwrap(),
-                        job_id: JobId::new("job").unwrap(),
-                    })
-                }
+                Mode::Rate
+                | Mode::Capacity
+                | Mode::UserRate
+                | Mode::StaleCandidate
+                | Mode::ClaimError => RingPreparationOutcome::Candidate(PreparedHead {
+                    effective_user: EffectiveUserId::new("user").unwrap(),
+                    job_id: JobId::new("job").unwrap(),
+                }),
                 _ => RingPreparationOutcome::NoActiveQueue,
             })
         })
@@ -104,6 +109,7 @@ impl ClaimRepository for DispatchPorts {
     ) -> ClaimFuture<'a> {
         Box::pin(async move {
             match self.mode {
+                Mode::UserRate => Ok(ClaimOutcome::UserRateUnavailable),
                 Mode::Rate => Ok(ClaimOutcome::RateUnavailable),
                 Mode::Capacity => Ok(ClaimOutcome::CapacityUnavailable),
                 Mode::StaleCandidate => Ok(ClaimOutcome::StaleCandidate),
@@ -344,7 +350,7 @@ async fn legacy_entry_keeps_polling_and_invalid_hint_floor_refuses_before_dispat
 
 #[tokio::test(start_paused = true)]
 async fn earlier_continuations_resume_promptly_without_reading_hints() {
-    for mode in [Mode::Continue, Mode::StaleCandidate] {
+    for mode in [Mode::Continue, Mode::StaleCandidate, Mode::UserRate] {
         let (result, calls, times) = run(mode, true, 2, 3, false).await;
         assert_eq!(result, Ok(()));
         assert_eq!(calls, 0);

@@ -226,6 +226,7 @@ fn timing() -> (ExecutionTiming, HandoffLimits) {
 #[ignore = "requires Docker for isolated PostgreSQL and Redis fixtures"]
 async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_start()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = timing();
     let f = PostgresFixture::start().await?;
     seed(&f).await?;
     let (_redis, store) = redis().await;
@@ -256,8 +257,15 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
         .fence;
     let ring = PostgresRingPreparationRepository::new(f.pool.clone());
     assert!(!matches!(
-        ring.prepare(&p, &owner, fence, NonZeroU16::new(10).unwrap())
-            .await?,
+        ring.prepare(
+            &p,
+            &owner,
+            fence,
+            NonZeroU16::new(10).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::Candidate(_)
     ));
     let first = PreparedHead {
@@ -270,7 +278,6 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
     };
     let claims = PostgresClaimRepository::new(f.pool.clone());
     let worker = WorkerId::new("worker")?;
-    let (timing, handoff) = timing();
     assert_eq!(
         claims
             .claim(
@@ -288,8 +295,15 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
     );
     hold.set_held(&command, false).await?;
     assert!(matches!(
-        ring.prepare(&p, &owner, fence, NonZeroU16::new(10).unwrap())
-            .await?,
+        ring.prepare(
+            &p,
+            &owner,
+            fence,
+            NonZeroU16::new(10).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::Candidate(_)
     ));
     assert_eq!(

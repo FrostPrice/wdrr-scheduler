@@ -19,6 +19,7 @@ use wdrr_scheduler_postgres::{
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query(
@@ -89,7 +90,8 @@ async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
         QueueHoldOutcome::AlreadyInRequestedState
     );
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, budget).await?,
+        ring.prepare(&partition, &owner, fence, budget, timing, handoff)
+            .await?,
         RingPreparationOutcome::NoActiveQueue
     );
     let state: (i64, Option<i64>, bool) = sqlx::query_as(
@@ -109,7 +111,9 @@ async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
     );
     let mut outcome = RingPreparationOutcome::Continue;
     for _ in 0..3 {
-        outcome = ring.prepare(&partition, &owner, fence, budget).await?;
+        outcome = ring
+            .prepare(&partition, &owner, fence, budget, timing, handoff)
+            .await?;
         if !matches!(outcome, RingPreparationOutcome::Continue) {
             break;
         }

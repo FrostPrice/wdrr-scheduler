@@ -274,10 +274,14 @@ The [pure decision engine](decisions/contracts.md#decision-0020) implements thes
 queue-local credit transitions and deterministic reference scenarios. Its
 `Affordable` result is not a durable claim or provider-call authorization.
 
-Queue-local readiness requires an active, unexpired FIFO head, `available_at`
+[Deadline-aware preparation](decisions/postgres.md#decision-0115) and claim
+require an active FIFO head with more time remaining than the combined
+handoff, handler and safety budgets, `available_at`
 reached, and no queue hold. A candidate claim additionally requires provider
-concurrency and a prospective provider/user rate opportunity; rate eligibility
-is rechecked and charged only at fenced attempt start. A leased or
+concurrency and a prospective provider/user rate opportunity; a user-only rate
+conflict resumes bounded traversal. Attempt start rechecks both rates,
+charges them and checks the handoff and remaining lease and business
+deadlines again after both writes, before commit. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
 or retry readiness. [Due retry resumption](decisions/postgres.md#decision-0063) now
 accepts `retry_wait` heads directly in preparation and fenced claim once

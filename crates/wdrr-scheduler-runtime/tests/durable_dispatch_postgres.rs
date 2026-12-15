@@ -448,7 +448,14 @@ async fn competing_coordinators_fence_scheduling_but_preserve_live_job_completio
     assert!(takeover.fence > lease.fence);
     assert_eq!(
         h.ring
-            .prepare(&partition, owner, lease.fence, NonZeroU16::new(1).unwrap())
+            .prepare(
+                &partition,
+                owner,
+                lease.fence,
+                NonZeroU16::new(1).unwrap(),
+                dispatch.timing,
+                dispatch.handoff
+            )
             .await?,
         RingPreparationOutcome::StaleCoordinator
     );
@@ -746,5 +753,132 @@ async fn same_queue_admission_and_final_completion_preserve_head_and_progress() 
         overlapping_workers::same_queue_completion(),
     )
     .await??;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn insufficient_deadline_skips_pending_and_retry_heads_without_credit() -> Result<()> {
+    let h = Harness::new().await?;
+    let p = key("deadline");
+    h.provision(&p, 1, "provider", 1, 1).await?;
+    for i in 0..3 {
+        h.admit_queue(&p, i, 1, &[1]).await?;
+    }
+    sqlx::query(
+        "UPDATE scheduler_jobs SET expires_at=clock_timestamp()+interval '1 second', \
+        state=CASE WHEN effective_user='user-0' THEN 'pending' ELSE 'retry_wait' END \
+        WHERE effective_user IN ('user-0','user-1')",
+    )
+    .execute(&h.pool)
+    .await?;
+    let owner = CoordinatorId::new("owner")?;
+    let dispatch = h.dispatch(&p, &owner, 1, 1);
+    for _ in 0..2 {
+        assert_eq!(
+            dispatch.dispatch_once(&h.worker, &h.token()).await?,
+            DispatchOutcome::Continue
+        );
+    }
+    assert_eq!(h.next(&dispatch).await?.job.effective_user, user(2));
+    for q in &h.credits(&p).await?[..2] {
+        assert_eq!((q.1, q.2), (0, false));
+    }
+    h.counters(&p).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn retained_visit_skips_cancelled_successor() -> Result<()> {
+    let h = Harness::new().await?;
+    let p = key("gap");
+    h.provision(&p, 1, "provider", 1, 1).await?;
+    h.admit_queue(&p, 0, 2, &[1, 1, 1]).await?;
+    h.admit_queue(&p, 1, 1, &[1]).await?;
+    let command = CancellationCommand {
+        job_id: JobId::new(job_id(&p, 0, 1))?,
+        actor: ActorId::new("application")?,
+        reason: ErrorCode::new("cancelled")?,
+    };
+    let event = CompletionEvent {
+        event_type: EventType::new("job.cancelled")?,
+        payload_version: NonZeroU16::MIN,
+        body: vec![],
+    };
+    let cancellations =
+        wdrr_scheduler_postgres::PostgresCancellationRepository::new(h.pool.clone());
+    assert!(matches!(
+        cancellations
+            .cancel(&command, &event, OutboxLimits::new(16)?)
+            .await?,
+        CancellationOutcome::Cancelled { .. }
+    ));
+    let owner = CoordinatorId::new("owner")?;
+    let dispatch = h.dispatch(&p, &owner, 1, 1);
+    let first = h.next(&dispatch).await?;
+    assert_eq!(first.job.id.as_str(), job_id(&p, 0, 0));
+    assert!(h.credits(&p).await?[0].2);
+    let attempt = h.started(&first).await?;
+    h.complete(&attempt).await?;
+    let second = h.next(&dispatch).await?;
+    assert_eq!(second.job.id.as_str(), job_id(&p, 0, 2));
+    assert_eq!(h.credits(&p).await?[0].1, 0);
+    h.counters(&p).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -> Result<()> {
+    let h = Harness::new().await?;
+    let owner = CoordinatorId::new("owner")?;
+    for (i, scope) in ["tenant", "namespace"].into_iter().enumerate() {
+        let p = key(scope);
+        let peer = key(&format!("{scope}-peer"));
+        for partition in [&p, &peer] {
+            h.provision(partition, 1, scope, 1, 60_000_000).await?;
+            h.admit_queue(partition, i, 1, &[1]).await?;
+        }
+        h.admit_queue(&p, i + 2, 1, &[1]).await?;
+        let dispatch = h.dispatch(&p, &owner, 1, 1);
+        let fence = h
+            .coordinator
+            .acquire(&p, &owner, dispatch.coordinator_lease)
+            .await?
+            .unwrap()
+            .fence;
+        let RingPreparationOutcome::Candidate(head) = h
+            .ring
+            .prepare(
+                &p,
+                &owner,
+                fence,
+                dispatch.visit_budget,
+                dispatch.timing,
+                dispatch.handoff,
+            )
+            .await?
+        else {
+            panic!("expected candidate")
+        };
+        let competing = h.next(&h.dispatch(&peer, &owner, 1, 1)).await?;
+        h.started(&competing).await?;
+        assert_eq!(
+            h.claim
+                .claim(
+                    &p,
+                    &owner,
+                    fence,
+                    &head,
+                    &h.worker,
+                    &h.token(),
+                    dispatch.timing,
+                    dispatch.handoff
+                )
+                .await?,
+            ClaimOutcome::UserRateUnavailable
+        );
+        assert_eq!(h.next(&dispatch).await?.job.effective_user, user(i + 2));
+        h.counters(&p).await?;
+    }
     Ok(())
 }

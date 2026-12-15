@@ -359,6 +359,8 @@ pub async fn run(scenario: &str) -> Result<()> {
                 &old_owner,
                 old_lease.fence,
                 NonZeroU16::new(4).unwrap(),
+                dispatch.timing,
+                dispatch.handoff,
             )
             .await?
         {
@@ -481,6 +483,8 @@ pub async fn run(scenario: &str) -> Result<()> {
                             &old_owner,
                             lease.fence,
                             NonZeroU16::new(4).unwrap(),
+                            dispatch.timing,
+                            dispatch.handoff,
                         )
                         .await?
                     {
