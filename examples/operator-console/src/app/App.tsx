@@ -166,6 +166,7 @@ function ConsoleShell({ preferences, connection }: { preferences: PreferenceProp
         <div className="connection">
           <span className="connection-mode"><i aria-hidden="true" />{t(connection.read_only ? 'Read-only session' : 'Local session')}</span>
           <small>{connection.url}</small>
+          <small>{t('Restart the launcher to change the management URL or bearer token.')}</small>
         </div>
       </div>
     </aside>

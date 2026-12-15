@@ -35,6 +35,7 @@ test('configures the launcher from the browser and opens the console', async ({ 
     const response = await setup;
     expect(await response.json()).toEqual({ url: servers.upstream, read_only: false });
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+    await expect(page.getByText('Restart the launcher to change the management URL or bearer token.')).toBeVisible();
     await expect(token).toHaveCount(0);
 
     // A tab opened before setup observes the installed session after a late submit.
@@ -85,6 +86,7 @@ test('can opt into read-only setup and respects a launcher that forces it', asyn
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
       await expect(page.getByText('Read-only session', { exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await expect(page.getByText('Restart the launcher to change the management URL or bearer token.')).toBeVisible();
     }
   } finally {
     await Promise.all([normal.stop(), forced.stop()]);

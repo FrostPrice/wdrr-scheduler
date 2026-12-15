@@ -284,6 +284,7 @@ test('explains calculator inputs and loads the worked example in read-only mode'
 test('keeps fixture permissions separate and suppresses commands in read-only mode', async ({ page, request, servers }) => {
   await page.goto(servers.readOnlyOrigin);
   await expect(page.getByText('Read-only session')).toBeVisible();
+  await expect(page.getByText('Restart the launcher to change the management URL or bearer token.')).toBeVisible();
   await watchSamplePartition(page);
   await view(page, 'Partition overview').click();
   await expect(panel(page, 'Partition health')).toContainText(/coordinator/i);

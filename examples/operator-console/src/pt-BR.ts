@@ -42,6 +42,7 @@ export const messages = {
   "Console views": "Seções do console",
   "Read-only session": "Sessão somente leitura",
   "Local session": "Sessão local",
+  "Restart the launcher to change the management URL or bearer token.": "Reinicie o inicializador para alterar a URL de gerenciamento ou o token de acesso.",
   "Local endpoint": "Endereço local",
   "Watching {target}": "Monitorando {target}",
   "Auto-refresh": "Atualização automática",
