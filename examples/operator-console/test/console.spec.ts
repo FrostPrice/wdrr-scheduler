@@ -193,6 +193,62 @@ test('plans provider and user rates and reads the effective queue ceiling', asyn
   await expect(queueEstimate).toHaveText('0.3');
 });
 
+test('labels retained rate estimates while partition health is unavailable', async ({ page, servers }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T12:00:00Z'));
+  await page.goto(servers.origin);
+  await view(page, 'Rate calculator').click();
+  await page.getByLabel('Average time in flight (ms)').fill('2000');
+
+  const current = panel(page, 'Current provider estimate');
+  const lastObserved = panel(page, 'Last observed provider estimate');
+  const assumptions = panel(page, 'Capacity assumptions');
+  const currentLimit = assumptions.getByText('Using the watched partition’s in-flight limit.', { exact: true });
+  const lastObservedLimit = assumptions.getByText('Using the watched partition’s last observed in-flight limit.', { exact: true });
+  await expect(current).toHaveCount(0);
+  await expect(lastObserved).toHaveCount(0);
+  await watchSamplePartition(page);
+  await page.getByRole('checkbox', { name: 'Auto-refresh' }).uncheck();
+  await expect(startsPerSecond(current)).toBeVisible();
+  await expect(currentLimit).toBeVisible();
+  const originalRate = await startsPerSecond(current).innerText();
+  const fetched = assumptions.getByText(/^Fetched /);
+  const originalTime = (await fetched.innerText()).replace(/^Fetched /, '');
+
+  let finishRefresh = () => {};
+  const pendingRefresh = new Promise<void>(resolve => { finishRefresh = resolve; });
+  const healthPath = `**${partition}/health`;
+  await page.route(healthPath, async route => {
+    await pendingRefresh;
+    await route.fulfill({ status: 502, json: { error: 'management_api_unreachable' } });
+  });
+  await page.clock.setFixedTime(new Date('2026-12-15T12:01:00Z'));
+  const refresh = page.getByRole('button', { name: 'Refresh now' });
+  try {
+    await refresh.click();
+    await expect(assumptions.getByText('Refreshing…')).toBeVisible();
+    await expect(current).toHaveCount(0);
+    await expect(lastObserved).toContainText(`Last observed at ${originalTime}`);
+    await expect(lastObservedLimit).toBeVisible();
+  } finally {
+    finishRefresh();
+  }
+
+  await expect(assumptions).toContainText(/Stale.*HTTP 502/);
+  await expect(lastObserved).toContainText(`Last observed at ${originalTime}`);
+  await expect(startsPerSecond(lastObserved)).toHaveText(originalRate);
+  await assumptions.getByLabel('Maximum in flight', { exact: true }).fill('4');
+  await expect(lastObservedLimit).toHaveCount(0);
+  await assumptions.getByRole('button', { name: 'Use partition limit' }).click();
+  await expect(lastObservedLimit).toBeVisible();
+
+  await page.unroute(healthPath);
+  await refresh.click();
+  await expect(startsPerSecond(current)).toHaveText(originalRate);
+  await expect(currentLimit).toBeVisible();
+  await expect(lastObserved).toHaveCount(0);
+  await expect(fetched).not.toHaveText(`Fetched ${originalTime}`);
+});
+
 test('explains calculator inputs and loads the worked example in read-only mode', async ({ page, servers }) => {
   await page.goto(servers.readOnlyOrigin);
   await view(page, 'Rate calculator').click();

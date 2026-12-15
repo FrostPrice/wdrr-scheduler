@@ -17,10 +17,11 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
   health: Observation<Schema['PartitionHealth']>;
   canApply: boolean;
 }) {
-  const { locale, t } = useLocale();
+  const { locale, t, timestamp } = useLocale();
   const requests = useRef<HTMLInputElement>(null);
   const average = parseInFlightTime(plan.averageInFlight);
   const configuredLimit = health.data?.partition.max_in_flight.toString();
+  const usingLastObservation = health.loading || Boolean(health.error);
   const capacityInput = plan.maxInFlight ?? configuredLimit ?? '';
   const slots = plan.singleQueue ? 1n : parseInFlightLimit(capacityInput);
   const interval = target?.interval ? parseStartInterval(target.interval) : null;
@@ -90,7 +91,9 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
           aria-describedby="single-queue-help" onChange={event => setPlan({ ...plan, singleQueue: event.currentTarget.checked })} />{t('Plan for one user queue')}</label>
         <p className="status" id="single-queue-help">{t('Uses one slot for a single user queue within a provider partition.')}</p>
         {!plan.singleQueue && configuredLimit !== undefined && (
-          plan.maxInFlight === undefined ? <p className="status">{t('Using the watched partition’s in-flight limit.')}</p>
+          plan.maxInFlight === undefined ? <p className="status">{t(usingLastObservation
+            ? 'Using the watched partition’s last observed in-flight limit.'
+            : 'Using the watched partition’s in-flight limit.')}</p>
             : <button type="button" onClick={() => setPlan({ ...plan, maxInFlight: undefined })}>{t('Use partition limit')}</button>
         )}
         <Status result={health} />
@@ -118,8 +121,11 @@ export function RateCalculator({ plan, setPlan, target, health, canApply }: {
           <p className="status">{t('This steady-state estimate assumes eligible work and your average time in flight.')}</p>
         </>}
       </Panel>
-      {current && <Panel title={t('Current provider estimate')}>
+      {current && <Panel title={t(usingLastObservation ? 'Last observed provider estimate' : 'Current provider estimate')}>
         <StartRateValues interval={current.interval} starts={current.starts} />
+        {usingLastObservation && health.fetched !== undefined && <p className="status">
+          {t('Last observed at {time}', { time: timestamp(health.fetched) })}
+        </p>}
         <p className="status">{t('Uses the observed start interval and in-flight limit with your average time in flight.')}</p>
       </Panel>}
     </div>
