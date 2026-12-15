@@ -248,7 +248,9 @@ impl PostgresAdmissionRepository {
         sqlx::query(
             "INSERT INTO scheduler_user_queues \
              (namespace, tenant, provider, effective_user, weight, display_alias) VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT (namespace, tenant, provider, effective_user) DO NOTHING",
+             ON CONFLICT (namespace, tenant, provider, effective_user) DO UPDATE \
+             SET ring_position = DEFAULT, deficit = 0, visit_funded = false \
+             WHERE scheduler_user_queues.pending_count = 0",
         )
         .bind(job.partition.namespace.as_str())
         .bind(job.partition.tenant.as_str())

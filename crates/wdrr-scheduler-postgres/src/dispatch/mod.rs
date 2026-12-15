@@ -3,6 +3,7 @@
 mod attempt_start;
 mod claim;
 mod coordinator;
+mod cursor;
 pub(crate) mod decline;
 mod lease_renewal;
 mod ring;

@@ -289,7 +289,11 @@ accepts `retry_wait` heads directly in preparation and fenced claim once
 [work-conserving policy](decisions/contracts.md#decision-0013) skips a
 temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.
-An empty queue resets its deficit and rejoins at the ring tail on new work.
+An empty queue resets its deficit and rejoins at a fresh tail position on new work.
+Preparation and claim persist the inclusive tail at turn entry. New positions
+wait for the next turn, including across coordinator changes. After a lap of
+blocked heads, preparation returns `Continue` without rewriting unchanged
+credit. Ready over-cost heads can earn credit across laps within the visit budget.
 
 The [bounded runtime dispatch step](decisions/runtime.md#decision-0045) now joins
 lease acquisition, ring preparation, and one claim. It returns an explicit

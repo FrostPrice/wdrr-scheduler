@@ -882,3 +882,108 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn new_arrivals_cannot_extend_a_turn_across_takeover() -> Result<()> {
+    let h = Harness::new().await?;
+    for budget in [1, 4] {
+        let p = key(&format!("arrivals-{budget}"));
+        h.provision(&p, 1, "provider", 1, 1).await?;
+        h.admit_queue(&p, 0, 1, &[1, 1, 1]).await?;
+        h.admit_queue(&p, 1, 1, &[1]).await?;
+        let mut owner = CoordinatorId::new("first")?;
+        for (i, expected) in [0, 1, 0, 2, 0].into_iter().enumerate() {
+            if i == 1 {
+                sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at=clock_timestamp()-interval '1 second' WHERE provider=$1")
+                    .bind(p.provider.as_str()).execute(&h.pool).await?;
+                owner = CoordinatorId::new("successor")?;
+            }
+            if i > 0 {
+                h.admit_queue(&p, i + 1, 1, &[1]).await?;
+            }
+            let claim = h.next(&h.dispatch(&p, &owner, budget, 1)).await?;
+            assert_eq!(claim.job.effective_user, user(expected));
+            let attempt = h.started(&claim).await?;
+            h.complete(&attempt).await?;
+        }
+        h.counters(&p).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn drained_queues_rejoin_in_reactivation_order_with_original_policy() -> Result<()> {
+    let h = Harness::new().await?;
+    let p = key("reactivate");
+    h.provision(&p, 1, "provider", 1, 1).await?;
+    let owner = CoordinatorId::new("owner")?;
+    let dispatch = h.dispatch(&p, &owner, 4, 1);
+    for i in 0..2 {
+        h.admit_queue(&p, i, 2, &[1]).await?;
+    }
+    for _ in 0..2 {
+        let claim = h.next(&dispatch).await?;
+        let attempt = h.started(&claim).await?;
+        h.complete(&attempt).await?;
+    }
+    assert_eq!(
+        dispatch.dispatch_once(&h.worker, &h.token()).await?,
+        DispatchOutcome::NoActiveQueue
+    );
+    for i in [1, 0] {
+        h.admit_queue_from(&p, i, &[1], 1).await?;
+    }
+    let queues = h.credits(&p).await?;
+    assert_eq!(queues[0], ("user-1".into(), 0, false, 1, Some(2)));
+    assert_eq!(queues[1], ("user-0".into(), 0, false, 1, Some(2)));
+    assert_eq!(h.next(&dispatch).await?.job.effective_user, user(1));
+    assert_eq!(h.credits(&p).await?[0].1, 1);
+    h.counters(&p).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn blocked_lap_stops_without_rewriting_unchanged_credit() -> Result<()> {
+    let h = Harness::new().await?;
+    let p = key("blocked");
+    h.provision(&p, 1, "provider", 1, 1).await?;
+    h.admit_queue(&p, 0, 1, &[4]).await?;
+    let owner = CoordinatorId::new("owner")?;
+    let dispatch = h.dispatch(&p, &owner, 256, 1);
+    sqlx::query(
+        "UPDATE scheduler_jobs SET state='retry_wait',ready_at=clock_timestamp()+interval '1 hour'",
+    )
+    .execute(&h.pool)
+    .await?;
+    let before: String = sqlx::query_scalar("SELECT xmin::text FROM scheduler_user_queues")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(
+        dispatch.dispatch_once(&h.worker, &h.token()).await?,
+        DispatchOutcome::Continue
+    );
+    let after: (String, i64) = sqlx::query_as(
+        "SELECT xmin::text,(SELECT ring_turn FROM scheduler_partitions) FROM scheduler_user_queues",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(after, (before, 1));
+    sqlx::query("UPDATE scheduler_jobs SET ready_at=clock_timestamp()")
+        .execute(&h.pool)
+        .await?;
+    assert!(matches!(
+        dispatch.dispatch_once(&h.worker, &h.token()).await?,
+        DispatchOutcome::Claimed(_)
+    ));
+    assert_eq!(
+        dispatch.dispatch_once(&h.worker, &h.token()).await?,
+        DispatchOutcome::Continue
+    );
+    let turn: i64 = sqlx::query_scalar("SELECT ring_turn FROM scheduler_partitions")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(turn, 6);
+    Ok(())
+}

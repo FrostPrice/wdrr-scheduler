@@ -264,6 +264,10 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     };
     assert_eq!(head.job_id.as_str(), "job-b");
 
+    // Make the next visit change credit so it reaches the delayed write.
+    sqlx::query("UPDATE scheduler_user_queues SET visit_funded=false WHERE effective_user='b'")
+        .execute(&fixture.pool)
+        .await?;
     // Force the coordinator lease to expire after the queue update begins.
     // The final fenced partition write must roll that credit update back.
     sqlx::raw_sql(
@@ -290,7 +294,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     )
     .fetch_one(&fixture.pool)
     .await?;
-    assert_eq!(b, (1, true));
+    assert_eq!(b, (1, false));
     Ok(())
 }
 
@@ -304,11 +308,22 @@ async fn rejected_preparation_releases_partition_lock_before_returning()
     let partition = key();
     let owner = CoordinatorId::new("current-coordinator")?;
     let stale = CoordinatorId::new("stale-coordinator")?;
-    for case in ["owner", "fence", "expiry", "paused"] {
+    for case in ["owner", "fence", "expiry", "paused", "mid-walk"] {
         sqlx::query("UPDATE scheduler_partitions SET mode=$1,coordinator_owner='current-coordinator',coordinator_fence=2,coordinator_expires_at=clock_timestamp()+interval '1 hour'")
             .bind(if case == "paused" {"paused"} else {"active"}).execute(&fixture.pool).await?;
         if case == "expiry" {
             sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at=clock_timestamp()-interval '1 second'").execute(&fixture.pool).await?;
+        }
+        if case == "mid-walk" {
+            // Expire the fence from the credit write so the initial check passes.
+            sqlx::raw_sql("INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,next_sequence,head_sequence,weight,pending_count)
+                VALUES ('sample','tenant','provider','user',2,1,1,1);
+                INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at)
+                VALUES ('job','sample','tenant','provider','user',1,'synthetic',1,'inline',1,''::bytea,clock_timestamp()+interval '1 hour');
+                CREATE FUNCTION expire_fence() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN UPDATE scheduler_partitions SET coordinator_expires_at=clock_timestamp(); RETURN NEW; END $$;
+                CREATE TRIGGER expire_fence AFTER UPDATE ON scheduler_user_queues FOR EACH ROW EXECUTE FUNCTION expire_fence();")
+                .execute(&fixture.pool).await?;
         }
         // SQLx runs after_release before flushing rollback queued by Drop.
         // Hold that cleanup task so a queued rollback cannot race this probe.
@@ -348,9 +363,17 @@ async fn rejected_preparation_releases_partition_lock_before_returning()
         )
         .fetch_one(&fixture.pool)
         .await;
+        let queue_probe = sqlx::query_scalar::<_, i64>(
+            "SELECT deficit FROM scheduler_user_queues FOR UPDATE NOWAIT",
+        )
+        .fetch_optional(&fixture.pool)
+        .await;
         cleanup.add_permits(1);
         pool.close().await;
         assert_eq!(outcome, expected, "{case}");
+        if case == "mid-walk" {
+            assert_eq!(queue_probe?, Some(0));
+        }
         assert!(
             probe.is_ok(),
             "{case} returned before releasing its partition lock: {probe:?}"

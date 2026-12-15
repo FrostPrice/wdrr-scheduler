@@ -18,8 +18,14 @@ active queues spread evenly through its ring; the dense profile has 10,000.
 Each active queue has one head job. The admission idempotency lookup, admission
 queue lock, and inspection head join match implemented query shapes in
 `src/admission.rs` and `src/inspection.rs`. The current-cursor and advance
-lookups match the provisional preparation path in `src/dispatch/ring.rs`. Recheck
+lookups match the provisional preparation path in `src/dispatch/cursor.rs`. Recheck
 copied query text when those source queries change.
+
+On PostgreSQL 17.10 the bounded sparse and dense lookups all used
+`scheduler_active_ring` with both cursor and turn-end index conditions, no
+filtered rows and three to six shared hits. The sparse wrap used a backward
+index-only scan for the tail and a forward scan for the first row (six hits
+total). These observations cover the synthetic fixture only.
 
 ## Captured baseline
 

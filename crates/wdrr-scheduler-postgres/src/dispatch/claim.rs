@@ -1,6 +1,6 @@
 //! Authoritative fenced claim of a previously prepared FIFO head.
 
-use super::timing::ClaimTiming;
+use super::{cursor::Cursor, timing::ClaimTiming};
 use std::num::NonZeroU16;
 use std::time::SystemTime;
 
@@ -68,7 +68,7 @@ impl PostgresClaimRepository {
             "SELECT mode, coordinator_owner, coordinator_fence, coordinator_expires_at, \
              base_quantum, max_weight, max_job_cost, max_deficit, user_rate_scope, \
              user_start_interval_us, \
-             ring_cursor, ring_turn, provider_next_slot_at, max_in_flight, in_flight, \
+             ring_cursor, ring_turn, ring_turn_end, provider_next_slot_at, max_in_flight, in_flight, \
              max_unstarted, unstarted FROM scheduler_partitions \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
              FOR UPDATE SKIP LOCKED",
@@ -207,10 +207,8 @@ impl PostgresClaimRepository {
             return Ok(ClaimOutcome::StaleCandidate);
         };
         let position: i64 = queue.try_get("ring_position").map_err(inconsistent)?;
-        if partition
-            .try_get::<Option<i64>, _>("ring_cursor")
-            .map_err(inconsistent)?
-            != Some(position)
+        let mut cursor = Cursor::read(&partition).map_err(inconsistent)?;
+        if cursor.position != Some(position)
             || queue.try_get::<bool, _>("held").map_err(inconsistent)?
             || queue
                 .try_get::<i64, _>("pending_count")
@@ -293,30 +291,11 @@ impl PostgresClaimRepository {
         let movement = credit
             .commit_claim(config, cost, next_cost)
             .map_err(|_| ClaimError::InconsistentState)?;
-        let (cursor, turn) = match movement {
-            CursorMove::Retain => (
-                Some(position),
-                partition
-                    .try_get::<i64, _>("ring_turn")
-                    .map_err(inconsistent)?,
-            ),
-            CursorMove::Advance => {
-                let next = active_position(&mut tx, key, position, true).await?;
-                if let Some(next) = next {
-                    (
-                        Some(next),
-                        partition.try_get("ring_turn").map_err(inconsistent)?,
-                    )
-                } else {
-                    let first = active_position(&mut tx, key, i64::MIN, false).await?;
-                    let turn: i64 = partition.try_get("ring_turn").map_err(inconsistent)?;
-                    (
-                        first,
-                        turn.checked_add(1).ok_or(ClaimError::InconsistentState)?,
-                    )
-                }
-            }
-        };
+        if movement == CursorMove::Advance {
+            cursor
+                .seek(&mut tx, key, true, ClaimError::InconsistentState)
+                .await?;
+        }
         let lease_end = now
             .checked_add_signed(chrono::Duration::microseconds(lease_us))
             .ok_or(ClaimError::InvalidLimits)?
@@ -374,7 +353,7 @@ impl PostgresClaimRepository {
             return Ok(ClaimOutcome::StaleCandidate);
         }
         let updated = sqlx::query(
-            "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, \
+            "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, ring_turn_end=$9, \
              in_flight = in_flight + 1, unstarted = unstarted + 1 \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
              AND mode IN ('active', 'draining') AND coordinator_owner = $6 AND coordinator_fence = $7 \
@@ -384,11 +363,12 @@ impl PostgresClaimRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .bind(cursor)
-        .bind(turn)
+        .bind(cursor.position)
+        .bind(cursor.turn)
         .bind(owner.as_str())
         .bind(fence.get() as i64)
         .bind(caller_cap)
+        .bind(cursor.end)
         .execute(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
@@ -517,28 +497,6 @@ async fn next_ready_cost(
         JobCost::new(positive_u32(next.try_get("cost").map_err(inconsistent)?)?)
             .map_err(|_| ClaimError::InconsistentState)?,
     ))
-}
-
-async fn active_position(
-    tx: &mut Transaction<'_, Postgres>,
-    key: &PartitionKey,
-    position: i64,
-    strict: bool,
-) -> Result<Option<i64>, TransactionFailure<ClaimError>> {
-    let comparison = if strict { ">" } else { ">=" };
-    let sql = format!(
-        "SELECT ring_position FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
-         AND provider = $3 AND pending_count > 0 AND NOT held \
-         AND ring_position {comparison} $4 ORDER BY ring_position LIMIT 1"
-    );
-    sqlx::query_scalar(&sql)
-        .bind(key.namespace.as_str())
-        .bind(key.tenant.as_str())
-        .bind(key.provider.as_str())
-        .bind(position)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(TransactionFailure::Storage)
 }
 
 pub(crate) fn decode_job(

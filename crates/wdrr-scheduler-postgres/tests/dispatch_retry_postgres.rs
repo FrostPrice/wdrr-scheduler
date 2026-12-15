@@ -214,7 +214,7 @@ async fn coordinator_renewal_rechecks_takeover_after_aborted_write()
 }
 
 async fn scheduling_snapshot(f: &PostgresFixture) -> Result<String, sqlx::Error> {
-    sqlx::query_scalar("SELECT row_to_json(s)::text FROM (SELECT p.ring_cursor, p.ring_turn, p.in_flight, p.unstarted, p.pending_count, p.provider_next_slot_at, q.deficit, q.visit_funded, q.head_sequence, q.pending_count AS queue_pending, j.state, j.lease_token, j.previous_attempts FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs j) s")
+    sqlx::query_scalar("SELECT row_to_json(s)::text FROM (SELECT p.ring_cursor, p.ring_turn, p.ring_turn_end, p.in_flight, p.unstarted, p.pending_count, p.provider_next_slot_at, q.deficit, q.visit_funded, q.head_sequence, q.pending_count AS queue_pending, j.state, j.lease_token, j.previous_attempts FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs j) s")
         .fetch_one(&f.pool).await
 }
 

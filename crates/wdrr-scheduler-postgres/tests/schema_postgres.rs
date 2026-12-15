@@ -30,6 +30,15 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
         .execute(&fixture.pool)
         .await?;
 
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261215211500_add_ring_turn_boundary.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    let boundary: (String,String)=sqlx::query_as("SELECT data_type,is_nullable FROM information_schema.columns \
+        WHERE table_schema=current_schema() AND table_name='scheduler_partitions' AND column_name='ring_turn_end'").fetch_one(&fixture.pool).await?;
+    assert_eq!(boundary, ("bigint".into(), "YES".into()));
+
     // Replaying the forward claim migration must preserve an existing
     // pending job, not only an empty catalog.
     sqlx::query(
