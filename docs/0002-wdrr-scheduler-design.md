@@ -282,10 +282,14 @@ queue-local credit transitions and deterministic reference scenarios. Its
 require an active FIFO head whose `ready_at` has arrived and whose queue is
 not held. The time left before expiry must exceed the combined handoff,
 handler and safety budgets. Claim also requires provider capacity and
-available provider and user rate slots. When a still-current funded head loses its user slot,
-claim ends its visit and advances the cursor under the final coordinator
-fence. The queue keeps its deficit and no capacity or rate is charged.
-Traversal resumes at that saved position even if the slot reopens immediately. Attempt start rechecks and charges both rates, then
+available provider and user rate slots. A stale candidate leaves the cursor
+unchanged. When a current funded head loses its user slot, claim ends its
+visit and advances the cursor under the final coordinator fence. The queue
+keeps its deficit and no capacity or rate is charged. Traversal resumes at
+that saved position even if the slot reopens immediately. An initial shared
+interval mismatch refuses only an otherwise claimable head. Later explicit
+policy versions override the partition default.
+Attempt start rechecks and charges both rates, then
 rechecks the handoff, lease and business deadlines before commit. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
 or retry readiness. [Due retry resumption](decisions/postgres.md#decision-0063) now

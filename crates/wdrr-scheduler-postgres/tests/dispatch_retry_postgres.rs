@@ -862,3 +862,61 @@ async fn claim_rechecks_fence_expiry_after_a_rate_lock_wait()
 -> Result<(), Box<dyn std::error::Error>> {
     claim_during_rate_update("tenant", RateWait::FenceExpires).await
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancelled_candidate_precedes_a_conflicting_shared_default()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = fixture().await?;
+    sqlx::query("UPDATE scheduler_partitions SET user_rate_scope = 'tenant'")
+        .execute(&f.pool)
+        .await?;
+    let (owner, lease, head) = prepared(&f).await?;
+    let command = CancellationCommand {
+        job_id: head.job_id.clone(),
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("cancelled")?,
+    };
+    let event = CancellationEvent {
+        event_type: EventType::new("job.cancelled")?,
+        payload_version: NonZeroU16::MIN,
+        body: vec![],
+    };
+    assert!(matches!(
+        PostgresCancellationRepository::new(f.pool.clone())
+            .cancel(&command, &event, OutboxLimits::new(16)?)
+            .await?,
+        CancellationOutcome::Cancelled { .. }
+    ));
+    sqlx::query(
+        "INSERT INTO scheduler_user_rates \
+         (scope,namespace,tenant,provider,effective_user,start_interval_us,next_allowed_at) \
+         VALUES ('tenant','sample','tenant','','user',2,clock_timestamp()+interval '1 hour')",
+    )
+    .execute(&f.pool)
+    .await?;
+    let before = scheduling_snapshot(&f).await?;
+    let repo = PostgresClaimRepository::new(f.pool.clone());
+    for blocked in [true, false] {
+        if !blocked {
+            sqlx::query("UPDATE scheduler_user_rates SET next_allowed_at = NULL")
+                .execute(&f.pool)
+                .await?;
+        }
+        assert_eq!(
+            repo.claim(
+                &key(),
+                &owner,
+                lease.fence,
+                &head,
+                &WorkerId::new("worker")?,
+                &LeaseToken::new("unused")?,
+                limits()
+            )
+            .await?,
+            ClaimOutcome::StaleCandidate
+        );
+        assert_eq!(scheduling_snapshot(&f).await?, before);
+    }
+    Ok(())
+}
