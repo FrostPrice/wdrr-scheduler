@@ -366,12 +366,14 @@ reported as a fairness violation.
 Use short `READ COMMITTED` transactions and PostgreSQL server time. Bounded
 preparation locks the partition with `FOR UPDATE SKIP LOCKED`, verifies the
 coordinator lease/fence, and persists cursor, turn, and funded visit credit.
-It returns a provisional head. The claim transaction locks the partition
-again, then any shared user-rate row, the selected queue, and its FIFO head.
-It revalidates mode, coordinator authority, rate opportunity, capacity,
-readiness, deadline, cost, and head identity under those locks. After the
-last blocking lock it samples database time again for the coordinator lease,
-rate slots, FIFO readiness, deadline budget and new lease timestamps.
+It returns a provisional head. Each claim attempt explicitly begins at
+`READ COMMITTED`, preserving the application's session default. It locks the
+partition again, then any shared user-rate row, the selected queue, and its
+FIFO head. Under those locks it revalidates mode, coordinator authority,
+rate opportunity, capacity, readiness, deadline, cost, and head identity.
+After the last blocking lock it samples database time again for the
+coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
+timestamps.
 
 An absent tenant or namespace rate row leaves its key unlocked. In that
 case claim sets a savepoint before locking the queue and job. After sampling
@@ -383,12 +385,21 @@ again and validates the newly locked state. This sequence can restart once
 within the claim transaction. A still-absent key remains uncharged until
 attempt start, which serializes competing first starts.
 
-The claim transaction subtracts cost, moves or retains the cursor, increments
-the provider in-flight and unstarted reservations, creates a unique job lease
-token with a bounded deadline, and commits. It does not advance user or
-provider start-rate slots: these are checked and advanced
-at fenced attempt start. It performs no provider call, cache request, identity
-lookup, or external publish while holding locks. The bound and recovery policy
+The claim transaction commits only when it creates a lease or advances the
+cursor under the fence after losing a user rate slot. For every other
+outcome or pre-commit error it waits for the outer transaction to roll back.
+Rolling back to a savepoint leaves the partition locked, so the outer
+rollback must finish before retry backoff. Successful rollback preserves the
+original error for retry classification. If rollback fails, claim returns
+`Unavailable` without retrying.
+
+For an eligible head, the transaction subtracts cost, moves or retains the
+cursor, increments the provider in-flight and unstarted reservations,
+creates a unique job lease token with a bounded deadline, and commits.
+Claim leaves user and provider start-rate slots unchanged. Fenced attempt
+start checks and advances both. Claim performs no provider call, cache
+request, identity lookup, or external publish while holding locks.
+The bound and recovery policy
 for unstarted leases follows the accepted
 [bounded handoff policy](decisions/contracts.md#decision-0017): a ready
 worker, a cap on unstarted claims, a short nonrenewable handoff deadline, and
