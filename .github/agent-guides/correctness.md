@@ -31,11 +31,13 @@ Milestone 0 and record the decision before coding around it.
   coordinator expiry, both rate slots, head readiness and lease timestamps.
   Existing job leases remain valid after coordinator takeover and are fenced
   by their own tokens.
-- If the first rate lookup misses a tenant or namespace key, recheck it
-  without locking in a separate statement after sampling the clock. If a
-  peer created the row, roll back the FIFO locks to a savepoint, retain the
-  partition lock and reacquire rate, queue and job in order. Refresh time
-  and revalidate. Bound this to one restart within the transaction.
+- Begin each claim attempt explicitly at `READ COMMITTED` without changing
+  the pool's session defaults. If the first rate lookup misses a tenant or
+  namespace key, recheck it without locking in a separate statement after
+  sampling the clock. If a peer created the row, roll back the FIFO locks to
+  a savepoint, retain the partition lock and reacquire rate, queue and job
+  in order. Refresh time and revalidate. Bound this to one restart within
+  the transaction.
 - Both pending and retry-wait heads must recheck database-time readiness at
   preparation and claim, including the whole handoff, handler and safety
   window. Retained credit follows the first active FIFO successor across
@@ -245,13 +247,18 @@ Explicitly configured admission, coordinator, ring preparation, claim and
 attempt-start, decline, lease-renewal, terminal completion, live retry, application
 cancellation and individual expiry adapters currently retry those aborts.
 Coordinator renewal must retain and revalidate its original fence after backoff;
-aborted writes mint no fence. Drop the old transaction before jitter/backoff and re-run normal locks, immutable-input and
-database-time policy/deadline checks. Never retry arbitrary storage errors or
-publish/call handlers in the transaction loop. Total attempts include the first;
-exhaustion consumes no extra jitter. A claim retry retains the original candidate,
-fence, worker and token; reuse is allowed only inside the known-abort loop. After
-an unavailable result escapes, new dispatches still require fresh tokens. Preserve
-duplicate-token domain errors and never prepare a replacement head inside retry.
+aborted writes mint no fence. Drop the old transaction before jitter/backoff
+and re-run normal locks, immutable-input and database-time policy/deadline
+checks. Claims must await outer rollback on pre-commit errors and refusals
+that have no durable effect. A savepoint rollback can retain the partition
+lock. Preserve the original SQLSTATE after a successful rollback and return
+`Unavailable` without retrying if rollback fails. Never retry arbitrary
+storage errors or publish/call handlers in the transaction loop. The attempt
+limit includes the first try. Exhaustion consumes no extra jitter. A claim
+retry retains the original candidate, fence, worker and token. Token reuse
+is allowed only inside the known-abort loop. After an unavailable result
+escapes, new dispatches still require fresh tokens. Preserve duplicate-token
+domain errors and never prepare a replacement head inside retry.
 Lifecycle recovery now also supports explicit per-candidate retry (0096);
 publication and atomic retention now also support explicit retry (0097).
 Administrative writers now also support explicit retry (0098–0101); the
