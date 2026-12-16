@@ -136,12 +136,17 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 - `inspection_postgres` checks bounded keyset pages, queue-head reads, and a terminal-head inconsistency.
 
 Use `coordinator_postgres` for acquisition, expiry, renewal, fencing,
-and rejection of unexportable or overflowing expiries.
+preserving a longer live lease on a one-microsecond request and rejecting
+unexportable or overflowing expiries.
 Run the two cases against separate fresh databases with an explicit URL.
 Use `ring_postgres` for bounded preparation, cursor/credit persistence, stale
-fences, and rollback on lease expiry. Rerun the query-plan fixture for ring
-query or index changes. Use `claim_postgres` to verify that both preparation
-and claim refuse a stored head that skips earlier pending or leased work.
+fences, and rollback on lease expiry. Hold queue and job locks across the
+claim-window boundary and verify that neither pending nor retry heads earn
+credit. Rerun the query-plan fixture for ring query or index changes.
+Use `claim_postgres` to verify that preparation and claim refuse a stored
+head that skips earlier pending or leased work. Repair a skipped head with
+a later lease outstanding and check that no second lease is granted.
+Use `schema_postgres` to verify the unique partial FIFO lease index.
 
 Use `attempt_start_postgres` for marker and provider/shared-user rate
 serialization, prompt decline, once-only release, expired-handoff recovery,
@@ -210,8 +215,9 @@ representative load profile or contention measurements.
   rejection, and its outbox.
 - Run `outbox_dispatch_postgres` for publisher failure and retry after claim
   expiry, durable acknowledgement, publication outside the claim transaction,
-  expiry during a lock-only wait, and stale-claim takeover. The schema test
-  checks safe replay and the outbox claim columns.
+  expiry during a lock-only wait, and stale-claim takeover. Already stale
+  receipts must return `LeaseLost` even with the delivery locked elsewhere.
+  The schema test checks safe replay and the outbox claim columns.
 - Run `expiry_postgres` for bounded due-job discovery, head and non-head FIFO
   transitions, exact counters, leased-job exclusion, concurrent reapers, and
   outbox rollback. It also covers application-issued single-job expiry, caller
@@ -579,9 +585,10 @@ acknowledgement. Include an expired retry competing with waiting intents and
 a lost sink response during backfill. Check the SQL's bounded-body result
 directly, byte-exact limit and oversized UTF-8 refusals with no receipt change.
 Pause pool cleanup after refusal and verify that an immediate retry sees the
-unlocked record. Parse representative JSON and compare its closed field set
-to the current catalog before adding a synthetic future
-private column, and verify wide decimal values, microseconds and identical replay
+unlocked record. Test expired, superseded and committed audit receipts
+under a delivery lock. Parse representative JSON and compare its closed
+field set to the current catalog before adding a synthetic future private
+column. Verify wide decimal values, microseconds and identical replay
 across session timezone/DateStyle changes. Nonfinite/BC/five-digit years refuse
 without claiming. Inject both known-abort SQLSTATEs independently into claim/ack
 and prove rollback, single committed generation and nonretryable refusal. JSON
