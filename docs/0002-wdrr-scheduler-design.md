@@ -1181,10 +1181,11 @@ management/runtime constructors acquire no implicit cache behavior.
 
 The implemented 0104 opt-in Redis layer uses fixed exact-key bounded
 PTTL/STRLEN/GET script reads and atomic positive SET PX writes. Explicit operation
-budgets include lazy connection acquisition. L1 promotion must preserve the
+budgets include lazy connection acquisition. Each command uses its current
+read or write timeout even when reusing the connection. L1 promotion must preserve the
 smaller remaining Redis/L1 residency. Cache failures remain source misses and
 cannot fabricate empty or successful source observations. No implicit HTTP cache
-or Redis execution authority is added. Seven real Redis fixtures verify storage,
+or Redis execution authority is added. Eight real Redis fixtures verify storage,
 expiry, corruption, version floors, outage fallback and bounded rebuild from an
 explicit synthetic source. PostgreSQL-backed recovery evidence follows below.
 

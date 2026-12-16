@@ -118,7 +118,10 @@ impl RedisProjectionStore {
                     .get_multiplexed_async_connection_with_config(
                         &AsyncConnectionConfig::new()
                             .set_connection_timeout(Some(timeout))
-                            .set_response_timeout(Some(timeout)),
+                            // This handle is reused across operations with
+                            // different budgets. The outer timeout covers the
+                            // entire command, including connection setup.
+                            .set_response_timeout(None),
                     )
                     .await
                     .map_err(|_| RedisCacheError::Unavailable)?,

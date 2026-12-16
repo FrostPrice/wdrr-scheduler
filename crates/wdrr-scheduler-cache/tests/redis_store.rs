@@ -230,3 +230,31 @@ async fn outage_discards_connection_and_later_operation_reconnects() {
     store.write(&a, b"next", limit).await.unwrap();
     assert_eq!(store.read(&a, limit).await.unwrap().unwrap().bytes, b"next");
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for a disposable Redis fixture"]
+async fn reused_read_connection_allows_the_full_write_budget() {
+    let (_container, client) = fixture().await;
+    let store = RedisProjectionStore::new(
+        client.clone(),
+        RedisCacheSettings::new(
+            Duration::from_secs(5),
+            Duration::from_millis(150),
+            Duration::from_secs(2),
+        )
+        .unwrap(),
+    );
+    let a = id("a");
+    let limit = CacheEntryLimit::new(4).unwrap();
+    let mut raw = client.get_multiplexed_async_connection().await.unwrap();
+    assert_eq!(store.read(&a, limit).await.unwrap(), None);
+    redis::cmd("CLIENT")
+        .arg("PAUSE")
+        .arg(450)
+        .arg("WRITE")
+        .query_async::<()>(&mut raw)
+        .await
+        .unwrap();
+    store.write(&a, b"body", limit).await.unwrap();
+    assert_eq!(store.read(&a, limit).await.unwrap().unwrap().bytes, b"body");
+}
