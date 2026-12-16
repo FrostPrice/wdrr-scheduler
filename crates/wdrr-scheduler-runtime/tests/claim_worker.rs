@@ -654,6 +654,13 @@ async fn handler_budget_exhaustion_leaves_started_lease_for_recovery()
         run(&fixture, &claim, &handler).await?,
         ClaimExecutionOutcome::HandlerTimedOut
     );
+    // The original call has an uncertain result. Replaying this token
+    // must recognize the start marker without invoking the handler again.
+    assert_eq!(
+        run(&fixture, &claim, &handler).await?,
+        ClaimExecutionOutcome::StartAmbiguous
+    );
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
     let (state, marked, in_flight): (String, bool, i32) = sqlx::query_as(
         "SELECT j.state, j.attempt_started_at IS NOT NULL, p.in_flight FROM scheduler_jobs j CROSS JOIN scheduler_partitions p WHERE j.job_id = 'job-1'",
     ).fetch_one(&fixture.pool).await?;
