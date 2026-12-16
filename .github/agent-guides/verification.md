@@ -147,10 +147,17 @@ returning a refusal so the next dispatch can acquire these locks immediately.
 
 Run `durable_dispatch_postgres` for turn boundaries across arrivals and takeover,
 reactivation order, blocked lap bounds, terminal FIFO gaps, shared-slot races
-and near-deadline skips. Exercise matching and conflicting tenant and
-namespace defaults. In `dispatch_retry_postgres`, confirm the claim is
-waiting on the rate writer before opening or delaying the slot, or letting
-the coordinator expire. Check cancellation before a conflicting claim and
+and near-deadline skips. For matching and conflicting tenant and namespace
+defaults, commit a peer's first start while the claimant waits on the FIFO
+head. Hold the lock past the initial handoff window, then verify preserved
+credit, no reservation and immediate service for the next user.
+
+In `dispatch_retry_postgres`, confirm the claim is waiting on the rate
+writer before opening or delaying the slot, or letting the coordinator
+expire. For a newly created row, probe that the partition remains locked
+and both FIFO locks are available during that wait. Verify the updated
+policy and fresh time without consuming transaction retry jitter.
+Check cancellation before a conflicting claim and
 use `partition_runner` to verify progress for the next user. Keep the
 eligible version-one mismatch refusal and later policy override tests in
 `attempt_start_postgres`. Delay each rate write and check that rejection

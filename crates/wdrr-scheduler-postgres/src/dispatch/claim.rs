@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use sqlx::{Acquire, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
     ApplicationReferenceId, ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository, ClaimTiming,
     ClaimedJob, CoordinatorId, CreditDecision, CursorMove, EffectiveUserId, JobCost, JobId,
@@ -129,73 +129,73 @@ impl PostgresClaimRepository {
             "namespace" => ("", ""),
             _ => return Err(ClaimError::InconsistentState.into()),
         };
-        let rate = sqlx::query(
-            "SELECT next_allowed_at, start_interval_us, policy_version \
+        let mut cursor = Cursor::read(&partition).map_err(inconsistent)?;
+        let rate_query = |sql: &'static str| {
+            sqlx::query(sql)
+                .bind(scope)
+                .bind(key.namespace.as_str())
+                .bind(rate_tenant)
+                .bind(rate_provider)
+                .bind(candidate.effective_user.as_str())
+        };
+        const LOCK_RATE: &str = "SELECT next_allowed_at, start_interval_us, policy_version \
              FROM scheduler_user_rates WHERE scope = $1 \
              AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5 \
-             FOR UPDATE",
-        )
-        .bind(scope)
-        .bind(key.namespace.as_str())
-        .bind(rate_tenant)
-        .bind(rate_provider)
-        .bind(candidate.effective_user.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(TransactionFailure::Storage)?;
-
-        let queue = sqlx::query(
-            "SELECT ring_position, head_sequence, pending_count, held, weight, deficit, \
-             visit_funded FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
-             AND provider = $3 AND effective_user = $4 FOR UPDATE",
-        )
-        .bind(key.namespace.as_str())
-        .bind(key.tenant.as_str())
-        .bind(key.provider.as_str())
-        .bind(candidate.effective_user.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(TransactionFailure::Storage)?;
-        let Some(queue) = queue else {
-            return refuse(tx, ClaimOutcome::StaleCandidate).await;
-        };
-        let position: i64 = queue.try_get("ring_position").map_err(inconsistent)?;
-        let mut cursor = Cursor::read(&partition).map_err(inconsistent)?;
-        if cursor.position != Some(position)
-            || queue.try_get::<bool, _>("held").map_err(inconsistent)?
-            || queue
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
-        {
-            return refuse(tx, ClaimOutcome::StaleCandidate).await;
-        }
-        let sequence: i64 = queue
-            .try_get::<Option<i64>, _>("head_sequence")
-            .map_err(inconsistent)?
-            .ok_or(ClaimError::InconsistentState)?;
-        let job = sqlx::query(
-            "SELECT job_id, state, ready_at, expires_at, cancellation_requested, cost, \
-             original_user, application_reference, payload_kind, payload_version, \
-             payload_bytes, payload_reference, previous_attempts \
-             FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-             AND effective_user = $4 AND user_sequence = $5 FOR UPDATE",
-        )
-        .bind(key.namespace.as_str())
-        .bind(key.tenant.as_str())
-        .bind(key.provider.as_str())
-        .bind(candidate.effective_user.as_str())
-        .bind(sequence)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(TransactionFailure::Storage)?
-        .ok_or(ClaimError::InconsistentState)?;
-        // A concurrent rate writer can open the slot while we wait. Anchor
-        // eligibility and the lease to the time after all blocking row locks.
-        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+             FOR UPDATE";
+        let mut rate = rate_query(LOCK_RATE)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
+        let head = if rate.is_none() && scope != "provider" {
+            // An absent shared key is unlocked. Keep the partition fence but
+            // make the queue and job locks releasable if a peer creates it.
+            let mut savepoint = tx.begin().await.map_err(TransactionFailure::Storage)?;
+            let head = lock_head(&mut savepoint, key, candidate, &cursor).await?;
+            // Use a separate READ COMMITTED snapshot *after* the clock sample
+            // so every start committed by that observation is visible.
+            let appeared = head.is_some()
+                && rate_query(
+                    "SELECT 1 FROM scheduler_user_rates WHERE scope = $1 \
+                     AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5",
+                )
+                .fetch_optional(&mut *savepoint)
+                .await
+                .map_err(TransactionFailure::Storage)?
+                .is_some();
+            if appeared {
+                savepoint
+                    .rollback()
+                    .await
+                    .map_err(TransactionFailure::Storage)?;
+                rate = rate_query(LOCK_RATE)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(TransactionFailure::Storage)?;
+                // Shared rates are never deleted. Fail closed on an unexpected
+                // disappearance instead of restarting the lock sequence again.
+                if rate.is_none() {
+                    return refuse(tx, ClaimOutcome::StaleCandidate).await;
+                }
+                lock_head(&mut tx, key, candidate, &cursor).await?
+            } else {
+                savepoint
+                    .commit()
+                    .await
+                    .map_err(TransactionFailure::Storage)?;
+                head
+            }
+        } else {
+            lock_head(&mut tx, key, candidate, &cursor).await?
+        };
+        let Some(LockedHead {
+            queue,
+            job,
+            sequence,
+            now,
+        }) = head
+        else {
+            return refuse(tx, ClaimOutcome::StaleCandidate).await;
+        };
         if expiry.is_none_or(|value| value <= now) {
             return refuse(tx, ClaimOutcome::StaleCoordinator).await;
         }
@@ -425,6 +425,78 @@ impl ClaimRepository for PostgresClaimRepository {
             unavailable,
         ))
     }
+}
+
+struct LockedHead {
+    queue: PgRow,
+    job: PgRow,
+    sequence: i64,
+    now: DateTime<Utc>,
+}
+
+async fn lock_head(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &PartitionKey,
+    candidate: &PreparedHead,
+    cursor: &Cursor,
+) -> Result<Option<LockedHead>, TransactionFailure<ClaimError>> {
+    let queue = sqlx::query(
+        "SELECT ring_position, head_sequence, pending_count, held, weight, deficit, \
+         visit_funded FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
+         AND provider = $3 AND effective_user = $4 FOR UPDATE",
+    )
+    .bind(key.namespace.as_str())
+    .bind(key.tenant.as_str())
+    .bind(key.provider.as_str())
+    .bind(candidate.effective_user.as_str())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(TransactionFailure::Storage)?;
+    let Some(queue) = queue else {
+        return Ok(None);
+    };
+    let position: i64 = queue.try_get("ring_position").map_err(inconsistent)?;
+    if cursor.position != Some(position)
+        || queue.try_get::<bool, _>("held").map_err(inconsistent)?
+        || queue
+            .try_get::<i64, _>("pending_count")
+            .map_err(inconsistent)?
+            <= 0
+    {
+        return Ok(None);
+    }
+    let sequence: i64 = queue
+        .try_get::<Option<i64>, _>("head_sequence")
+        .map_err(inconsistent)?
+        .ok_or(ClaimError::InconsistentState)?;
+    let job = sqlx::query(
+        "SELECT job_id, state, ready_at, expires_at, cancellation_requested, cost, \
+         original_user, application_reference, payload_kind, payload_version, \
+         payload_bytes, payload_reference, previous_attempts \
+         FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+         AND effective_user = $4 AND user_sequence = $5 FOR UPDATE",
+    )
+    .bind(key.namespace.as_str())
+    .bind(key.tenant.as_str())
+    .bind(key.provider.as_str())
+    .bind(candidate.effective_user.as_str())
+    .bind(sequence)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(TransactionFailure::Storage)?
+    .ok_or(ClaimError::InconsistentState)?;
+    // A concurrent rate writer can open the slot while we wait. Anchor
+    // eligibility and the lease to the time after all blocking row locks.
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+    Ok(Some(LockedHead {
+        queue,
+        job,
+        sequence,
+        now,
+    }))
 }
 
 // Dispatch can retry immediately with SKIP LOCKED. Release the locks before

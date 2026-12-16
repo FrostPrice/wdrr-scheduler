@@ -78,6 +78,27 @@ impl PostgresFixture {
     }
 }
 
+/// Wait until another backend is blocked on a lock held by this connection.
+#[allow(dead_code)] // Only lock-order tests need this synchronization point.
+pub async fn wait_for_lock_waiter(
+    blocker: &mut sqlx::PgConnection,
+) -> Result<(), Box<dyn std::error::Error>> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted \
+             AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
+        )
+        .fetch_one(&mut *blocker)
+        .await?
+        {
+            tokio::task::yield_now().await;
+        }
+        Ok::<_, sqlx::Error>(())
+    })
+    .await??;
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub fn dispatch_limits() -> wdrr_scheduler_core::ClaimTiming {
     use std::time::Duration;

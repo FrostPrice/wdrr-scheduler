@@ -9,7 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use support::{
-    postgres::PostgresFixture,
+    postgres::{PostgresFixture, wait_for_lock_waiter},
     transaction_retry::{Samples, policy},
 };
 use wdrr_scheduler_core::*;
@@ -729,8 +729,14 @@ enum RateWait {
     FenceExpires,
 }
 
+enum RateRow {
+    Existing,
+    CreatedDuringClaim,
+}
+
 async fn claim_during_rate_update(
     scope: &str,
+    row: RateRow,
     case: RateWait,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let f = fixture().await?;
@@ -738,27 +744,46 @@ async fn claim_during_rate_update(
         .bind(scope)
         .execute(&f.pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO scheduler_user_rates \
-         (scope, namespace, tenant, provider, effective_user, start_interval_us) \
-         VALUES ($1, 'sample', $2, '', 'user', 1)",
-    )
-    .bind(scope)
-    .bind(if scope == "tenant" { "tenant" } else { "" })
-    .execute(&f.pool)
-    .await?;
+    let create_rate = || {
+        sqlx::query(
+            "INSERT INTO scheduler_user_rates \
+             (scope, namespace, tenant, provider, effective_user, start_interval_us) \
+             VALUES ($1, 'sample', $2, '', 'user', 1)",
+        )
+        .bind(scope)
+        .bind(if scope == "tenant" { "tenant" } else { "" })
+        .execute(&f.pool)
+    };
+    if matches!(row, RateRow::Existing) {
+        create_rate().await?;
+    }
     let (owner, lease, head) = prepared(&f).await?;
     let before = scheduling_snapshot(&f).await?;
-    let mut setter = f.pool.begin().await?;
-    sqlx::query("SELECT 1 FROM scheduler_user_rates FOR UPDATE")
-        .fetch_one(&mut *setter)
-        .await?;
+    let mut blocker = f.pool.begin().await?;
+    let lock_rate = "SELECT 1 FROM scheduler_user_rates FOR UPDATE";
+    match row {
+        RateRow::Existing => {
+            sqlx::query(lock_rate).fetch_one(&mut *blocker).await?;
+        }
+        RateRow::CreatedDuringClaim => {
+            sqlx::query("SELECT 1 FROM scheduler_jobs FOR UPDATE")
+                .fetch_one(&mut *blocker)
+                .await?;
+        }
+    }
     if matches!(case, RateWait::FenceExpires) {
         sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at = clock_timestamp() + interval '2 seconds'")
             .execute(&f.pool).await?;
     }
 
-    let claims = PostgresClaimRepository::new(f.pool.clone());
+    let samples = Arc::new(Samples::default());
+    let claims = match row {
+        RateRow::Existing => PostgresClaimRepository::new(f.pool.clone()),
+        RateRow::CreatedDuringClaim => PostgresClaimRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 3, Duration::from_micros(1)),
+        ),
+    };
     let worker = WorkerId::new("worker")?;
     let token = LeaseToken::new("waiting")?;
     let waiting = tokio::spawn(async move {
@@ -774,21 +799,33 @@ async fn claim_during_rate_update(
             )
             .await
     });
-    // Observe the claimant blocked by this exact writer before setting the
-    // slot. No guessed delay between the initial clock read and the update.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let blocked: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted \
-                 AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
+    wait_for_lock_waiter(&mut blocker).await?;
+    let mut setter = match row {
+        RateRow::Existing => blocker,
+        RateRow::CreatedDuringClaim => {
+            // Commit the missing row, then hold it until the claimant has
+            // released both FIFO locks and returned to the rate lock.
+            create_rate().await?;
+            let mut setter = f.pool.begin().await?;
+            sqlx::query(lock_rate).fetch_one(&mut *setter).await?;
+            blocker.commit().await?;
+            wait_for_lock_waiter(&mut setter).await?;
+            sqlx::query(
+                "SELECT 1 FROM scheduler_user_queues CROSS JOIN scheduler_jobs FOR UPDATE NOWAIT",
             )
-            .fetch_one(&mut *setter)
+            .fetch_one(&f.pool)
             .await?;
-            if blocked {
-                break;
-            }
-            tokio::task::yield_now().await;
+            assert!(
+                sqlx::query("SELECT 1 FROM scheduler_partitions FOR UPDATE SKIP LOCKED")
+                    .fetch_optional(&f.pool)
+                    .await?
+                    .is_none(),
+                "the original partition fence must stay locked"
+            );
+            setter
         }
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
         if matches!(case, RateWait::FenceExpires) {
             while sqlx::query_scalar::<_, bool>(
                 "SELECT coordinator_expires_at > clock_timestamp() FROM scheduler_partitions",
@@ -812,14 +849,17 @@ async fn claim_during_rate_update(
     .await?;
     setter.commit().await?;
 
-    let outcome = waiting.await??;
+    let outcome = tokio::time::timeout(Duration::from_secs(10), waiting).await???;
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 0);
     match case {
         RateWait::Opens => {
             assert!(matches!(outcome, ClaimOutcome::Claimed(_)), "{outcome:?}");
             let current: bool = sqlx::query_scalar(
                 "SELECT claimed_at >= next_allowed_at AND claim_rate_policy_version = 2 \
                  AND handoff_expires_at = claimed_at + interval '2 seconds' \
-                 FROM scheduler_jobs CROSS JOIN scheduler_user_rates",
+                 AND deficit = 1 AND in_flight = 1 AND unstarted = 1 \
+                 FROM scheduler_jobs CROSS JOIN scheduler_user_rates \
+                 CROSS JOIN scheduler_partitions CROSS JOIN scheduler_user_queues",
             )
             .fetch_one(&f.pool)
             .await?;
@@ -846,21 +886,40 @@ async fn claim_during_rate_update(
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn claim_uses_the_slot_opened_during_a_rate_lock_wait()
 -> Result<(), Box<dyn std::error::Error>> {
-    claim_during_rate_update("tenant", RateWait::Opens).await
+    claim_during_rate_update("tenant", RateRow::Existing, RateWait::Opens).await
 }
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn claim_skips_a_slot_still_blocked_after_a_rate_lock_wait()
 -> Result<(), Box<dyn std::error::Error>> {
-    claim_during_rate_update("namespace", RateWait::Blocked).await
+    claim_during_rate_update("namespace", RateRow::Existing, RateWait::Blocked).await
 }
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn claim_rechecks_fence_expiry_after_a_rate_lock_wait()
 -> Result<(), Box<dyn std::error::Error>> {
-    claim_during_rate_update("tenant", RateWait::FenceExpires).await
+    claim_during_rate_update("tenant", RateRow::Existing, RateWait::FenceExpires).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn claim_relocks_new_shared_rate_before_fifo_and_uses_updated_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    claim_during_rate_update("namespace", RateRow::CreatedDuringClaim, RateWait::Opens).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn claim_rechecks_fence_after_relocking_new_shared_rate()
+-> Result<(), Box<dyn std::error::Error>> {
+    claim_during_rate_update(
+        "tenant",
+        RateRow::CreatedDuringClaim,
+        RateWait::FenceExpires,
+    )
+    .await
 }
 
 #[tokio::test]
