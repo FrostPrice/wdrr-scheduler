@@ -381,7 +381,10 @@ rate opportunity, capacity, readiness, deadline, cost, and head identity.
 Preparation and claim each lock the first active sequence through the FIFO
 index. A mismatch with the stored head refuses the transition. Preparation
 samples database time after locking the head to check readiness and the full
-claim window before funding a visit. If repair exposes an earlier pending
+claim window before funding a visit. Preparation explicitly uses
+`READ COMMITTED` and then reads the scoped rate without locking in a
+separate statement. It compares the slot with that same post-lock time,
+including peer starts committed by then. If repair exposes an earlier pending
 job ahead of an outstanding lease, preparation skips that FIFO. A partial
 unique index prevents a second lease until the first one is released.
 After the last blocking lock, claim samples database time again for the

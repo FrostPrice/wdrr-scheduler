@@ -46,7 +46,7 @@ impl PostgresRingPreparationRepository {
     ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
             .await
             .map_err(TransactionFailure::Storage)?;
         let partition = sqlx::query(
@@ -133,9 +133,6 @@ impl PostgresRingPreparationRepository {
                 .await;
             };
             lowest = lowest.min(Some(position));
-            // This is a provisional read. A later claim must lock and recheck
-            // the scoped rate row before it can debit credit or reserve capacity.
-            let rate_due = user_rate_due(&mut tx, key, scope, &user).await?;
             let queue = sqlx::query(
                 "SELECT weight, deficit, visit_funded, pending_count, head_sequence, held \
                  FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
@@ -162,7 +159,7 @@ impl PostgresRingPreparationRepository {
             let held: bool = queue.try_get("held").map_err(inconsistent)?;
             let head_sequence: Option<i64> =
                 queue.try_get("head_sequence").map_err(inconsistent)?;
-            let head = if pending > 0 && !held && rate_due {
+            let head = if pending > 0 && !held {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
                 // The outer projection runs only after the materialized head
                 // has been locked. A clock in the locking SELECT can be stale
@@ -198,7 +195,23 @@ impl PostgresRingPreparationRepository {
             } else {
                 None
             };
-            let readiness = readiness(head.as_ref(), timing)?;
+            // A peer may have taken the slot while this retry became
+            // ready behind a lock. Read a fresh snapshot after the clock
+            // sample, without taking a rate lock out of order. Claim still
+            // locks and rechecks the rate before reserving capacity.
+            let mut readiness = readiness(head.as_ref(), timing)?;
+            if let (Some(job), QueueReadiness::Ready(_)) = (&head, readiness)
+                && !user_rate_due(
+                    &mut tx,
+                    key,
+                    scope,
+                    &user,
+                    job.try_get("observed_at").map_err(inconsistent)?,
+                )
+                .await?
+            {
+                readiness = QueueReadiness::Blocked;
+            }
             let before = credit;
             let decision = credit
                 .visit(config, weight, readiness)
@@ -408,6 +421,7 @@ async fn user_rate_due(
     key: &PartitionKey,
     scope: &str,
     user: &str,
+    observed_at: DateTime<Utc>,
 ) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let tenant = if scope == "namespace" {
         ""
@@ -420,7 +434,7 @@ async fn user_rate_due(
         ""
     };
     let due: Option<bool> = sqlx::query_scalar(
-        "SELECT next_allowed_at IS NULL OR next_allowed_at <= clock_timestamp() \
+        "SELECT next_allowed_at IS NULL OR next_allowed_at <= $6 \
          FROM scheduler_user_rates WHERE scope = $1 \
          AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5",
     )
@@ -429,6 +443,7 @@ async fn user_rate_due(
     .bind(tenant)
     .bind(provider)
     .bind(user)
+    .bind(observed_at)
     .fetch_optional(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
