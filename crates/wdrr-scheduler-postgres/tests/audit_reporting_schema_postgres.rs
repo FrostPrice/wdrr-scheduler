@@ -213,13 +213,20 @@ async fn migration_barrier_waits_for_old_audit_writer_before_freezing_history()
     let pool = f.pool.clone();
     let migration = tokio::spawn(async move { migrate_postgres(&pool).await });
     // Verify the migration is blocked on the actual audit lock, not a sleep guess.
-    tokio::time::timeout(std::time::Duration::from_secs(5),async {
-        loop {
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='scheduler_audit'::regclass AND mode='ShareRowExclusiveLock' AND NOT granted)").fetch_one(&f.pool).await.unwrap();
-            if waiting {break;}
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM pg_locks \
+             WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) \
+             AND relation='scheduler_audit'::regclass AND mode='ShareRowExclusiveLock' AND NOT granted)",
+        )
+        .fetch_one(&f.pool)
+        .await?
+        {
             tokio::task::yield_now().await;
         }
-    }).await?;
+        Ok::<_, sqlx::Error>(())
+    })
+    .await??;
     assert!(!migration.is_finished());
     writer.commit().await?;
     migration.await??;

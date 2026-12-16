@@ -618,18 +618,9 @@ async fn dropped_pass_rolls_back_content_and_audit_and_can_be_replayed() -> Test
     let repository = PostgresRetentionRepository::new(pool.clone());
     let request = command(RetentionClass::TerminalJobPayload, 1);
     let mut pass = Box::pin(repository.scrub(&request));
-    let wait_for_gate = async {
-        loop {
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND objid=884001 AND NOT granted)").fetch_one(pool).await?;
-            if waiting {
-                return Ok::<(), sqlx::Error>(());
-            }
-            tokio::task::yield_now().await;
-        }
-    };
     tokio::select! {
         result=&mut pass => panic!("pass should wait in audit: {result:?}"),
-        result=tokio::time::timeout(Duration::from_secs(5),wait_for_gate) => result??,
+        result=support::postgres::wait_for_lock_waiter(&mut blocker) => result?,
     }
     drop(pass);
     blocker.rollback().await?;

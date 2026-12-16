@@ -377,7 +377,13 @@ impl RestartGate {
             Box::pin(acquisitions.measure("interrupted_maintenance", repository.scrub(&request)));
         let wait = async {
             loop {
-                let gated:bool=sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND objid=884004 AND NOT granted)").fetch_one(&self.observer).await?;
+                let gated: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM pg_locks \
+                     WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) \
+                     AND locktype='advisory' AND objid=884004 AND NOT granted)",
+                )
+                .fetch_one(&self.observer)
+                .await?;
                 if gated
                     && self.admitted.load(Ordering::Relaxed) > 0
                     && self.published.load(Ordering::Relaxed) > 0

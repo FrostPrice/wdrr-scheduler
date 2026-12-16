@@ -1,5 +1,5 @@
 #[path = "../../../wdrr-scheduler-postgres/tests/support/postgres.rs"]
-mod postgres;
+pub mod postgres;
 pub use postgres::PostgresFixture;
 use std::{
     num::NonZeroU16,

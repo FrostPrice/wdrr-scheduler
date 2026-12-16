@@ -69,6 +69,9 @@ It creates a fresh database per fixture, including for tests with multiple
 fixtures. This requires CREATEDB and takes precedence over the single database
 URL. Use only an isolated disposable cluster and discard it after the run.
 Separate reporting-store and cache fixtures still use their own connections.
+PostgreSQL activity and lock views cover the whole cluster. Use
+`wait_for_lock_waiter` on the blocking connection or restrict observations
+to the fixture database with `current_database()`.
 
 For Docker-backed runs, replace `PACKAGE` and `BINARY` with the crate and ignored
 test binary from the relevant section:
