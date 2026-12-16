@@ -416,85 +416,96 @@ async fn lock_wait_consuming_the_claim_window_cannot_fund_a_visit()
 }
 
 #[tokio::test]
-#[ignore = "requires disposable PostgreSQL"]
-async fn shared_slot_taken_before_retry_readiness_cannot_fund_a_locked_visit()
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn new_tenant_slot_blocks_a_retry_that_becomes_ready_behind_a_lock()
 -> Result<(), Box<dyn std::error::Error>> {
-    for (scope, tenant, existing, isolation) in [
-        ("tenant", "tenant", false, "read committed"),
-        ("namespace", "", true, "repeatable read"),
-    ] {
-        let f = PostgresFixture::start().await?;
-        seed_partition(&f).await?;
-        sqlx::query("UPDATE scheduler_partitions SET user_rate_scope=$1")
-            .bind(scope)
-            .execute(&f.pool)
-            .await?;
-        sqlx::query(
-            "INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,next_sequence,head_sequence,weight,pending_count)
-             VALUES ('sample','tenant','provider','user',2,1,1,1)",
-        ).execute(&f.pool).await?;
-        if existing {
-            sqlx::query("INSERT INTO scheduler_user_rates(scope,namespace,tenant,provider,effective_user,start_interval_us)
-                VALUES ($1,'sample',$2,'','user',1000)").bind(scope).bind(tenant).execute(&f.pool).await?;
-        }
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .connect_with((*f.pool.connect_options()).clone())
-            .await?;
-        sqlx::query("SELECT set_config('default_transaction_isolation',$1,false)")
-            .bind(isolation)
-            .execute(&pool)
-            .await?;
-        let owner = CoordinatorId::new("owner")?;
-        let fence = PostgresCoordinatorRepository::new(f.pool.clone())
-            .acquire(&key(), &owner, Duration::from_secs(30))
-            .await?
-            .unwrap()
-            .fence;
-        let ready:chrono::DateTime<chrono::Utc>=sqlx::query_scalar(
-            "INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,
-             cost,payload_kind,payload_version,payload_bytes,expires_at,state,ready_at)
-             VALUES ('job','sample','tenant','provider','user',1,'synthetic',1,'inline',1,''::bytea,
-             clock_timestamp()+interval '1 hour','retry_wait',clock_timestamp()+interval '1 second') RETURNING ready_at",
-        ).fetch_one(&f.pool).await?;
-        let mut blocker = f.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM scheduler_jobs FOR UPDATE")
-            .fetch_one(&mut *blocker)
-            .await?;
-        let ring = PostgresRingPreparationRepository::new(pool.clone());
-        let task = tokio::spawn(async move {
-            ring.prepare(
-                &key(),
-                &owner,
-                fence,
-                NonZeroU16::MIN,
-                support::postgres::dispatch_limits(),
-            )
-            .await
-        });
-        support::postgres::wait_for_lock_waiter(&mut blocker).await?;
-        // Commit a peer's first or subsequent slot while the head is still unavailable.
-        sqlx::query("INSERT INTO scheduler_user_rates(scope,namespace,tenant,provider,effective_user,start_interval_us,next_allowed_at)
-            VALUES ($1,'sample',$2,'','user',1000,clock_timestamp()+interval '1 hour')
-            ON CONFLICT (scope,namespace,tenant,provider,effective_user)
-            DO UPDATE SET next_allowed_at=EXCLUDED.next_allowed_at")
-            .bind(scope).bind(tenant).execute(&f.pool).await?;
-        assert!(
-            sqlx::query_scalar::<_, bool>("SELECT clock_timestamp() < $1")
-                .bind(ready)
-                .fetch_one(&mut *blocker)
-                .await?
-        );
-        sqlx::query("SELECT pg_sleep_until($1)")
-            .bind(ready)
-            .execute(&mut *blocker)
-            .await?;
-        blocker.commit().await?;
-        assert_eq!(task.await??, RingPreparationOutcome::Continue);
-        let credit:(i64,bool,String)=sqlx::query_as(
-            "SELECT deficit,visit_funded,current_setting('transaction_isolation') FROM scheduler_user_queues",
-        ).fetch_one(&pool).await?;
-        assert_eq!(credit, (0, false, isolation.into()));
+    shared_slot_taken_before_retry_readiness("tenant", "tenant", false, "read committed").await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn updated_namespace_slot_blocks_a_retry_under_repeatable_read_defaults()
+-> Result<(), Box<dyn std::error::Error>> {
+    shared_slot_taken_before_retry_readiness("namespace", "", true, "repeatable read").await
+}
+
+async fn shared_slot_taken_before_retry_readiness(
+    scope: &str,
+    tenant: &str,
+    existing: bool,
+    isolation: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    seed_partition(&f).await?;
+    sqlx::query("UPDATE scheduler_partitions SET user_rate_scope=$1")
+        .bind(scope)
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,next_sequence,head_sequence,weight,pending_count)
+         VALUES ('sample','tenant','provider','user',2,1,1,1)",
+    ).execute(&f.pool).await?;
+    if existing {
+        sqlx::query("INSERT INTO scheduler_user_rates(scope,namespace,tenant,provider,effective_user,start_interval_us)
+            VALUES ($1,'sample',$2,'','user',1000)").bind(scope).bind(tenant).execute(&f.pool).await?;
     }
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*f.pool.connect_options()).clone())
+        .await?;
+    sqlx::query("SELECT set_config('default_transaction_isolation',$1,false)")
+        .bind(isolation)
+        .execute(&pool)
+        .await?;
+    let owner = CoordinatorId::new("owner")?;
+    let fence = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&key(), &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let ready: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,
+         cost,payload_kind,payload_version,payload_bytes,expires_at,state,ready_at)
+         VALUES ('job','sample','tenant','provider','user',1,'synthetic',1,'inline',1,''::bytea,
+         clock_timestamp()+interval '1 hour','retry_wait',clock_timestamp()+interval '1 second') RETURNING ready_at",
+    ).fetch_one(&f.pool).await?;
+    let mut blocker = f.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_jobs FOR UPDATE")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let ring = PostgresRingPreparationRepository::new(pool.clone());
+    let task = tokio::spawn(async move {
+        ring.prepare(
+            &key(),
+            &owner,
+            fence,
+            NonZeroU16::MIN,
+            support::postgres::dispatch_limits(),
+        )
+        .await
+    });
+    support::postgres::wait_for_lock_waiter(&mut blocker).await?;
+    // Commit a peer's first or subsequent slot while the head is still unavailable.
+    sqlx::query("INSERT INTO scheduler_user_rates(scope,namespace,tenant,provider,effective_user,start_interval_us,next_allowed_at)
+        VALUES ($1,'sample',$2,'','user',1000,clock_timestamp()+interval '1 hour')
+        ON CONFLICT (scope,namespace,tenant,provider,effective_user)
+        DO UPDATE SET next_allowed_at=EXCLUDED.next_allowed_at")
+        .bind(scope).bind(tenant).execute(&f.pool).await?;
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT clock_timestamp() < $1")
+            .bind(ready)
+            .fetch_one(&mut *blocker)
+            .await?
+    );
+    sqlx::query("SELECT pg_sleep_until($1)")
+        .bind(ready)
+        .execute(&mut *blocker)
+        .await?;
+    blocker.commit().await?;
+    assert_eq!(task.await??, RingPreparationOutcome::Continue);
+    let credit: (i64, bool, String) = sqlx::query_as(
+        "SELECT deficit,visit_funded,current_setting('transaction_isolation') FROM scheduler_user_queues",
+    ).fetch_one(&pool).await?;
+    assert_eq!(credit, (0, false, isolation.into()));
     Ok(())
 }

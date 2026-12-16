@@ -641,48 +641,69 @@ async fn lock_only_wait_across_expiry_loses_acknowledgement()
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn stale_acknowledgements_do_not_wait_for_the_current_delivery_lock()
+async fn superseded_acknowledgement_skips_the_delivery_lock()
 -> Result<(), Box<dyn std::error::Error>> {
-    for stale in [
+    stale_acknowledgement_skips_lock(
         "UPDATE scheduler_outbox SET claim_generation=claim_generation+1",
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn published_acknowledgement_skips_the_delivery_lock()
+-> Result<(), Box<dyn std::error::Error>> {
+    stale_acknowledgement_skips_lock(
         "UPDATE scheduler_outbox SET published_at=clock_timestamp(), claim_expires_at=NULL",
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn expired_acknowledgement_skips_the_delivery_lock() -> Result<(), Box<dyn std::error::Error>>
+{
+    stale_acknowledgement_skips_lock(
         "UPDATE scheduler_outbox SET claim_expires_at=clock_timestamp()-interval '1 second'",
-    ] {
-        let f = retry_fixture().await?;
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .connect_with((*f.pool.connect_options()).clone())
-            .await?;
-        sqlx::query("SET lock_timeout = '200ms'")
-            .execute(&pool)
-            .await?;
-        let dispatcher = PostgresOutboxDispatcher::new(pool);
-        let publisher = Arc::new(SlowPublisher {
-            entered: Arc::new(Notify::new()),
-            release: Arc::new(Notify::new()),
-            calls: AtomicUsize::new(0),
-        });
-        let slow = publisher.clone();
-        let task = tokio::spawn(async move {
-            dispatcher
-                .dispatch_one(slow.as_ref(), Duration::from_secs(30))
-                .await
-        });
-        publisher.entered.notified().await;
-        sqlx::query(stale).execute(&f.pool).await?;
-        let before = snapshot(&f.pool).await?;
-        let mut blocker = f.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM scheduler_outbox FOR UPDATE")
-            .fetch_one(&mut *blocker)
-            .await?;
-        publisher.release.notify_one();
-        assert!(matches!(
-            task.await??,
-            OutboxDispatchOutcome::LeaseLost { .. }
-        ));
-        assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
-        blocker.commit().await?;
-        assert_eq!(snapshot(&f.pool).await?, before);
-    }
+    )
+    .await
+}
+
+async fn stale_acknowledgement_skips_lock(stale: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let f = retry_fixture().await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*f.pool.connect_options()).clone())
+        .await?;
+    sqlx::query("SET lock_timeout = '200ms'")
+        .execute(&pool)
+        .await?;
+    let dispatcher = PostgresOutboxDispatcher::new(pool);
+    let publisher = Arc::new(SlowPublisher {
+        entered: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+        calls: AtomicUsize::new(0),
+    });
+    let slow = publisher.clone();
+    let task = tokio::spawn(async move {
+        dispatcher
+            .dispatch_one(slow.as_ref(), Duration::from_secs(30))
+            .await
+    });
+    publisher.entered.notified().await;
+    sqlx::query(stale).execute(&f.pool).await?;
+    let before = snapshot(&f.pool).await?;
+    let mut blocker = f.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_outbox FOR UPDATE")
+        .fetch_one(&mut *blocker)
+        .await?;
+    publisher.release.notify_one();
+    assert!(matches!(
+        task.await??,
+        OutboxDispatchOutcome::LeaseLost { .. }
+    ));
+    assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+    blocker.commit().await?;
+    assert_eq!(snapshot(&f.pool).await?, before);
     Ok(())
 }

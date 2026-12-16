@@ -771,9 +771,37 @@ async fn repaired_fifo_refuses_a_late_start_but_allows_fenced_decline()
 }
 
 #[tokio::test]
-#[ignore = "requires disposable PostgreSQL"]
-async fn repaired_fifo_releases_started_leases_without_skipping_the_new_head()
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn repaired_fifo_preserves_the_new_head_on_worker_retry()
 -> Result<(), Box<dyn std::error::Error>> {
+    release_displaced_started_lease(false, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn repaired_fifo_preserves_the_new_head_on_worker_success()
+-> Result<(), Box<dyn std::error::Error>> {
+    release_displaced_started_lease(false, true).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn repaired_fifo_preserves_the_new_head_on_expired_retry()
+-> Result<(), Box<dyn std::error::Error>> {
+    release_displaced_started_lease(true, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn repaired_fifo_preserves_the_new_head_on_exhaustion()
+-> Result<(), Box<dyn std::error::Error>> {
+    release_displaced_started_lease(true, true).await
+}
+
+async fn release_displaced_started_lease(
+    expired: bool,
+    terminal: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     use wdrr_scheduler_core::{
         ExhaustedLeaseRecoveryRepository, RetryOutcome, RetryPolicy, RetryRepository,
         StartedLeaseRecoveryRepository,
@@ -782,87 +810,82 @@ async fn repaired_fifo_releases_started_leases_without_skipping_the_new_head()
         PostgresExhaustedLeaseRecoveryRepository, PostgresRetryRepository,
         PostgresStartedLeaseRecoveryRepository,
     };
-    for expired in [false, true] {
-        for terminal in [false, true] {
-            let f = PostgresFixture::start().await?;
-            migrate_postgres(&f.pool).await?;
-            seed(&f).await?;
-            let later = claim(&f, 1).await?;
-            let AttemptStartOutcome::Started(started) =
-                PostgresAttemptStartRepository::new(f.pool.clone())
-                    .start(&later)
-                    .await?
-            else {
-                panic!("attempt must start")
-            };
-            displace_lease(&f).await?;
-            let policy = RetryPolicy::new(if terminal { 1 } else { 2 })?;
-            let delay = Duration::from_secs(10);
-            let limits = OutboxLimits::new(2)?;
-            if expired {
-                sqlx::query("UPDATE scheduler_jobs SET lease_expires_at=clock_timestamp(), handoff_expires_at=claimed_at WHERE job_id='job-1'")
-                    .execute(&f.pool).await?;
-                if terminal {
-                    let repo = PostgresExhaustedLeaseRecoveryRepository::new(f.pool.clone());
-                    assert_eq!(
-                        repo.fail_exhausted(NonZeroU16::MIN, policy, &event(), limits)
-                            .await?
-                            .failed
-                            .len(),
-                        1
-                    );
-                } else {
-                    let repo = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone());
-                    assert_eq!(
-                        repo.recover_expired(NonZeroU16::MIN, policy, delay)
-                            .await?
-                            .retried
-                            .len(),
-                        1
-                    );
-                }
-            } else if terminal {
-                let repo = PostgresSuccessCompletionRepository::new(f.pool.clone());
-                assert!(matches!(
-                    repo.complete_success(&started, &event(), limits).await?,
-                    SuccessCompletionOutcome::Completed { .. }
-                ));
-            } else {
-                let repo = PostgresRetryRepository::new(f.pool.clone());
-                assert_eq!(
-                    repo.schedule_retry(&started, policy, delay).await?,
-                    RetryOutcome::Scheduled
-                );
-            }
-            let state:(i64,i64,i64,i64,i32,i32,i64,String) = sqlx::query_as(
-                "SELECT head_sequence,q.pending_count,p.pending_count,c.pending_count,in_flight,unstarted,
-                 (SELECT count(*) FROM scheduler_outbox WHERE job_id='job-1'), state
-                 FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_capacity c
-                 CROSS JOIN scheduler_jobs WHERE job_id='job-1' AND lease_token IS NULL",
-            ).fetch_one(&f.pool).await?;
-            let pending = if terminal { 1 } else { 2 };
-            let expected = if !terminal {
-                "retry_wait"
-            } else if expired {
-                "failed"
-            } else {
-                "succeeded"
-            };
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let later = claim(&f, 1).await?;
+    let AttemptStartOutcome::Started(started) = PostgresAttemptStartRepository::new(f.pool.clone())
+        .start(&later)
+        .await?
+    else {
+        panic!("attempt must start")
+    };
+    displace_lease(&f).await?;
+    let policy = RetryPolicy::new(if terminal { 1 } else { 2 })?;
+    let delay = Duration::from_secs(10);
+    let limits = OutboxLimits::new(2)?;
+    if expired {
+        sqlx::query("UPDATE scheduler_jobs SET lease_expires_at=clock_timestamp(), handoff_expires_at=claimed_at WHERE job_id='job-1'")
+            .execute(&f.pool).await?;
+        if terminal {
+            let repo = PostgresExhaustedLeaseRecoveryRepository::new(f.pool.clone());
             assert_eq!(
-                state,
-                (
-                    2,
-                    pending,
-                    pending,
-                    pending,
-                    0,
-                    0,
-                    i64::from(terminal),
-                    expected.into()
-                )
+                repo.fail_exhausted(NonZeroU16::MIN, policy, &event(), limits)
+                    .await?
+                    .failed
+                    .len(),
+                1
             );
-            claim(&f, 2).await?;
+        } else {
+            let repo = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone());
+            assert_eq!(
+                repo.recover_expired(NonZeroU16::MIN, policy, delay)
+                    .await?
+                    .retried
+                    .len(),
+                1
+            );
         }
+    } else if terminal {
+        let repo = PostgresSuccessCompletionRepository::new(f.pool.clone());
+        assert!(matches!(
+            repo.complete_success(&started, &event(), limits).await?,
+            SuccessCompletionOutcome::Completed { .. }
+        ));
+    } else {
+        let repo = PostgresRetryRepository::new(f.pool.clone());
+        assert_eq!(
+            repo.schedule_retry(&started, policy, delay).await?,
+            RetryOutcome::Scheduled
+        );
     }
+    let state: (i64, i64, i64, i64, i32, i32, i64, String) = sqlx::query_as(
+        "SELECT head_sequence,q.pending_count,p.pending_count,c.pending_count,in_flight,unstarted,
+         (SELECT count(*) FROM scheduler_outbox WHERE job_id='job-1'), state
+         FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_capacity c
+         CROSS JOIN scheduler_jobs WHERE job_id='job-1' AND lease_token IS NULL",
+    ).fetch_one(&f.pool).await?;
+    let pending = if terminal { 1 } else { 2 };
+    let expected = if !terminal {
+        "retry_wait"
+    } else if expired {
+        "failed"
+    } else {
+        "succeeded"
+    };
+    assert_eq!(
+        state,
+        (
+            2,
+            pending,
+            pending,
+            pending,
+            0,
+            0,
+            i64::from(terminal),
+            expected.into()
+        )
+    );
+    claim(&f, 2).await?;
     Ok(())
 }

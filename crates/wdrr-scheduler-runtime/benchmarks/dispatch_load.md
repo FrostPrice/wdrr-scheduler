@@ -1,15 +1,15 @@
 # Bounded concurrent producer and worker workload
 
 The ignored `dispatch_load_postgres` suite runs finite synthetic demand against
-fresh PostgreSQL 17 containers. Existing `WDRR_TEST_DATABASE_URL` values are
-refused. Each sparse/dense profile in each trial gets a separate database; no
-application data is reset. No production worker-pool API is introduced. The Tokio
+fresh PostgreSQL 17 containers. The suite refuses both `WDRR_TEST_DATABASE_URL`
+and `WDRR_TEST_DISPOSABLE_CLUSTER_URL`. Each sparse/dense profile in each trial
+gets a separate server. No production worker-pool API is introduced. The Tokio
 current-thread test
 runtime drives concurrent asynchronous tasks; this does not benchmark CPU-parallel
 handler execution.
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   cargo test -p wdrr-scheduler-runtime --test dispatch_load_postgres \
   -- --include-ignored --nocapture --test-threads=1
 ```
@@ -111,7 +111,7 @@ remain separate acceptance work.
 A larger profile is:
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   WDRR_DISPATCH_LOAD_TRIALS=1 \
   WDRR_DISPATCH_LOAD_JOBS_PER_PRODUCER=512 \
   WDRR_DISPATCH_LOAD_PRODUCERS=4 \
@@ -147,7 +147,7 @@ costs, but reduces the pool to one connection and worker slots to two, with a
 50-millisecond handler delay:
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   WDRR_DISPATCH_LOAD_TRIALS=2 \
   WDRR_DISPATCH_LOAD_POOL=1 \
   WDRR_DISPATCH_LOAD_WORKERS=2 \
@@ -187,7 +187,7 @@ sequence two, following exactly one terminal seed job per registered user.
 Run the default command for the 128-queue capture, then:
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   WDRR_DISPATCH_LOAD_REGISTERED=1024 \
   WDRR_DISPATCH_LOAD_TRIALS=2 \
   WDRR_DISPATCH_LOAD_TIMEOUT_SECONDS=180 \

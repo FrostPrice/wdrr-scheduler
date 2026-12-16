@@ -793,7 +793,6 @@ async fn run_profile(
     trial: usize,
     restart: bool,
 ) -> Result<(), Box<dyn Error>> {
-    require_fresh()?;
     let fixture = PostgresFixture::start().await?;
     let pool = &fixture.pool;
     migrate_postgres(pool).await?;
@@ -904,6 +903,7 @@ async fn run_profile(
 #[ignore = "requires disposable PostgreSQL; synthetic comparison, not a production load gate"]
 async fn concurrent_retention_preserves_work_and_reports_off_on_comparison()
 -> Result<(), Box<dyn Error>> {
+    support::postgres::require_fresh_container()?;
     let p = Profile::from_env().map_err(|e| e as Box<dyn Error>)?;
     for trial in 0..p.trials {
         for enabled in order(trial) {
@@ -913,19 +913,10 @@ async fn concurrent_retention_preserves_work_and_reports_off_on_comparison()
     Ok(())
 }
 
-fn require_fresh() -> Result<(), Box<dyn Error>> {
-    if std::env::var_os("WDRR_TEST_DATABASE_URL").is_some() {
-        return Err(io::Error::other(
-            "load validation requires fresh containers; unset WDRR_TEST_DATABASE_URL",
-        )
-        .into());
-    }
-    Ok(())
-}
-
 #[tokio::test]
 #[ignore = "requires fresh PostgreSQL containers; interruption during concurrent writes"]
 async fn maintenance_restart_converges_during_foreground_writes() -> Result<(), Box<dyn Error>> {
+    support::postgres::require_fresh_container()?;
     let p = Profile {
         jobs: 16,
         history: 16,
@@ -976,7 +967,7 @@ fn entropy_is_deterministic_and_trial_order_alternates() {
 #[ignore = "requires fresh PostgreSQL containers; validates observation paths"]
 async fn pool_acquisition_and_database_lock_waits_are_observed_separately()
 -> Result<(), Box<dyn Error>> {
-    require_fresh()?;
+    support::postgres::require_fresh_container()?;
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity(max_pending) VALUES (10)")

@@ -17,6 +17,19 @@ pub struct PostgresFixture {
     _container: Option<ContainerAsync<Postgres>>,
 }
 
+/// Load comparisons measure server setup and require a new instance per profile.
+#[allow(dead_code)] // Only the load binaries enforce container-only fixtures.
+pub fn require_fresh_container() -> io::Result<()> {
+    for name in ["WDRR_TEST_DATABASE_URL", "WDRR_TEST_DISPOSABLE_CLUSTER_URL"] {
+        if std::env::var_os(name).is_some() {
+            return Err(io::Error::other(format!(
+                "load tests require fresh containers, unset {name}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl PostgresFixture {
     /// Fail audit writes without removing schema dependencies or reporting
     /// capture. Each caller owns a disposable fixture and verifies rollback.
