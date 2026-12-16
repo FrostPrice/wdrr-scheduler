@@ -102,7 +102,7 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT ring_position, effective_user
 FROM scheduler_user_queues
 WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'sparse'
-AND pending_count > 0 AND NOT held AND ring_position >= 5000
+AND pending_count > 0 AND NOT held AND ring_position >= 5000 AND ring_position <= 10000
 ORDER BY ring_position LIMIT 1;
 
 \echo 'Implemented ring preparation: dense active queues at or after cursor'
@@ -110,7 +110,7 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT ring_position, effective_user
 FROM scheduler_user_queues
 WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
-AND pending_count > 0 AND NOT held AND ring_position >= 15000
+AND pending_count > 0 AND NOT held AND ring_position >= 15000 AND ring_position <= 20000
 ORDER BY ring_position LIMIT 1;
 
 \echo 'Implemented ring advance: sparse active queues after cursor'
@@ -118,7 +118,7 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT ring_position, effective_user
 FROM scheduler_user_queues
 WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'sparse'
-AND pending_count > 0 AND NOT held AND ring_position > 5000
+AND pending_count > 0 AND NOT held AND ring_position > 5000 AND ring_position <= 10000
 ORDER BY ring_position LIMIT 1;
 
 \echo 'Implemented ring advance: dense active queues after cursor'
@@ -126,7 +126,17 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT ring_position, effective_user
 FROM scheduler_user_queues
 WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
-AND pending_count > 0 AND NOT held AND ring_position > 15000
+AND pending_count > 0 AND NOT held AND ring_position > 15000 AND ring_position <= 20000
 ORDER BY ring_position LIMIT 1;
+
+\echo 'Turn wrap: first row and inclusive tail'
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT ring_position, effective_user,
+    (SELECT ring_position FROM scheduler_user_queues
+     WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'sparse'
+     AND pending_count > 0 AND NOT held ORDER BY ring_position DESC LIMIT 1) AS turn_end
+FROM scheduler_user_queues
+WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'sparse'
+AND pending_count > 0 AND NOT held ORDER BY ring_position LIMIT 1;
 
 ROLLBACK;

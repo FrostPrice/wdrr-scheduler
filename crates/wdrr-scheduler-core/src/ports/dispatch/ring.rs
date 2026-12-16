@@ -4,7 +4,10 @@ use std::future::Future;
 use std::num::NonZeroU16;
 use std::pin::Pin;
 
-use crate::{CoordinatorId, EffectiveUserId, JobId, PartitionKey, SchedulerFence};
+use crate::{
+    CoordinatorId, EffectiveUserId, ExecutionTiming, HandoffLimits, JobId, PartitionKey,
+    SchedulerFence,
+};
 
 /// A provisional FIFO head found by a fenced ring visit. It is neither a job
 /// lease nor authorization to start an external attempt.
@@ -17,7 +20,7 @@ pub struct PreparedHead {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RingPreparationOutcome {
     Candidate(PreparedHead),
-    /// The positive visit budget ended; continue promptly from durable state.
+    /// The budget ended or a lap had no eligible heads; continue promptly from durable state.
     Continue,
     /// No unheld, nonempty queue currently appears in the active ring.
     NoActiveQueue,
@@ -29,6 +32,7 @@ pub enum RingPreparationOutcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingPreparationError {
+    InvalidLimits,
     InconsistentState,
     Unavailable,
 }
@@ -36,6 +40,7 @@ pub enum RingPreparationError {
 impl Display for RingPreparationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidLimits => f.write_str("invalid claim timing limits"),
             Self::InconsistentState => f.write_str("inconsistent durable ring state"),
             Self::Unavailable => f.write_str("ring preparation unavailable"),
         }
@@ -48,7 +53,9 @@ pub type RingPreparationFuture<'a> =
     Pin<Box<dyn Future<Output = Result<RingPreparationOutcome, RingPreparationError>> + Send + 'a>>;
 
 /// Visits at most `budget` active ring positions under the current coordinator
-/// fence. Commits cursor, turn, and WDRR visit credit together. A candidate
+/// fence. Use the same timing and handoff limits as the subsequent claim.
+/// Block heads that cannot fit the entire claim window before funding.
+/// Commits cursor, turn, and WDRR visit credit together. A candidate
 /// must be revalidated by a later claim transaction before any lease exists.
 pub trait RingPreparationRepository: Send + Sync {
     fn prepare<'a>(
@@ -57,5 +64,7 @@ pub trait RingPreparationRepository: Send + Sync {
         owner: &'a CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
+        timing: ExecutionTiming,
+        handoff: HandoffLimits,
     ) -> RingPreparationFuture<'a>;
 }

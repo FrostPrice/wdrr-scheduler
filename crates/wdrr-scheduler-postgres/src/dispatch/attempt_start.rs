@@ -242,9 +242,6 @@ impl PostgresAttemptStartRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        let required_end = now
-            .checked_add_signed(deadline_budget)
-            .ok_or(AttemptStartError::InconsistentState)?;
         if queue.try_get::<bool, _>("held").map_err(inconsistent)? {
             return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::QueueHeld));
         }
@@ -256,30 +253,23 @@ impl PostgresAttemptStartRepository {
                 AttemptStartBlock::Cancellation,
             ));
         }
-        if job
-            .try_get::<DateTime<Utc>, _>("expires_at")
-            .map_err(inconsistent)?
-            <= required_end
-        {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::BusinessDeadline,
-            ));
-        }
-        if job
-            .try_get::<Option<DateTime<Utc>>, _>("handoff_expires_at")
-            .map_err(inconsistent)?
-            .is_none_or(|expiry| expiry <= now)
-        {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::HandoffExpired,
-            ));
-        }
-        if job
-            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
-            .map_err(inconsistent)?
-            .is_none_or(|expiry| expiry <= required_end)
-        {
-            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
+        // The locked job has already matched all three claim deadlines.
+        let deadline_block = |at: DateTime<Utc>| -> Result<_, AttemptStartError> {
+            let end = at
+                .checked_add_signed(deadline_budget)
+                .ok_or(AttemptStartError::InconsistentState)?;
+            Ok(if claim.job.expires_at <= SystemTime::from(end) {
+                Some(AttemptStartBlock::BusinessDeadline)
+            } else if claim.handoff_expires_at <= SystemTime::from(at) {
+                Some(AttemptStartBlock::HandoffExpired)
+            } else if claim.lease_expires_at <= SystemTime::from(end) {
+                Some(AttemptStartBlock::LeaseBudget)
+            } else {
+                None
+            })
+        };
+        if let Some(block) = deadline_block(now)? {
+            return Ok(AttemptStartOutcome::Blocked(block));
         }
         if job
             .try_get::<Option<&str>, _>("claim_rate_scope")
@@ -355,33 +345,9 @@ impl PostgresAttemptStartRepository {
             .await
             .map_err(TransactionFailure::Storage)?;
         let rate_anchor = post_write_now.max(marker);
-        if job
-            .try_get::<Option<DateTime<Utc>>, _>("handoff_expires_at")
-            .map_err(inconsistent)?
-            .is_none_or(|expiry| expiry <= rate_anchor)
-        {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::HandoffExpired,
-            ));
-        }
-        let marker_budget_end = rate_anchor
-            .checked_add_signed(deadline_budget)
-            .ok_or(AttemptStartError::InconsistentState)?;
-        if job
-            .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
-            .map_err(inconsistent)?
-            .is_none_or(|expiry| expiry <= marker_budget_end)
-        {
-            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
-        }
-        if job
-            .try_get::<DateTime<Utc>, _>("expires_at")
-            .map_err(inconsistent)?
-            <= marker_budget_end
-        {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::BusinessDeadline,
-            ));
+        if let Some(block) = deadline_block(rate_anchor)? {
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
+            return Ok(AttemptStartOutcome::Blocked(block));
         }
         let updated = sqlx::query(
             "UPDATE scheduler_partitions SET unstarted = unstarted - 1, \
@@ -420,6 +386,16 @@ impl PostgresAttemptStartRepository {
         .map_err(TransactionFailure::Storage)?;
         if updated.rows_affected() != 1 {
             return Err(AttemptStartError::InconsistentState.into());
+        }
+        // Either rate write can stall after the marker check. Roll back both
+        // charges, the attempt marker and the unstarted decrement together.
+        let after_rates: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        if let Some(block) = deadline_block(after_rates)? {
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
+            return Ok(AttemptStartOutcome::Blocked(block));
         }
         tx.commit().await.map_err(TransactionFailure::Storage)?;
         let started = StartedAttempt::from_committed_start(claim.clone())

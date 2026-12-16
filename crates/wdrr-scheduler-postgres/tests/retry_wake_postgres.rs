@@ -398,6 +398,18 @@ async fn wake_retry_exhaustion_nonretryable_legacy_and_scope_version_refusals_pr
     Ok(())
 }
 async fn claim_after_wake(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(100),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        1,
+        Duration::from_secs(20),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 2)?,
+        timing,
+    )?;
     let repo = PostgresRetryWakeRepository::new(f.pool.clone());
     assert!(matches!(
         repo.wake_retry(&command(1)).await?,
@@ -412,23 +424,18 @@ async fn claim_after_wake(f: &PostgresFixture) -> Result<(), Box<dyn std::error:
         .fence;
     let RingPreparationOutcome::Candidate(head) =
         PostgresRingPreparationRepository::new(f.pool.clone())
-            .prepare(&key, &owner, fence, std::num::NonZeroU16::new(1).unwrap())
+            .prepare(
+                &key,
+                &owner,
+                fence,
+                std::num::NonZeroU16::new(1).unwrap(),
+                timing,
+                handoff,
+            )
             .await?
     else {
         panic!("expected candidate")
     };
-    let timing = ExecutionTiming::new(
-        Duration::from_millis(100),
-        Duration::from_secs(30),
-        Duration::from_secs(60),
-    )?;
-    let handoff = HandoffLimits::new(
-        1,
-        Duration::from_secs(20),
-        Duration::from_millis(1),
-        ProviderLimits::new(Duration::from_micros(1), 2)?,
-        timing,
-    )?;
     assert!(matches!(
         PostgresClaimRepository::new(f.pool.clone())
             .claim(

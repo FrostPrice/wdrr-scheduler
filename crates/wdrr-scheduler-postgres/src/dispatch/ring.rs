@@ -1,13 +1,15 @@
 //! Fenced, bounded PostgreSQL ring preparation without creating a job lease.
 
+use super::{cursor::Cursor, timing::ClaimTiming};
 use std::num::NonZeroU16;
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
-    CoordinatorId, CreditDecision, EffectiveUserId, JobCost, JobId, PartitionKey, PreparedHead,
-    QueueReadiness, RingPreparationError, RingPreparationFuture, RingPreparationOutcome,
-    RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit, Weight,
+    CoordinatorId, CreditDecision, EffectiveUserId, ExecutionTiming, HandoffLimits, JobCost, JobId,
+    PartitionKey, PreparedHead, QueueReadiness, RingPreparationError, RingPreparationFuture,
+    RingPreparationOutcome, RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit,
+    Weight,
 };
 
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
@@ -40,7 +42,11 @@ impl PostgresRingPreparationRepository {
         owner: &CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
+        timing: ExecutionTiming,
+        handoff: HandoffLimits,
     ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
+        let limits =
+            ClaimTiming::new(timing, handoff).ok_or(RingPreparationError::InvalidLimits)?;
         let mut tx = self
             .pool
             .begin()
@@ -49,7 +55,7 @@ impl PostgresRingPreparationRepository {
         let partition = sqlx::query(
             "SELECT mode, coordinator_owner, coordinator_fence, coordinator_expires_at, \
              base_quantum, max_weight, max_job_cost, max_deficit, user_rate_scope, \
-             ring_cursor, ring_turn FROM scheduler_partitions \
+             ring_cursor, ring_turn, ring_turn_end FROM scheduler_partitions \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
              FOR UPDATE SKIP LOCKED",
         )
@@ -92,6 +98,9 @@ impl PostgresRingPreparationRepository {
             tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
+        let required_end = now
+            .checked_add_signed(chrono::Duration::microseconds(limits.required_us))
+            .ok_or(RingPreparationError::InvalidLimits)?;
         let config = WdrConfig::new(
             positive_u32(partition.try_get("base_quantum").map_err(inconsistent)?)?,
             positive_u32(partition.try_get("max_weight").map_err(inconsistent)?)?,
@@ -103,40 +112,33 @@ impl PostgresRingPreparationRepository {
         if !matches!(scope, "provider" | "tenant" | "namespace") {
             return Err(RingPreparationError::InconsistentState.into());
         }
-        let mut cursor: Option<i64> = partition.try_get("ring_cursor").map_err(inconsistent)?;
-        let mut turn: i64 = partition.try_get("ring_turn").map_err(inconsistent)?;
-
+        let mut cursor = Cursor::read(&partition).map_err(inconsistent)?;
+        let old = cursor.position;
+        let mut selected = cursor
+            .seek(&mut tx, key, false, RingPreparationError::InconsistentState)
+            .await?;
+        if let Some(position) = old
+            && old != cursor.position
+        {
+            clear_visit(&mut tx, key, position).await?;
+        }
+        let mut first = cursor.position;
+        let mut lowest = first;
+        let mut lap_end = cursor.end;
+        let mut needs_credit = false;
         for _ in 0..budget.get() {
-            let mut selected = active_from(&mut tx, key, cursor.unwrap_or(i64::MIN), false).await?;
-            if selected.is_none() {
-                selected = active_from(&mut tx, key, i64::MIN, false).await?;
-                if selected.is_none() {
-                    if let Some(old) = cursor {
-                        clear_visit(&mut tx, key, old).await?;
-                    }
-                    return finish(
-                        tx,
-                        key,
-                        owner,
-                        fence,
-                        None,
-                        turn,
-                        RingPreparationOutcome::NoActiveQueue,
-                    )
-                    .await;
-                }
-                if cursor.is_some() {
-                    turn = turn
-                        .checked_add(1)
-                        .ok_or(RingPreparationError::InconsistentState)?;
-                }
-            }
-            let (position, user) = selected.expect("checked above");
-            if cursor.is_some_and(|old| old != position) {
-                clear_visit(&mut tx, key, cursor.expect("present")).await?;
-            }
-            cursor = Some(position);
-
+            let Some((position, user)) = selected else {
+                return finish(
+                    tx,
+                    key,
+                    owner,
+                    fence,
+                    cursor,
+                    RingPreparationOutcome::NoActiveQueue,
+                )
+                .await;
+            };
+            lowest = lowest.min(Some(position));
             // This is a provisional read. A later claim must lock and recheck
             // the scoped rate row before it can debit credit or reserve capacity.
             let rate_due = user_rate_due(&mut tx, key, scope, &user, now).await?;
@@ -187,20 +189,25 @@ impl PostgresRingPreparationRepository {
             } else {
                 None
             };
-            let readiness = readiness(head.as_ref(), now)?;
+            let readiness = readiness(head.as_ref(), now, required_end)?;
+            let before = credit;
             let decision = credit
                 .visit(config, weight, readiness)
                 .map_err(|_| RingPreparationError::InconsistentState)?;
+            if decision != CreditDecision::Affordable {
+                credit.advance();
+            }
+            if before != credit {
+                save_credit(&mut tx, key, position, credit).await?;
+            }
             if decision == CreditDecision::Affordable {
                 let head = head.expect("affordable head exists");
-                save_credit(&mut tx, key, position, credit).await?;
                 return finish(
                     tx,
                     key,
                     owner,
                     fence,
                     cursor,
-                    turn,
                     RingPreparationOutcome::Candidate(PreparedHead {
                         effective_user: EffectiveUserId::new(user)
                             .map_err(|_| RingPreparationError::InconsistentState)?,
@@ -213,17 +220,29 @@ impl PostgresRingPreparationRepository {
                 .await;
             }
 
-            credit.advance();
-            save_credit(&mut tx, key, position, credit).await?;
-            let next = active_from(&mut tx, key, position, true).await?;
-            if let Some((next_position, _)) = next {
-                cursor = Some(next_position);
-            } else {
-                let first = active_from(&mut tx, key, i64::MIN, false).await?;
-                cursor = first.map(|(position, _)| position);
-                turn = turn
-                    .checked_add(1)
-                    .ok_or(RingPreparationError::InconsistentState)?;
+            needs_credit |= decision == CreditDecision::NeedsCredit;
+            selected = cursor
+                .seek(&mut tx, key, true, RingPreparationError::InconsistentState)
+                .await?;
+            // At this fixed time a blocked lap cannot earn any more credit.
+            // Persist the next position so a new transaction can observe changes.
+            if cursor.position == first {
+                if !needs_credit {
+                    if cursor.end <= lap_end {
+                        break;
+                    }
+                    // Wrap admitted a new tail. The old span is all blocked,
+                    // so resume at the first unseen position without rescanning.
+                    // The next wrap reaches the lowest position we already
+                    // visited, even when this walk began mid-turn.
+                    first = lowest;
+                    cursor.position = lap_end;
+                    selected = cursor
+                        .seek(&mut tx, key, true, RingPreparationError::InconsistentState)
+                        .await?;
+                }
+                lap_end = cursor.end;
+                needs_credit = false;
             }
         }
         finish(
@@ -232,7 +251,6 @@ impl PostgresRingPreparationRepository {
             owner,
             fence,
             cursor,
-            turn,
             RingPreparationOutcome::Continue,
         )
         .await
@@ -246,10 +264,12 @@ impl RingPreparationRepository for PostgresRingPreparationRepository {
         owner: &'a CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
+        timing: ExecutionTiming,
+        handoff: HandoffLimits,
     ) -> RingPreparationFuture<'a> {
         Box::pin(retry_transaction(
             self.transaction_retry.as_ref(),
-            move || self.prepare_inner(partition, owner, fence, budget),
+            move || self.prepare_inner(partition, owner, fence, budget, timing, handoff),
             unavailable,
         ))
     }
@@ -280,6 +300,7 @@ fn positive_u64_or_zero(value: i64) -> Result<u64, RingPreparationError> {
 fn readiness(
     head: Option<&PgRow>,
     now: DateTime<Utc>,
+    required_end: DateTime<Utc>,
 ) -> Result<QueueReadiness, RingPreparationError> {
     let Some(head) = head else {
         return Ok(QueueReadiness::Blocked);
@@ -299,36 +320,13 @@ fn readiness(
         || head
             .try_get::<DateTime<Utc>, _>("expires_at")
             .map_err(inconsistent)?
-            <= now
+            <= required_end
     {
         return Ok(QueueReadiness::Blocked);
     }
     let cost = JobCost::new(positive_u32(head.try_get("cost").map_err(inconsistent)?)?)
         .map_err(|_| RingPreparationError::InconsistentState)?;
     Ok(QueueReadiness::Ready(cost))
-}
-
-async fn active_from(
-    tx: &mut Transaction<'_, Postgres>,
-    key: &PartitionKey,
-    position: i64,
-    strict: bool,
-) -> Result<Option<(i64, String)>, TransactionFailure<RingPreparationError>> {
-    let comparison = if strict { ">" } else { ">=" };
-    let sql = format!(
-        "SELECT ring_position, effective_user FROM scheduler_user_queues \
-         WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-         AND pending_count > 0 AND NOT held AND ring_position {comparison} $4 \
-         ORDER BY ring_position LIMIT 1"
-    );
-    sqlx::query_as(&sql)
-        .bind(key.namespace.as_str())
-        .bind(key.tenant.as_str())
-        .bind(key.provider.as_str())
-        .bind(position)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(TransactionFailure::Storage)
 }
 
 async fn clear_visit(
@@ -338,7 +336,7 @@ async fn clear_visit(
 ) -> Result<(), TransactionFailure<RingPreparationError>> {
     sqlx::query(
         "UPDATE scheduler_user_queues SET visit_funded = false \
-                 WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND ring_position = $4",
+                 WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND ring_position = $4 AND visit_funded",
     )
     .bind(key.namespace.as_str())
     .bind(key.tenant.as_str())
@@ -377,11 +375,10 @@ async fn persist_cursor(
     key: &PartitionKey,
     owner: &CoordinatorId,
     fence: SchedulerFence,
-    cursor: Option<i64>,
-    turn: i64,
+    cursor: Cursor,
 ) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let updated = sqlx::query(
-        "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5 \
+        "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, ring_turn_end=$8 \
                  WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
                  AND coordinator_owner = $6 AND coordinator_fence = $7 \
                  AND coordinator_expires_at > clock_timestamp()",
@@ -389,10 +386,11 @@ async fn persist_cursor(
     .bind(key.namespace.as_str())
     .bind(key.tenant.as_str())
     .bind(key.provider.as_str())
-    .bind(cursor)
-    .bind(turn)
+    .bind(cursor.position)
+    .bind(cursor.turn)
     .bind(owner.as_str())
     .bind(fence.get() as i64)
+    .bind(cursor.end)
     .execute(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
@@ -404,13 +402,13 @@ async fn finish(
     key: &PartitionKey,
     owner: &CoordinatorId,
     fence: SchedulerFence,
-    cursor: Option<i64>,
-    turn: i64,
+    cursor: Cursor,
     outcome: RingPreparationOutcome,
 ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
     // The lease may expire while a bounded walk holds the partition lock.
     // The final write rechecks it and rolls back all queue changes on failure.
-    if !persist_cursor(&mut tx, key, owner, fence, cursor, turn).await? {
+    if !persist_cursor(&mut tx, key, owner, fence, cursor).await? {
+        tx.rollback().await.map_err(TransactionFailure::Storage)?;
         return Ok(RingPreparationOutcome::StaleCoordinator);
     }
     tx.commit().await.map_err(TransactionFailure::Storage)?;

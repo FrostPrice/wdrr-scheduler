@@ -18,6 +18,18 @@ use wdrr_scheduler_postgres::{PostgresRetryRepository, migrate_postgres};
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn worker_retry_releases_lease_once_without_advancing_fifo()
 -> Result<(), Box<dyn std::error::Error>> {
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(10),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        2,
+        Duration::from_secs(10),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 2)?,
+        timing,
+    )?;
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending, pending_count) VALUES (10, 2)")
@@ -103,30 +115,32 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
         .fence;
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
     assert!(!matches!(
-        ring.prepare(partition, &owner, fence, NonZeroU16::new(1).unwrap())
-            .await?,
+        ring.prepare(
+            partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
         RingPreparationOutcome::Candidate(_)
     ));
     sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-1'").execute(&fixture.pool).await?;
     let candidate = match ring
-        .prepare(partition, &owner, fence, NonZeroU16::new(1).unwrap())
+        .prepare(
+            partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        )
         .await?
     {
         RingPreparationOutcome::Candidate(candidate) => candidate,
         other => panic!("expected due retry candidate: {other:?}"),
     };
-    let timing = ExecutionTiming::new(
-        Duration::from_millis(10),
-        Duration::from_secs(30),
-        Duration::from_secs(60),
-    )?;
-    let handoff = HandoffLimits::new(
-        2,
-        Duration::from_secs(10),
-        Duration::from_millis(1),
-        ProviderLimits::new(Duration::from_micros(1), 2)?,
-        timing,
-    )?;
     let claiming = PostgresClaimRepository::new(fixture.pool.clone());
     let worker = WorkerId::new("next-worker")?;
     let token = LeaseToken::new("token-2")?;

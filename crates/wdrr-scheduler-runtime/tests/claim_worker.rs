@@ -88,9 +88,23 @@ async fn single_slot_claim(
         .expect("same owner can reacquire after natural expiry")
         .fence;
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let handoff = HandoffLimits::new(
+        1,
+        Duration::from_secs(2),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_micros(1), 1)?,
+        timing(),
+    )?;
     for _ in 0..8 {
         if let RingPreparationOutcome::Candidate(head) = ring
-            .prepare(&key(), &owner, fence, NonZeroU16::new(3).unwrap())
+            .prepare(
+                &key(),
+                &owner,
+                fence,
+                NonZeroU16::new(3).unwrap(),
+                timing(),
+                handoff,
+            )
             .await?
         {
             return Ok(PostgresClaimRepository::new(fixture.pool.clone())
@@ -102,13 +116,7 @@ async fn single_slot_claim(
                     &WorkerId::new(format!("ready-{ordinal}"))?,
                     &LeaseToken::new(format!("fresh-{ordinal}"))?,
                     timing(),
-                    HandoffLimits::new(
-                        1,
-                        Duration::from_secs(2),
-                        Duration::from_millis(1),
-                        ProviderLimits::new(Duration::from_micros(1), 1)?,
-                        timing(),
-                    )?,
+                    handoff,
                 )
                 .await?);
         }
@@ -311,17 +319,6 @@ async fn seed_and_claim(
         .unwrap()
         .fence;
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
-    let mut candidate = None;
-    for _ in 0..3 {
-        if let RingPreparationOutcome::Candidate(head) = ring
-            .prepare(&key(), &owner, fence, NonZeroU16::new(3).unwrap())
-            .await?
-        {
-            candidate = Some(head);
-            break;
-        }
-    }
-    let candidate = candidate.expect("pending head must become candidate");
     let handoff = HandoffLimits::new(
         1,
         Duration::from_secs(2),
@@ -329,6 +326,24 @@ async fn seed_and_claim(
         ProviderLimits::new(Duration::from_micros(1), 1)?,
         timing(),
     )?;
+    let mut candidate = None;
+    for _ in 0..3 {
+        if let RingPreparationOutcome::Candidate(head) = ring
+            .prepare(
+                &key(),
+                &owner,
+                fence,
+                NonZeroU16::new(3).unwrap(),
+                timing(),
+                handoff,
+            )
+            .await?
+        {
+            candidate = Some(head);
+            break;
+        }
+    }
+    let candidate = candidate.expect("pending head must become candidate");
     let ClaimOutcome::Claimed(claim) = PostgresClaimRepository::new(fixture.pool.clone())
         .claim(
             &key(),

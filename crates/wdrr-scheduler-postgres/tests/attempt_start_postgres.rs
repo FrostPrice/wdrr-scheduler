@@ -73,6 +73,18 @@ async fn claim(
     provider: &str,
     user: &str,
 ) -> Result<ClaimedJob, Box<dyn std::error::Error>> {
+    let timing = ExecutionTiming::new(
+        Duration::from_millis(10),
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+    )?;
+    let handoff = HandoffLimits::new(
+        2,
+        Duration::from_secs(2),
+        Duration::from_millis(1),
+        ProviderLimits::new(Duration::from_secs(1), 2)?,
+        timing,
+    )?;
     let partition = key(provider);
     let owner = CoordinatorId::new(format!("coordinator-{provider}"))?;
     let worker = WorkerId::new(format!("worker-{provider}-{user}"))?;
@@ -87,7 +99,14 @@ async fn claim(
     let mut candidate = None;
     for _ in 0..3 {
         if let RingPreparationOutcome::Candidate(head) = ring
-            .prepare(&partition, &owner, fence, NonZeroU16::new(3).unwrap())
+            .prepare(
+                &partition,
+                &owner,
+                fence,
+                NonZeroU16::new(3).unwrap(),
+                timing,
+                handoff,
+            )
             .await?
             && head.effective_user.as_str() == user
         {
@@ -96,18 +115,6 @@ async fn claim(
         }
     }
     let head = candidate.expect("prepared user must become candidate");
-    let timing = ExecutionTiming::new(
-        Duration::from_millis(10),
-        Duration::from_secs(30),
-        Duration::from_secs(60),
-    )?;
-    let handoff = HandoffLimits::new(
-        2,
-        Duration::from_secs(2),
-        Duration::from_millis(1),
-        ProviderLimits::new(Duration::from_secs(1), 2)?,
-        timing,
-    )?;
     static TOKENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let ordinal = TOKENS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let token = LeaseToken::new(format!("lease-{provider}-{user}-{ordinal}"))?;
@@ -905,5 +912,46 @@ async fn user_policy_retry_reloads_a_real_committed_start_during_backoff()
     );
     assert_eq!(calls(&f).await?, 2);
     assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn either_rate_write_can_exhaust_attempt_authorization()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    sqlx::raw_sql(
+        "CREATE SEQUENCE delayed_writes;
+        CREATE FUNCTION slow_charge() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM nextval('delayed_writes'); PERFORM pg_sleep(0.5); RETURN NEW; END $$;
+        CREATE TRIGGER delay_provider AFTER UPDATE OF provider_next_slot_at ON scheduler_partitions
+        FOR EACH ROW WHEN (NEW.provider='provider-delay') EXECUTE FUNCTION slow_charge();
+        CREATE TRIGGER delay_user AFTER UPDATE OF next_allowed_at ON scheduler_user_rates
+        FOR EACH ROW WHEN (NEW.effective_user='user-delay') EXECUTE FUNCTION slow_charge();",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    for (i, name) in ["provider-delay", "user-delay"].into_iter().enumerate() {
+        seed(&fixture, name, name).await?;
+        let mut job = claim(&fixture, name, name).await?;
+        let expiry:chrono::DateTime<chrono::Utc>=sqlx::query_scalar("UPDATE scheduler_jobs SET handoff_expires_at=clock_timestamp()+interval '250 milliseconds' WHERE provider=$1 RETURNING handoff_expires_at")
+            .bind(name).fetch_one(&fixture.pool).await?;
+        job.handoff_expires_at = expiry.into();
+        assert_eq!(
+            starts.start(&job).await?,
+            AttemptStartOutcome::Blocked(AttemptStartBlock::HandoffExpired)
+        );
+        let writes: i64 = sqlx::query_scalar("SELECT last_value FROM delayed_writes")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(writes, i as i64 + 1);
+        let intact:bool=sqlx::query_scalar("SELECT previous_attempts=0 AND attempt_started_at IS NULL \
+            AND in_flight=1 AND unstarted=1 AND provider_next_slot_at IS NULL AND provider_last_start_at IS NULL \
+            AND NOT EXISTS (SELECT FROM scheduler_user_rates) FROM scheduler_partitions JOIN scheduler_jobs USING(provider) WHERE provider=$1")
+            .bind(name).fetch_one(&fixture.pool).await?;
+        assert!(intact);
+    }
     Ok(())
 }

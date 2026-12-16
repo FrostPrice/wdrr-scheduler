@@ -84,26 +84,9 @@ struct ClaimContext {
     owner: CoordinatorId,
     fence: SchedulerFence,
     timing: ExecutionTiming,
+    handoff: HandoffLimits,
 }
 async fn claim(pool: &sqlx::PgPool) -> Result<ClaimContext, Box<dyn std::error::Error>> {
-    let owner = CoordinatorId::new("coordinator-a")?;
-    let coordinator = PostgresCoordinatorRepository::new(pool.clone());
-    let fence = coordinator
-        .acquire(&key(), &owner, Duration::from_secs(30))
-        .await?
-        .unwrap()
-        .fence;
-    let ring = PostgresRingPreparationRepository::new(pool.clone());
-    let mut candidate = None;
-    for _ in 0..4 {
-        if let RingPreparationOutcome::Candidate(head) = ring
-            .prepare(&key(), &owner, fence, NonZeroU16::new(10).unwrap())
-            .await?
-        {
-            candidate = Some(head);
-            break;
-        }
-    }
     let timing = ExecutionTiming::new(
         Duration::from_millis(20),
         Duration::from_secs(3),
@@ -116,6 +99,31 @@ async fn claim(pool: &sqlx::PgPool) -> Result<ClaimContext, Box<dyn std::error::
         ProviderLimits::new(Duration::from_micros(1000), 2)?,
         timing,
     )?;
+    let owner = CoordinatorId::new("coordinator-a")?;
+    let coordinator = PostgresCoordinatorRepository::new(pool.clone());
+    let fence = coordinator
+        .acquire(&key(), &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(pool.clone());
+    let mut candidate = None;
+    for _ in 0..4 {
+        if let RingPreparationOutcome::Candidate(head) = ring
+            .prepare(
+                &key(),
+                &owner,
+                fence,
+                NonZeroU16::new(10).unwrap(),
+                timing,
+                handoff,
+            )
+            .await?
+        {
+            candidate = Some(head);
+            break;
+        }
+    }
     let ClaimOutcome::Claimed(job) = PostgresClaimRepository::new(pool.clone())
         .claim(
             &key(),
@@ -136,6 +144,7 @@ async fn claim(pool: &sqlx::PgPool) -> Result<ClaimContext, Box<dyn std::error::
         owner,
         fence,
         timing,
+        handoff,
     })
 }
 struct RecoveryAdapters {
@@ -251,7 +260,9 @@ async fn coordinator_loss_takeover_preserves_worker_lease_and_rejects_stale_fenc
                 &key(),
                 &claimed.owner,
                 claimed.fence,
-                NonZeroU16::new(1).unwrap()
+                NonZeroU16::new(1).unwrap(),
+                claimed.timing,
+                claimed.handoff
             )
             .await?,
         RingPreparationOutcome::StaleCoordinator

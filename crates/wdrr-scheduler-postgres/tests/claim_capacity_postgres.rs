@@ -55,20 +55,6 @@ async fn claim_next(
     local_cap: u32,
     token: &str,
 ) -> Result<ClaimOutcome, Box<dyn std::error::Error>> {
-    let partition = key();
-    let owner = CoordinatorId::new("coordinator")?;
-    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
-        .acquire(&partition, &owner, Duration::from_secs(60))
-        .await?
-        .unwrap()
-        .fence;
-    let candidate = match PostgresRingPreparationRepository::new(fixture.pool.clone())
-        .prepare(&partition, &owner, fence, NonZeroU16::new(10).unwrap())
-        .await?
-    {
-        RingPreparationOutcome::Candidate(c) => c,
-        other => panic!("unexpected preparation: {other:?}"),
-    };
     let timing = ExecutionTiming::new(
         Duration::from_millis(10),
         Duration::from_secs(30),
@@ -81,6 +67,27 @@ async fn claim_next(
         ProviderLimits::new(Duration::from_micros(1), 3)?,
         timing,
     )?;
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&partition, &owner, Duration::from_secs(60))
+        .await?
+        .unwrap()
+        .fence;
+    let candidate = match PostgresRingPreparationRepository::new(fixture.pool.clone())
+        .prepare(
+            &partition,
+            &owner,
+            fence,
+            NonZeroU16::new(10).unwrap(),
+            timing,
+            handoff,
+        )
+        .await?
+    {
+        RingPreparationOutcome::Candidate(c) => c,
+        other => panic!("unexpected preparation: {other:?}"),
+    };
     Ok(PostgresClaimRepository::new(fixture.pool.clone())
         .claim(
             &partition,

@@ -47,6 +47,7 @@ fn limits() -> (ExecutionTiming, HandoffLimits) {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = limits();
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query(
@@ -93,13 +94,19 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
         .fence;
     assert_eq!(fence, SchedulerFence::new(1)?);
     let RingPreparationOutcome::Candidate(first) = ring
-        .prepare(&partition, &owner, fence, NonZeroU16::new(1).unwrap())
+        .prepare(
+            &partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        )
         .await?
     else {
         panic!("expected first prepared head")
     };
     assert_eq!(first.job_id.as_str(), "job-a");
-    let (timing, handoff) = limits();
     let token_a = LeaseToken::new("lease-a")?;
     let token_race = LeaseToken::new("lease-race")?;
     let (left, right) = tokio::join!(
@@ -172,7 +179,14 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(slots.1, 0);
 
     let RingPreparationOutcome::Candidate(second) = ring
-        .prepare(&partition, &owner, fence, NonZeroU16::new(1).unwrap())
+        .prepare(
+            &partition,
+            &owner,
+            fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        )
         .await?
     else {
         panic!("expected second prepared head")
@@ -237,7 +251,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
                 &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
             )
             .await?,
-        ClaimOutcome::RateUnavailable
+        ClaimOutcome::UserRateUnavailable
     );
     sqlx::query("UPDATE scheduler_user_rates SET next_allowed_at = NULL")
         .execute(&fixture.pool)

@@ -214,7 +214,7 @@ async fn coordinator_renewal_rechecks_takeover_after_aborted_write()
 }
 
 async fn scheduling_snapshot(f: &PostgresFixture) -> Result<String, sqlx::Error> {
-    sqlx::query_scalar("SELECT row_to_json(s)::text FROM (SELECT p.ring_cursor, p.ring_turn, p.in_flight, p.unstarted, p.pending_count, p.provider_next_slot_at, q.deficit, q.visit_funded, q.head_sequence, q.pending_count AS queue_pending, j.state, j.lease_token, j.previous_attempts FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs j) s")
+    sqlx::query_scalar("SELECT row_to_json(s)::text FROM (SELECT p.ring_cursor, p.ring_turn, p.ring_turn_end, p.in_flight, p.unstarted, p.pending_count, p.provider_next_slot_at, q.deficit, q.visit_funded, q.head_sequence, q.pending_count AS queue_pending, j.state, j.lease_token, j.previous_attempts FROM scheduler_partitions p CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs j) s")
         .fetch_one(&f.pool).await
 }
 
@@ -222,6 +222,7 @@ async fn scheduling_snapshot(f: &PostgresFixture) -> Result<String, sqlx::Error>
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn preparation_retry_counts_only_committed_bounded_visits()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = limits();
     for state in ["40001", "40P01"] {
         let f = fixture().await?;
         let key = key();
@@ -243,20 +244,26 @@ async fn preparation_retry_counts_only_committed_bounded_visits()
         );
         let one = NonZeroU16::new(1).unwrap();
         assert_eq!(
-            repository.prepare(&key, &owner, lease.fence, one).await?,
+            repository
+                .prepare(&key, &owner, lease.fence, one, timing, handoff)
+                .await?,
             RingPreparationOutcome::Continue
         );
         let visit: (i64, bool, i64) = sqlx::query_as("SELECT q.deficit, q.visit_funded, p.ring_turn FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p").fetch_one(&f.pool).await?;
         assert_eq!(visit, (1, false, 1));
         assert_eq!(calls(&f).await?, 2);
         assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
-        let outcome = repository.prepare(&key, &owner, lease.fence, one).await?;
+        let outcome = repository
+            .prepare(&key, &owner, lease.fence, one, timing, handoff)
+            .await?;
         assert!(
             matches!(outcome, RingPreparationOutcome::Candidate(ref head) if head.job_id.as_str() == "job")
         );
         let funded = scheduling_snapshot(&f).await?;
         assert_eq!(
-            repository.prepare(&key, &owner, lease.fence, one).await?,
+            repository
+                .prepare(&key, &owner, lease.fence, one, timing, handoff)
+                .await?,
             outcome
         );
         assert_eq!(scheduling_snapshot(&f).await?, funded);
@@ -271,6 +278,7 @@ async fn preparation_retry_counts_only_committed_bounded_visits()
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cursor()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = limits();
     for (state, legacy, expected_calls, expected_samples) in [
         ("40001", false, 3, 2),
         ("23505", false, 1, 0),
@@ -296,7 +304,14 @@ async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cur
         };
         assert_eq!(
             repository
-                .prepare(&key, &owner, lease.fence, NonZeroU16::new(1).unwrap())
+                .prepare(
+                    &key,
+                    &owner,
+                    lease.fence,
+                    NonZeroU16::new(1).unwrap(),
+                    timing,
+                    handoff
+                )
                 .await,
             Err(RingPreparationError::Unavailable)
         );
@@ -311,6 +326,7 @@ async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cur
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn preparation_drop_and_takeover_during_backoff_preserve_original_scheduling_state()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = limits();
     for drop_during_backoff in [true, false] {
         let f = fixture().await?;
         let key = key();
@@ -327,8 +343,14 @@ async fn preparation_drop_and_takeover_during_backoff_preserve_original_scheduli
             f.pool.clone(),
             policy(samples.clone(), 3, Duration::from_secs(3)),
         );
-        let mut prepare =
-            repository.prepare(&key, &owner, lease.fence, NonZeroU16::new(1).unwrap());
+        let mut prepare = repository.prepare(
+            &key,
+            &owner,
+            lease.fence,
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff,
+        );
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::select! { result = &mut prepare => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
         }).await?;
@@ -377,6 +399,7 @@ fn limits() -> (ExecutionTiming, HandoffLimits) {
 async fn prepared(
     f: &PostgresFixture,
 ) -> Result<(CoordinatorId, CoordinatorLease, PreparedHead), Box<dyn std::error::Error>> {
+    let (timing, handoff) = limits();
     let owner = CoordinatorId::new("owner")?;
     let key = key();
     let lease = PostgresCoordinatorRepository::new(f.pool.clone())
@@ -385,7 +408,14 @@ async fn prepared(
         .unwrap();
     let RingPreparationOutcome::Candidate(head) =
         PostgresRingPreparationRepository::new(f.pool.clone())
-            .prepare(&key, &owner, lease.fence, NonZeroU16::new(4).unwrap())
+            .prepare(
+                &key,
+                &owner,
+                lease.fence,
+                NonZeroU16::new(4).unwrap(),
+                timing,
+                handoff,
+            )
             .await?
     else {
         panic!("expected prepared head")
@@ -593,9 +623,9 @@ async fn claim_drop_or_changed_gates_during_backoff_cannot_reuse_stale_authority
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn duplicate_lease_token_remains_a_nonretryable_specific_error()
 -> Result<(), Box<dyn std::error::Error>> {
+    let (timing, handoff) = limits();
     let f = fixture().await?;
     let (owner, lease, first) = prepared(&f).await?;
-    let (timing, handoff) = limits();
     let key = key();
     let worker = WorkerId::new("worker")?;
     let token = LeaseToken::new("already-used")?;
@@ -641,7 +671,14 @@ async fn duplicate_lease_token_remains_a_nonretryable_specific_error()
     );
     let RingPreparationOutcome::Candidate(second) =
         PostgresRingPreparationRepository::new(f.pool.clone())
-            .prepare(&key, &owner, lease.fence, NonZeroU16::new(4).unwrap())
+            .prepare(
+                &key,
+                &owner,
+                lease.fence,
+                NonZeroU16::new(4).unwrap(),
+                timing,
+                handoff,
+            )
             .await?
     else {
         panic!("expected second head")

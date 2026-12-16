@@ -16,7 +16,10 @@ pub enum ClaimOutcome {
     StaleCandidate,
     StaleCoordinator,
     CapacityUnavailable,
+    /// Provider slot is closed for the entire partition.
     RateUnavailable,
+    /// Only the selected user is blocked. Continue bounded traversal.
+    UserRateUnavailable,
     PartitionUnavailable,
 }
 

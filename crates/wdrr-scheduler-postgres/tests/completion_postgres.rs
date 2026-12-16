@@ -69,27 +69,6 @@ async fn claim(
     fixture: &PostgresFixture,
     number: u32,
 ) -> Result<ClaimedJob, Box<dyn std::error::Error>> {
-    let partition = key();
-    let owner = CoordinatorId::new("coordinator")?;
-    let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
-    let fence = coordinator
-        .acquire(&partition, &owner, Duration::from_secs(30))
-        .await?
-        .unwrap()
-        .fence;
-    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
-    let mut head = None;
-    for _ in 0..3 {
-        if let RingPreparationOutcome::Candidate(candidate) = ring
-            .prepare(&partition, &owner, fence, NonZeroU16::new(3).unwrap())
-            .await?
-        {
-            head = Some(candidate);
-            break;
-        }
-    }
-    let head = head.expect("pending head must become candidate");
-    assert_eq!(head.job_id.as_str(), format!("job-{number}"));
     let timing = ExecutionTiming::new(
         Duration::from_millis(10),
         Duration::from_secs(30),
@@ -102,6 +81,34 @@ async fn claim(
         ProviderLimits::new(Duration::from_micros(1), 1)?,
         timing,
     )?;
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator")?;
+    let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
+    let fence = coordinator
+        .acquire(&partition, &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let mut head = None;
+    for _ in 0..3 {
+        if let RingPreparationOutcome::Candidate(candidate) = ring
+            .prepare(
+                &partition,
+                &owner,
+                fence,
+                NonZeroU16::new(3).unwrap(),
+                timing,
+                handoff,
+            )
+            .await?
+        {
+            head = Some(candidate);
+            break;
+        }
+    }
+    let head = head.expect("pending head must become candidate");
+    assert_eq!(head.job_id.as_str(), format!("job-{number}"));
     let ClaimOutcome::Claimed(claim) = PostgresClaimRepository::new(fixture.pool.clone())
         .claim(
             &partition,

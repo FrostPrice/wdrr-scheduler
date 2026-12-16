@@ -80,7 +80,14 @@ impl PartitionDispatch<'_> {
 
         let prepared = self
             .ring
-            .prepare(self.partition, self.owner, lease.fence, self.visit_budget)
+            .prepare(
+                self.partition,
+                self.owner,
+                lease.fence,
+                self.visit_budget,
+                self.timing,
+                self.handoff,
+            )
             .await
             .map_err(DispatchError::Preparation)?;
         let candidate = match prepared {
@@ -110,7 +117,9 @@ impl PartitionDispatch<'_> {
             .map_err(DispatchError::Claim)?;
         Ok(match outcome {
             ClaimOutcome::Claimed(claim) => DispatchOutcome::Claimed(claim),
-            ClaimOutcome::StaleCandidate => DispatchOutcome::Continue,
+            ClaimOutcome::StaleCandidate | ClaimOutcome::UserRateUnavailable => {
+                DispatchOutcome::Continue
+            }
             ClaimOutcome::StaleCoordinator => DispatchOutcome::StaleCoordinator,
             ClaimOutcome::CapacityUnavailable => DispatchOutcome::CapacityUnavailable,
             ClaimOutcome::RateUnavailable => DispatchOutcome::RateUnavailable,

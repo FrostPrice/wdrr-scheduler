@@ -16,7 +16,9 @@ Milestone 0 and record the decision before coding around it.
 - WDRR adds quantum once per visit, caps deficit, spends positive job cost, and
   persists the cursor/visit phase. A queue with remaining spendable credit can
   retain the cursor. A bounded scan must resume until all active queues have
-  had a chance; Redis hints cannot make a queue invisible.
+  had a chance. Preserve the snapshotted turn end across preparation, claim
+  and failover. Rejoining empty queues get fresh positions. End blocked laps
+  early and await rollback on fence loss. Redis hints cannot hide a queue.
 - `WdrCredit` reports affordability only; it does not establish job eligibility
   or authorize a claim. Revalidate the current FIFO head under the required
   locks, then commit its debit and cursor movement with the lease. Advancing a
@@ -28,7 +30,9 @@ Milestone 0 and record the decision before coding around it.
   lease. Existing job leases remain valid after coordinator takeover and are
   fenced by their own tokens.
 - Both pending and retry-wait heads must recheck database-time readiness at
-  preparation and claim. A due retry needs no separate state-promotion write.
+  preparation and claim, including the whole handoff, handler and safety
+  window. Retained credit follows the first active FIFO successor across
+  terminal gaps. A due retry needs no separate state-promotion write.
 - There is at most one leased head in a user/provider FIFO in strict mode.
   Retry or a queue hold blocks only that FIFO. Continue promptly past an
   ineligible user while another is ready; a bounded scan cannot report idle
@@ -80,7 +84,8 @@ Milestone 0 and record the decision before coding around it.
   recovery, including a request that races with a different start block.
   Bound the handler call by the claim-time request budget. A timed-out call is
   uncertain; leave its started lease to fenced recovery instead of recording
-  a guessed result or immediately retrying it.
+  a guessed result or immediately retrying it. Recheck the handoff, lease
+  and business deadlines after both rate writes before authorizing execution.
 
 - Partition pause/resume must preserve existing leases and serialize with
   admission, claim, and attempt start under the partition lock. Started workers

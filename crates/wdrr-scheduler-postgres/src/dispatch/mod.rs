@@ -3,9 +3,11 @@
 mod attempt_start;
 mod claim;
 mod coordinator;
+mod cursor;
 pub(crate) mod decline;
 mod lease_renewal;
 mod ring;
+mod timing;
 
 pub use attempt_start::PostgresAttemptStartRepository;
 pub use claim::PostgresClaimRepository;

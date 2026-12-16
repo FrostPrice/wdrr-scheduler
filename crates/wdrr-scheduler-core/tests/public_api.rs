@@ -460,6 +460,8 @@ impl RingPreparationRepository for EmptyRingRepository {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
+        _: ExecutionTiming,
+        _: HandoffLimits,
     ) -> RingPreparationFuture<'a> {
         Box::pin(async { Ok(RingPreparationOutcome::NoActiveQueue) })
     }
@@ -467,6 +469,20 @@ impl RingPreparationRepository for EmptyRingRepository {
 
 #[test]
 fn application_can_request_provisional_ring_preparation() {
+    let timing = ExecutionTiming::new(
+        Duration::from_secs(1),
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+    )
+    .unwrap();
+    let handoff = HandoffLimits::new(
+        1,
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+        ProviderLimits::new(Duration::from_secs(1), 1).unwrap(),
+        timing,
+    )
+    .unwrap();
     let repository: &dyn RingPreparationRepository = &EmptyRingRepository;
     let key = partition("provider-1");
     let owner = CoordinatorId::new("instance-1").unwrap();
@@ -475,7 +491,9 @@ fn application_can_request_provisional_ring_preparation() {
             &key,
             &owner,
             SchedulerFence::new(1).unwrap(),
-            NonZeroU16::new(1).unwrap()
+            NonZeroU16::new(1).unwrap(),
+            timing,
+            handoff
         )),
         Ok(RingPreparationOutcome::NoActiveQueue)
     );
