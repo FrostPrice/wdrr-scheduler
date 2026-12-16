@@ -734,6 +734,101 @@ enum RateRow {
     CreatedDuringClaim,
 }
 
+async fn prepare_shared_claim(
+    f: &PostgresFixture,
+) -> Result<(CoordinatorId, CoordinatorLease, PreparedHead), Box<dyn std::error::Error>> {
+    sqlx::query("UPDATE scheduler_partitions SET user_rate_scope = 'tenant'")
+        .execute(&f.pool)
+        .await?;
+    prepared(f).await
+}
+
+/// Make the first rate lookup miss, then commit the peer row while the
+/// claimant is waiting for the job. Leave the claim paused for the caller.
+async fn insert_rate_during_claim(
+    f: &PostgresFixture,
+    claim: &mut ClaimFuture<'_>,
+    blocked: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut blocker = f.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_jobs FOR UPDATE")
+        .fetch_one(&mut *blocker)
+        .await?;
+    tokio::select! {
+        result = claim => panic!("claim returned before reaching the job lock: {result:?}"),
+        result = wait_for_lock_waiter(&mut blocker) => result?,
+    }
+    sqlx::query(
+        "INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user, \
+         start_interval_us, policy_version, next_allowed_at) \
+         VALUES ('tenant', 'sample', 'tenant', '', 'user', 2, 2, \
+         clock_timestamp() + CASE WHEN $1 THEN interval '1 hour' ELSE interval '0' END)",
+    )
+    .bind(blocked)
+    .execute(&f.pool)
+    .await?;
+    blocker.commit().await?;
+    Ok(())
+}
+
+async fn claim_with_pool_isolation(
+    isolation: &str,
+    blocked: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let f = fixture().await?;
+    let (owner, lease, head) = prepare_shared_claim(&f).await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*f.pool.connect_options()).clone())
+        .await?;
+    let backend: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid(), set_config('default_transaction_isolation', $1, false)",
+    )
+    .bind(isolation)
+    .fetch_one(&pool)
+    .await?;
+    let repository = PostgresClaimRepository::new(pool.clone());
+    let key = key();
+    let worker = WorkerId::new("worker")?;
+    let token = LeaseToken::new("token")?;
+    let mut claim = repository.claim(&key, &owner, lease.fence, &head, &worker, &token, limits());
+    insert_rate_during_claim(&f, &mut claim, blocked).await?;
+    let outcome = tokio::time::timeout(Duration::from_secs(10), claim).await??;
+    let session: (i32, String) =
+        sqlx::query_as("SELECT pg_backend_pid(), current_setting('transaction_isolation')")
+            .fetch_one(&pool)
+            .await?;
+    assert_eq!(session, (backend, isolation.to_owned()));
+    let state: (i64, bool, i32, i32, Option<i64>, Option<String>) = sqlx::query_as(
+        "SELECT deficit, visit_funded, in_flight, unstarted, claim_rate_policy_version, lease_token \
+         FROM scheduler_partitions CROSS JOIN scheduler_user_queues CROSS JOIN scheduler_jobs",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    if blocked {
+        assert_eq!(outcome, ClaimOutcome::UserRateUnavailable);
+        assert_eq!(state, (2, false, 0, 0, None, None));
+    } else {
+        assert!(matches!(outcome, ClaimOutcome::Claimed(_)), "{outcome:?}");
+        assert_eq!(state, (1, false, 1, 1, Some(2), Some("token".into())));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn claim_observes_new_blocked_slot_with_repeatable_read_default()
+-> Result<(), Box<dyn std::error::Error>> {
+    claim_with_pool_isolation("repeatable read", true).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn claim_observes_new_open_policy_with_serializable_default()
+-> Result<(), Box<dyn std::error::Error>> {
+    claim_with_pool_isolation("serializable", false).await
+}
+
 async fn claim_during_rate_update(
     scope: &str,
     row: RateRow,

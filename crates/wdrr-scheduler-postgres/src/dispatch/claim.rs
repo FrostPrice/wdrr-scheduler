@@ -49,9 +49,11 @@ impl PostgresClaimRepository {
         lease_token: &LeaseToken,
         timing: ClaimTiming,
     ) -> Result<ClaimOutcome, TransactionFailure<ClaimError>> {
+        // The shared-rate recheck needs a fresh statement snapshot even
+        // when the application pool defaults to a stronger isolation level.
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
             .await
             .map_err(TransactionFailure::Storage)?;
         let partition = sqlx::query(
