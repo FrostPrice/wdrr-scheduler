@@ -314,186 +314,241 @@ impl OutboxPublisher for SnapshotPublisher {
     }
 }
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn independent_claim_and_ack_abort_retries_publish_once_with_one_generation()
--> Result<(), Box<dyn std::error::Error>> {
-    for stage in ["claim", "ack"] {
-        for state in ["40001", "40P01"] {
-            let f = retry_fixture().await?;
-            inject_retry(&f, stage, state, 1).await?;
-            let samples = Arc::new(RetrySamples::default());
-            let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
-                f.pool.clone(),
-                retry_policy(samples.clone(), 3, Duration::from_millis(1)),
-            );
-            let publisher = ProbePublisher {
-                pool: f.pool.clone(),
-                fail_once: AtomicUsize::new(1),
-                seen: AtomicUsize::new(0),
-            };
-            assert!(
-                matches!(dispatcher.dispatch_one(&publisher,Duration::from_secs(30)).await?,OutboxDispatchOutcome::Published{delivery_id} if delivery_id.as_str()=="delivery")
-            );
-            assert_eq!(publisher.seen.load(Ordering::SeqCst), 1);
-            assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
-            assert_eq!(retry_calls(&f).await?, 2);
-            let row:(i64,bool,bool)=sqlx::query_as("SELECT claim_generation,published_at IS NOT NULL,claim_expires_at IS NULL FROM scheduler_outbox").fetch_one(&f.pool).await?;
-            assert_eq!(row, (1, true, true));
-            let committed = snapshot(&f.pool).await?;
-            assert_eq!(
-                dispatcher
-                    .dispatch_one(&publisher, Duration::from_secs(30))
-                    .await?,
-                OutboxDispatchOutcome::Idle
-            );
-            assert_eq!(snapshot(&f.pool).await?, committed);
-            assert_eq!(publisher.seen.load(Ordering::SeqCst), 1);
+// Each fault needs fresh tables, sequences and triggers. Expose every
+// combination as one test so a dedicated database URL suffices per run.
+macro_rules! retry_case {
+    ($name:ident, $case:expr) => {
+        #[tokio::test]
+        #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+        async fn $name() -> Result<(), Box<dyn std::error::Error>> {
+            $case.await
         }
-    }
+    };
+}
+
+retry_case!(
+    claim_serialization_retry_publishes_once,
+    abort_retry_publishes_once("claim", "40001")
+);
+retry_case!(
+    claim_deadlock_retry_publishes_once,
+    abort_retry_publishes_once("claim", "40P01")
+);
+retry_case!(
+    ack_serialization_retry_publishes_once,
+    abort_retry_publishes_once("ack", "40001")
+);
+retry_case!(
+    ack_deadlock_retry_publishes_once,
+    abort_retry_publishes_once("ack", "40P01")
+);
+
+async fn abort_retry_publishes_once(
+    stage: &str,
+    state: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let f = retry_fixture().await?;
+    inject_retry(&f, stage, state, 1).await?;
+    let samples = Arc::new(RetrySamples::default());
+    let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
+        f.pool.clone(),
+        retry_policy(samples.clone(), 3, Duration::from_millis(1)),
+    );
+    let publisher = ProbePublisher {
+        pool: f.pool.clone(),
+        fail_once: AtomicUsize::new(1),
+        seen: AtomicUsize::new(0),
+    };
+    assert!(
+        matches!(dispatcher.dispatch_one(&publisher,Duration::from_secs(30)).await?,OutboxDispatchOutcome::Published{delivery_id} if delivery_id.as_str()=="delivery")
+    );
+    assert_eq!(publisher.seen.load(Ordering::SeqCst), 1);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(retry_calls(&f).await?, 2);
+    let row:(i64,bool,bool)=sqlx::query_as("SELECT claim_generation,published_at IS NOT NULL,claim_expires_at IS NULL FROM scheduler_outbox").fetch_one(&f.pool).await?;
+    assert_eq!(row, (1, true, true));
+    let committed = snapshot(&f.pool).await?;
+    assert_eq!(
+        dispatcher
+            .dispatch_one(&publisher, Duration::from_secs(30))
+            .await?,
+        OutboxDispatchOutcome::Idle
+    );
+    assert_eq!(snapshot(&f.pool).await?, committed);
+    assert_eq!(publisher.seen.load(Ordering::SeqCst), 1);
     Ok(())
 }
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn dispatch_retry_exhaustion_nonretryable_and_legacy_never_replay_publication()
--> Result<(), Box<dyn std::error::Error>> {
-    for stage in ["claim", "ack"] {
-        for (state, configured, count, sampled) in [
-            ("40001", true, 2, 1),
-            ("23505", true, 1, 0),
-            ("08006", true, 1, 0),
-            ("40P01", false, 1, 0),
-        ] {
-            let f = retry_fixture().await?;
-            inject_retry(&f, stage, state, 10).await?;
-            let samples = Arc::new(RetrySamples::default());
-            let dispatcher = if configured {
-                PostgresOutboxDispatcher::with_transaction_retry(
-                    f.pool.clone(),
-                    retry_policy(samples.clone(), 2, Duration::from_millis(1)),
-                )
-            } else {
-                PostgresOutboxDispatcher::new(f.pool.clone())
-            };
-            let publisher = SnapshotPublisher::new(f.pool.clone());
-            let before = snapshot(&f.pool).await?;
-            assert_eq!(
-                dispatcher
-                    .dispatch_one(&publisher, Duration::from_secs(30))
-                    .await,
-                Err(OutboxDispatchError::Unavailable)
-            );
-            if stage == "claim" {
-                assert_eq!(snapshot(&f.pool).await?, before);
-                assert_eq!(publisher.calls.load(Ordering::SeqCst), 0);
-            } else {
-                assert_eq!(
-                    snapshot(&f.pool).await?,
-                    publisher.observed.lock().unwrap().clone().unwrap()
-                );
-                assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
-                let row:(i64,bool,bool)=sqlx::query_as("SELECT claim_generation,published_at IS NULL,claim_expires_at IS NOT NULL FROM scheduler_outbox").fetch_one(&f.pool).await?;
-                assert_eq!(row, (1, true, true));
-            }
-            assert_eq!(retry_calls(&f).await?, count);
-            assert_eq!(samples.calls.load(Ordering::SeqCst), sampled);
-        }
-    }
-    Ok(())
-}
+retry_case!(
+    claim_retry_exhaustion_never_replays_publication,
+    never_replay_publication("claim", "40001", true, 2, 1)
+);
+retry_case!(
+    claim_unique_violation_never_replays_publication,
+    never_replay_publication("claim", "23505", true, 1, 0)
+);
+retry_case!(
+    claim_connection_loss_never_replays_publication,
+    never_replay_publication("claim", "08006", true, 1, 0)
+);
+retry_case!(
+    claim_without_retry_policy_never_replays_publication,
+    never_replay_publication("claim", "40P01", false, 1, 0)
+);
+retry_case!(
+    ack_retry_exhaustion_never_replays_publication,
+    never_replay_publication("ack", "40001", true, 2, 1)
+);
+retry_case!(
+    ack_unique_violation_never_replays_publication,
+    never_replay_publication("ack", "23505", true, 1, 0)
+);
+retry_case!(
+    ack_connection_loss_never_replays_publication,
+    never_replay_publication("ack", "08006", true, 1, 0)
+);
+retry_case!(
+    ack_without_retry_policy_never_replays_publication,
+    never_replay_publication("ack", "40P01", false, 1, 0)
+);
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn claim_backoff_drop_or_competing_publication_starts_no_extra_publish()
--> Result<(), Box<dyn std::error::Error>> {
-    for drop_future in [false, true] {
-        let f = retry_fixture().await?;
-        inject_retry(&f, "claim", "40001", 1).await?;
-        let samples = Arc::new(RetrySamples::default());
-        let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
+async fn never_replay_publication(
+    stage: &str,
+    state: &str,
+    configured: bool,
+    count: i64,
+    sampled: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let f = retry_fixture().await?;
+    inject_retry(&f, stage, state, 10).await?;
+    let samples = Arc::new(RetrySamples::default());
+    let dispatcher = if configured {
+        PostgresOutboxDispatcher::with_transaction_retry(
             f.pool.clone(),
-            retry_policy(samples.clone(), 2, Duration::from_millis(500)),
-        );
-        let publisher = SnapshotPublisher::new(f.pool.clone());
-        let before = snapshot(&f.pool).await?;
-        let mut future = Box::pin(dispatcher.dispatch_one(&publisher, Duration::from_secs(30)));
-        tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
+            retry_policy(samples.clone(), 2, Duration::from_millis(1)),
+        )
+    } else {
+        PostgresOutboxDispatcher::new(f.pool.clone())
+    };
+    let publisher = SnapshotPublisher::new(f.pool.clone());
+    let before = snapshot(&f.pool).await?;
+    assert_eq!(
+        dispatcher
+            .dispatch_one(&publisher, Duration::from_secs(30))
+            .await,
+        Err(OutboxDispatchError::Unavailable)
+    );
+    if stage == "claim" {
         assert_eq!(snapshot(&f.pool).await?, before);
-        if drop_future {
-            drop(future);
-            tokio::time::sleep(Duration::from_millis(550)).await;
-            assert_eq!(snapshot(&f.pool).await?, before);
-            assert_eq!(retry_calls(&f).await?, 1);
-        } else {
-            let other = SnapshotPublisher::new(f.pool.clone());
-            assert!(matches!(
-                PostgresOutboxDispatcher::new(f.pool.clone())
-                    .dispatch_one(&other, Duration::from_secs(30))
-                    .await?,
-                OutboxDispatchOutcome::Published { .. }
-            ));
-            let committed = snapshot(&f.pool).await?;
-            assert_eq!(future.await?, OutboxDispatchOutcome::Idle);
-            assert_eq!(snapshot(&f.pool).await?, committed);
-            assert_eq!(other.calls.load(Ordering::SeqCst), 1);
-        }
         assert_eq!(publisher.calls.load(Ordering::SeqCst), 0);
-    }
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn ack_backoff_drop_expiry_and_takeover_keep_original_fencing_without_republish()
--> Result<(), Box<dyn std::error::Error>> {
-    for race in ["drop", "expiry", "takeover"] {
-        let f = retry_fixture().await?;
-        inject_retry(&f, "ack", "40P01", 1).await?;
-        let samples = Arc::new(RetrySamples::default());
-        let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
-            f.pool.clone(),
-            retry_policy(samples.clone(), 2, Duration::from_millis(500)),
-        );
-        let publisher = SnapshotPublisher::new(f.pool.clone());
-        let mut future = Box::pin(dispatcher.dispatch_one(&publisher, Duration::from_secs(30)));
-        tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
-        assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+    } else {
         assert_eq!(
             snapshot(&f.pool).await?,
             publisher.observed.lock().unwrap().clone().unwrap()
         );
-        if race == "drop" {
-            let before = snapshot(&f.pool).await?;
-            drop(future);
-            tokio::time::sleep(Duration::from_millis(550)).await;
-            assert_eq!(snapshot(&f.pool).await?, before);
-            assert_eq!(retry_calls(&f).await?, 1);
-            continue;
-        }
-        sqlx::query(
-            "UPDATE scheduler_outbox SET claim_expires_at=clock_timestamp()-interval '1 second'",
-        )
-        .execute(&f.pool)
-        .await?;
-        if race == "takeover" {
-            let other = SnapshotPublisher::new(f.pool.clone());
-            assert!(matches!(
-                PostgresOutboxDispatcher::new(f.pool.clone())
-                    .dispatch_one(&other, Duration::from_secs(30))
-                    .await?,
-                OutboxDispatchOutcome::Published { .. }
-            ));
-            assert_eq!(other.calls.load(Ordering::SeqCst), 1);
-        }
-        let committed = snapshot(&f.pool).await?;
-        assert!(
-            matches!(future.await?,OutboxDispatchOutcome::LeaseLost{delivery_id} if delivery_id.as_str()=="delivery")
-        );
-        assert_eq!(snapshot(&f.pool).await?, committed);
         assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+        let row:(i64,bool,bool)=sqlx::query_as("SELECT claim_generation,published_at IS NULL,claim_expires_at IS NOT NULL FROM scheduler_outbox").fetch_one(&f.pool).await?;
+        assert_eq!(row, (1, true, true));
     }
+    assert_eq!(retry_calls(&f).await?, count);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), sampled);
+    Ok(())
+}
+
+retry_case!(
+    competing_publication_during_claim_backoff_stops_retry,
+    claim_backoff(false)
+);
+retry_case!(dropping_claim_backoff_stops_retry, claim_backoff(true));
+
+async fn claim_backoff(drop_future: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let f = retry_fixture().await?;
+    inject_retry(&f, "claim", "40001", 1).await?;
+    let samples = Arc::new(RetrySamples::default());
+    let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
+        f.pool.clone(),
+        retry_policy(samples.clone(), 2, Duration::from_millis(500)),
+    );
+    let publisher = SnapshotPublisher::new(f.pool.clone());
+    let before = snapshot(&f.pool).await?;
+    let mut future = Box::pin(dispatcher.dispatch_one(&publisher, Duration::from_secs(30)));
+    tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
+    assert_eq!(snapshot(&f.pool).await?, before);
+    if drop_future {
+        drop(future);
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        assert_eq!(snapshot(&f.pool).await?, before);
+        assert_eq!(retry_calls(&f).await?, 1);
+    } else {
+        let other = SnapshotPublisher::new(f.pool.clone());
+        assert!(matches!(
+            PostgresOutboxDispatcher::new(f.pool.clone())
+                .dispatch_one(&other, Duration::from_secs(30))
+                .await?,
+            OutboxDispatchOutcome::Published { .. }
+        ));
+        let committed = snapshot(&f.pool).await?;
+        assert_eq!(future.await?, OutboxDispatchOutcome::Idle);
+        assert_eq!(snapshot(&f.pool).await?, committed);
+        assert_eq!(other.calls.load(Ordering::SeqCst), 1);
+    }
+    assert_eq!(publisher.calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+retry_case!(ack_backoff_drop_does_not_republish, ack_backoff("drop"));
+retry_case!(ack_backoff_expiry_does_not_republish, ack_backoff("expiry"));
+retry_case!(
+    ack_backoff_takeover_does_not_republish,
+    ack_backoff("takeover")
+);
+
+async fn ack_backoff(race: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let f = retry_fixture().await?;
+    inject_retry(&f, "ack", "40P01", 1).await?;
+    let samples = Arc::new(RetrySamples::default());
+    let dispatcher = PostgresOutboxDispatcher::with_transaction_retry(
+        f.pool.clone(),
+        retry_policy(samples.clone(), 2, Duration::from_millis(500)),
+    );
+    let publisher = SnapshotPublisher::new(f.pool.clone());
+    let mut future = Box::pin(dispatcher.dispatch_one(&publisher, Duration::from_secs(30)));
+    tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
+    assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        snapshot(&f.pool).await?,
+        publisher.observed.lock().unwrap().clone().unwrap()
+    );
+    if race == "drop" {
+        let before = snapshot(&f.pool).await?;
+        drop(future);
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        assert_eq!(snapshot(&f.pool).await?, before);
+        assert_eq!(retry_calls(&f).await?, 1);
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE scheduler_outbox SET claim_expires_at=clock_timestamp()-interval '1 second'",
+    )
+    .execute(&f.pool)
+    .await?;
+    if race == "takeover" {
+        let other = SnapshotPublisher::new(f.pool.clone());
+        assert!(matches!(
+            PostgresOutboxDispatcher::new(f.pool.clone())
+                .dispatch_one(&other, Duration::from_secs(30))
+                .await?,
+            OutboxDispatchOutcome::Published { .. }
+        ));
+        assert_eq!(other.calls.load(Ordering::SeqCst), 1);
+    }
+    let committed = snapshot(&f.pool).await?;
+    assert!(
+        matches!(future.await?,OutboxDispatchOutcome::LeaseLost{delivery_id} if delivery_id.as_str()=="delivery")
+    );
+    assert_eq!(snapshot(&f.pool).await?, committed);
+    assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
     Ok(())
 }
 
