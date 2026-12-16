@@ -14,7 +14,8 @@ pub async fn gated_pool(
     let cleanup = Arc::new(Semaphore::new(0));
     let gate = cleanup.clone();
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
+        // A retry can acquire a second connection while the first is gated.
+        .max_connections(2)
         .after_release(move |_, _| {
             let gate = gate.clone();
             Box::pin(async move {

@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
     #[allow(dead_code)] // This suite uses the shared retry policy only.
     pub mod transaction_retry;
 }
@@ -827,6 +828,111 @@ async fn claim_observes_new_blocked_slot_with_repeatable_read_default()
 async fn claim_observes_new_open_policy_with_serializable_default()
 -> Result<(), Box<dyn std::error::Error>> {
     claim_with_pool_isolation("serializable", false).await
+}
+
+async fn probe_claim_locks(f: &PostgresFixture) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM scheduler_partitions CROSS JOIN scheduler_user_rates \
+         CROSS JOIN scheduler_user_queues CROSS JOIN scheduler_jobs FOR UPDATE NOWAIT",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    Ok(())
+}
+
+async fn claim_after_savepoint_error(
+    state: &str,
+    failures: u16,
+    blocked: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let f = fixture().await?;
+    let (owner, lease, head) = prepare_shared_claim(&f).await?;
+    let before = scheduling_snapshot(&f).await?;
+    let column = if blocked { "ring_cursor" } else { "in_flight" };
+    inject(&f, column, state, failures).await?;
+    let (pool, cleanup) = support::release::gated_pool(&f).await?;
+    let samples = Arc::new(Samples::default());
+    let repository = PostgresClaimRepository::with_transaction_retry(
+        pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(10)),
+    );
+    let key = key();
+    let worker = WorkerId::new("worker")?;
+    let token = LeaseToken::new("original-token")?;
+    let mut claim = repository.claim(&key, &owner, lease.fence, &head, &worker, &token, limits());
+    insert_rate_during_claim(&f, &mut claim, blocked).await?;
+
+    // Stop polling at the first backoff. The first connection cannot flush
+    // a rollback queued by Drop, even when the retry uses another connection.
+    let retry = state != "23505";
+    let during_backoff = if retry {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                result = &mut claim => panic!("returned before backoff: {result:?}"),
+                _ = samples.sampled.notified() => {}
+            }
+        })
+        .await?;
+        probe_claim_locks(&f).await
+    } else {
+        Ok(())
+    };
+    let outcome = tokio::time::timeout(Duration::from_secs(10), claim).await;
+    let after = probe_claim_locks(&f).await;
+    cleanup.add_permits(2);
+    pool.close().await;
+    during_backoff?;
+    after?;
+    let outcome = outcome?;
+    assert_eq!(samples.calls.load(Ordering::SeqCst), usize::from(retry));
+    assert_eq!(calls(&f).await?, if retry { 2 } else { 1 });
+    if !retry || failures == 2 {
+        assert_eq!(outcome, Err(ClaimError::Unavailable));
+        assert_eq!(scheduling_snapshot(&f).await?, before);
+    } else if blocked {
+        assert_eq!(outcome?, ClaimOutcome::UserRateUnavailable);
+        let skipped: bool = sqlx::query_scalar(
+            "SELECT ring_turn = 1 AND deficit = 2 AND NOT visit_funded AND in_flight = 0 \
+             AND unstarted = 0 AND lease_token IS NULL FROM scheduler_partitions \
+             CROSS JOIN scheduler_user_queues CROSS JOIN scheduler_jobs",
+        )
+        .fetch_one(&f.pool)
+        .await?;
+        assert!(skipped);
+    } else {
+        let ClaimOutcome::Claimed(claimed) = outcome? else {
+            panic!("retry must claim the original head")
+        };
+        assert_eq!(claimed.job.id, head.job_id);
+        assert_eq!(claimed.worker, worker);
+        assert_eq!(claimed.lease_token, token);
+        let reserved: bool = sqlx::query_scalar(
+            "SELECT deficit = 1 AND in_flight = 1 AND unstarted = 1 AND transition_version = 1 \
+             AND claim_rate_policy_version = 2 AND coordinator_fence = $1 FROM scheduler_partitions \
+             CROSS JOIN scheduler_user_queues CROSS JOIN scheduler_jobs",
+        )
+        .bind(lease.fence.get() as i64)
+        .fetch_one(&f.pool)
+        .await?;
+        assert!(reserved);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn savepoint_errors_release_claim_locks_before_retry()
+-> Result<(), Box<dyn std::error::Error>> {
+    claim_after_savepoint_error("40001", 1, false).await?;
+    claim_after_savepoint_error("40P01", 1, true).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn savepoint_errors_release_claim_locks_on_refusal_and_exhaustion()
+-> Result<(), Box<dyn std::error::Error>> {
+    claim_after_savepoint_error("23505", 1, false).await?;
+    claim_after_savepoint_error("40001", 2, false).await
 }
 
 async fn claim_during_rate_update(
