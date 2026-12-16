@@ -227,21 +227,50 @@ impl PostgresAuditReportingRepository {
         .map_err(TransactionFailure::Storage)?
         .ok_or(AuditExportError::InconsistentState)?;
         check_identity(&state, identity)?;
-        let row = sqlx::query("SELECT generation,published_at IS NOT NULL AS published FROM scheduler_audit_reporting_deliveries WHERE audit_id=$1 FOR UPDATE")
-            .bind(receipt.audit_id.get() as i64).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        let Some(row) = row else {
-            return Ok(AuditAcknowledgement::Stale);
-        };
-        let generation: i64 = row.try_get("generation").map_err(inconsistent)?;
-        if generation != receipt.generation.get() as i64 {
-            return Ok(AuditAcknowledgement::Stale);
+        let id = receipt.audit_id.get() as i64;
+        let generation = receipt.generation.get() as i64;
+        let current = sqlx::query(
+            "SELECT 1 FROM scheduler_audit_reporting_deliveries \
+             WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL \
+             AND lease_expires_at > clock_timestamp() FOR UPDATE",
+        )
+        .bind(id)
+        .bind(generation)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        if current.is_none() {
+            // A concurrent acknowledgement may have won the lock. Read the
+            // committed receipt without locking a newer generation.
+            let acknowledged: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM scheduler_audit_reporting_deliveries \
+                 WHERE audit_id=$1 AND generation=$2 AND published_at IS NOT NULL)",
+            )
+            .bind(id)
+            .bind(generation)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+            return Ok(if acknowledged {
+                AuditAcknowledgement::AlreadyAcknowledged
+            } else {
+                AuditAcknowledgement::Stale
+            });
         }
-        if row.try_get::<bool, _>("published").map_err(inconsistent)? {
-            return Ok(AuditAcknowledgement::AlreadyAcknowledged);
-        }
-        let changed = sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET published_at=clock_timestamp(),lease_expires_at=NULL WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL AND lease_expires_at > clock_timestamp()")
-            .bind(receipt.audit_id.get() as i64).bind(receipt.generation.get() as i64)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?.rows_affected();
+        // A lock wait can consume the remaining lease time.
+        let changed = sqlx::query(
+            "UPDATE scheduler_audit_reporting_deliveries \
+             SET published_at=clock_timestamp(), lease_expires_at=NULL \
+             WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL \
+             AND lease_expires_at > clock_timestamp()",
+        )
+        .bind(id)
+        .bind(generation)
+        .execute(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?
+        .rows_affected();
         tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(if changed == 1 {
             AuditAcknowledgement::Acknowledged

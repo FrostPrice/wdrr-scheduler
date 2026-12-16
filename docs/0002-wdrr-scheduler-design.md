@@ -1274,10 +1274,12 @@ Claim locks one unpublished intent with SKIP LOCKED, suppresses
 oversized serialized data before transfer, and installs a database-time generation
 lease. Version-one JSON explicitly lists current audit columns; wide integers are
 decimal strings and finite UTC years 0001–9999 preserve microseconds. Unknown future
-columns are excluded. Ack requires the current live lease or returns the committed
-same-generation receipt without another write. The generic runtime AuditReporter
-now bounds one backfill/claim/sink/ack step with explicit timeout and busy/idle/retry
-delays, and stops new steps while draining one current operation. Unavailable or
+columns are excluded. Acknowledgement locks only a matching live claim and
+rechecks expiry after waiting. Replays of a committed receipt return its
+same-generation result without locking or writing the delivery. The runtime
+`AuditReporter` bounds one backfill/claim/sink/ack step with an explicit timeout
+and busy/idle/retry delays. Shutdown drains the current operation and stops
+new steps. Unavailable or
 uncertain work waits for retry; permanent source/sink refusals return for caller
 intervention. The application reference sink now demonstrates separate PostgreSQL
 store acceptance with immutable insert-or-compare semantics and only INSERT/SELECT

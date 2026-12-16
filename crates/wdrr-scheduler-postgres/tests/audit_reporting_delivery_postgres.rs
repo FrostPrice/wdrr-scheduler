@@ -459,3 +459,65 @@ async fn expired_retry_rejoins_behind_waiting_intents_with_stable_ties()
     assert_eq!(retry.receipt.generation.get(), 2);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn stale_and_committed_audit_receipts_do_not_wait_for_a_delivery_lock()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    let repo = seed(&f).await?;
+    let identity = command().identity;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*f.pool.connect_options()).clone())
+        .await?;
+    sqlx::query("SET lock_timeout='200ms'")
+        .execute(&pool)
+        .await?;
+    let delayed = PostgresAuditReportingRepository::new(pool);
+    let original = repo
+        .claim(&identity, lease(), limit())
+        .await?
+        .unwrap()
+        .receipt;
+    expire(&f, original.audit_id).await?;
+    let mut receipt = original;
+    for phase in ["expired", "superseded", "published"] {
+        if phase == "superseded" {
+            receipt = repo
+                .claim(&identity, lease(), limit())
+                .await?
+                .unwrap()
+                .receipt;
+            assert_ne!(receipt.generation, original.generation);
+        }
+        if phase == "published" {
+            assert_eq!(
+                repo.acknowledge(&identity, &receipt).await?,
+                AuditAcknowledgement::Acknowledged
+            );
+        }
+        let saved = deliveries(&f).await?;
+        let mut blocker = f.pool.begin().await?;
+        sqlx::query(
+            "SELECT 1 FROM scheduler_audit_reporting_deliveries WHERE audit_id=$1 FOR UPDATE",
+        )
+        .bind(original.audit_id.get() as i64)
+        .fetch_one(&mut *blocker)
+        .await?;
+        assert_eq!(
+            delayed.acknowledge(&identity, &original).await?,
+            AuditAcknowledgement::Stale,
+            "{phase}"
+        );
+        if phase == "published" {
+            assert_eq!(
+                delayed.acknowledge(&identity, &receipt).await?,
+                AuditAcknowledgement::AlreadyAcknowledged
+            );
+        }
+        blocker.commit().await?;
+        assert_eq!(deliveries(&f).await?, saved);
+    }
+    Ok(())
+}
