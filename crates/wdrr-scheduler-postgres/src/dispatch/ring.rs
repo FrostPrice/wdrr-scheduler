@@ -1,13 +1,13 @@
 //! Fenced, bounded PostgreSQL ring preparation without creating a job lease.
 
-use super::{cursor::Cursor, timing::ClaimTiming};
+use super::cursor::Cursor;
 use std::num::NonZeroU16;
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
-    CoordinatorId, CreditDecision, EffectiveUserId, ExecutionTiming, HandoffLimits, JobCost, JobId,
-    PartitionKey, PreparedHead, QueueReadiness, RingPreparationError, RingPreparationFuture,
+    ClaimTiming, CoordinatorId, CreditDecision, EffectiveUserId, JobCost, JobId, PartitionKey,
+    PreparedHead, QueueReadiness, RingPreparationError, RingPreparationFuture,
     RingPreparationOutcome, RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit,
     Weight,
 };
@@ -42,11 +42,8 @@ impl PostgresRingPreparationRepository {
         owner: &CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
-        let limits =
-            ClaimTiming::new(timing, handoff).ok_or(RingPreparationError::InvalidLimits)?;
         let mut tx = self
             .pool
             .begin()
@@ -99,7 +96,7 @@ impl PostgresRingPreparationRepository {
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
         let required_end = now
-            .checked_add_signed(chrono::Duration::microseconds(limits.required_us))
+            .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
             .ok_or(RingPreparationError::InvalidLimits)?;
         let config = WdrConfig::new(
             positive_u32(partition.try_get("base_quantum").map_err(inconsistent)?)?,
@@ -264,12 +261,11 @@ impl RingPreparationRepository for PostgresRingPreparationRepository {
         owner: &'a CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> RingPreparationFuture<'a> {
         Box::pin(retry_transaction(
             self.transaction_retry.as_ref(),
-            move || self.prepare_inner(partition, owner, fence, budget, timing, handoff),
+            move || self.prepare_inner(partition, owner, fence, budget, timing),
             unavailable,
         ))
     }

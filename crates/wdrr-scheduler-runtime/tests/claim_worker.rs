@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use wdrr_scheduler_core::{
     AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
     AttemptStartRepository, CancellationCommand, CancellationOutcome, CancellationRepository,
-    ClaimOutcome, ClaimRepository, ClaimedJob, CompletionEvent, CoordinatorId,
+    ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CompletionEvent, CoordinatorId,
     CoordinatorRepository, DeclineOutcome, DeclineRepository, EffectiveUserId, ErrorCode,
     EventType, ExecutionTiming, HandlerFuture, HandlerOutcome, HandoffLimits, JobCost, JobHandler,
     JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId,
@@ -102,8 +102,7 @@ async fn single_slot_claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing(),
-                handoff,
+                ClaimTiming::new(timing(), handoff).unwrap(),
             )
             .await?
         {
@@ -115,8 +114,7 @@ async fn single_slot_claim(
                     &head,
                     &WorkerId::new(format!("ready-{ordinal}"))?,
                     &LeaseToken::new(format!("fresh-{ordinal}"))?,
-                    timing(),
-                    handoff,
+                    ClaimTiming::new(timing(), handoff).unwrap(),
                 )
                 .await?);
         }
@@ -334,8 +332,7 @@ async fn seed_and_claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing(),
-                handoff,
+                ClaimTiming::new(timing(), handoff).unwrap(),
             )
             .await?
         {
@@ -352,8 +349,7 @@ async fn seed_and_claim(
             &candidate,
             &WorkerId::new("worker")?,
             &LeaseToken::new("lease-1")?,
-            timing(),
-            handoff,
+            ClaimTiming::new(timing(), handoff).unwrap(),
         )
         .await?
     else {

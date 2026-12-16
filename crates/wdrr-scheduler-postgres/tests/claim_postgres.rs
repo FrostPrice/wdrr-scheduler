@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
-    ClaimError, ClaimOutcome, ClaimRepository, CoordinatorId, CoordinatorRepository,
+    ClaimError, ClaimOutcome, ClaimRepository, ClaimTiming, CoordinatorId, CoordinatorRepository,
     ExecutionTiming, HandoffLimits, LeaseToken, NamespaceId, PartitionKey, ProviderId,
     ProviderLimits, RingPreparationOutcome, RingPreparationRepository, SchedulerFence, TenantId,
     WorkerId,
@@ -25,7 +25,7 @@ fn key() -> PartitionKey {
     )
 }
 
-fn limits() -> (ExecutionTiming, HandoffLimits) {
+fn limits() -> ClaimTiming {
     let timing = ExecutionTiming::new(
         Duration::from_millis(10),
         Duration::from_secs(30),
@@ -40,14 +40,14 @@ fn limits() -> (ExecutionTiming, HandoffLimits) {
         timing,
     )
     .unwrap();
-    (timing, handoff)
+    ClaimTiming::new(timing, handoff).unwrap()
 }
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = limits();
+    let timing = limits();
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query(
@@ -100,7 +100,6 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
             fence,
             NonZeroU16::new(1).unwrap(),
             timing,
-            handoff,
         )
         .await?
     else {
@@ -110,9 +109,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     let token_a = LeaseToken::new("lease-a")?;
     let token_race = LeaseToken::new("lease-race")?;
     let (left, right) = tokio::join!(
-        claims.claim(
-            &partition, &owner, fence, &first, &worker, &token_a, timing, handoff
-        ),
+        claims.claim(&partition, &owner, fence, &first, &worker, &token_a, timing),
         claims.claim(
             &partition,
             &owner,
@@ -120,8 +117,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
             &first,
             &worker,
             &token_race,
-            timing,
-            handoff
+            timing
         )
     );
     let outcomes = [left?, right?];
@@ -185,7 +181,6 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
             fence,
             NonZeroU16::new(1).unwrap(),
             timing,
-            handoff,
         )
         .await?
     else {
@@ -198,7 +193,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::StaleCandidate
@@ -212,7 +207,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::StaleCandidate
@@ -229,7 +224,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::RateUnavailable
@@ -248,7 +243,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::UserRateUnavailable
@@ -260,7 +255,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::StaleCandidate
@@ -271,8 +266,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
             &owner,
             fence,
             NonZeroU16::new(2).unwrap(),
-            timing,
-            handoff
+            timing
         )
         .await?,
         RingPreparationOutcome::Candidate(second.clone())
@@ -285,7 +279,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::CapacityUnavailable
@@ -302,8 +296,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
                 &second,
                 &worker,
                 &winning_token,
-                timing,
-                handoff
+                timing
             )
             .await,
         Err(ClaimError::DuplicateLeaseToken)
@@ -323,7 +316,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+                &partition, &owner, fence, &second, &worker, &token_a, timing
             )
             .await?,
         ClaimOutcome::StaleCoordinator
@@ -353,7 +346,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     assert_eq!(
         claims
             .claim(
-                &partition, &other, new_fence, &second, &worker, &token_b, timing, handoff
+                &partition, &other, new_fence, &second, &worker, &token_b, timing
             )
             .await?,
         ClaimOutcome::StaleCoordinator
@@ -386,8 +379,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
                 &second,
                 &worker,
                 &token_b,
-                timing,
-                handoff
+                timing
             )
             .await?,
         ClaimOutcome::Claimed(_)
@@ -406,8 +398,7 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
                 &second,
                 &worker,
                 &token_a,
-                timing,
-                handoff
+                timing
             )
             .await?,
         ClaimOutcome::CapacityUnavailable

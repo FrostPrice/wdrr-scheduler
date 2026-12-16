@@ -79,8 +79,7 @@ async fn claim(
             &owner,
             fence,
             NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -95,8 +94,7 @@ async fn claim(
             &candidate,
             &WorkerId::new("worker")?,
             &LeaseToken::new(token)?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -266,7 +264,7 @@ async fn wake_resumes_a_real_retry_without_overtaking_fifo_or_reusing_an_old_cyc
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn waking_a_held_paused_retry_does_not_release_operational_gates()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = support::postgres::dispatch_limits();
+    let timing = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed(&fixture).await?;
     let first = claim(&fixture, "initial").await?;
@@ -324,29 +322,15 @@ async fn waking_a_held_paused_retry_does_not_release_operational_gates()
         .fence;
     let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
     assert_eq!(
-        ring.prepare(
-            &key(),
-            &owner,
-            fence,
-            NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff
-        )
-        .await?,
+        ring.prepare(&key(), &owner, fence, NonZeroU16::new(10).unwrap(), timing)
+            .await?,
         RingPreparationOutcome::PartitionUnavailable
     );
     pause.paused = false;
     pause_repo.set_paused(&pause).await?;
     assert_eq!(
-        ring.prepare(
-            &key(),
-            &owner,
-            fence,
-            NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff
-        )
-        .await?,
+        ring.prepare(&key(), &owner, fence, NonZeroU16::new(10).unwrap(), timing)
+            .await?,
         RingPreparationOutcome::NoActiveQueue
     );
     PostgresQueueHoldRepository::new(fixture.pool.clone())

@@ -142,8 +142,7 @@ impl RingPreparationRepository for DispatchPorts {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> RingPreparationFuture<'a> {
         unreachable!()
     }
@@ -157,8 +156,7 @@ impl ClaimRepository for DispatchPorts {
         _: &'a PreparedHead,
         _: &'a WorkerId,
         _: &'a LeaseToken,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> ClaimFuture<'a> {
         unreachable!()
     }

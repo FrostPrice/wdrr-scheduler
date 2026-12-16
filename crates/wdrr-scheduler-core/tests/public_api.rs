@@ -10,10 +10,10 @@ use wdrr_scheduler_core::{
     ActorId, AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository,
     ApplicationReferenceId, AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository,
     CancellationCommand, CancellationEvent, CancellationFuture, CancellationOutcome,
-    CancellationRepository, ClaimedJob, CoordinatorError, CoordinatorFuture, CoordinatorId,
-    CoordinatorRepository, CreditDecision, CursorMove, DeclineFuture, DeclineOutcome,
-    DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
-    ExecutionTimingError, ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch,
+    CancellationRepository, ClaimTiming, ClaimedJob, CoordinatorError, CoordinatorFuture,
+    CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove, DeclineFuture,
+    DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode, EventType,
+    ExecutionTiming, ExecutionTimingError, ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch,
     ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository, ExpiryBatch, ExpiryEvent,
     ExpiryFuture, ExpiryRepository, FailureCompletionFuture, FailureCompletionOutcome,
     FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
@@ -460,8 +460,7 @@ impl RingPreparationRepository for EmptyRingRepository {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> RingPreparationFuture<'a> {
         Box::pin(async { Ok(RingPreparationOutcome::NoActiveQueue) })
     }
@@ -492,8 +491,7 @@ fn application_can_request_provisional_ring_preparation() {
             &owner,
             SchedulerFence::new(1).unwrap(),
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff
+            ClaimTiming::new(timing, handoff).unwrap()
         )),
         Ok(RingPreparationOutcome::NoActiveQueue)
     );
@@ -761,6 +759,32 @@ fn application_can_validate_bounded_handoff_without_a_worker() {
         timing,
     )
     .unwrap();
+    let budget = ClaimTiming::new(timing, handoff).unwrap();
+    assert_eq!(budget.required_us(), 10_000);
+    assert_eq!(budget.start_budget_us(), 6_000);
+    assert_eq!(budget.lease_us(), budget.required_us());
+    let fractional = ExecutionTiming::new(
+        Duration::from_millis(5) + Duration::from_nanos(1),
+        Duration::from_millis(10) + Duration::from_nanos(999),
+        Duration::from_millis(20),
+    )
+    .unwrap();
+    assert_eq!(
+        ClaimTiming::new(fractional, handoff),
+        Err(HandoffLimitsError::InsufficientLeaseBudget)
+    );
+    let overflowing = ExecutionTiming::new(
+        Duration::from_millis(1),
+        Duration::from_secs(1),
+        Duration::MAX,
+    )
+    .unwrap();
+    assert_eq!(
+        ClaimTiming::new(overflowing, handoff),
+        Err(HandoffLimitsError::ExceedsDatabaseInteger(
+            "maximum lease lifetime"
+        ))
+    );
     assert_eq!(handoff.max_unstarted(), provider.max_in_flight());
     assert_eq!(handoff.handoff_timeout(), Duration::from_millis(4));
     assert_eq!(handoff.safety_margin(), Duration::from_millis(1));

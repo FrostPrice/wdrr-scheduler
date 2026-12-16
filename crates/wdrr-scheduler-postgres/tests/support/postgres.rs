@@ -79,10 +79,7 @@ impl PostgresFixture {
 }
 
 #[allow(dead_code)]
-pub fn dispatch_limits() -> (
-    wdrr_scheduler_core::ExecutionTiming,
-    wdrr_scheduler_core::HandoffLimits,
-) {
+pub fn dispatch_limits() -> wdrr_scheduler_core::ClaimTiming {
     use std::time::Duration;
     use wdrr_scheduler_core::{ExecutionTiming, HandoffLimits, ProviderLimits};
     let timing = ExecutionTiming::new(
@@ -99,5 +96,5 @@ pub fn dispatch_limits() -> (
         timing,
     )
     .unwrap();
-    (timing, handoff)
+    wdrr_scheduler_core::ClaimTiming::new(timing, handoff).unwrap()
 }

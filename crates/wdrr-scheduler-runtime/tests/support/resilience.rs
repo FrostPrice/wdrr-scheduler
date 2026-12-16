@@ -359,8 +359,7 @@ pub async fn run(scenario: &str) -> Result<()> {
                 &old_owner,
                 old_lease.fence,
                 NonZeroU16::new(4).unwrap(),
-                dispatch.timing,
-                dispatch.handoff,
+                ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
             )
             .await?
         {
@@ -483,8 +482,7 @@ pub async fn run(scenario: &str) -> Result<()> {
                             &old_owner,
                             lease.fence,
                             NonZeroU16::new(4).unwrap(),
-                            dispatch.timing,
-                            dispatch.handoff,
+                            ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
                         )
                         .await?
                     {
@@ -505,8 +503,7 @@ pub async fn run(scenario: &str) -> Result<()> {
                             &candidate,
                             &h.worker,
                             &h.token(),
-                            timing,
-                            dispatch.handoff,
+                            ClaimTiming::new(timing, dispatch.handoff).unwrap(),
                         )
                         .await?
                     {

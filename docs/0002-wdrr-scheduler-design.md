@@ -314,6 +314,10 @@ polls this step with one ready worker lane. The opt-in
 [bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
 collection of these lanes, validates every lane before starting either pool
 entry point, stops siblings after errors, and drains running workers.
+Core `ClaimTiming` checks the configured handoff and execution policy together.
+Requirements round up to microseconds and lease durations round down. Each
+lane validates that pairing before any token generation or coordinator
+acquisition. Both preparation and claim receive the same validated budget.
 A local per-partition mutex serializes each pool's dispatch steps through claim;
 it ends before worker execution. It reduces local `SKIP LOCKED` contention without
 granting scheduling authority or replacing durable locks and fences.

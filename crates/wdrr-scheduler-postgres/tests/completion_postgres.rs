@@ -9,7 +9,7 @@ use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
     ActorId, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
     AttemptStartRepository, CancellationCommand, CancellationOutcome, CancellationRepository,
-    ClaimOutcome, ClaimRepository, ClaimedJob, CoordinatorId, CoordinatorRepository,
+    ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CoordinatorId, CoordinatorRepository,
     EffectiveUserId, ErrorCode, EventType, ExecutionTiming, FailureCompletionOutcome,
     FailureCompletionRepository, HandoffLimits, JobCost, JobId, JobPayload, LeaseToken,
     NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId, ProviderLimits,
@@ -98,8 +98,7 @@ async fn claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing,
-                handoff,
+                ClaimTiming::new(timing, handoff).unwrap(),
             )
             .await?
         {
@@ -117,8 +116,7 @@ async fn claim(
             &head,
             &WorkerId::new("worker")?,
             &LeaseToken::new(format!("lease-{number}"))?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     else {

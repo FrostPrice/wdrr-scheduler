@@ -3,8 +3,8 @@
 use std::{num::NonZeroU16, time::Duration};
 
 use wdrr_scheduler_core::{
-    ClaimError, ClaimOutcome, ClaimRepository, ClaimedJob, CoordinatorError, CoordinatorId,
-    CoordinatorRepository, ExecutionTiming, HandoffLimits, LeaseToken, PartitionKey,
+    ClaimError, ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CoordinatorError,
+    CoordinatorId, CoordinatorRepository, ExecutionTiming, HandoffLimits, LeaseToken, PartitionKey,
     RingPreparationError, RingPreparationOutcome, RingPreparationRepository, WorkerId,
 };
 
@@ -69,6 +69,8 @@ impl PartitionDispatch<'_> {
         worker: &WorkerId,
         lease_token: &LeaseToken,
     ) -> Result<DispatchOutcome, DispatchError> {
+        let timing = ClaimTiming::new(self.timing, self.handoff)
+            .map_err(|_| DispatchError::Preparation(RingPreparationError::InvalidLimits))?;
         let Some(lease) = self
             .coordinator
             .acquire(self.partition, self.owner, self.coordinator_lease)
@@ -85,8 +87,7 @@ impl PartitionDispatch<'_> {
                 self.owner,
                 lease.fence,
                 self.visit_budget,
-                self.timing,
-                self.handoff,
+                timing,
             )
             .await
             .map_err(DispatchError::Preparation)?;
@@ -110,8 +111,7 @@ impl PartitionDispatch<'_> {
                 &candidate,
                 worker,
                 lease_token,
-                self.timing,
-                self.handoff,
+                timing,
             )
             .await
             .map_err(DispatchError::Claim)?;

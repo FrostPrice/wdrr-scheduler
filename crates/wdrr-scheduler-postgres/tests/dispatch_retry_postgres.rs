@@ -222,7 +222,7 @@ async fn scheduling_snapshot(f: &PostgresFixture) -> Result<String, sqlx::Error>
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn preparation_retry_counts_only_committed_bounded_visits()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = limits();
+    let timing = limits();
     for state in ["40001", "40P01"] {
         let f = fixture().await?;
         let key = key();
@@ -245,7 +245,7 @@ async fn preparation_retry_counts_only_committed_bounded_visits()
         let one = NonZeroU16::new(1).unwrap();
         assert_eq!(
             repository
-                .prepare(&key, &owner, lease.fence, one, timing, handoff)
+                .prepare(&key, &owner, lease.fence, one, timing)
                 .await?,
             RingPreparationOutcome::Continue
         );
@@ -254,7 +254,7 @@ async fn preparation_retry_counts_only_committed_bounded_visits()
         assert_eq!(calls(&f).await?, 2);
         assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
         let outcome = repository
-            .prepare(&key, &owner, lease.fence, one, timing, handoff)
+            .prepare(&key, &owner, lease.fence, one, timing)
             .await?;
         assert!(
             matches!(outcome, RingPreparationOutcome::Candidate(ref head) if head.job_id.as_str() == "job")
@@ -262,7 +262,7 @@ async fn preparation_retry_counts_only_committed_bounded_visits()
         let funded = scheduling_snapshot(&f).await?;
         assert_eq!(
             repository
-                .prepare(&key, &owner, lease.fence, one, timing, handoff)
+                .prepare(&key, &owner, lease.fence, one, timing)
                 .await?,
             outcome
         );
@@ -278,7 +278,7 @@ async fn preparation_retry_counts_only_committed_bounded_visits()
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cursor()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = limits();
+    let timing = limits();
     for (state, legacy, expected_calls, expected_samples) in [
         ("40001", false, 3, 2),
         ("23505", false, 1, 0),
@@ -309,8 +309,7 @@ async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cur
                     &owner,
                     lease.fence,
                     NonZeroU16::new(1).unwrap(),
-                    timing,
-                    handoff
+                    timing
                 )
                 .await,
             Err(RingPreparationError::Unavailable)
@@ -326,7 +325,7 @@ async fn preparation_exhaustion_nonretryable_and_legacy_roll_back_credit_and_cur
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn preparation_drop_and_takeover_during_backoff_preserve_original_scheduling_state()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = limits();
+    let timing = limits();
     for drop_during_backoff in [true, false] {
         let f = fixture().await?;
         let key = key();
@@ -349,7 +348,6 @@ async fn preparation_drop_and_takeover_during_backoff_preserve_original_scheduli
             lease.fence,
             NonZeroU16::new(1).unwrap(),
             timing,
-            handoff,
         );
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::select! { result = &mut prepare => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
@@ -379,7 +377,7 @@ async fn preparation_drop_and_takeover_during_backoff_preserve_original_scheduli
     Ok(())
 }
 
-fn limits() -> (ExecutionTiming, HandoffLimits) {
+fn limits() -> ClaimTiming {
     let timing = ExecutionTiming::new(
         Duration::from_millis(100),
         Duration::from_secs(30),
@@ -394,12 +392,12 @@ fn limits() -> (ExecutionTiming, HandoffLimits) {
         timing,
     )
     .unwrap();
-    (timing, handoff)
+    ClaimTiming::new(timing, handoff).unwrap()
 }
 async fn prepared(
     f: &PostgresFixture,
 ) -> Result<(CoordinatorId, CoordinatorLease, PreparedHead), Box<dyn std::error::Error>> {
-    let (timing, handoff) = limits();
+    let timing = limits();
     let owner = CoordinatorId::new("owner")?;
     let key = key();
     let lease = PostgresCoordinatorRepository::new(f.pool.clone())
@@ -414,7 +412,6 @@ async fn prepared(
                 lease.fence,
                 NonZeroU16::new(4).unwrap(),
                 timing,
-                handoff,
             )
             .await?
     else {
@@ -436,21 +433,12 @@ async fn claim_retry_debits_and_reserves_once_with_the_original_token()
             f.pool.clone(),
             policy(samples.clone(), 3, Duration::from_micros(1)),
         );
-        let (timing, handoff) = limits();
+        let timing = limits();
         let key = key();
         let worker = WorkerId::new("worker")?;
         let token = LeaseToken::new("original-token")?;
         let ClaimOutcome::Claimed(claim) = repository
-            .claim(
-                &key,
-                &owner,
-                lease.fence,
-                &head,
-                &worker,
-                &token,
-                timing,
-                handoff,
-            )
+            .claim(&key, &owner, lease.fence, &head, &worker, &token, timing)
             .await?
         else {
             panic!("expected claim")
@@ -480,8 +468,7 @@ async fn claim_retry_debits_and_reserves_once_with_the_original_token()
                     &head,
                     &worker,
                     &LeaseToken::new("fresh-token")?,
-                    timing,
-                    handoff
+                    timing
                 )
                 .await?,
             ClaimOutcome::CapacityUnavailable | ClaimOutcome::StaleCandidate
@@ -514,7 +501,7 @@ async fn claim_exhaustion_nonretryable_and_legacy_roll_back_lease_and_debit()
                 policy(samples.clone(), 3, Duration::from_micros(1)),
             )
         };
-        let (timing, handoff) = limits();
+        let timing = limits();
         assert_eq!(
             repository
                 .claim(
@@ -524,8 +511,7 @@ async fn claim_exhaustion_nonretryable_and_legacy_roll_back_lease_and_debit()
                     &head,
                     &WorkerId::new("worker")?,
                     &LeaseToken::new("token")?,
-                    timing,
-                    handoff
+                    timing
                 )
                 .await,
             Err(ClaimError::Unavailable)
@@ -550,20 +536,11 @@ async fn claim_drop_or_changed_gates_during_backoff_cannot_reuse_stale_authority
             f.pool.clone(),
             policy(samples.clone(), 3, Duration::from_secs(3)),
         );
-        let (timing, handoff) = limits();
+        let timing = limits();
         let key = key();
         let worker = WorkerId::new("worker")?;
         let token = LeaseToken::new("token")?;
-        let mut claim = repository.claim(
-            &key,
-            &owner,
-            lease.fence,
-            &head,
-            &worker,
-            &token,
-            timing,
-            handoff,
-        );
+        let mut claim = repository.claim(&key, &owner, lease.fence, &head, &worker, &token, timing);
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::select! { result = &mut claim => panic!("returned before backoff: {result:?}"), _ = samples.sampled.notified() => {} }
         }).await?;
@@ -623,23 +600,14 @@ async fn claim_drop_or_changed_gates_during_backoff_cannot_reuse_stale_authority
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn duplicate_lease_token_remains_a_nonretryable_specific_error()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = limits();
+    let timing = limits();
     let f = fixture().await?;
     let (owner, lease, first) = prepared(&f).await?;
     let key = key();
     let worker = WorkerId::new("worker")?;
     let token = LeaseToken::new("already-used")?;
     let ClaimOutcome::Claimed(claim) = PostgresClaimRepository::new(f.pool.clone())
-        .claim(
-            &key,
-            &owner,
-            lease.fence,
-            &first,
-            &worker,
-            &token,
-            timing,
-            handoff,
-        )
+        .claim(&key, &owner, lease.fence, &first, &worker, &token, timing)
         .await?
     else {
         panic!("expected claim")
@@ -677,7 +645,6 @@ async fn duplicate_lease_token_remains_a_nonretryable_specific_error()
                 lease.fence,
                 NonZeroU16::new(4).unwrap(),
                 timing,
-                handoff,
             )
             .await?
     else {
@@ -690,16 +657,7 @@ async fn duplicate_lease_token_remains_a_nonretryable_specific_error()
     );
     assert_eq!(
         repository
-            .claim(
-                &key,
-                &owner,
-                lease.fence,
-                &second,
-                &worker,
-                &token,
-                timing,
-                handoff
-            )
+            .claim(&key, &owner, lease.fence, &second, &worker, &token, timing)
             .await,
         Err(ClaimError::DuplicateLeaseToken)
     );
@@ -715,7 +673,7 @@ async fn rate_skip_is_fenced_retries_once_and_never_debits()
 -> Result<(), Box<dyn std::error::Error>> {
     let f = fixture().await?;
     let (owner, lease, head) = prepared(&f).await?;
-    let (timing, handoff) = limits();
+    let timing = limits();
     let key = key();
     let worker = WorkerId::new("worker")?;
     let token = LeaseToken::new("unused")?;
@@ -732,17 +690,8 @@ async fn rate_skip_is_fenced_retries_once_and_never_debits()
         ..head.clone()
     };
     assert_eq!(
-        repo.claim(
-            &key,
-            &owner,
-            lease.fence,
-            &old,
-            &worker,
-            &token,
-            timing,
-            handoff
-        )
-        .await?,
+        repo.claim(&key, &owner, lease.fence, &old, &worker, &token, timing)
+            .await?,
         ClaimOutcome::StaleCandidate
     );
     assert_eq!(scheduling_snapshot(&f).await?, before);
@@ -751,17 +700,8 @@ async fn rate_skip_is_fenced_retries_once_and_never_debits()
         CREATE TRIGGER expire_skip AFTER UPDATE OF visit_funded ON scheduler_user_queues FOR EACH ROW EXECUTE FUNCTION expire_skip()")
         .execute(&f.pool).await?;
     assert_eq!(
-        repo.claim(
-            &key,
-            &owner,
-            lease.fence,
-            &head,
-            &worker,
-            &token,
-            timing,
-            handoff
-        )
-        .await?,
+        repo.claim(&key, &owner, lease.fence, &head, &worker, &token, timing)
+            .await?,
         ClaimOutcome::StaleCoordinator
     );
     assert_eq!(scheduling_snapshot(&f).await?, before);
@@ -770,17 +710,8 @@ async fn rate_skip_is_fenced_retries_once_and_never_debits()
         .await?;
     inject(&f, "ring_cursor", "40001", 1).await?;
     assert_eq!(
-        repo.claim(
-            &key,
-            &owner,
-            lease.fence,
-            &head,
-            &worker,
-            &token,
-            timing,
-            handoff
-        )
-        .await?,
+        repo.claim(&key, &owner, lease.fence, &head, &worker, &token, timing)
+            .await?,
         ClaimOutcome::UserRateUnavailable
     );
     assert_eq!(calls(&f).await?, 2);

@@ -346,7 +346,7 @@ missing and failed reads fall back to that deadline. Floors cannot extend it.
 Earlier `Continue` scans stay prompt; only an existing consecutive-scan yield may
 use a hint to shorten its configured pause. Never retain local dispatch locks or
 writer transactions during hint reads. Shutdown cancels reads/sleeps; pool lane
-validation precedes all dispatch. Preserve normal fences/claim/start revalidation.
+validation includes the combined claim timing and precedes all dispatch. Preserve normal fences/claim/start revalidation.
 
 
 0104's cached inspection controller never supplies authoritative candidates or

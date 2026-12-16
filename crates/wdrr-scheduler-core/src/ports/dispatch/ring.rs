@@ -4,10 +4,7 @@ use std::future::Future;
 use std::num::NonZeroU16;
 use std::pin::Pin;
 
-use crate::{
-    CoordinatorId, EffectiveUserId, ExecutionTiming, HandoffLimits, JobId, PartitionKey,
-    SchedulerFence,
-};
+use crate::{ClaimTiming, CoordinatorId, EffectiveUserId, JobId, PartitionKey, SchedulerFence};
 
 /// A provisional FIFO head found by a fenced ring visit. It is neither a job
 /// lease nor authorization to start an external attempt.
@@ -64,7 +61,6 @@ pub trait RingPreparationRepository: Send + Sync {
         owner: &'a CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> RingPreparationFuture<'a>;
 }

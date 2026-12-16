@@ -453,8 +453,7 @@ async fn competing_coordinators_fence_scheduling_but_preserve_live_job_completio
                 owner,
                 lease.fence,
                 NonZeroU16::new(1).unwrap(),
-                dispatch.timing,
-                dispatch.handoff
+                ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
             )
             .await?,
         RingPreparationOutcome::StaleCoordinator
@@ -854,8 +853,7 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
                     &owner,
                     fence,
                     dispatch.visit_budget,
-                    dispatch.timing,
-                    dispatch.handoff,
+                    ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
                 )
                 .await?
             else {
@@ -873,8 +871,7 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
                         &head,
                         &h.worker,
                         &h.token(),
-                        dispatch.timing,
-                        dispatch.handoff
+                        ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
                     )
                     .await?,
                 ClaimOutcome::UserRateUnavailable
@@ -1074,8 +1071,7 @@ async fn takeover_resumes_a_funded_mid_ring_head_without_another_quantum() -> Re
             &owner,
             fence,
             dispatch.visit_budget,
-            dispatch.timing,
-            dispatch.handoff,
+            ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
         )
         .await?;
     assert!(
@@ -1100,8 +1096,7 @@ async fn takeover_resumes_a_funded_mid_ring_head_without_another_quantum() -> Re
                 &successor,
                 fence,
                 NonZeroU16::MIN,
-                dispatch.timing,
-                dispatch.handoff
+                ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
             )
             .await?,
         first

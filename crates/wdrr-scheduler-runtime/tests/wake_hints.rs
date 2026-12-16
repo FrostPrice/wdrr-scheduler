@@ -14,6 +14,7 @@ use wdrr_scheduler_runtime::*;
 #[derive(Clone, Copy, Debug)]
 enum Mode {
     Idle,
+    InvalidHandoff,
     Rate,
     Capacity,
     Continue,
@@ -73,8 +74,7 @@ impl RingPreparationRepository for DispatchPorts {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> RingPreparationFuture<'a> {
         Box::pin(async move {
             Ok(match self.mode {
@@ -104,8 +104,7 @@ impl ClaimRepository for DispatchPorts {
         _: &'a PreparedHead,
         _: &'a WorkerId,
         _: &'a LeaseToken,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> ClaimFuture<'a> {
         Box::pin(async move {
             match self.mode {
@@ -269,7 +268,16 @@ async fn run(
     let result = if pool_mode {
         let second = WorkerId::new("second-worker").unwrap();
         let mut other = lane(&second);
-        if !enabled {
+        if matches!(mode, Mode::InvalidHandoff) {
+            // Valid individually, but this lease cannot fit the two-second handoff.
+            other.dispatch.timing = ExecutionTiming::new(
+                Duration::from_millis(10),
+                Duration::from_secs(1),
+                Duration::from_secs(60),
+            )
+            .unwrap();
+            other.worker.timing = other.dispatch.timing;
+        } else if !enabled {
             other.dispatch.coordinator_lease = Duration::from_millis(5);
         }
         let pool = PartitionPool::new(vec![lane(&worker), other]).unwrap();
@@ -293,6 +301,9 @@ async fn run(
             runner.run(&mut rx).await
         }
     };
+    if matches!(mode, Mode::InvalidHandoff) {
+        assert_eq!(tokens.0.load(Ordering::SeqCst), 0);
+    }
     (
         result,
         hint.calls.load(Ordering::SeqCst),
@@ -378,6 +389,16 @@ async fn pool_releases_dispatch_lock_before_a_stalled_hint_and_drains_on_stop() 
 async fn pool_validates_every_lane_before_any_dispatch() {
     for enabled in [false, true] {
         let (result, calls, times) = run(Mode::Idle, enabled, 101, 1, true).await;
+        assert_eq!(result, Err(PartitionRunError::InvalidTiming));
+        assert_eq!(calls, 0);
+        assert!(times.is_empty());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn pool_rejects_mismatched_handoff_before_starting_the_first_lane() {
+    for enabled in [false, true] {
+        let (result, calls, times) = run(Mode::InvalidHandoff, enabled, 2, 1, true).await;
         assert_eq!(result, Err(PartitionRunError::InvalidTiming));
         assert_eq!(calls, 0);
         assert!(times.is_empty());

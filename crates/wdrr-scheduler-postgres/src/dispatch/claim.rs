@@ -1,17 +1,16 @@
 //! Authoritative fenced claim of a previously prepared FIFO head.
 
-use super::{cursor::Cursor, timing::ClaimTiming};
+use super::cursor::Cursor;
 use std::num::NonZeroU16;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
-    ApplicationReferenceId, ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository, ClaimedJob,
-    CoordinatorId, CreditDecision, CursorMove, EffectiveUserId, ExecutionTiming, HandoffLimits,
-    JobCost, JobId, JobPayload, LeaseToken, NewJob, OriginalUserId, PartitionKey,
-    PayloadReferenceId, PreparedHead, QueueReadiness, SchedulerFence, WdrConfig, WdrCredit, Weight,
-    WorkerId,
+    ApplicationReferenceId, ClaimError, ClaimFuture, ClaimOutcome, ClaimRepository, ClaimTiming,
+    ClaimedJob, CoordinatorId, CreditDecision, CursorMove, EffectiveUserId, JobCost, JobId,
+    JobPayload, LeaseToken, NewJob, OriginalUserId, PartitionKey, PayloadReferenceId, PreparedHead,
+    QueueReadiness, SchedulerFence, WdrConfig, WdrCredit, Weight, WorkerId,
 };
 
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
@@ -48,17 +47,8 @@ impl PostgresClaimRepository {
         candidate: &PreparedHead,
         worker: &WorkerId,
         lease_token: &LeaseToken,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> Result<ClaimOutcome, TransactionFailure<ClaimError>> {
-        let ClaimTiming {
-            lease_us,
-            max_lease_us,
-            handoff_us,
-            start_budget_us,
-            required_us,
-        } = ClaimTiming::new(timing, handoff).ok_or(ClaimError::InvalidLimits)?;
-
         let mut tx = self
             .pool
             .begin()
@@ -107,8 +97,7 @@ impl PostgresClaimRepository {
         ) {
             return Ok(ClaimOutcome::PartitionUnavailable);
         }
-        let caller_cap =
-            i32::try_from(handoff.max_unstarted()).map_err(|_| ClaimError::InvalidLimits)?;
+        let caller_cap = timing.max_unstarted();
         let stored_cap: i32 = partition.try_get("max_unstarted").map_err(inconsistent)?;
         if stored_cap <= 0 {
             return Err(ClaimError::InconsistentState.into());
@@ -235,7 +224,7 @@ impl PostgresClaimRepository {
         .ok_or(ClaimError::InconsistentState)?;
         let expires_at: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
         let required_end = now
-            .checked_add_signed(chrono::Duration::microseconds(required_us))
+            .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
             .ok_or(ClaimError::InvalidLimits)?;
         if job.try_get::<&str, _>("job_id").map_err(inconsistent)? != candidate.job_id.as_str()
             || !matches!(
@@ -321,15 +310,15 @@ impl PostgresClaimRepository {
             return Ok(ClaimOutcome::UserRateUnavailable);
         }
         let lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(lease_us))
+            .checked_add_signed(chrono::Duration::microseconds(timing.lease_us()))
             .ok_or(ClaimError::InvalidLimits)?
             .min(expires_at);
         let max_lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(max_lease_us))
+            .checked_add_signed(chrono::Duration::microseconds(timing.max_lease_us()))
             .ok_or(ClaimError::InvalidLimits)?
             .min(expires_at);
         let handoff_end = now
-            .checked_add_signed(chrono::Duration::microseconds(handoff_us))
+            .checked_add_signed(chrono::Duration::microseconds(timing.handoff_us()))
             .ok_or(ClaimError::InvalidLimits)?;
 
         let updated = sqlx::query(
@@ -352,8 +341,8 @@ impl PostgresClaimRepository {
         .bind(lease_end)
         .bind(handoff_end)
         .bind(required_end)
-        .bind(required_us)
-        .bind(start_budget_us)
+        .bind(timing.required_us())
+        .bind(timing.start_budget_us())
         .bind(scope)
         .bind(policy_version)
         .bind(max_lease_end)
@@ -412,8 +401,7 @@ impl ClaimRepository for PostgresClaimRepository {
         candidate: &'a PreparedHead,
         worker: &'a WorkerId,
         lease_token: &'a LeaseToken,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> ClaimFuture<'a> {
         Box::pin(retry_transaction(
             self.transaction_retry.as_ref(),
@@ -426,7 +414,6 @@ impl ClaimRepository for PostgresClaimRepository {
                     worker,
                     lease_token,
                     timing,
-                    handoff,
                 )
             },
             unavailable,

@@ -262,8 +262,7 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
             &owner,
             fence,
             NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff
+            ClaimTiming::new(timing, handoff).unwrap()
         )
         .await?,
         RingPreparationOutcome::Candidate(_)
@@ -287,8 +286,7 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
                 &first,
                 &worker,
                 &LeaseToken::new("held")?,
-                timing,
-                handoff
+                ClaimTiming::new(timing, handoff).unwrap()
             )
             .await?,
         ClaimOutcome::StaleCandidate
@@ -300,8 +298,7 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
             &owner,
             fence,
             NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff
+            ClaimTiming::new(timing, handoff).unwrap()
         )
         .await?,
         RingPreparationOutcome::Candidate(_)
@@ -315,8 +312,7 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
                 &first,
                 &worker,
                 &LeaseToken::new("wrong-fence")?,
-                timing,
-                handoff
+                ClaimTiming::new(timing, handoff).unwrap()
             )
             .await?,
         ClaimOutcome::StaleCoordinator
@@ -330,8 +326,7 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
                 &second,
                 &worker,
                 &LeaseToken::new("wrong-head")?,
-                timing,
-                handoff
+                ClaimTiming::new(timing, handoff).unwrap()
             )
             .await?,
         ClaimOutcome::StaleCandidate
@@ -344,8 +339,7 @@ async fn stale_cached_ready_advice_cannot_bypass_holds_fifo_fences_or_attempt_st
             &first,
             &worker,
             &LeaseToken::new("current")?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {

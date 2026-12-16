@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime};
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
     AttemptStartBlock, AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository,
-    ClaimedJob, CoordinatorId, CoordinatorRepository, DeclineOutcome, DeclineRepository,
-    ExecutionTiming, HandoffLimits, HandoffRecoveryRepository, JobPayload, LeaseRenewalError,
-    LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId, PartitionKey, ProviderId,
-    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, StartedAttempt, TenantId,
-    WorkerId,
+    ClaimTiming, ClaimedJob, CoordinatorId, CoordinatorRepository, DeclineOutcome,
+    DeclineRepository, ExecutionTiming, HandoffLimits, HandoffRecoveryRepository, JobPayload,
+    LeaseRenewalError, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId,
+    PartitionKey, ProviderId, ProviderLimits, RingPreparationOutcome, RingPreparationRepository,
+    StartedAttempt, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
@@ -104,8 +104,7 @@ async fn claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing,
-                handoff,
+                ClaimTiming::new(timing, handoff).unwrap(),
             )
             .await?
             && head.effective_user.as_str() == user
@@ -120,7 +119,13 @@ async fn claim(
     let token = LeaseToken::new(format!("lease-{provider}-{user}-{ordinal}"))?;
     let ClaimOutcome::Claimed(claim) = claims
         .claim(
-            &partition, &owner, fence, &head, &worker, &token, timing, handoff,
+            &partition,
+            &owner,
+            fence,
+            &head,
+            &worker,
+            &token,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     else {
