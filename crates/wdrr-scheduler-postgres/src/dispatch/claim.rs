@@ -72,7 +72,7 @@ impl PostgresClaimRepository {
         let Some(partition) = partition else {
             return refuse(tx, ClaimOutcome::PartitionUnavailable).await;
         };
-        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        let initial_now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
@@ -87,7 +87,7 @@ impl PostgresClaimRepository {
                 .try_get::<i64, _>("coordinator_fence")
                 .map_err(inconsistent)?
                 != fence.get() as i64
-            || expiry.is_none_or(|value| value <= now)
+            || expiry.is_none_or(|value| value <= initial_now)
         {
             return refuse(tx, ClaimOutcome::StaleCoordinator).await;
         }
@@ -116,11 +116,10 @@ impl PostgresClaimRepository {
         {
             return refuse(tx, ClaimOutcome::CapacityUnavailable).await;
         }
-        if partition
-            .try_get::<Option<DateTime<Utc>>, _>("provider_next_slot_at")
-            .map_err(inconsistent)?
-            .is_some_and(|due| due > now)
-        {
+        let provider_next: Option<DateTime<Utc>> = partition
+            .try_get("provider_next_slot_at")
+            .map_err(inconsistent)?;
+        if provider_next.is_some_and(|due| due > initial_now) {
             return refuse(tx, ClaimOutcome::RateUnavailable).await;
         }
         let scope: &str = partition.try_get("user_rate_scope").map_err(inconsistent)?;
@@ -144,37 +143,6 @@ impl PostgresClaimRepository {
         .fetch_optional(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        let user_blocked = rate
-            .as_ref()
-            .map(|row| row.try_get::<Option<DateTime<Utc>>, _>("next_allowed_at"))
-            .transpose()
-            .map_err(inconsistent)?
-            .flatten()
-            .is_some_and(|due| due > now);
-        let policy_version = if let Some(ref rate) = rate {
-            // Version one still detects conflicting initial partition defaults.
-            // An audited later version is the shared key's explicit policy.
-            if rate
-                .try_get::<i64, _>("policy_version")
-                .map_err(inconsistent)?
-                == 1
-                && rate
-                    .try_get::<i64, _>("start_interval_us")
-                    .map_err(inconsistent)?
-                    != partition
-                        .try_get::<i64, _>("user_start_interval_us")
-                        .map_err(inconsistent)?
-            {
-                return Err(ClaimError::InvalidLimits.into());
-            }
-            rate.try_get::<i64, _>("policy_version")
-                .map_err(inconsistent)?
-        } else {
-            1
-        };
-        if policy_version <= 0 {
-            return Err(ClaimError::InconsistentState.into());
-        }
 
         let queue = sqlx::query(
             "SELECT ring_position, head_sequence, pending_count, held, weight, deficit, \
@@ -222,6 +190,18 @@ impl PostgresClaimRepository {
         .await
         .map_err(TransactionFailure::Storage)?
         .ok_or(ClaimError::InconsistentState)?;
+        // A concurrent rate writer can open the slot while we wait. Anchor
+        // eligibility and the lease to the time after all blocking row locks.
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        if expiry.is_none_or(|value| value <= now) {
+            return refuse(tx, ClaimOutcome::StaleCoordinator).await;
+        }
+        if provider_next.is_some_and(|due| due > now) {
+            return refuse(tx, ClaimOutcome::RateUnavailable).await;
+        }
         let expires_at: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
         let required_end = now
             .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
@@ -271,6 +251,33 @@ impl PostgresClaimRepository {
         {
             return refuse(tx, ClaimOutcome::StaleCandidate).await;
         }
+        // A conflicting initial interval is a refusal only for a candidate
+        // we could otherwise claim. Later versions override the defaults.
+        let (user_blocked, policy_version) = if let Some(rate) = rate {
+            let version: i64 = rate.try_get("policy_version").map_err(inconsistent)?;
+            if version <= 0 {
+                return Err(ClaimError::InconsistentState.into());
+            }
+            let blocked = rate
+                .try_get::<Option<DateTime<Utc>>, _>("next_allowed_at")
+                .map_err(inconsistent)?
+                .is_some_and(|due| due > now);
+            if !blocked
+                && version == 1
+                && rate
+                    .try_get::<i64, _>("start_interval_us")
+                    .map_err(inconsistent)?
+                    != partition
+                        .try_get::<i64, _>("user_start_interval_us")
+                        .map_err(inconsistent)?
+            {
+                tx.rollback().await.map_err(TransactionFailure::Storage)?;
+                return Err(ClaimError::InvalidLimits.into());
+            }
+            (blocked, version)
+        } else {
+            (false, 1)
+        };
         // Only a still-current funded head can yield its visit. A shared
         // slot may reopen before preparation, so persist the skip now.
         let movement = if user_blocked {

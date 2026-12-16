@@ -830,14 +830,23 @@ async fn retained_visit_skips_cancelled_successor() -> Result<()> {
 async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -> Result<()> {
     let h = Harness::new().await?;
     let owner = CoordinatorId::new("owner")?;
-    for (i, scope) in ["tenant", "namespace"].into_iter().enumerate() {
-        let p = key(scope);
-        let peer = key(&format!("{scope}-peer"));
+    for (i, (scope, peer_interval)) in [
+        ("tenant", 2_000_000),
+        ("namespace", 2_000_000),
+        ("tenant", 3_000_000),
+        ("namespace", 3_000_000),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = key(&format!("{scope}-{i}"));
+        let peer = key(&format!("{scope}-peer-{i}"));
+        h.provision(&p, 1, scope, 1, 2_000_000).await?;
+        h.provision(&peer, 1, scope, 1, peer_interval).await?;
         for partition in [&p, &peer] {
-            h.provision(partition, 1, scope, 1, 2_000_000).await?;
             h.admit_queue(partition, i, 1, &[1; 3]).await?;
         }
-        h.admit_queue(&p, i + 2, 1, &[1; 3]).await?;
+        h.admit_queue(&p, i + 4, 1, &[1; 3]).await?;
         let dispatch = h.dispatch(&p, &owner, 1, 1);
         let fence = h
             .coordinator
@@ -895,7 +904,7 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
             else {
                 panic!("expected B immediately after losing A's slot")
             };
-            assert_eq!(other.job.effective_user, user(i + 2));
+            assert_eq!(other.job.effective_user, user(i + 4));
             let started = h.started(&other).await?;
             h.complete(&started).await?;
         }

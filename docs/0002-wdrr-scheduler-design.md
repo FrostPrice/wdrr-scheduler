@@ -225,8 +225,12 @@ Milestone 2 or later work.
 
 The PostgreSQL adapter now provides [create-only partition
 provisioning](decisions/postgres.md#decision-0024) with explicit validated
-limits and a transactional audit entry. A matching retry leaves existing
-runtime state intact. [Global capacity provisioning](decisions/postgres.md#decision-0025)
+limits and a transactional audit entry. On creation both initial start
+intervals must yield slots within UTC years 0001–9999 at PostgreSQL insertion
+time. Invalid intervals roll back the partition before audit. A matching
+retry leaves existing runtime state intact. Attempt start checks the slots
+again at the actual authorization time.
+[Global capacity provisioning](decisions/postgres.md#decision-0025)
 now creates the singleton limit with a global audit entry and the same
 create-only retry behavior. Authenticated policy changes remain separate work.
 
@@ -282,10 +286,14 @@ queue-local credit transitions and deterministic reference scenarios. Its
 require an active FIFO head whose `ready_at` has arrived and whose queue is
 not held. The time left before expiry must exceed the combined handoff,
 handler and safety budgets. Claim also requires provider capacity and
-available provider and user rate slots. When a still-current funded head loses its user slot,
-claim ends its visit and advances the cursor under the final coordinator
-fence. The queue keeps its deficit and no capacity or rate is charged.
-Traversal resumes at that saved position even if the slot reopens immediately. Attempt start rechecks and charges both rates, then
+available provider and user rate slots. A stale candidate leaves the cursor
+unchanged. When a current funded head loses its user slot, claim ends its
+visit and advances the cursor under the final coordinator fence. The queue
+keeps its deficit and no capacity or rate is charged. Traversal resumes at
+that saved position even if the slot reopens immediately. An initial shared
+interval mismatch refuses only an otherwise claimable head. Later explicit
+policy versions override the partition default.
+Attempt start rechecks and charges both rates, then
 rechecks the handoff, lease and business deadlines before commit. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
 or retry readiness. [Due retry resumption](decisions/postgres.md#decision-0063) now
@@ -361,7 +369,9 @@ coordinator lease/fence, and persists cursor, turn, and funded visit credit.
 It returns a provisional head. The claim transaction locks the partition
 again, then any shared user-rate row, the selected queue, and its FIFO head.
 It revalidates mode, coordinator authority, rate opportunity, capacity,
-readiness, deadline, cost, and head identity under those locks.
+readiness, deadline, cost, and head identity under those locks. After the
+last blocking lock it samples database time again for the coordinator lease,
+rate slots, FIFO readiness, deadline budget and new lease timestamps.
 
 The claim transaction subtracts cost, moves or retains the cursor, increments
 the provider in-flight and unstarted reservations, creates a unique job lease

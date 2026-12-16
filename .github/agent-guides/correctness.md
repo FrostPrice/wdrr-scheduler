@@ -27,8 +27,10 @@ Milestone 0 and record the decision before coding around it.
   [decision 0020](../../docs/decisions/contracts.md#decision-0020).
 - A claim must lock and verify the current coordinator fence and recheck head,
   deadline, prospective rate, cost, and concurrency before committing a job
-  lease. Existing job leases remain valid after coordinator takeover and are
-  fenced by their own tokens.
+  lease. After blocking row locks, sample PostgreSQL time again for the
+  coordinator expiry, both rate slots, head readiness and lease timestamps.
+  Existing job leases remain valid after coordinator takeover and are fenced
+  by their own tokens.
 - Both pending and retry-wait heads must recheck database-time readiness at
   preparation and claim, including the whole handoff, handler and safety
   window. Retained credit follows the first active FIFO successor across
@@ -95,6 +97,10 @@ Milestone 0 and record the decision before coding around it.
   port to enter or leave drain. Drain blocks new admission but permits existing
   FIFO work, retries, claims, and starts. Stopping drain must not resume paused
   mode; an empty draining partition stays draining until explicitly resumed.
+- On partition creation, validate the initial user and provider intervals
+  against the insertion time. If either slot falls outside UTC years
+  0001–9999, roll back before audit. Existing partition retries preserve
+  their create-only matching and conflict outcomes.
 - Provider interval updates must take the partition lock and retain the maximum
   of database time, the old next slot, and the last authorized anchor plus the
   new interval. Both provider and shared-user rate updates must preserve
@@ -334,8 +340,10 @@ Only actual selected-scope correction/audit commits; other scopes and jobs stay 
 
 Under [0102](../../docs/decisions/operations.md#decision-0102), shared user-rate setters
 lock only the exact existing rate row and audit its provider/tenant/namespace key.
-Never acquire a partition lock after that row lock. Preserve version-one initial
-interval mismatch checks; later policy versions supersede partition defaults.
+Never acquire a partition lock after that row lock. Reject a version-one
+interval mismatch only for an otherwise claimable head. A stale candidate
+leaves the cursor unchanged. A current head with a closed user slot yields
+its visit even if its default conflicts. Later versions supersede defaults.
 A start requires its claim's current scope/version and uses the locked shared
 interval. Write its anchor with both slots and the marker. Policy setters retain
 the anchor and committed slot, increment once, and cannot create absent rows.

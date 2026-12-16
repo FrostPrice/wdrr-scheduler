@@ -111,14 +111,27 @@ fn settings_reject_zero_delay_and_timeout() {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn runner_resumes_bounded_visits_and_finishes_two_jobs_sequentially()
 -> Result<(), Box<dyn std::error::Error>> {
-    run_runner_case(false).await
+    run_runner_case(RunnerCase::Sequential).await
 }
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn runner_wake_advice_preserves_fifo_after_a_future_retry_head()
 -> Result<(), Box<dyn std::error::Error>> {
-    run_runner_case(true).await
+    run_runner_case(RunnerCase::WakeHints).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn runner_continues_past_a_blocked_user_with_a_conflicting_initial_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    run_runner_case(RunnerCase::BlockedUser).await
+}
+
+enum RunnerCase {
+    Sequential,
+    WakeHints,
+    BlockedUser,
 }
 
 struct ObservedWakeHints {
@@ -148,7 +161,7 @@ impl wdrr_scheduler_core::PartitionWakeInspectionRepository for ObservedWakeHint
     }
 }
 
-async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Error>> {
+async fn run_runner_case(case: RunnerCase) -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     sqlx::query("INSERT INTO scheduler_capacity (max_pending) VALUES (10)")
@@ -156,11 +169,31 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
         .await?;
     sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 2, 2, 16, 10, 10, 1, 1, 1)").execute(&fixture.pool).await?;
     let admission = PostgresAdmissionRepository::new(fixture.pool.clone());
-    for number in 1..=2 {
+    let blocked = matches!(case, RunnerCase::BlockedUser);
+    if blocked {
+        // Simulate another provider creating the shared row after readiness
+        // was read, just as preparation persists the first funded visit.
+        sqlx::raw_sql(
+            "UPDATE scheduler_partitions SET user_rate_scope='namespace';
+             CREATE FUNCTION lose_slot() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               INSERT INTO scheduler_user_rates
+                 (scope,namespace,tenant,provider,effective_user,start_interval_us,next_allowed_at)
+               VALUES ('namespace','sample','','','blocked',2,clock_timestamp()+interval '1 hour');
+               RETURN NEW;
+             END $$;
+             CREATE TRIGGER lose_slot AFTER UPDATE OF visit_funded ON scheduler_user_queues
+               FOR EACH ROW WHEN (NEW.effective_user='blocked' AND NEW.visit_funded)
+               EXECUTE FUNCTION lose_slot();",
+        )
+        .execute(&fixture.pool)
+        .await?;
+    }
+    for number in (if blocked { 0 } else { 1 })..=2 {
         let job = NewJob {
             id: JobId::new(format!("job-{number}"))?,
             partition: key(),
-            effective_user: EffectiveUserId::new("user")?,
+            effective_user: EffectiveUserId::new(if number == 0 { "blocked" } else { "user" })?,
             original_user: None,
             application_reference: ApplicationReferenceId::new(format!("request-{number}"))?,
             cost: JobCost::new(2)?,
@@ -237,7 +270,7 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
             NonZeroU16::new(3).unwrap(),
         )?,
     };
-    if use_hints {
+    if matches!(case, RunnerCase::WakeHints) {
         // A real future retry blocks its FIFO successor; advice cannot promote it.
         sqlx::query("UPDATE scheduler_jobs SET state='retry_wait',previous_attempts=1,ready_at=clock_timestamp()+interval '10 minutes' WHERE job_id='job-1'").execute(&fixture.pool).await?;
         let source = ObservedWakeHints {
@@ -285,6 +318,17 @@ async fn run_runner_case(use_hints: bool) -> Result<(), Box<dyn std::error::Erro
         sqlx::query_scalar("SELECT count(*) FROM scheduler_jobs WHERE state = 'succeeded'")
             .fetch_one(&fixture.pool)
             .await?;
+    if blocked {
+        let untouched: bool = sqlx::query_scalar(
+            "SELECT state='pending' AND lease_token IS NULL AND previous_attempts=0 \
+             AND deficit=2 AND NOT visit_funded FROM scheduler_jobs \
+             JOIN scheduler_user_queues USING (namespace,tenant,provider,effective_user) \
+             WHERE job_id='job-0'",
+        )
+        .fetch_one(&fixture.pool)
+        .await?;
+        assert!(untouched);
+    }
     assert_eq!(completed, 2);
     let events: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_outbox")
         .fetch_one(&fixture.pool)

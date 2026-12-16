@@ -3,8 +3,11 @@
 use std::error::Error;
 use std::fmt::{self, Display};
 
-use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
-
+use crate::{
+    rate_slot::slot_after,
+    transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
+};
+use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use wdrr_scheduler_core::{
     DisplayAlias, PartitionKey, ProviderLimits, SchedulerConfig, UserRateLimit, Weight,
@@ -124,7 +127,8 @@ pub(crate) fn validate_actor(actor: &str) -> Result<(), ProvisionError> {
     Ok(())
 }
 
-/// Inserts one immutable initial policy. Existing state and policy are never
+/// Inserts one immutable initial policy. Both intervals must yield exportable
+/// start slots when PostgreSQL inserts the partition. Existing state and policy are never
 /// overwritten; a matching retry returns `AlreadyPresent` without an audit row.
 #[derive(Clone)]
 pub struct PostgresPartitionProvisioner {
@@ -179,20 +183,22 @@ impl PostgresPartitionProvisioner {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
-        let inserted: Option<bool> = sqlx::query_scalar(
+        let user_us = policy.user_rate.start_interval().as_micros() as i64;
+        let provider_us = policy.provider.start_interval().as_micros() as i64;
+        let inserted_at: Option<DateTime<Utc>> = sqlx::query_scalar(
             "INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, \
              user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, \
              max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, \
              provider_start_interval_us, max_in_flight, max_unstarted, display_alias) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
-             ON CONFLICT (namespace, tenant, provider) DO NOTHING RETURNING true",
+             ON CONFLICT (namespace, tenant, provider) DO NOTHING RETURNING clock_timestamp()",
         )
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(policy.default_weight.get() as i32)
         .bind(user_rate_scope)
-        .bind(policy.user_rate.start_interval().as_micros() as i64)
+        .bind(user_us)
         .bind(wdr.base_quantum() as i32)
         .bind(wdr.max_weight() as i32)
         .bind(wdr.max_job_cost() as i32)
@@ -200,7 +206,7 @@ impl PostgresPartitionProvisioner {
         .bind(policy.scheduler.max_inline_payload_bytes() as i64)
         .bind(policy.max_pending)
         .bind(policy.max_user_pending)
-        .bind(policy.provider.start_interval().as_micros() as i64)
+        .bind(provider_us)
         .bind(policy.provider.max_in_flight() as i32)
         .bind(policy.max_unstarted)
         .bind(policy.display_alias.as_ref().map(DisplayAlias::as_str))
@@ -208,7 +214,18 @@ impl PostgresPartitionProvisioner {
         .await
         .map_err(TransactionFailure::Storage)?;
 
-        if inserted.is_some() {
+        if let Some(now) = inserted_at {
+            // The default is create-only. A new user's rate row does not
+            // exist until the first start, so a setter cannot repair it.
+            for (interval, field) in [
+                (user_us, "user start interval"),
+                (provider_us, "provider start interval"),
+            ] {
+                if slot_after(now, interval).is_none() {
+                    tx.rollback().await.map_err(TransactionFailure::Storage)?;
+                    return Err(ProvisionError::Invalid(field).into());
+                }
+            }
             sqlx::query(
                 "INSERT INTO scheduler_audit \
                  (namespace, tenant, provider, actor, action) \
@@ -242,8 +259,7 @@ impl PostgresPartitionProvisioner {
         }) && row.get::<i32, _>("default_weight")
             == policy.default_weight.get() as i32
             && row.get::<String, _>("user_rate_scope") == user_rate_scope
-            && row.get::<i64, _>("user_start_interval_us")
-                == policy.user_rate.start_interval().as_micros() as i64
+            && row.get::<i64, _>("user_start_interval_us") == user_us
             && row.get::<i32, _>("base_quantum") == wdr.base_quantum() as i32
             && row.get::<i32, _>("max_weight") == wdr.max_weight() as i32
             && row.get::<i32, _>("max_job_cost") == wdr.max_job_cost() as i32
@@ -252,8 +268,7 @@ impl PostgresPartitionProvisioner {
                 == policy.scheduler.max_inline_payload_bytes() as i64
             && row.get::<i64, _>("max_pending") == policy.max_pending
             && row.get::<i64, _>("max_user_pending") == policy.max_user_pending
-            && row.get::<i64, _>("provider_start_interval_us")
-                == policy.provider.start_interval().as_micros() as i64
+            && row.get::<i64, _>("provider_start_interval_us") == provider_us
             && row.get::<i32, _>("max_in_flight") == policy.provider.max_in_flight() as i32
             && row.get::<i32, _>("max_unstarted") == policy.max_unstarted;
         if matches {

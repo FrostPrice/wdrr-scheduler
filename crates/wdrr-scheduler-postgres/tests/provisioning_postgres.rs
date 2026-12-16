@@ -15,6 +15,20 @@ use wdrr_scheduler_postgres::{
 };
 
 fn policy(max_pending: u64) -> PartitionProvision {
+    policy_with_rates(
+        max_pending,
+        UserRateScope::TenantGlobal,
+        Duration::from_millis(1),
+        Duration::from_millis(1),
+    )
+}
+
+fn policy_with_rates(
+    max_pending: u64,
+    scope: UserRateScope,
+    user: Duration,
+    provider: Duration,
+) -> PartitionProvision {
     PartitionProvision::new(
         PartitionKey::new(
             NamespaceId::new("sample").unwrap(),
@@ -22,14 +36,9 @@ fn policy(max_pending: u64) -> PartitionProvision {
             ProviderId::new("provider-1").unwrap(),
         ),
         Weight::new(1).unwrap(),
-        SchedulerConfig::new(
-            WdrConfig::new(2, 4, 4, 8).unwrap(),
-            UserRateScope::TenantGlobal,
-            16,
-        )
-        .unwrap(),
-        UserRateLimit::new(Duration::from_millis(1)).unwrap(),
-        ProviderLimits::new(Duration::from_millis(1), 2).unwrap(),
+        SchedulerConfig::new(WdrConfig::new(2, 4, 4, 8).unwrap(), scope, 16).unwrap(),
+        UserRateLimit::new(user).unwrap(),
+        ProviderLimits::new(provider, 2).unwrap(),
         max_pending,
         2,
         1,
@@ -84,6 +93,62 @@ async fn partition_provisioning_is_audited_and_idempotent() -> Result<(), Box<dy
     assert_eq!(audit.0, 1);
     assert!(audit.1 == "operator-1" || audit.1 == "operator-2");
     assert_eq!(audit.2, "partition-provisioned");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn provisioning_rejects_unexportable_rate_defaults_before_audit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    let provisioner = PostgresPartitionProvisioner::new(f.pool.clone());
+    let huge = Duration::from_micros(300_000_000_000_000_000);
+    let normal = Duration::from_millis(1);
+    for scope in [
+        UserRateScope::ProviderOnly,
+        UserRateScope::TenantGlobal,
+        UserRateScope::NamespaceGlobal,
+    ] {
+        for (user, provider, field) in [
+            (huge, normal, "user start interval"),
+            (normal, huge, "provider start interval"),
+        ] {
+            let invalid = policy_with_rates(3, scope, user, provider);
+            assert_eq!(
+                provisioner.provision(&invalid, "operator").await,
+                Err(ProvisionError::Invalid(field))
+            );
+            let empty: bool = sqlx::query_scalar(
+                "SELECT NOT EXISTS (SELECT FROM scheduler_partitions) \
+                 AND NOT EXISTS (SELECT FROM scheduler_user_rates) \
+                 AND NOT EXISTS (SELECT FROM scheduler_audit)",
+            )
+            .fetch_one(&f.pool)
+            .await?;
+            assert!(empty);
+        }
+    }
+    // A corrected request can create the same key. Only creation validates
+    // slots against the current clock, so a conflicting retry stays a conflict.
+    let valid = policy(3);
+    assert_eq!(
+        provisioner.provision(&valid, "operator").await?,
+        ProvisionOutcome::Created
+    );
+    let conflict = policy_with_rates(3, UserRateScope::TenantGlobal, huge, normal);
+    assert_eq!(
+        provisioner.provision(&conflict, "operator").await,
+        Err(ProvisionError::ConflictingPartition)
+    );
+    assert_eq!(
+        provisioner.provision(&valid, "operator").await?,
+        ProvisionOutcome::AlreadyPresent
+    );
+    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_audit")
+        .fetch_one(&f.pool)
+        .await?;
+    assert_eq!(audits, 1);
     Ok(())
 }
 
