@@ -167,6 +167,15 @@ rate, queue and job with `FOR UPDATE NOWAIT`. A second connection must be
 able to commit exactly one lease or skip. Check lock release and unchanged
 scheduling state after nonretryable errors and retry exhaustion.
 
+With `WDRR_TEST_DATABASE_URL`, run each of the four `savepoint_` cases in
+`dispatch_retry_postgres` against a fresh database. List the cases, then
+replace `CASE` with one full test name per invocation.
+
+```sh
+cargo test -p wdrr-scheduler-postgres --test dispatch_retry_postgres -- --ignored --list savepoint_
+cargo test -p wdrr-scheduler-postgres --test dispatch_retry_postgres -- --ignored --exact CASE --test-threads=1
+```
+
 Check cancellation before a conflicting claim and use `partition_runner`
 to verify progress for the next user. Keep the
 eligible version-one mismatch refusal and later policy override tests in

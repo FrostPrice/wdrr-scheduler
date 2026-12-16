@@ -921,17 +921,29 @@ async fn claim_after_savepoint_error(
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn savepoint_errors_release_claim_locks_before_retry()
+async fn savepoint_serialization_failure_releases_locks_before_claim_retry()
 -> Result<(), Box<dyn std::error::Error>> {
-    claim_after_savepoint_error("40001", 1, false).await?;
+    claim_after_savepoint_error("40001", 1, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn savepoint_deadlock_releases_locks_before_rate_skip_retry()
+-> Result<(), Box<dyn std::error::Error>> {
     claim_after_savepoint_error("40P01", 1, true).await
 }
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn savepoint_errors_release_claim_locks_on_refusal_and_exhaustion()
+async fn savepoint_nonretryable_error_releases_claim_locks()
 -> Result<(), Box<dyn std::error::Error>> {
-    claim_after_savepoint_error("23505", 1, false).await?;
+    claim_after_savepoint_error("23505", 1, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn savepoint_retry_exhaustion_releases_claim_locks() -> Result<(), Box<dyn std::error::Error>>
+{
     claim_after_savepoint_error("40001", 2, false).await
 }
 
