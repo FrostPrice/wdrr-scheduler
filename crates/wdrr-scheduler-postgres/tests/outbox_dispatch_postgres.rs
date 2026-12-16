@@ -594,3 +594,47 @@ async fn future_delivery_becomes_ready_for_health_and_dispatch_together()
     assert_eq!(inspector.backlog_health(limit).await?.sampled_count, 0);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn lock_only_wait_across_expiry_loses_acknowledgement()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    seed(&fixture).await?;
+    let dispatcher = PostgresOutboxDispatcher::new(fixture.pool.clone());
+    let publisher = Arc::new(SlowPublisher {
+        entered: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+        calls: AtomicUsize::new(0),
+    });
+    let slow = publisher.clone();
+    let task = tokio::spawn(async move {
+        dispatcher
+            .dispatch_one(slow.as_ref(), Duration::from_secs(1))
+            .await
+    });
+    publisher.entered.notified().await;
+    let mut tx = fixture.pool.begin().await?;
+    let deadline: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT claim_expires_at FROM scheduler_outbox FOR UPDATE")
+            .fetch_one(&mut *tx)
+            .await?;
+    publisher.release.notify_one();
+    support::postgres::wait_for_lock_waiter(&mut tx).await?;
+    sqlx::query("SELECT pg_sleep_until($1)")
+        .bind(deadline)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    assert!(matches!(
+        task.await??,
+        OutboxDispatchOutcome::LeaseLost { .. }
+    ));
+    assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
+    let unpublished: bool = sqlx::query_scalar("SELECT published_at IS NULL FROM scheduler_outbox")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert!(unpublished);
+    Ok(())
+}
