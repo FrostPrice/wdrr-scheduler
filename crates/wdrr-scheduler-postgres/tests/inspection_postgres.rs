@@ -81,6 +81,25 @@ async fn inspection_reads_bounded_partition_pages_and_current_fifo_head()
     assert_eq!(second[0].key, partition("provider-c"));
     assert_eq!(inspection.partition(&partition("missing")).await?, None);
 
+    sqlx::query("UPDATE scheduler_partitions SET display_alias='provider-b'")
+        .execute(&fixture.pool)
+        .await?;
+    let filter = wdrr_scheduler_core::DisplayAlias::new("provider-b")?;
+    let matches = inspection
+        .partitions(&InspectionPage::new(None, 2)?.with_provider_match(filter.clone()))
+        .await?;
+    assert_eq!(
+        matches.iter().map(|p| &p.key).collect::<Vec<_>>(),
+        [&partition("provider-a"), &partition("provider-b")]
+    );
+    let rest = inspection
+        .partitions(
+            &InspectionPage::new(Some(matches[1].key.clone()), 2)?.with_provider_match(filter),
+        )
+        .await?;
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].key, partition("provider-c"));
+
     let user = EffectiveUserId::new("user-1")?;
     let queue = inspection
         .user_queue(&partition("provider-a"), &user)

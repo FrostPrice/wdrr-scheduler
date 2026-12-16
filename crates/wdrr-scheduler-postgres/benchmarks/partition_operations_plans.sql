@@ -22,6 +22,9 @@ BEGIN;
 \ir ../migrations/20261112000300_record_unstarted_capacity_policy.sql
 \ir ../migrations/20261112000400_index_active_queue_inspection.sql
 
+\ir ../migrations/20261211160000_add_display_aliases.sql
+\ir ../migrations/20261216173100_index_inspection_filters.sql
+
 INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight,
     user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost,
     max_deficit, max_inline_payload_bytes, max_pending, max_user_pending,
@@ -68,6 +71,9 @@ SELECT 'background', 'tenant', 'provider-' || n, 1, 'provider', 1000, 1, 1, 1,
        1, 1024, 20000, 2000, 1000, 2, 2
 FROM generate_series(1, 1000) AS partitions(n);
 
+UPDATE scheduler_user_queues SET display_alias = 'rare'
+WHERE effective_user IN ('user-09000','user-09900','user-10000');
+UPDATE scheduler_partitions SET display_alias = 'rare' WHERE provider = 'provider-999';
 ANALYZE scheduler_partitions;
 ANALYZE scheduler_user_queues;
 ANALYZE scheduler_jobs;
@@ -75,7 +81,7 @@ SELECT version();
 
 -- Query bodies match the SQL embedded by the inspection adapters.
 PREPARE partition_health (text, text, text) AS
-SELECT namespace, tenant, provider, mode, user_rate_scope,
+SELECT namespace, tenant, provider, mode, user_rate_scope, display_alias,
        pending_count, max_pending, max_user_pending, in_flight, max_in_flight,
        unstarted, max_unstarted, coordinator_fence, coordinator_expires_at,
        coordinator_owner, provider_start_interval_us, provider_next_slot_at,
@@ -83,19 +89,37 @@ SELECT namespace, tenant, provider, mode, user_rate_scope,
        statement_timestamp() AS observed_at
 FROM scheduler_partitions
 WHERE namespace = $1 AND tenant = $2 AND provider = $3;
-PREPARE active_queues (text, text, text, bigint, bigint) AS
+PREPARE active_queues (text, text, text, bigint, bigint, text) AS
 SELECT statement_timestamp() AS observed_at,
-       q.effective_user, q.ring_position, q.weight, q.deficit, q.visit_funded,
+       q.effective_user, q.display_alias, q.ring_position, q.weight, q.deficit, q.visit_funded,
        q.pending_count, q.held, j.job_id AS head_job_id,
        j.user_sequence AS head_sequence, j.cost AS head_cost, j.state AS head_state,
        j.ready_at AS head_ready_at, j.expires_at AS head_expires_at
 FROM scheduler_partitions p
 LEFT JOIN LATERAL (
-    SELECT effective_user, ring_position, weight, deficit, visit_funded,
+    -- Each arm is bounded before the merge, even for a generic prepared plan.
+    (SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
            pending_count, held, head_sequence
     FROM scheduler_user_queues
     WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
       AND pending_count > 0 AND ring_position > $4
+      AND $6::text IS NULL
+    ORDER BY ring_position LIMIT $5)
+    UNION ALL
+    (SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
+           pending_count, held, head_sequence
+    FROM scheduler_user_queues
+    WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
+      AND pending_count > 0 AND ring_position > $4
+      AND display_alias = $6
+    ORDER BY ring_position LIMIT $5)
+    UNION ALL
+    (SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
+           pending_count, held, head_sequence
+    FROM scheduler_user_queues
+    WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
+      AND pending_count > 0 AND ring_position > $4
+      AND effective_user = $6 AND display_alias IS DISTINCT FROM $6)
     ORDER BY ring_position LIMIT $5
 ) q ON true
 LEFT JOIN LATERAL (
@@ -110,11 +134,46 @@ ORDER BY q.ring_position;
 \echo 'Partition health: sparse'
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE partition_health('synthetic', 'tenant', 'sparse');
 \echo 'Active queues, eleven candidates: sparse'
-EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'sparse', 0, 11);
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'sparse', 0, 11, NULL);
 \echo 'Partition health: dense'
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE partition_health('synthetic', 'tenant', 'dense');
 \echo 'Active queues, eleven candidates: dense'
-EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 11);
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 11, NULL);
 \echo 'Dense continuation through deep terminal history'
-EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 10049, 11);
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 10049, 11, NULL);
+\echo 'FIFO lock through deep terminal history'
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT user_sequence, job_id, state, ready_at, expires_at, cancellation_requested, cost,
+       original_user, application_reference, payload_kind, payload_version,
+       payload_bytes, payload_reference, previous_attempts
+FROM scheduler_jobs
+WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
+  AND effective_user = 'user-00050' AND state IN ('pending', 'leased', 'retry_wait')
+ORDER BY user_sequence LIMIT 1 FOR UPDATE;
+\echo 'Missing and sparse exact filters with a one-row page and lookahead'
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 2, 'missing');
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 2, 'rare');
+SET LOCAL plan_cache_mode = force_generic_plan;
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 2, 'missing');
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 2, 'rare');
+\echo 'Partition search: missing and sparse provider matches'
+PREPARE filtered_partitions (text, text, text, bigint, text) AS
+(SELECT namespace, tenant, provider, mode, user_rate_scope, display_alias,
+    pending_count, max_pending, max_user_pending, in_flight, max_in_flight,
+    unstarted, max_unstarted, coordinator_fence, coordinator_expires_at
+    FROM scheduler_partitions
+    WHERE (namespace, tenant, provider) > ($1, $2, $3)
+      AND provider = $5
+    ORDER BY namespace, tenant, provider LIMIT $4)
+UNION
+(SELECT namespace, tenant, provider, mode, user_rate_scope, display_alias,
+    pending_count, max_pending, max_user_pending, in_flight, max_in_flight,
+    unstarted, max_unstarted, coordinator_fence, coordinator_expires_at
+    FROM scheduler_partitions
+    WHERE (namespace, tenant, provider) > ($1, $2, $3)
+      AND display_alias = $5
+    ORDER BY namespace, tenant, provider LIMIT $4)
+ORDER BY namespace, tenant, provider LIMIT $4;
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE filtered_partitions('', '', '', 1, 'missing');
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE filtered_partitions('', '', '', 1, 'rare');
 ROLLBACK;

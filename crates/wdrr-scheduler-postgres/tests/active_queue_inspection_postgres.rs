@@ -257,3 +257,48 @@ async fn active_pages_do_not_lock_or_write_queue_rows() -> Result<(), Box<dyn st
     assert_eq!(observed.queues, read_only.queues);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn exact_filter_merges_ids_and_aliases_once_in_ring_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let repo = PostgresInspectionRepository::new(fixture.pool.clone());
+    sqlx::query(
+        "UPDATE scheduler_user_queues SET display_alias='b', held=true WHERE effective_user <> 'c'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let filter = |after, query| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(ActiveQueuePage::new(after, 2)?.with_user_match(DisplayAlias::new(query)?))
+    };
+    let first = repo
+        .active_queues(&key("provider"), &filter(None, "b")?)
+        .await?
+        .unwrap();
+    assert_eq!(names(&first), ["a", "b"]);
+    let next = repo
+        .active_queues(
+            &key("provider"),
+            &filter(first.next_after_ring_position, "b")?,
+        )
+        .await?
+        .unwrap();
+    assert_eq!(names(&next), ["d"]);
+    assert_eq!(next.next_after_ring_position, None);
+    let missing = repo
+        .active_queues(&key("provider"), &filter(None, "absent")?)
+        .await?
+        .unwrap();
+    assert!(missing.queues.is_empty());
+    sqlx::query("UPDATE scheduler_user_queues SET display_alias=NULL WHERE effective_user='b'")
+        .execute(&fixture.pool)
+        .await?;
+    let mixed = repo
+        .active_queues(&key("provider"), &filter(None, "b")?)
+        .await?
+        .unwrap();
+    assert_eq!(names(&mixed), ["a", "b"]);
+    Ok(())
+}

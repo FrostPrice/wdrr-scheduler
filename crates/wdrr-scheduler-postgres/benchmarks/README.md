@@ -157,7 +157,18 @@ path. One dense FIFO has 1,000 terminal jobs before its stored head. Copied
 queries match `src/inspection/sql/partition_health.sql` and `active_queues.sql`;
 recheck them when those embedded query bodies change.
 
-The [captured plans](partition-operations-pg17.txt) were recorded on 2026-11-13
+The [filtered plans](inspection-filters-pg17.txt) were recorded on PostgreSQL
+17.10 with three exact alias matches per profile. For a one-row page and
+lookahead on the dense ring, missing and sparse filters used seven and
+sixteen shared hits respectively, including the exact ID probe. Both custom
+and generic plans used `scheduler_inspect_active_alias`. The unfiltered branch
+was never executed on a filtered request. Provider pages used both provider
+indexes. Unfiltered sparse, dense and deep continuation pages used the
+inspection ring index with 60, 50 and 50 shared hits in this run. The FIFO
+lock read one row through `scheduler_jobs_active_fifo` with five shared hits
+despite the 1,000 preceding terminal jobs.
+
+The [earlier captured plans](partition-operations-pg17.txt) were recorded on 2026-11-13
 with PostgreSQL 17.11, default container settings, warm buffers, and one session.
 Health used the partition primary key with three shared hits in both profiles.
 Active pages used `scheduler_inspect_active_queues`, including held queues,
