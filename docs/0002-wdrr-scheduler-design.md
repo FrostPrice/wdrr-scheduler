@@ -511,8 +511,14 @@ fenced transitions. The implemented
 [worker outcome retry extension](decisions/retries.md#decision-0093)
 adds explicit known-abort transaction retry without replaying handlers, event
 encoding or application delay selection; unknown commit outcomes remain errors.
-The job remains the queue head while leased or waiting to
-retry. A terminal transition advances the head to the next active sequence,
+Normally the job remains the queue head while leased or waiting to
+retry. If repair restores an earlier active head, the displaced lease cannot
+start a new call. Its token still fences decline, already-started outcomes
+and recovery. These transitions check the first two active sequences under
+the queue lock. Retry or decline keeps the displaced job in place. Decline
+records its entire refund as truncated because repair reset the visit.
+A terminal transition preserves a restored earlier head or advances a
+terminalized head to its first active successor,
 updates quota and in-flight counters exactly once, and inserts the lifecycle
 event in the outbox in the same transaction. Transient failure keeps the same
 head with bounded jittered backoff. The current

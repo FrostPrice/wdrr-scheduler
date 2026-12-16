@@ -709,3 +709,160 @@ async fn failure_completion_defers_cancellation_and_business_expiry()
     );
     Ok(())
 }
+
+// Model a pre-repair claim that skipped job-2. The job ID, attempt and token
+// remain unchanged when the operator restores job-2 as the first active row.
+async fn displace_lease(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository, ReconciliationLimit,
+    };
+    use wdrr_scheduler_postgres::PostgresQueueRepairRepository;
+    sqlx::raw_sql(
+        "UPDATE scheduler_jobs SET user_sequence=3 WHERE job_id='job-1';
+         UPDATE scheduler_user_queues SET next_sequence=4, head_sequence=3;",
+    )
+    .execute(&f.pool)
+    .await?;
+    let repair = PostgresQueueRepairRepository::new(f.pool.clone())
+        .repair_queue(&QueueRepairCommand {
+            partition: key(),
+            effective_user: EffectiveUserId::new("user")?,
+            actor: ActorId::new("operator")?,
+            reason: ErrorCode::new("queue-drift")?,
+            limit: ReconciliationLimit::new(2)?,
+        })
+        .await?;
+    assert!(
+        matches!(repair, QueueRepairOutcome::Repaired {corrected,..} if corrected.head==Some(2))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn repaired_fifo_refuses_a_late_start_but_allows_fenced_decline()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{DeclineOutcome, DeclineRepository};
+    use wdrr_scheduler_postgres::PostgresDeclineRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let later = claim(&f, 1).await?;
+    displace_lease(&f).await?;
+    assert_eq!(
+        PostgresAttemptStartRepository::new(f.pool.clone())
+            .start(&later)
+            .await?,
+        AttemptStartOutcome::StaleLease
+    );
+    let repo = PostgresDeclineRepository::new(f.pool.clone());
+    let mut stale = later.clone();
+    stale.lease_token = LeaseToken::new("stale")?;
+    assert_eq!(repo.decline(&stale).await?, DeclineOutcome::StaleLease);
+    assert_eq!(
+        repo.decline(&later).await?,
+        DeclineOutcome::Declined {
+            truncated_credit: 1
+        }
+    );
+    assert_eq!(repo.decline(&later).await?, DeclineOutcome::StaleLease);
+    claim(&f, 2).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn repaired_fifo_releases_started_leases_without_skipping_the_new_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        ExhaustedLeaseRecoveryRepository, RetryOutcome, RetryPolicy, RetryRepository,
+        StartedLeaseRecoveryRepository,
+    };
+    use wdrr_scheduler_postgres::{
+        PostgresExhaustedLeaseRecoveryRepository, PostgresRetryRepository,
+        PostgresStartedLeaseRecoveryRepository,
+    };
+    for expired in [false, true] {
+        for terminal in [false, true] {
+            let f = PostgresFixture::start().await?;
+            migrate_postgres(&f.pool).await?;
+            seed(&f).await?;
+            let later = claim(&f, 1).await?;
+            let AttemptStartOutcome::Started(started) =
+                PostgresAttemptStartRepository::new(f.pool.clone())
+                    .start(&later)
+                    .await?
+            else {
+                panic!("attempt must start")
+            };
+            displace_lease(&f).await?;
+            let policy = RetryPolicy::new(if terminal { 1 } else { 2 })?;
+            let delay = Duration::from_secs(10);
+            let limits = OutboxLimits::new(2)?;
+            if expired {
+                sqlx::query("UPDATE scheduler_jobs SET lease_expires_at=clock_timestamp(), handoff_expires_at=claimed_at WHERE job_id='job-1'")
+                    .execute(&f.pool).await?;
+                if terminal {
+                    let repo = PostgresExhaustedLeaseRecoveryRepository::new(f.pool.clone());
+                    assert_eq!(
+                        repo.fail_exhausted(NonZeroU16::MIN, policy, &event(), limits)
+                            .await?
+                            .failed
+                            .len(),
+                        1
+                    );
+                } else {
+                    let repo = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone());
+                    assert_eq!(
+                        repo.recover_expired(NonZeroU16::MIN, policy, delay)
+                            .await?
+                            .retried
+                            .len(),
+                        1
+                    );
+                }
+            } else if terminal {
+                let repo = PostgresSuccessCompletionRepository::new(f.pool.clone());
+                assert!(matches!(
+                    repo.complete_success(&started, &event(), limits).await?,
+                    SuccessCompletionOutcome::Completed { .. }
+                ));
+            } else {
+                let repo = PostgresRetryRepository::new(f.pool.clone());
+                assert_eq!(
+                    repo.schedule_retry(&started, policy, delay).await?,
+                    RetryOutcome::Scheduled
+                );
+            }
+            let state:(i64,i64,i64,i64,i32,i32,i64,String) = sqlx::query_as(
+                "SELECT head_sequence,q.pending_count,p.pending_count,c.pending_count,in_flight,unstarted,
+                 (SELECT count(*) FROM scheduler_outbox WHERE job_id='job-1'), state
+                 FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_capacity c
+                 CROSS JOIN scheduler_jobs WHERE job_id='job-1' AND lease_token IS NULL",
+            ).fetch_one(&f.pool).await?;
+            let pending = if terminal { 1 } else { 2 };
+            let expected = if !terminal {
+                "retry_wait"
+            } else if expired {
+                "failed"
+            } else {
+                "succeeded"
+            };
+            assert_eq!(
+                state,
+                (
+                    2,
+                    pending,
+                    pending,
+                    pending,
+                    0,
+                    0,
+                    i64::from(terminal),
+                    expected.into()
+                )
+            );
+            claim(&f, 2).await?;
+        }
+    }
+    Ok(())
+}

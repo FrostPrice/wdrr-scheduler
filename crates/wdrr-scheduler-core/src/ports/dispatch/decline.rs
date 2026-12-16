@@ -38,7 +38,7 @@ impl Error for DeclineError {}
 pub type DeclineFuture<'a> =
     Pin<Box<dyn Future<Output = Result<DeclineOutcome, DeclineError>> + Send + 'a>>;
 
-/// Returns an unstarted lease to its FIFO head and releases its reservations.
+/// Returns an unstarted lease to its FIFO position and releases its reservations.
 pub trait DeclineRepository: Send + Sync {
     fn decline<'a>(&'a self, claim: &'a ClaimedJob) -> DeclineFuture<'a>;
 }

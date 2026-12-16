@@ -67,7 +67,7 @@ impl PostgresRetryRepository {
             return Ok(RetryOutcome::StaleLease);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence \
+            "SELECT head_sequence, pending_count \
             FROM scheduler_user_queues \
             WHERE namespace = $1 \
                 AND tenant = $2 AND provider = $3 \
@@ -163,14 +163,11 @@ impl PostgresRetryRepository {
         {
             return Ok(RetryOutcome::StaleLease);
         }
-        if queue
-            .try_get::<Option<i64>, _>("head_sequence")
+        crate::queue::lease::position(&mut tx, &queue, &job, RetryError::InconsistentState).await?;
+        if partition
+            .try_get::<i32, _>("in_flight")
             .map_err(inconsistent)?
-            != Some(job.try_get("user_sequence").map_err(inconsistent)?)
-            || partition
-                .try_get::<i32, _>("in_flight")
-                .map_err(inconsistent)?
-                <= 0
+            <= 0
         {
             return Err(RetryError::InconsistentState.into());
         }

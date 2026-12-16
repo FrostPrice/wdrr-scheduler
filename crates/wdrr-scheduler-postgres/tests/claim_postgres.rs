@@ -581,5 +581,53 @@ async fn repairing_a_skipped_head_cannot_create_a_second_lease()
     .fetch_one(&f.pool)
     .await?;
     assert_eq!(state, (1, 1, 1, true, vec!["later-token".into()]));
+
+    // Restore the credit left by repair, then let two handoff reapers compete.
+    use wdrr_scheduler_core::HandoffRecoveryRepository;
+    use wdrr_scheduler_postgres::PostgresHandoffRecoveryRepository;
+    sqlx::raw_sql(
+        "UPDATE scheduler_user_queues SET deficit=0, visit_funded=false;
+         UPDATE scheduler_jobs SET handoff_expires_at=clock_timestamp() WHERE user_sequence=2;",
+    )
+    .execute(&f.pool)
+    .await?;
+    let recovery = PostgresHandoffRecoveryRepository::new(f.pool.clone());
+    let (a, b) = tokio::join!(
+        recovery.recover_expired(NonZeroU16::MIN),
+        recovery.recover_expired(NonZeroU16::MIN)
+    );
+    let released: Vec<_> = a?.recovered.into_iter().chain(b?.recovered).collect();
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].job_id.as_str(), "job-2");
+    assert_eq!(released[0].truncated_credit, 1);
+    let after: (i32, i32, i64, i64, bool, i64, String) = sqlx::query_as(
+        "SELECT in_flight, unstarted, head_sequence, deficit, visit_funded, q.pending_count, state
+         FROM scheduler_partitions CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs
+         WHERE user_sequence=2 AND lease_token IS NULL",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(after, (0, 0, 1, 0, false, 2, "pending".into()));
+    let prepared = PostgresRingPreparationRepository::new(f.pool.clone())
+        .prepare(&key(), &owner, fence, NonZeroU16::MIN, limits())
+        .await?;
+    assert_eq!(
+        prepared,
+        RingPreparationOutcome::Candidate(candidate.clone())
+    );
+    assert!(matches!(
+        PostgresClaimRepository::new(f.pool.clone())
+            .claim(
+                &key(),
+                &owner,
+                fence,
+                &candidate,
+                &WorkerId::new("worker")?,
+                &LeaseToken::new("fresh-token")?,
+                limits()
+            )
+            .await?,
+        ClaimOutcome::Claimed(_)
+    ));
     Ok(())
 }

@@ -297,15 +297,18 @@ impl PostgresExhaustedLeaseRecoveryRepository {
         {
             return Ok(None);
         }
-        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
-        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
-        let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
-        if head != Some(sequence)
-            || queue_count <= 0
-            || partition
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
+        let next_head = crate::queue::lease::position(
+            &mut tx,
+            &queue,
+            &job,
+            ExhaustedLeaseRecoveryError::InconsistentState,
+        )
+        .await?
+        .head_after_terminal;
+        if partition
+            .try_get::<i64, _>("pending_count")
+            .map_err(inconsistent)?
+            <= 0
             || partition
                 .try_get::<i32, _>("in_flight")
                 .map_err(inconsistent)?
@@ -341,22 +344,6 @@ impl PostgresExhaustedLeaseRecoveryRepository {
             }
         {
             return Ok(None);
-        }
-        let next_head: Option<i64> = sqlx::query_scalar(
-            "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
-             AND provider = $3 AND effective_user = $4 AND user_sequence > $5 \
-             AND state IN ('pending', 'leased', 'retry_wait')",
-        )
-        .bind(&c.namespace)
-        .bind(&c.tenant)
-        .bind(&c.provider)
-        .bind(&c.user)
-        .bind(sequence)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(TransactionFailure::Storage)?;
-        if (queue_count == 1) != next_head.is_none() {
-            return Err(ExhaustedLeaseRecoveryError::InconsistentState.into());
         }
         let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
         let next_version = old_version

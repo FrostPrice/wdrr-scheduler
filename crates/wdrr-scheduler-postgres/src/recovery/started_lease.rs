@@ -133,7 +133,7 @@ impl PostgresStartedLeaseRecoveryRepository {
             return Ok(false);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
+            "SELECT head_sequence, pending_count FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
              AND provider = $3 AND effective_user = $4 FOR UPDATE",
         )
         .bind(&c.namespace)
@@ -180,14 +180,17 @@ impl PostgresStartedLeaseRecoveryRepository {
         {
             return Ok(false);
         }
-        if queue
-            .try_get::<Option<i64>, _>("head_sequence")
+        crate::queue::lease::position(
+            &mut tx,
+            &queue,
+            &job,
+            StartedLeaseRecoveryError::InconsistentState,
+        )
+        .await?;
+        if partition
+            .try_get::<i32, _>("in_flight")
             .map_err(inconsistent)?
-            != Some(job.try_get("user_sequence").map_err(inconsistent)?)
-            || partition
-                .try_get::<i32, _>("in_flight")
-                .map_err(inconsistent)?
-                <= 0
+            <= 0
         {
             return Err(StartedLeaseRecoveryError::InconsistentState.into());
         }

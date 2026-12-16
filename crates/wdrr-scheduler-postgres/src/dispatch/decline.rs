@@ -184,18 +184,13 @@ impl PostgresDeclineRepository {
                 return Ok(ReleaseOutcome::NotDue);
             }
         }
-        if queue
-            .try_get::<Option<i64>, _>("head_sequence")
+        let position =
+            crate::queue::lease::position(&mut tx, &queue, &job, DeclineError::InconsistentState)
+                .await?;
+        if partition
+            .try_get::<i32, _>("in_flight")
             .map_err(inconsistent)?
-            != Some(job.try_get("user_sequence").map_err(inconsistent)?)
-            || queue
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
-            || partition
-                .try_get::<i32, _>("in_flight")
-                .map_err(inconsistent)?
-                <= 0
+            <= 0
             || partition
                 .try_get::<i32, _>("unstarted")
                 .map_err(inconsistent)?
@@ -235,10 +230,15 @@ impl PostgresDeclineRepository {
             config,
         )
         .map_err(|_| DeclineError::InconsistentState)?;
-        let truncated = credit
-            .refund_unstarted(config, cost)
-            .map_err(|_| DeclineError::InconsistentState)?
-            + (old_deficit - bounded_deficit);
+        // Head repair reset the displaced visit. Do not fund the restored
+        // head with a debit from that discarded visit.
+        let truncated = if position.is_head {
+            credit
+                .refund_unstarted(config, cost)
+                .map_err(|_| DeclineError::InconsistentState)?
+        } else {
+            u64::from(cost.get())
+        } + (old_deficit - bounded_deficit);
 
         let changed = sqlx::query(
             "UPDATE scheduler_jobs SET state = 'pending', lease_owner = NULL, \

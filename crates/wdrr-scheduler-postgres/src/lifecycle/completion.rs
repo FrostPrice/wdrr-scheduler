@@ -197,17 +197,18 @@ impl PostgresTerminalCompletionRepository {
         {
             return Ok(SuccessCompletionOutcome::StaleLease);
         }
-        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
-        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
-        if head != Some(sequence)
-            || queue
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
-            || partition
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
+        let next_head = crate::queue::lease::position(
+            &mut tx,
+            &queue,
+            &job,
+            SuccessCompletionError::InconsistentState,
+        )
+        .await?
+        .head_after_terminal;
+        if partition
+            .try_get::<i64, _>("pending_count")
+            .map_err(inconsistent)?
+            <= 0
             || partition
                 .try_get::<i32, _>("in_flight")
                 .map_err(inconsistent)?
@@ -265,25 +266,6 @@ impl PostgresTerminalCompletionRepository {
         limits
             .validate_new_event(&envelope)
             .map_err(|_| SuccessCompletionError::BodyTooLarge)?;
-        // Once the current head becomes terminal, the next active sequence is
-        // the only possible FIFO successor. Admission uses the same queue lock.
-        let next_head: Option<i64> = sqlx::query_scalar(
-            "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 \
-             AND tenant = $2 AND provider = $3 AND effective_user = $4 \
-             AND user_sequence > $5 AND state IN ('pending', 'leased', 'retry_wait')",
-        )
-        .bind(key.namespace.as_str())
-        .bind(key.tenant.as_str())
-        .bind(key.provider.as_str())
-        .bind(claim.job.effective_user.as_str())
-        .bind(sequence)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(TransactionFailure::Storage)?;
-        let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
-        if (queue_count == 1) != next_head.is_none() {
-            return Err(SuccessCompletionError::InconsistentState.into());
-        }
         let updated = sqlx::query(
             "UPDATE scheduler_jobs SET state = $5, lease_owner = NULL, \
              lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
