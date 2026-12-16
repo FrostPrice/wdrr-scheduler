@@ -123,7 +123,8 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 
 - `postgres_integration` verifies fixture rollback.
 - `schema_postgres` checks migrations, safe DDL replay, and a capacity constraint.
-- `admission_postgres` checks concurrent retries, FIFO, and pending quotas.
+- `admission_postgres` checks concurrent retries, FIFO, pending quotas,
+  the inspection year range and expiry while waiting for a queue lock.
 - `provisioning_postgres` and `capacity_postgres` check partition and capacity creation,
   including concurrent create-only retries, conflicts, and audit. Reject
   unusable initial rate intervals across all user scopes and check that a
@@ -131,11 +132,13 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 - `audit_scope_postgres` checks upgrade from the original schema and SQL replay.
 - `inspection_postgres` checks bounded keyset pages, queue-head reads, and a terminal-head inconsistency.
 
-Use `coordinator_postgres` for lease acquisition, expiry, renewal, and fencing.
+Use `coordinator_postgres` for acquisition, expiry, renewal, fencing,
+and rejection of unexportable or overflowing expiries.
 Run the two cases against separate fresh databases with an explicit URL.
 Use `ring_postgres` for bounded preparation, cursor/credit persistence, stale
 fences, and rollback on lease expiry. Rerun the query-plan fixture for ring
-query or index changes.
+query or index changes. Use `claim_postgres` to verify that both preparation
+and claim refuse a stored head that skips earlier pending or leased work.
 
 Use `attempt_start_postgres` for marker and provider/shared-user rate
 serialization, prompt decline, once-only release, expired-handoff recovery,
@@ -204,8 +207,8 @@ representative load profile or contention measurements.
   rejection, and its outbox.
 - Run `outbox_dispatch_postgres` for publisher failure and retry after claim
   expiry, durable acknowledgement, publication outside the claim transaction,
-  and stale-claim takeover. The schema test checks safe replay and the outbox
-  claim columns.
+  expiry during a lock-only wait, and stale-claim takeover. The schema test
+  checks safe replay and the outbox claim columns.
 - Run `expiry_postgres` for bounded due-job discovery, head and non-head FIFO
   transitions, exact counters, leased-job exclusion, concurrent reapers, and
   outbox rollback. It also covers application-issued single-job expiry, caller
@@ -249,7 +252,8 @@ outbox. A docs-only scope correction needs link/diff checks, not Rust test rerun
 Decision 0084 adds core retention public-contract tests, PostgreSQL
 `retention_postgres` tests (run with ignored tests enabled), and runtime
 `retention_runner` tests. Verify migration upgrade/backfill/replay/catalog shape,
-independent windows, bounded locked/unpublished prefixes and keyset precision,
+independent windows, bounded locked/unpublished prefixes, keyset precision,
+and revisits during continuous arrivals. Verify
 all supported terminal states, active/leased/sidelined protection, live publication
 claims, unchanged scheduling/history metadata, admission conflicts/retries after
 inline/reference scrubbing, repeat lifecycle results, concurrent once-only audits,
@@ -346,8 +350,11 @@ Run `active_queue_schema_postgres` for the held-inclusive inspection index's
 upgrade, row preservation, catalog predicate, and DDL/migrator replay. Rerun
 existing inspection and queue-dispatch tests for shared decoding regressions.
 Capture `benchmarks/partition_operations_plans.sql` when changing these query
-shapes; compare candidate limits, sparse/dense index access, and exact head
-lookups against the stored evidence. Embedded SQL lives under `src/inspection/sql/`.
+shapes. Compare candidate limits, sparse/dense index access, and exact head
+lookups against the stored evidence. Include missing and sparse ID/alias
+matches, overlapping matches and cursor continuation. Verify that filtered
+generic plans skip the unfiltered queue scan. Embedded SQL lives under
+`src/inspection/sql/`.
 
 Run `retry_wake_schema_postgres` for audit upgrade/replay, preserved retry metadata, scope/value constraints, and
 finite decreasing timestamps. Run `retry_wake_postgres` for concurrent no-ops,
@@ -565,9 +572,12 @@ assertions; this helper models a refused audit write, not a missing database.
 Reporting delivery fixtures verify identity refusals before claiming, concurrent
 SKIP LOCKED claims, expired/stale/forged receipts, exactly one concurrent ack write,
 generation exhaustion without wrap, and late lower-ID commits after a higher-ID
-acknowledgement. Check the SQL's bounded-body result directly, byte-exact limit and
-oversized UTF-8 refusals with no receipt change. Parse representative JSON, compare
-its closed field set to the current catalog before adding a synthetic future
+acknowledgement. Include an expired retry competing with waiting intents and
+a lost sink response during backfill. Check the SQL's bounded-body result
+directly, byte-exact limit and oversized UTF-8 refusals with no receipt change.
+Pause pool cleanup after refusal and verify that an immediate retry sees the
+unlocked record. Parse representative JSON and compare its closed field set
+to the current catalog before adding a synthetic future
 private column, and verify wide decimal values, microseconds and identical replay
 across session timezone/DateStyle changes. Nonfinite/BC/five-digit years refuse
 without claiming. Inject both known-abort SQLSTATEs independently into claim/ack
@@ -581,6 +591,7 @@ Use the `wdrr-scheduler-runtime` crate for runner and feature checks.
 ### Worker, dispatch, and recovery
 
 Verify pool rejection before any lane polls with and without wake hints.
+Include mismatched worker timeouts and fractional or oversized coordinator leases.
 Use paused Tokio time to preserve each polling deadline across repeated false
 notifications. Run `outbox_runner` with a retry delay equal to the lease and
 with a restarted publisher. Check the idle discovery plans using
@@ -843,6 +854,8 @@ precision, pre-epoch timestamps, and bounded pagination. Run
 for setter coverage, authenticated audit identity, no-op audits, policy conflicts,
 missing resources, rejected/oversized bodies, and unchanged denied mutations.
 Check positional arrays and duplicate fields through the shared extractor.
+Verify unsupported queries on every user-rate scope and global repair return
+400 after authorization and before body parsing or repository calls.
 Use `outbox_http` for nonzero fractional digits beyond nanosecond precision and
 `provider_rate_postgres` and `user_rate_postgres` for unexportable intervals.
 Check both slot calculations against the actual start anchor with
@@ -950,6 +963,8 @@ cache expiry, Redis availability, fallback or rebuild; test those separately.
 The 0104/0105 L1 checks additionally exercise exact expiry/remaining residency,
 LRU capacity, explicit loss, known-version floors, absence/errors/invalid sources,
 oversized uncached success, bounded partial refresh and source timeout/cancellation.
+Check that a recently used expired entry is evicted before a live entry,
+including after repeated reads of the same key.
 Use deterministic injected elapsed clocks, paused Tokio time and notified in-flight
 reads for clear/regression generations. Test TTL addition overflow independently
 of wall time. Run cache doctests, default/all-feature workspace checks and Clippy;
@@ -958,14 +973,16 @@ for real Redis expiry/outage/rebuild, PostgreSQL composition or deferred load wo
 
 Redis-feature checks run separately from default cache builds. With Docker, run
 `cargo nextest run -p wdrr-scheduler-cache --all-targets --features redis --run-ignored all --test-threads 2`.
-Seven ignored real Redis fixtures cover exact identity/byte bounds, persistent/
+Eight ignored real Redis fixtures cover exact identity/byte bounds, persistent/
 expired/overlong/wrong-type data, corruption, minimum versions, L1 promotion TTL,
 local/Redis exact-key loss, bounded rebuild and outage source fallback. A local
 silent TCP endpoint checks bounded handshake and absence of automatic retries.
 It needs local socket permission. Use a fixed-endpoint bounded CLIENT PAUSE for
-reconnect checks: Docker stop/start may remap ephemeral ports. Three additional PostgreSQL/Redis fixtures now verify source composition, exact
-loss/rebuild, durable-state preservation, version floors and gated authoritative
-progress under stale advice/loss. User-deferred load validation remains separate.
+reconnect checks and independent read/write timeout checks on one connection.
+Docker stop/start may remap ephemeral ports. Three additional PostgreSQL/Redis
+fixtures verify source composition, exact loss/rebuild, durable-state preservation,
+version floors and gated authoritative progress under stale advice/loss.
+User-deferred load validation remains separate.
 
 The cache feature CI command includes three compound PostgreSQL/Redis fixtures;
 two test threads permit at most four simultaneous containers. All seven source
