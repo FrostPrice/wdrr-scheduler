@@ -100,7 +100,9 @@ count(*) FILTER (WHERE position <= 100) AS sampled_count,
 count(*) <= 100 AS complete,
 min(created_at) FILTER (WHERE position <= 100) AS oldest_created_at,
 count(*) FILTER (WHERE position <= 100 AND claim_generation < 9223372036854775807
-AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS ready_to_claim,
+AND COALESCE(claim_expires_at, created_at) <= statement_timestamp()) AS ready_to_claim,
+count(*) FILTER (WHERE position <= 100 AND claim_generation < 9223372036854775807
+  AND claim_expires_at IS NULL AND created_at > statement_timestamp()) AS not_yet_eligible,
 count(*) FILTER (WHERE position <= 100 AND claim_expires_at > statement_timestamp()) AS claimed,
 count(*) FILTER (WHERE position <= 100 AND claim_generation = 9223372036854775807
 AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS generation_exhausted,

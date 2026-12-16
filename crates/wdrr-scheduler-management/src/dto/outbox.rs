@@ -34,6 +34,9 @@ pub(crate) struct OutboxHealth {
     pub oldest_created_at: Option<String>,
     #[schema(minimum = 0, maximum = 1000)]
     pub ready_to_claim: u16,
+    /// Reusable unclaimed deliveries created after the database observation.
+    #[schema(minimum = 0, maximum = 1000)]
+    pub not_yet_eligible: u16,
     #[schema(minimum = 0, maximum = 1000)]
     pub claimed: u16,
     #[schema(minimum = 0, maximum = 1000)]

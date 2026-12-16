@@ -468,7 +468,9 @@ impl wdrr_scheduler_core::OutboxHealthInspectionRepository for PostgresInspectio
                    count(*) <= $1 AS complete, \
                    min(created_at) FILTER (WHERE position <= $1) AS oldest_created_at, \
                    count(*) FILTER (WHERE position <= $1 AND claim_generation < 9223372036854775807 \
-                     AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS ready_to_claim, \
+                     AND COALESCE(claim_expires_at, created_at) <= statement_timestamp()) AS ready_to_claim, \
+                   count(*) FILTER (WHERE position <= $1 AND claim_generation < 9223372036854775807 \
+                     AND claim_expires_at IS NULL AND created_at > statement_timestamp()) AS not_yet_eligible, \
                    count(*) FILTER (WHERE position <= $1 AND claim_expires_at > statement_timestamp()) AS claimed, \
                    count(*) FILTER (WHERE position <= $1 AND claim_generation = 9223372036854775807 \
                      AND (claim_expires_at IS NULL OR claim_expires_at <= statement_timestamp())) AS generation_exhausted, \
@@ -485,11 +487,15 @@ impl wdrr_scheduler_core::OutboxHealthInspectionRepository for PostgresInspectio
             };
             let sampled_count = count("sampled_count")?;
             let ready_to_claim = count("ready_to_claim")?;
+            let not_yet_eligible = count("not_yet_eligible")?;
             let claimed = count("claimed")?;
             let generation_exhausted = count("generation_exhausted")?;
             let oldest_created_at = optional_time(&row, "oldest_created_at")?;
             if sampled_count > limit.get()
-                || u32::from(ready_to_claim) + u32::from(claimed) + u32::from(generation_exhausted)
+                || u32::from(ready_to_claim)
+                    + u32::from(not_yet_eligible)
+                    + u32::from(claimed)
+                    + u32::from(generation_exhausted)
                     != u32::from(sampled_count)
                 || (sampled_count == 0) != oldest_created_at.is_none()
             {
@@ -501,6 +507,7 @@ impl wdrr_scheduler_core::OutboxHealthInspectionRepository for PostgresInspectio
                 complete: row.try_get("complete").map_err(invalid)?,
                 oldest_created_at,
                 ready_to_claim,
+                not_yet_eligible,
                 claimed,
                 generation_exhausted,
             })

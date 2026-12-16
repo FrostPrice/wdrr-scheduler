@@ -365,6 +365,12 @@ async fn scrape(
         h.ready_to_claim,
     );
     out.gauge(
+        "wdrr_outbox_not_yet_eligible_deliveries",
+        "Unclaimed reusable deliveries with a future creation time within the sample.",
+        "",
+        h.not_yet_eligible,
+    );
+    out.gauge(
         "wdrr_outbox_claimed_deliveries",
         "Claimed deliveries within the sample.",
         "",

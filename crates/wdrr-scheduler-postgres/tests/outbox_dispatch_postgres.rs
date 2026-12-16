@@ -542,3 +542,55 @@ async fn publisher_failure_and_invalid_lease_do_not_sample_database_retries()
     assert_eq!(snapshot(&f.pool).await?, committed);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn future_delivery_becomes_ready_for_health_and_dispatch_together()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{OutboxHealthInspectionRepository, OutboxHealthLimit};
+    use wdrr_scheduler_postgres::PostgresInspectionRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    sqlx::query("UPDATE scheduler_outbox SET created_at=statement_timestamp()+interval '1 hour'")
+        .execute(&f.pool)
+        .await?;
+    let inspector = PostgresInspectionRepository::new(f.pool.clone());
+    let dispatcher = PostgresOutboxDispatcher::new(f.pool.clone());
+    let publisher = ProbePublisher {
+        pool: f.pool.clone(),
+        fail_once: AtomicUsize::new(1),
+        seen: AtomicUsize::new(0),
+    };
+    let limit = OutboxHealthLimit::new(1)?;
+    let lease = Duration::from_secs(30);
+    let h = inspector.backlog_health(limit).await?;
+    assert!(h.complete);
+    assert_eq!(
+        (
+            h.sampled_count,
+            h.not_yet_eligible,
+            h.ready_to_claim,
+            h.claimed,
+            h.generation_exhausted
+        ),
+        (1, 1, 0, 0, 0)
+    );
+    assert_eq!(
+        dispatcher.dispatch_one(&publisher, lease).await?,
+        OutboxDispatchOutcome::Idle
+    );
+    assert_eq!(publisher.seen.load(Ordering::SeqCst), 0);
+    sqlx::query("UPDATE scheduler_outbox SET created_at=statement_timestamp()")
+        .execute(&f.pool)
+        .await?;
+    let h = inspector.backlog_health(limit).await?;
+    assert_eq!((h.not_yet_eligible, h.ready_to_claim), (0, 1));
+    assert!(matches!(
+        dispatcher.dispatch_one(&publisher, lease).await?,
+        OutboxDispatchOutcome::Published { .. }
+    ));
+    assert_eq!(publisher.seen.load(Ordering::SeqCst), 1);
+    assert_eq!(inspector.backlog_health(limit).await?.sampled_count, 0);
+    Ok(())
+}
