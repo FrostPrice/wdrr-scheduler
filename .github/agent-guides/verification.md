@@ -118,7 +118,9 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 - `schema_postgres` checks migrations, safe DDL replay, and a capacity constraint.
 - `admission_postgres` checks concurrent retries, FIFO, and pending quotas.
 - `provisioning_postgres` and `capacity_postgres` check partition and capacity creation,
-  including concurrent create-only retries, conflicts, and audit.
+  including concurrent create-only retries, conflicts, and audit. Reject
+  unusable initial rate intervals across all user scopes and check that a
+  corrected request can create the same partition with a single audit row.
 - `audit_scope_postgres` checks upgrade from the original schema and SQL replay.
 - `inspection_postgres` checks bounded keyset pages, queue-head reads, and a terminal-head inconsistency.
 
@@ -145,8 +147,14 @@ returning a refusal so the next dispatch can acquire these locks immediately.
 
 Run `durable_dispatch_postgres` for turn boundaries across arrivals and takeover,
 reactivation order, blocked lap bounds, terminal FIFO gaps, shared-slot races
-and near-deadline skips. Delay each rate write in `attempt_start_postgres` and
-check that rejection rolls back both charges and the attempt marker.
+and near-deadline skips. Exercise matching and conflicting tenant and
+namespace defaults. In `dispatch_retry_postgres`, confirm the claim is
+waiting on the rate writer before opening or delaying the slot, or letting
+the coordinator expire. Check cancellation before a conflicting claim and
+use `partition_runner` to verify progress for the next user. Keep the
+eligible version-one mismatch refusal and later policy override tests in
+`attempt_start_postgres`. Delay each rate write and check that rejection
+rolls back both charges and the attempt marker.
 
 The [PostgreSQL query-plan fixture](../../crates/wdrr-scheduler-postgres/benchmarks/README.md)
 uses synthetic sparse and dense queues for implemented admission and inspection
