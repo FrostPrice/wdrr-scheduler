@@ -31,6 +31,11 @@ Milestone 0 and record the decision before coding around it.
   coordinator expiry, both rate slots, head readiness and lease timestamps.
   Existing job leases remain valid after coordinator takeover and are fenced
   by their own tokens.
+- If the first rate lookup misses a tenant or namespace key, recheck it
+  without locking in a separate statement after sampling the clock. If a
+  peer created the row, roll back the FIFO locks to a savepoint, retain the
+  partition lock and reacquire rate, queue and job in order. Refresh time
+  and revalidate. Bound this to one restart within the transaction.
 - Both pending and retry-wait heads must recheck database-time readiness at
   preparation and claim, including the whole handoff, handler and safety
   window. Retained credit follows the first active FIFO successor across
