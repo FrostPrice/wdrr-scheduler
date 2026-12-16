@@ -256,6 +256,27 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     sqlx::query("UPDATE scheduler_user_rates SET next_allowed_at = NULL")
         .execute(&fixture.pool)
         .await?;
+    // Reopening the slot does not restore the skipped visit. Prepare again.
+    assert_eq!(
+        claims
+            .claim(
+                &partition, &owner, fence, &second, &worker, &token_a, timing, handoff
+            )
+            .await?,
+        ClaimOutcome::StaleCandidate
+    );
+    assert_eq!(
+        ring.prepare(
+            &partition,
+            &owner,
+            fence,
+            NonZeroU16::new(2).unwrap(),
+            timing,
+            handoff
+        )
+        .await?,
+        RingPreparationOutcome::Candidate(second.clone())
+    );
     sqlx::query(
         "UPDATE scheduler_partitions SET in_flight = max_in_flight, unstarted = max_unstarted",
     )

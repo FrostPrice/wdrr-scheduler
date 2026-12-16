@@ -1,7 +1,7 @@
 //! Shared, partition-locked traversal for preparation and claim.
 use crate::transaction_retry::TransactionFailure;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
-use wdrr_scheduler_core::PartitionKey;
+use wdrr_scheduler_core::{CoordinatorId, PartitionKey, SchedulerFence};
 
 pub(super) struct Cursor {
     pub position: Option<i64>,
@@ -16,6 +16,34 @@ impl Cursor {
             turn: partition.try_get("ring_turn")?,
             end: partition.try_get("ring_turn_end")?,
         })
+    }
+
+    /// Save a visit without reserving capacity, subject to a final live fence check.
+    pub async fn persist<E>(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        key: &PartitionKey,
+        owner: &CoordinatorId,
+        fence: SchedulerFence,
+    ) -> Result<bool, TransactionFailure<E>> {
+        let updated = sqlx::query(
+            "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, ring_turn_end=$8 \
+                 WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+                 AND coordinator_owner = $6 AND coordinator_fence = $7 \
+                 AND coordinator_expires_at > clock_timestamp()",
+        )
+        .bind(key.namespace.as_str())
+        .bind(key.tenant.as_str())
+        .bind(key.provider.as_str())
+        .bind(self.position)
+        .bind(self.turn)
+        .bind(owner.as_str())
+        .bind(fence.get() as i64)
+        .bind(self.end)
+        .execute(&mut **tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        Ok(updated.rows_affected() == 1)
     }
 
     /// Resume at the saved position or advance past it. Snapshot the tail

@@ -708,3 +708,85 @@ async fn duplicate_lease_token_remains_a_nonretryable_specific_error()
     assert_eq!(state, (1, 0, "pending".into(), 2, true));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn rate_skip_is_fenced_retries_once_and_never_debits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = fixture().await?;
+    let (owner, lease, head) = prepared(&f).await?;
+    let (timing, handoff) = limits();
+    let key = key();
+    let worker = WorkerId::new("worker")?;
+    let token = LeaseToken::new("unused")?;
+    sqlx::query("INSERT INTO scheduler_user_rates (scope, namespace, tenant, provider, effective_user,start_interval_us,next_allowed_at) VALUES ('provider','sample','tenant','provider','user',1,clock_timestamp()+interval '1 hour')")
+        .execute(&f.pool).await?;
+    let before = scheduling_snapshot(&f).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresClaimRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 3, Duration::from_micros(1)),
+    );
+    let old = PreparedHead {
+        job_id: JobId::new("old")?,
+        ..head.clone()
+    };
+    assert_eq!(
+        repo.claim(
+            &key,
+            &owner,
+            lease.fence,
+            &old,
+            &worker,
+            &token,
+            timing,
+            handoff
+        )
+        .await?,
+        ClaimOutcome::StaleCandidate
+    );
+    assert_eq!(scheduling_snapshot(&f).await?, before);
+    sqlx::raw_sql("CREATE FUNCTION expire_skip() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+        UPDATE scheduler_partitions SET coordinator_expires_at=clock_timestamp()-interval '1 second'; RETURN NEW; END $$; \
+        CREATE TRIGGER expire_skip AFTER UPDATE OF visit_funded ON scheduler_user_queues FOR EACH ROW EXECUTE FUNCTION expire_skip()")
+        .execute(&f.pool).await?;
+    assert_eq!(
+        repo.claim(
+            &key,
+            &owner,
+            lease.fence,
+            &head,
+            &worker,
+            &token,
+            timing,
+            handoff
+        )
+        .await?,
+        ClaimOutcome::StaleCoordinator
+    );
+    assert_eq!(scheduling_snapshot(&f).await?, before);
+    sqlx::query("DROP TRIGGER expire_skip ON scheduler_user_queues")
+        .execute(&f.pool)
+        .await?;
+    inject(&f, "ring_cursor", "40001", 1).await?;
+    assert_eq!(
+        repo.claim(
+            &key,
+            &owner,
+            lease.fence,
+            &head,
+            &worker,
+            &token,
+            timing,
+            handoff
+        )
+        .await?,
+        ClaimOutcome::UserRateUnavailable
+    );
+    assert_eq!(calls(&f).await?, 2);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    let state:(i64,i64,bool,i32,i32,bool,bool)=sqlx::query_as("SELECT ring_turn,deficit,visit_funded,in_flight,unstarted,lease_token IS NULL,provider_next_slot_at IS NULL FROM scheduler_partitions CROSS JOIN scheduler_user_queues CROSS JOIN scheduler_jobs")
+        .fetch_one(&f.pool).await?;
+    assert_eq!(state, (1, 2, false, 0, 0, true, true));
+    Ok(())
+}

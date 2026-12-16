@@ -155,17 +155,13 @@ impl PostgresClaimRepository {
         .fetch_optional(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        if rate
+        let user_blocked = rate
             .as_ref()
             .map(|row| row.try_get::<Option<DateTime<Utc>>, _>("next_allowed_at"))
             .transpose()
             .map_err(inconsistent)?
             .flatten()
-            .is_some_and(|due| due > now)
-        {
-            tx.rollback().await.map_err(TransactionFailure::Storage)?;
-            return Ok(ClaimOutcome::UserRateUnavailable);
-        }
+            .is_some_and(|due| due > now);
         let policy_version = if let Some(ref rate) = rate {
             // Version one still detects conflicting initial partition defaults.
             // An audited later version is the shared key's explicit policy.
@@ -286,28 +282,23 @@ impl PostgresClaimRepository {
         {
             return Ok(ClaimOutcome::StaleCandidate);
         }
-        let next_cost =
-            next_ready_cost(&mut tx, key, candidate, sequence, now, required_end).await?;
-        let movement = credit
-            .commit_claim(config, cost, next_cost)
-            .map_err(|_| ClaimError::InconsistentState)?;
+        // Only a still-current funded head can yield its visit. A shared
+        // slot may reopen before preparation, so persist the skip now.
+        let movement = if user_blocked {
+            credit.advance();
+            CursorMove::Advance
+        } else {
+            let next_cost =
+                next_ready_cost(&mut tx, key, candidate, sequence, now, required_end).await?;
+            credit
+                .commit_claim(config, cost, next_cost)
+                .map_err(|_| ClaimError::InconsistentState)?
+        };
         if movement == CursorMove::Advance {
             cursor
                 .seek(&mut tx, key, true, ClaimError::InconsistentState)
                 .await?;
         }
-        let lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(lease_us))
-            .ok_or(ClaimError::InvalidLimits)?
-            .min(expires_at);
-        let max_lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(max_lease_us))
-            .ok_or(ClaimError::InvalidLimits)?
-            .min(expires_at);
-        let handoff_end = now
-            .checked_add_signed(chrono::Duration::microseconds(handoff_us))
-            .ok_or(ClaimError::InvalidLimits)?;
-
         sqlx::query(
             "UPDATE scheduler_user_queues SET deficit = $5, visit_funded = $6 \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4",
@@ -321,6 +312,26 @@ impl PostgresClaimRepository {
         .execute(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
+        if user_blocked {
+            if !cursor.persist(&mut tx, key, owner, fence).await? {
+                tx.rollback().await.map_err(TransactionFailure::Storage)?;
+                return Ok(ClaimOutcome::StaleCoordinator);
+            }
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+            return Ok(ClaimOutcome::UserRateUnavailable);
+        }
+        let lease_end = now
+            .checked_add_signed(chrono::Duration::microseconds(lease_us))
+            .ok_or(ClaimError::InvalidLimits)?
+            .min(expires_at);
+        let max_lease_end = now
+            .checked_add_signed(chrono::Duration::microseconds(max_lease_us))
+            .ok_or(ClaimError::InvalidLimits)?
+            .min(expires_at);
+        let handoff_end = now
+            .checked_add_signed(chrono::Duration::microseconds(handoff_us))
+            .ok_or(ClaimError::InvalidLimits)?;
+
         let updated = sqlx::query(
             "UPDATE scheduler_jobs SET state = 'leased', lease_owner = $2, lease_token = $3, \
              claimed_at = $4, lease_expires_at = $5, handoff_expires_at = $6, \

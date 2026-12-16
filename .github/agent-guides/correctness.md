@@ -34,6 +34,8 @@ Milestone 0 and record the decision before coding around it.
   window. Retained credit follows the first active FIFO successor across
   terminal gaps. A due retry needs no separate state-promotion write.
 - There is at most one leased head in a user/provider FIFO in strict mode.
+  Losing a user rate slot on a current prepared head must commit a fenced
+  cursor advance and clear funding without a debit or reservation.
   Retry or a queue hold blocks only that FIFO. Continue promptly past an
   ineligible user while another is ready; a bounded scan cannot report idle
   merely because its budget ended. Provider partitions make progress

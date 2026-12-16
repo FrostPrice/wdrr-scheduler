@@ -18,7 +18,7 @@ pub enum ClaimOutcome {
     CapacityUnavailable,
     /// Provider slot is closed for the entire partition.
     RateUnavailable,
-    /// Only the selected user is blocked. Continue bounded traversal.
+    /// The selected user lost its rate slot. Its visit ended without a debit.
     UserRateUnavailable,
     PartitionUnavailable,
 }
