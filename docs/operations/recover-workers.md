@@ -12,6 +12,39 @@
    advance fences. Kubernetes ownership and Redis hints do not replace the
    PostgreSQL fence.
 
+## Duplicate FIFO leases before upgrade
+
+Older schemas can contain multiple leases for one user and provider after a
+head repair. Before applying migration `20261216182700` to an existing database,
+take a backup and schedule a maintenance window for the lease scan and unique
+index build. Keep claim writers stopped throughout the upgrade.
+
+1. Stop admission, coordination, dispatch, new attempt starts and automatic
+   restarts on every replica. Partition drain mode still permits dispatch.
+   Allow in-flight calls to settle and workers to record known outcomes with
+   their original tokens. Never guess a result for an uncertain call.
+2. Run the [preflight SQL](../../crates/wdrr-scheduler-postgres/src/fifo_lease_preflight.sql)
+   with `psql -X -v ON_ERROR_STOP=1 -f` and the file path, or call
+   `migrate_postgres` with the migration role. The latter proceeds directly
+   to migrations if the check passes. A duplicate refusal leaves both leases
+   and their reservations intact. Expired tokens count until released.
+3. On refusal, keep dispatch stopped. On the preceding schema, use the
+   updated library's repositories directly before startup migration. Verify
+   and if necessary [repair the queue head and counters](reconcile-and-delivery.md)
+   under the normal writer locks. Refuse incomplete or over-limit repairs.
+   Run bounded `RecoveryRunner::recover_once` passes with the application's
+   retry policy and terminal events. The reapers check each token and start
+   marker, decline expired handoffs, and handle expired started attempts
+   through retry or terminal transitions. Allow live leases to reach their
+   deadlines. A zero-work pass alone cannot certify that all leases drained.
+4. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
+   returns zero after the drain, verify queue and capacity counters, then
+   rerun `migrate_postgres`. Check that the unique partial index
+   `scheduler_jobs_one_lease_per_fifo` is valid before restarting updated
+   replicas. If recovery or reconciliation fails, keep dispatch stopped and
+   investigate. Never clear tokens, edit migration history, or replay provider
+   calls to make the index build succeed.
+
 ## Stuck or expired job leases
 
 1. Obtain exact-job inspection permission and inspect lifecycle/lease metadata.

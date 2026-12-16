@@ -1,39 +1,13 @@
 mod support {
+    pub mod migrations;
     pub mod postgres;
 }
-use std::{future::Future, pin::Pin};
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_postgres::migrate_postgres;
 const VERSION: i64 = 20261207163821;
 const DDL: &str = include_str!("../migrations/20261207163821_record_audit_reporting_delivery.sql");
-// Use SQLx's public source extension rather than mutate its hidden Migrator fields.
-#[derive(Debug)]
-struct BeforeReporting;
-impl sqlx::migrate::MigrationSource<'static> for BeforeReporting {
-    fn resolve(
-        self,
-    ) -> Pin<
-        Box<
-            dyn Future<
-                    Output = Result<
-                        Vec<sqlx::migrate::Migration>,
-                        Box<dyn std::error::Error + Send + Sync>,
-                    >,
-                > + Send
-                + 'static,
-        >,
-    > {
-        Box::pin(async {
-            Ok(sqlx::migrate!("./migrations")
-                .iter()
-                .filter(|m| m.version < VERSION)
-                .cloned()
-                .collect())
-        })
-    }
-}
 async fn before(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
-    sqlx::migrate::Migrator::new(BeforeReporting)
+    sqlx::migrate::Migrator::new(support::migrations::Before(VERSION))
         .await?
         .run(&f.pool)
         .await?;

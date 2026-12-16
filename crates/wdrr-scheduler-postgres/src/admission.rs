@@ -13,8 +13,16 @@ use wdrr_scheduler_core::{
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
 
 /// Applies the versioned scheduler schema to a dedicated PostgreSQL database.
+/// Quiesce claim writers during upgrades. Duplicate FIFO leases require
+/// fenced recovery on the preceding schema before retrying migration.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!("./migrations").run(pool).await
+    let mut connection = pool.acquire().await?;
+    sqlx::query(include_str!("fifo_lease_preflight.sql"))
+        .execute(&mut *connection)
+        .await?;
+    sqlx::migrate!("./migrations")
+        .run_direct(&mut *connection)
+        .await
 }
 
 /// Durable admission implementation. A missing capacity or partition policy

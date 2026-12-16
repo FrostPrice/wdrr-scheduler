@@ -387,6 +387,8 @@ separate statement. It compares the slot with that same post-lock time,
 including peer starts committed by then. If repair exposes an earlier pending
 job ahead of an outstanding lease, preparation skips that FIFO. A partial
 unique index prevents a second lease until the first one is released.
+The [upgrade preflight](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
+refuses existing duplicates for a fenced drain before index creation.
 After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.

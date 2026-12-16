@@ -1,5 +1,7 @@
 mod support {
+    pub mod migrations;
     pub mod postgres;
+    pub mod queue_drift;
 }
 
 use support::postgres::PostgresFixture;
@@ -386,5 +388,85 @@ async fn policy_control_audit_schema_replays_and_requires_changed_values()
         .fetch_one(&fixture.pool)
         .await?;
     assert_eq!(count, 2);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn duplicate_fifo_leases_require_a_fenced_drain_before_the_unique_index()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::{num::NonZeroU16, time::Duration};
+    use wdrr_scheduler_core::{
+        HandoffRecoveryRepository, RetryPolicy, StartedLeaseRecoveryRepository,
+    };
+    use wdrr_scheduler_postgres::{
+        PostgresHandoffRecoveryRepository, PostgresStartedLeaseRecoveryRepository, migrate_postgres,
+    };
+    let f = PostgresFixture::start().await?;
+    sqlx::migrate::Migrator::new(support::migrations::Before(20261216182700))
+        .await?
+        .run(&f.pool)
+        .await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::raw_sql(
+        "UPDATE scheduler_user_queues SET head_sequence=1,deficit=0,visit_funded=false;
+         UPDATE scheduler_partitions SET in_flight=2,unstarted=1;
+         UPDATE scheduler_jobs SET state='leased',lease_owner='worker',lease_token='token-' || user_sequence,
+           claimed_at=clock_timestamp()-interval '3 minutes',
+           handoff_expires_at=clock_timestamp()-interval '2 minutes',
+           lease_expires_at=clock_timestamp()-interval '1 minute',
+           previous_attempts=CASE WHEN user_sequence=1 THEN 1 ELSE 0 END,
+           attempt_started_at=CASE WHEN user_sequence=1 THEN clock_timestamp()-interval '2 minutes' END;",
+    ).execute(&f.pool).await?;
+    let error = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(
+        error.to_string().contains("duplicate FIFO leases"),
+        "{error}"
+    );
+    let before: (Vec<String>,i32,i32,bool)=sqlx::query_as(
+        "SELECT ARRAY(SELECT lease_token FROM scheduler_jobs ORDER BY user_sequence),in_flight,unstarted,
+         to_regclass('scheduler_jobs_one_lease_per_fifo') IS NULL FROM scheduler_partitions",
+    ).fetch_one(&f.pool).await?;
+    assert_eq!(
+        before,
+        (vec!["token-1".into(), "token-2".into()], 2, 1, true)
+    );
+    let handoffs = PostgresHandoffRecoveryRepository::new(f.pool.clone())
+        .recover_expired(NonZeroU16::MIN)
+        .await?;
+    assert_eq!(handoffs.recovered[0].job_id.as_str(), "job-2");
+    let started = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone())
+        .recover_expired(
+            NonZeroU16::MIN,
+            RetryPolicy::new(2)?,
+            Duration::from_secs(30),
+        )
+        .await?;
+    assert_eq!(started.retried.len(), 1);
+    migrate_postgres(&f.pool).await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261216182700_enforce_one_lease_per_fifo.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
+    migrate_postgres(&f.pool).await?;
+    let after:(Vec<String>,i32,i32,i64,i64,i64)=sqlx::query_as(
+        "SELECT ARRAY(SELECT state FROM scheduler_jobs WHERE lease_token IS NULL ORDER BY user_sequence),
+         in_flight,unstarted,head_sequence,q.pending_count,(SELECT count(*) FROM scheduler_audit)
+         FROM scheduler_partitions CROSS JOIN scheduler_user_queues q",
+    ).fetch_one(&f.pool).await?;
+    assert_eq!(
+        after,
+        (vec!["retry_wait".into(), "pending".into()], 0, 0, 1, 2, 2)
+    );
+    let duplicate=sqlx::query(
+        "UPDATE scheduler_jobs SET state='leased',lease_owner='worker',lease_token='new-' || user_sequence,
+           claimed_at=clock_timestamp(),handoff_expires_at=clock_timestamp()+interval '1 minute',
+           lease_expires_at=clock_timestamp()+interval '2 minutes'",
+    ).execute(&f.pool).await.unwrap_err();
+    assert_eq!(
+        duplicate.as_database_error().and_then(|e| e.constraint()),
+        Some("scheduler_jobs_one_lease_per_fifo")
+    );
     Ok(())
 }
