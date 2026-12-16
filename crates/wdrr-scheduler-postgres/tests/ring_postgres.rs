@@ -509,3 +509,62 @@ async fn shared_slot_taken_before_retry_readiness(
     assert_eq!(credit, (0, false, isolation.into()));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    seed_partition(&f).await?;
+    sqlx::raw_sql(
+        "INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,
+             next_sequence,head_sequence,weight,pending_count,deficit,visit_funded)
+         VALUES ('sample','tenant','provider','a',2,1,1,1,1,true),
+                ('sample','tenant','provider','b',2,1,1,1,0,false);
+         INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,
+             user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at)
+         SELECT 'job-'||effective_user,namespace,tenant,provider,effective_user,
+                1,'synthetic',1,'inline',1,''::bytea,clock_timestamp()+interval '1 hour'
+           FROM scheduler_user_queues;
+         UPDATE scheduler_jobs SET state='leased', lease_owner='worker', lease_token='token',
+             claimed_at=now(), attempt_started_at=now(), handoff_expires_at=now()+interval '1 second',
+             lease_expires_at=now()+interval '1 minute', max_lease_expires_at=now()+interval '2 minutes'
+           WHERE effective_user='a';
+         UPDATE scheduler_partitions SET in_flight=1, pending_count=2;
+         INSERT INTO scheduler_user_rates(scope,namespace,tenant,provider,effective_user,
+             start_interval_us,next_allowed_at)
+         VALUES ('provider','sample','tenant','provider','a',1000,now()+interval '1 minute');",
+    ).execute(&f.pool).await?;
+    let owner = CoordinatorId::new("owner")?;
+    let partition = key();
+    let fence = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&partition, &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    // Renewal locks the started job independently of the partition.
+    let mut renewal = f.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_jobs WHERE job_id='job-a' FOR UPDATE")
+        .fetch_one(&mut *renewal)
+        .await?;
+    let ring = PostgresRingPreparationRepository::new(f.pool.clone());
+    let result = tokio::select! {
+        outcome = ring.prepare(&partition, &owner, fence, NonZeroU16::new(2).unwrap(), support::postgres::dispatch_limits()) => outcome?,
+        waiter = support::postgres::wait_for_lock_waiter(&mut renewal) => {
+            waiter?;
+            panic!("preparation waited on the leased job");
+        }
+    };
+    renewal.rollback().await?;
+    let RingPreparationOutcome::Candidate(head) = result else {
+        panic!("expected a candidate for b, got {result:?}");
+    };
+    assert_eq!(head.job_id.as_str(), "job-b");
+    let credit: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT deficit, visit_funded FROM scheduler_user_queues ORDER BY effective_user",
+    )
+    .fetch_all(&f.pool)
+    .await?;
+    assert_eq!(credit, [(1, false), (1, true)]);
+    Ok(())
+}

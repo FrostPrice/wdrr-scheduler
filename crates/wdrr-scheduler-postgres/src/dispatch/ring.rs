@@ -134,8 +134,12 @@ impl PostgresRingPreparationRepository {
             };
             lowest = lowest.min(Some(position));
             let queue = sqlx::query(
-                "SELECT weight, deficit, visit_funded, pending_count, head_sequence, held \
-                 FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
+                "SELECT weight, deficit, visit_funded, pending_count, head_sequence, held,
+                    EXISTS (SELECT FROM scheduler_jobs j
+                            WHERE j.namespace=q.namespace AND j.tenant=q.tenant
+                            AND j.provider=q.provider AND j.effective_user=q.effective_user
+                            AND j.state='leased') AS fifo_leased
+                 FROM scheduler_user_queues q WHERE namespace = $1 AND tenant = $2
                  AND provider = $3 AND ring_position = $4 FOR UPDATE",
             )
             .bind(key.namespace.as_str())
@@ -161,29 +165,34 @@ impl PostgresRingPreparationRepository {
                 queue.try_get("head_sequence").map_err(inconsistent)?;
             let head = if pending > 0 && !held {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
-                // The outer projection runs only after the materialized head
-                // has been locked. A clock in the locking SELECT can be stale
-                // by the time PostgreSQL returns from a row lock wait.
-                let job = sqlx::query(
-                    "WITH head AS MATERIALIZED ( \
-                         SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested \
-                         FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
-                         AND provider = $3 AND effective_user = $4 \
-                         AND state IN ('pending', 'leased', 'retry_wait') \
-                         ORDER BY user_sequence LIMIT 1 FOR UPDATE \
-                     ) SELECT head.*, clock_timestamp() AS observed_at, \
-                         EXISTS (SELECT FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
-                             AND provider = $3 AND effective_user = $4 AND state = 'leased') AS fifo_leased \
-                     FROM head",
-                )
-                .bind(key.namespace.as_str())
-                .bind(key.tenant.as_str())
-                .bind(key.provider.as_str())
-                .bind(&user)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(TransactionFailure::Storage)?
-                .ok_or(RingPreparationError::InconsistentState)?;
+                // The partition lock stabilizes lease membership. Renewal only
+                // changes expiry and may hold a job lock independently. Still
+                // verify the first active sequence on a blocked FIFO.
+                let leased: bool = queue.try_get("fifo_leased").map_err(inconsistent)?;
+                let lookup = if leased {
+                    "SELECT user_sequence FROM scheduler_jobs
+                     WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4
+                       AND state IN ('pending', 'leased', 'retry_wait')
+                     ORDER BY user_sequence LIMIT 1"
+                } else {
+                    // Sample the clock only after the materialized head is locked.
+                    "WITH head AS MATERIALIZED (
+                         SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested
+                         FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2
+                         AND provider = $3 AND effective_user = $4
+                         AND state IN ('pending', 'leased', 'retry_wait')
+                         ORDER BY user_sequence LIMIT 1 FOR UPDATE
+                     ) SELECT head.*, clock_timestamp() AS observed_at FROM head"
+                };
+                let job = sqlx::query(lookup)
+                    .bind(key.namespace.as_str())
+                    .bind(key.tenant.as_str())
+                    .bind(key.provider.as_str())
+                    .bind(&user)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(TransactionFailure::Storage)?
+                    .ok_or(RingPreparationError::InconsistentState)?;
                 if job
                     .try_get::<i64, _>("user_sequence")
                     .map_err(inconsistent)?
@@ -191,7 +200,7 @@ impl PostgresRingPreparationRepository {
                 {
                     return Err(RingPreparationError::InconsistentState.into());
                 }
-                Some(job)
+                (!leased).then_some(job)
             } else {
                 None
             };
@@ -333,11 +342,7 @@ fn readiness(
     let required_end = now
         .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
         .ok_or(RingPreparationError::InvalidLimits)?;
-    // Repair can restore an earlier head while a later lease is outstanding.
-    if head
-        .try_get::<bool, _>("fifo_leased")
-        .map_err(inconsistent)?
-        || !matches!(state, "pending" | "retry_wait")
+    if !matches!(state, "pending" | "retry_wait")
         || head
             .try_get::<bool, _>("cancellation_requested")
             .map_err(inconsistent)?

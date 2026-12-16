@@ -378,9 +378,12 @@ It returns a provisional head. Each claim attempt explicitly begins at
 partition again, then any shared user-rate row, the selected queue, and its
 FIFO head. Under those locks it revalidates mode, coordinator authority,
 rate opportunity, capacity, readiness, deadline, cost, and head identity.
-Preparation and claim each lock the first active sequence through the FIFO
-index. A mismatch with the stored head refuses the transition. Preparation
-samples database time after locking the head to check readiness and the full
+Preparation and claim each check the first active sequence through the FIFO
+index. A mismatch with the stored head refuses the transition. With the
+partition locked, preparation checks for an outstanding FIFO lease while
+locking the queue. On a leased FIFO it verifies the sequence without locking
+the job, so renewal cannot stall other users. For a prospective candidate it
+locks the first active job and samples database time to check readiness and the full
 claim window before funding a visit. Preparation explicitly uses
 `READ COMMITTED` and then reads the scoped rate without locking in a
 separate statement. It compares the slot with that same post-lock time,

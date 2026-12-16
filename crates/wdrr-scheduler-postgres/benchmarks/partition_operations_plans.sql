@@ -142,20 +142,30 @@ EXPLAIN (ANALYZE, BUFFERS) EXECUTE partition_health('synthetic', 'tenant', 'dens
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 11, NULL);
 \echo 'Dense continuation through deep terminal history'
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 10049, 11, NULL);
+\echo 'Preparation checks for leases with the queue lock'
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT weight, deficit, visit_funded, pending_count, head_sequence, held,
+   EXISTS (SELECT FROM scheduler_jobs j
+           WHERE j.namespace=q.namespace AND j.tenant=q.tenant
+           AND j.provider=q.provider AND j.effective_user=q.effective_user
+           AND j.state='leased') AS fifo_leased
+FROM scheduler_user_queues q WHERE namespace = 'synthetic' AND tenant = 'tenant'
+AND provider = 'dense' AND ring_position = 10050 FOR UPDATE;
+\echo 'Non-locking active sequence check for a blocked FIFO'
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT user_sequence FROM scheduler_jobs
+WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense' AND effective_user = 'user-00050'
+  AND state IN ('pending', 'leased', 'retry_wait')
+ORDER BY user_sequence LIMIT 1;
 \echo 'Preparation through deep terminal history'
 EXPLAIN (ANALYZE, BUFFERS)
 WITH head AS MATERIALIZED (
     SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested
-    FROM scheduler_jobs
-    WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
-      AND effective_user = 'user-00050' AND state IN ('pending', 'leased', 'retry_wait')
+    FROM scheduler_jobs WHERE namespace = 'synthetic' AND tenant = 'tenant'
+    AND provider = 'dense' AND effective_user = 'user-00050'
+    AND state IN ('pending', 'leased', 'retry_wait')
     ORDER BY user_sequence LIMIT 1 FOR UPDATE
-)
-SELECT head.*, clock_timestamp() AS observed_at, EXISTS (
-    SELECT FROM scheduler_jobs
-    WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
-      AND effective_user = 'user-00050' AND state = 'leased'
-) AS fifo_leased FROM head;
+) SELECT head.*, clock_timestamp() AS observed_at FROM head;
 \echo 'FIFO lock through deep terminal history'
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT user_sequence, job_id, state, ready_at, expires_at, cancellation_requested, cost,
