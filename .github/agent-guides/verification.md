@@ -61,7 +61,10 @@ each test against a separate fresh database wherever tests persist rows or
 change schema. Use separate containers to run those cases together. The
 `postgres_integration` fixture check uses a temporary table and rolls back its
 insert. New database tests should use the shared fixture with isolated schema or
-data. For migrations, also follow the [migration guide](migrations.md).
+data. When an explicit URL points at one database, opening another pool in
+the same test reuses that database. Split scenarios that seed the same keys
+into independently runnable tests. For migrations, also follow the
+[migration guide](migrations.md).
 
 For a suite on a temporary PostgreSQL 17 cluster, the shared PostgreSQL
 fixture accepts `WDRR_TEST_DISPOSABLE_CLUSTER_URL` pointing at its admin database.
@@ -145,18 +148,28 @@ claim-window boundary and verify that neither pending nor retry heads earn
 credit. Also hold a future retry across readiness, committing a new tenant
 slot or updating an existing namespace slot before the retry is due. Verify
 zero credit with both default and repeatable-read pools and unchanged session
-isolation. Rerun the query-plan fixture for ring query or index changes.
+isolation. Hold the started job lock of a rate-blocked user while preparing
+the next ready user. Verify that preparation finishes before the lock is
+released, preserves residual credit and clears visit funding. Rerun the
+query-plan fixture for ring query or index changes.
 Use `claim_postgres` to verify that preparation and claim refuse a stored
 head that skips earlier pending or leased work. Repair a skipped head with
 a later lease outstanding and check that no second lease is granted.
 Race two handoff reapers, check once-only release with no transferred credit
 and claim the restored head. In `completion_postgres` cover a displaced
 handoff, stale decline, live success and retry, expired retry and terminal
-recovery. Verify head, counters, outbox and subsequent dispatch.
+recovery. Cancel the earlier job after full queue repair and expire it
+after head-only repair. Verify that the old handoff remains unable to
+start. Both decline and reaping must truncate the full cost. A new claim
+can still receive its own refund.
+Verify head, counters, outbox and subsequent dispatch.
 Use `schema_postgres` to verify the unique partial FIFO lease index and the
 [upgrade procedure](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
 Seed two distinct tokens on the preceding schema, check unchanged leases
-on preflight refusal, drain via fenced recovery and replay the upgrade.
+on preflight refusal, install the additive marker, drain via fenced recovery
+and replay the upgrade. Check the displacement backfill after the restored
+head leaves and verify the constraint definition. Use `head_repair_postgres`
+to check rollback of both head and marker on audit insertion failure.
 
 Use `attempt_start_postgres` for marker and provider/shared-user rate
 serialization, prompt decline, once-only release, expired-handoff recovery,
@@ -505,7 +518,9 @@ wire-commit proof. Retain all direct recovery binaries and runtime drills.
 Decision 0097 extends `outbox_dispatch_postgres` with separate claim/ack faults,
 exact snapshots before claim or after committed claim, one publisher invocation,
 exhaustion/nonretryable/legacy/domain behavior and dropped/expired/taken-over
-claims. NOWAIT inside the probe publisher verifies the claim lock is released.
+claims. With a single database URL, give each retry, backoff and stale
+acknowledgement case a separate fresh database. NOWAIT inside the probe
+publisher verifies the claim lock is released.
 Injected SQLSTATEs do not establish wire-commit loss or real deadlock cycles.
 
 Decision 0097 extends `retention_postgres` for both content classes with second-
@@ -1030,12 +1045,16 @@ do not describe that run as the complete ignored/load suite. Preserve load code,
 historical captures and future acceptance criteria. The hosted workflow retains
 its existing ignored-suite coverage.
 
+Both load binaries require fresh containers per profile. Check each of the
+five ignored entry points with `WDRR_TEST_DATABASE_URL` and then
+`WDRR_TEST_DISPOSABLE_CLUSTER_URL` set separately to a dummy value. Expect
+an explicit refusal naming the variable before URL parsing or fixture setup.
+
 ### Retention workloads
 
 The ignored PostgreSQL `retention_load_postgres` comparison runs fresh containers
 for maintenance-off/on profiles with concurrent producers, cancellation,
-admission retries and publication. It refuses WDRR_TEST_DATABASE_URL rather than
-reset an existing database. Follow the bounded profile inputs and measurement
+admission retries and publication. Follow the bounded profile inputs and measurement
 limits in [the load notes](../../crates/wdrr-scheduler-postgres/benchmarks/retention_load.md).
 The full hosted ignored suite includes the small profile. Larger profiles use
 explicit load commands. Validate invariant/audit/content accounting and
@@ -1054,8 +1073,8 @@ Captures document these limits and do not close deployment/production acceptance
 
 ### Dispatch workloads
 
-The ignored runtime `dispatch_load_postgres` workload refuses existing databases
-and compares sparse/dense active subsets in fresh containers. Run its unit input
+The ignored runtime `dispatch_load_postgres` workload compares sparse and
+dense active subsets in fresh containers. Run its unit input
 check, held-lock/pool-occupancy calibration, and default bounded workload. See
 [profile commands and measurement limits](../../crates/wdrr-scheduler-runtime/benchmarks/dispatch_load.md)
 for larger explicit runs. Require actual producer/handler overlap, FIFO ordinal
