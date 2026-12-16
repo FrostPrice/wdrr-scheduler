@@ -144,7 +144,7 @@ impl PostgresAttemptStartRepository {
              cancellation_requested, previous_attempts, attempt_started_at, start_budget_us, \
              claim_rate_scope, claim_rate_policy_version, cost, original_user, \
              application_reference, payload_kind, payload_version, payload_bytes, \
-             payload_reference \
+             payload_reference, handoff_displaced \
              FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
         )
         .bind(claim.job.id.as_str())
@@ -170,6 +170,9 @@ impl PostgresAttemptStartRepository {
                 .try_get::<Option<&str>, _>("lease_token")
                 .map_err(inconsistent)?
                 != Some(claim.lease_token.as_str())
+            || job
+                .try_get::<bool, _>("handoff_displaced")
+                .map_err(inconsistent)?
         {
             return Ok(AttemptStartOutcome::StaleLease);
         }

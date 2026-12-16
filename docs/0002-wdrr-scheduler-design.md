@@ -521,10 +521,14 @@ adds explicit known-abort transaction retry without replaying handlers, event
 encoding or application delay selection; unknown commit outcomes remain errors.
 Normally the job remains the queue head while leased or waiting to
 retry. If repair restores an earlier active head, the displaced lease cannot
-start a new call. Its token still fences decline, already-started outcomes
-and recovery. These transitions check the first two active sequences under
-the queue lock. Retry or decline keeps the displaced job in place. Decline
-records its entire refund as truncated because repair reset the visit.
+start a new call. Both head and queue repair mark any displaced unstarted
+handoff in `scheduler_jobs.handoff_displaced` when they reset the visit.
+The marker survives cancellation or expiry of the earlier head. The original
+token still fences decline, already-started outcomes and recovery. These
+transitions check the first two active sequences under the queue lock.
+Retry or decline keeps the displaced job in place. Decline records its
+entire refund as truncated even if the job is back at the head. Releasing
+the handoff clears the marker so a new claim owns its own debit.
 A terminal transition preserves a restored earlier head or advances a
 terminalized head to its first active successor,
 updates quota and in-flight counters exactly once, and inserts the lifecycle

@@ -125,7 +125,7 @@ impl PostgresDeclineRepository {
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
              lease_owner, lease_token, attempt_started_at, handoff_expires_at, \
-             expires_at, cancellation_requested, cost \
+             expires_at, cancellation_requested, cost, handoff_displaced \
              FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
         )
         .bind(job_id.as_str())
@@ -230,9 +230,10 @@ impl PostgresDeclineRepository {
             config,
         )
         .map_err(|_| DeclineError::InconsistentState)?;
-        // Head repair reset the displaced visit. Do not fund the restored
-        // head with a debit from that discarded visit.
-        let truncated = if position.is_head {
+        // The restored head may already have left. Returning to the front
+        // does not restore the funded visit discarded by repair.
+        let displaced: bool = job.try_get("handoff_displaced").map_err(inconsistent)?;
+        let truncated = if position.is_head && !displaced {
             credit
                 .refund_unstarted(config, cost)
                 .map_err(|_| DeclineError::InconsistentState)?
@@ -241,7 +242,7 @@ impl PostgresDeclineRepository {
         } + (old_deficit - bounded_deficit);
 
         let changed = sqlx::query(
-            "UPDATE scheduler_jobs SET state = 'pending', lease_owner = NULL, \
+            "UPDATE scheduler_jobs SET state = 'pending', handoff_displaced = false, lease_owner = NULL, \
              lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
              handoff_expires_at = NULL, max_lease_expires_at = NULL, start_budget_us = NULL, \
              claim_rate_scope = NULL, claim_rate_policy_version = NULL, \

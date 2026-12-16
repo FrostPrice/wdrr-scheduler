@@ -14,7 +14,8 @@ use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry
 
 /// Applies the versioned scheduler schema to a dedicated PostgreSQL database.
 /// Quiesce claim writers during upgrades. Duplicate FIFO leases require
-/// fenced recovery on the preceding schema before retrying migration.
+/// the additive handoff marker and fenced recovery before retrying migration.
+/// See the duplicate lease procedure in docs/operations/recover-workers.md.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     let mut connection = pool.acquire().await?;
     sqlx::query(include_str!("fifo_lease_preflight.sql"))

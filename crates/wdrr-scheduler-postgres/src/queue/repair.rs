@@ -141,6 +141,15 @@ impl PostgresQueueRepairRepository {
         if changed.rows_affected() != 1 {
             return Err(QueueRepairError::InconsistentState.into());
         }
+        super::lease::mark_displaced_handoffs(
+            &mut tx,
+            key,
+            &command.effective_user,
+            previous,
+            corrected,
+        )
+        .await
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, actor, action, \
              reason, previous_queue_head, corrected_queue_head, previous_queue_pending, corrected_queue_pending) \

@@ -1,8 +1,37 @@
-//! FIFO membership for releasing a token-fenced lease.
+//! FIFO membership and handoff displacement across queue repairs.
 
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
+use wdrr_scheduler_core::{EffectiveUserId, PartitionKey};
 
 use crate::transaction_retry::TransactionFailure;
+
+/// Both repair paths hold the partition and queue locks. Record a discarded
+/// visit on the handoff itself before the repaired head can leave the FIFO.
+pub(super) async fn mark_displaced_handoffs(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &PartitionKey,
+    user: &EffectiveUserId,
+    previous: Option<i64>,
+    corrected: Option<i64>,
+) -> Result<(), sqlx::Error> {
+    if corrected.is_none() || previous == corrected {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE scheduler_jobs SET handoff_displaced = true
+         WHERE namespace=$1 AND tenant=$2 AND provider=$3 AND effective_user=$4
+           AND state='leased' AND attempt_started_at IS NULL AND user_sequence > $5
+           AND NOT handoff_displaced",
+    )
+    .bind(key.namespace.as_str())
+    .bind(key.tenant.as_str())
+    .bind(key.provider.as_str())
+    .bind(user.as_str())
+    .bind(corrected)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
 
 pub(crate) struct LeasePosition {
     pub(crate) is_head: bool,

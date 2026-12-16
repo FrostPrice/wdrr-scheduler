@@ -28,8 +28,21 @@ index build. Keep claim writers stopped throughout the upgrade.
    `migrate_postgres` with the migration role. The latter proceeds directly
    to migrations if the check passes. A duplicate refusal leaves both leases
    and their reservations intact. Expired tokens count until released.
-3. On refusal, keep dispatch stopped. On the preceding schema, use the
-   updated library's repositories directly before startup migration. Verify
+3. On refusal, keep writers stopped. On the schema immediately preceding
+   the unique index, install the additive
+   [handoff marker](../../crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql)
+   before running updated recovery code. Run the following from the repository
+   root with the migration role and the target database selected.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 --single-transaction \
+     -f crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql
+   ```
+
+   This step preserves tokens, reservations and SQLx history. It marks
+   unstarted leases behind earlier active jobs and uses repair audit records
+   since claim to identify handoffs that have returned to the head.
+4. Use the updated library's repositories directly before startup migration. Verify
    and if necessary [repair the queue head and counters](reconcile-and-delivery.md)
    under the normal writer locks. Refuse incomplete or over-limit repairs.
    Run bounded `RecoveryRunner::recover_once` passes with the application's
@@ -37,9 +50,10 @@ index build. Keep claim writers stopped throughout the upgrade.
    marker, decline expired handoffs, and handle expired started attempts
    through retry or terminal transitions. Allow live leases to reach their
    deadlines. A zero-work pass alone cannot certify that all leases drained.
-4. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
+5. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
    returns zero after the drain, verify queue and capacity counters, then
-   rerun `migrate_postgres`. Check that the unique partial index
+   rerun `migrate_postgres`. SQLx builds the unique index and safely replays
+   and records the marker migration. Check that the unique partial index
    `scheduler_jobs_one_lease_per_fifo` is valid before restarting updated
    replicas. If recovery or reconciliation fails, keep dispatch stopped and
    investigate. Never clear tokens, edit migration history, or replay provider

@@ -11,3 +11,17 @@ database, stop new claims and follow the
 `migrate_postgres` runs a [read-only preflight](../src/fifo_lease_preflight.sql)
 before SQLx. Direct SQL and SQLx CLI users must run that check themselves with
 error handling enabled. Keep writers stopped between preflight and index creation.
+
+## Displaced handoffs
+
+[Migration 20261216202653](20261216202653_record_displaced_handoffs.sql) marks
+unstarted leases behind earlier active jobs and handoffs identified by a
+head-changing repair audit since claim. Its constraint confines the marker
+to unstarted leases. Allow time for the backfill and constraint validation
+under the table lock. Stop prior writers before upgrading, since they cannot
+record or clear displacement.
+
+If the duplicate lease preflight refuses the upgrade, follow the
+[drain procedure](../../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
+to install this additive DDL before running recovery. SQLx replays it after
+the drain without changing recorded handoffs.

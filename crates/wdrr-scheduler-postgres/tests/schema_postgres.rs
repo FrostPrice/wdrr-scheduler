@@ -431,10 +431,21 @@ async fn duplicate_fifo_leases_require_a_fenced_drain_before_the_unique_index()
         before,
         (vec!["token-1".into(), "token-2".into()], 2, 1, true)
     );
+    // Install the additive handoff marker before using the new reapers on
+    // a schema that cannot yet accept the unique lease index.
+    sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await?;
+    let marked: Vec<bool> =
+        sqlx::query_scalar("SELECT handoff_displaced FROM scheduler_jobs ORDER BY user_sequence")
+            .fetch_all(&f.pool)
+            .await?;
+    assert_eq!(marked, [false, true]);
     let handoffs = PostgresHandoffRecoveryRepository::new(f.pool.clone())
         .recover_expired(NonZeroU16::MIN)
         .await?;
     assert_eq!(handoffs.recovered[0].job_id.as_str(), "job-2");
+    assert_eq!(handoffs.recovered[0].truncated_credit, 1);
     let started = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone())
         .recover_expired(
             NonZeroU16::MIN,
@@ -468,5 +479,60 @@ async fn duplicate_fifo_leases_require_a_fenced_drain_before_the_unique_index()
         duplicate.as_database_error().and_then(|e| e.constraint()),
         Some("scheduler_jobs_one_lease_per_fifo")
     );
+    Ok(())
+}
+
+const DISPLACED_HANDOFF_DDL: &str =
+    include_str!("../migrations/20261216202653_record_displaced_handoffs.sql");
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn upgrade_preserves_displacement_after_the_earlier_job_left_the_fifo()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    sqlx::migrate::Migrator::new(support::migrations::Before(20261216202653))
+        .await?
+        .run(&f.pool)
+        .await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::raw_sql(
+        "UPDATE scheduler_jobs SET state='cancelled' WHERE user_sequence=1;
+         UPDATE scheduler_jobs SET state='leased',lease_owner='worker',lease_token='handoff',
+           claimed_at=now()-interval '1 minute',handoff_expires_at=now()+interval '1 minute',
+           lease_expires_at=now()+interval '2 minutes' WHERE user_sequence=2;
+         UPDATE scheduler_user_queues SET deficit=0,visit_funded=false,pending_count=1;
+         UPDATE scheduler_partitions SET in_flight=1,unstarted=1,pending_count=1;
+         UPDATE scheduler_capacity SET pending_count=1;
+         INSERT INTO scheduler_audit(namespace,tenant,provider,effective_user,actor,action,
+                reason,previous_head_sequence,corrected_head_sequence)
+         VALUES ('sample','tenant','provider','user','operator','queue-head-repaired','drift',2,1);",
+    ).execute(&f.pool).await?;
+    migrate_postgres(&f.pool).await?;
+    sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await?;
+    migrate_postgres(&f.pool).await?;
+    let handoff: (bool, String) = sqlx::query_as(
+        "SELECT handoff_displaced,lease_token FROM scheduler_jobs WHERE user_sequence=2",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(handoff, (true, "handoff".into()));
+    let definition: (bool,String) = sqlx::query_as(
+        "SELECT convalidated,pg_get_constraintdef(oid) FROM pg_constraint
+         WHERE conrelid='scheduler_jobs'::regclass AND conname='scheduler_jobs_displaced_handoff_check'",
+    ).fetch_one(&f.pool).await?;
+    assert!(definition.0 && definition.1.contains("attempt_started_at IS NULL"));
+    for invalid in [
+        "UPDATE scheduler_jobs SET handoff_displaced=true WHERE user_sequence=1",
+        "UPDATE scheduler_jobs SET attempt_started_at=now() WHERE user_sequence=2",
+    ] {
+        let err = sqlx::query(invalid).execute(&f.pool).await.unwrap_err();
+        assert_eq!(
+            err.as_database_error().and_then(|e| e.constraint()),
+            Some("scheduler_jobs_displaced_handoff_check")
+        );
+    }
     Ok(())
 }

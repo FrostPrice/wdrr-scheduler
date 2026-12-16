@@ -271,7 +271,7 @@ impl PostgresCancellationRepository {
             })
             .map_err(|_| CancellationError::BodyTooLarge)?;
         let changed = sqlx::query(
-            "UPDATE scheduler_jobs SET state = 'cancelled', transition_version = $2, \
+            "UPDATE scheduler_jobs SET state = 'cancelled', transition_version = $2, handoff_displaced = false, \
              lease_owner = NULL, lease_token = NULL, claimed_at = NULL, \
              lease_expires_at = NULL, handoff_expires_at = NULL, max_lease_expires_at = NULL, \
              start_budget_us = NULL, claim_rate_scope = NULL, claim_rate_policy_version = NULL \
