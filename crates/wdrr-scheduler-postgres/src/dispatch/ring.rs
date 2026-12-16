@@ -167,22 +167,29 @@ impl PostgresRingPreparationRepository {
                 queue.try_get("head_sequence").map_err(inconsistent)?;
             let head = if pending > 0 && !held && rate_due {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
-                sqlx::query(
-                    "SELECT job_id, cost, state, ready_at, expires_at, cancellation_requested \
+                let job = sqlx::query(
+                    "SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested \
                      FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
-                     AND provider = $3 AND effective_user = $4 AND user_sequence = $5 \
-                     FOR UPDATE",
+                     AND provider = $3 AND effective_user = $4 \
+                     AND state IN ('pending', 'leased', 'retry_wait') \
+                     ORDER BY user_sequence LIMIT 1 FOR UPDATE",
                 )
                 .bind(key.namespace.as_str())
                 .bind(key.tenant.as_str())
                 .bind(key.provider.as_str())
                 .bind(&user)
-                .bind(sequence)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(TransactionFailure::Storage)?
-                .ok_or(RingPreparationError::InconsistentState)?
-                .into()
+                .ok_or(RingPreparationError::InconsistentState)?;
+                if job
+                    .try_get::<i64, _>("user_sequence")
+                    .map_err(inconsistent)?
+                    != sequence
+                {
+                    return Err(RingPreparationError::InconsistentState.into());
+                }
+                Some(job)
             } else {
                 None
             };

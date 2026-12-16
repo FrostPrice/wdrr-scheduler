@@ -375,6 +375,8 @@ It returns a provisional head. Each claim attempt explicitly begins at
 partition again, then any shared user-rate row, the selected queue, and its
 FIFO head. Under those locks it revalidates mode, coordinator authority,
 rate opportunity, capacity, readiness, deadline, cost, and head identity.
+Preparation and claim each lock the first active sequence through the FIFO
+index. A mismatch with the stored head refuses the transition.
 After the last blocking lock it samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.

@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod queue_drift;
     pub mod release;
 }
 
@@ -416,5 +417,88 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
             .await?,
         ClaimOutcome::CapacityUnavailable
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn stored_head_cannot_skip_an_earlier_active_job() -> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{EffectiveUserId, JobId, PreparedHead, RingPreparationError};
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    support::queue_drift::seed(&fixture).await?;
+    sqlx::query("UPDATE scheduler_partitions SET ring_cursor=ring_position, ring_turn_end=ring_position FROM scheduler_user_queues")
+        .execute(&fixture.pool).await?;
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&partition, &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let candidate = PreparedHead {
+        effective_user: EffectiveUserId::new("user")?,
+        job_id: JobId::new("job-2")?,
+    };
+    let ring = PostgresRingPreparationRepository::new(fixture.pool.clone());
+    let claims = PostgresClaimRepository::new(fixture.pool.clone());
+    for leased in [false, true] {
+        if leased {
+            sqlx::query(
+                "UPDATE scheduler_jobs SET state='leased', lease_owner='earlier', \
+                lease_token='first-token', claimed_at=clock_timestamp(), \
+                handoff_expires_at=clock_timestamp()+interval '1 minute', \
+                lease_expires_at=clock_timestamp()+interval '1 hour', \
+                max_lease_expires_at=clock_timestamp()+interval '2 hours' WHERE user_sequence=1",
+            )
+            .execute(&fixture.pool)
+            .await?;
+            sqlx::query("UPDATE scheduler_partitions SET in_flight=1, unstarted=1")
+                .execute(&fixture.pool)
+                .await?;
+        }
+        assert_eq!(
+            ring.prepare(
+                &partition,
+                &owner,
+                fence,
+                NonZeroU16::new(1).unwrap(),
+                limits()
+            )
+            .await,
+            Err(RingPreparationError::InconsistentState)
+        );
+        assert!(matches!(
+            claims
+                .claim(
+                    &partition,
+                    &owner,
+                    fence,
+                    &candidate,
+                    &WorkerId::new("worker")?,
+                    &LeaseToken::new("token")?,
+                    limits()
+                )
+                .await,
+            Err(ClaimError::InconsistentState)
+        ));
+        let state: (i32, i32, i64, bool, i64) = sqlx::query_as(
+            "SELECT in_flight, unstarted, deficit, visit_funded, \
+         (SELECT count(*) FROM scheduler_jobs WHERE state='leased') \
+         FROM scheduler_partitions CROSS JOIN scheduler_user_queues",
+        )
+        .fetch_one(&fixture.pool)
+        .await?;
+        assert_eq!(
+            state,
+            (
+                i32::from(leased),
+                i32::from(leased),
+                1,
+                true,
+                i64::from(leased)
+            )
+        );
+    }
     Ok(())
 }

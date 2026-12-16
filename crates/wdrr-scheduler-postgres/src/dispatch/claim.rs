@@ -505,21 +505,28 @@ async fn lock_head(
         .map_err(inconsistent)?
         .ok_or(ClaimError::InconsistentState)?;
     let job = sqlx::query(
-        "SELECT job_id, state, ready_at, expires_at, cancellation_requested, cost, \
+        "SELECT user_sequence, job_id, state, ready_at, expires_at, cancellation_requested, cost, \
          original_user, application_reference, payload_kind, payload_version, \
          payload_bytes, payload_reference, previous_attempts \
          FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-         AND effective_user = $4 AND user_sequence = $5 FOR UPDATE",
+         AND effective_user = $4 AND state IN ('pending', 'leased', 'retry_wait') \
+         ORDER BY user_sequence LIMIT 1 FOR UPDATE",
     )
     .bind(key.namespace.as_str())
     .bind(key.tenant.as_str())
     .bind(key.provider.as_str())
     .bind(candidate.effective_user.as_str())
-    .bind(sequence)
     .fetch_optional(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?
     .ok_or(ClaimError::InconsistentState)?;
+    if job
+        .try_get::<i64, _>("user_sequence")
+        .map_err(inconsistent)?
+        != sequence
+    {
+        return Err(ClaimError::InconsistentState.into());
+    }
     // A concurrent rate writer can open the slot while we wait. Anchor
     // eligibility and the lease to the time after all blocking row locks.
     let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
