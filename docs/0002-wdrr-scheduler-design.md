@@ -225,8 +225,12 @@ Milestone 2 or later work.
 
 The PostgreSQL adapter now provides [create-only partition
 provisioning](decisions/postgres.md#decision-0024) with explicit validated
-limits and a transactional audit entry. A matching retry leaves existing
-runtime state intact. [Global capacity provisioning](decisions/postgres.md#decision-0025)
+limits and a transactional audit entry. On creation both initial start
+intervals must yield slots within UTC years 0001–9999 at PostgreSQL insertion
+time. Invalid intervals roll back the partition before audit. A matching
+retry leaves existing runtime state intact. Attempt start checks the slots
+again at the actual authorization time.
+[Global capacity provisioning](decisions/postgres.md#decision-0025)
 now creates the singleton limit with a global audit entry and the same
 create-only retry behavior. Authenticated policy changes remain separate work.
 
