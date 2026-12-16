@@ -11,7 +11,7 @@ use wdrr_scheduler_core::{
 
 use crate::{
     dispatch::decode_job,
-    rate_slot::slot_after,
+    timestamp::checked_add_micros as slot_after,
     transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
 };
 

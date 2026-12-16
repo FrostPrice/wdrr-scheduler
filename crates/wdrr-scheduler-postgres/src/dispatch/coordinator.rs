@@ -81,8 +81,8 @@ impl PostgresCoordinatorRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        let requested_expiry =
-            crate::rate_slot::slot_after(now, micros).ok_or(CoordinatorError::InvalidDuration)?;
+        let requested_expiry = crate::timestamp::checked_add_micros(now, micros)
+            .ok_or(CoordinatorError::InvalidDuration)?;
         let current_owner: Option<String> = row
             .try_get("coordinator_owner")
             .map_err(|_| CoordinatorError::Unavailable)?;

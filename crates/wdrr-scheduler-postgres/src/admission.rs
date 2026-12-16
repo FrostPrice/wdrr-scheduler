@@ -229,13 +229,15 @@ impl PostgresAdmissionRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        let expiry = database_timestamp(job.expires_at).ok_or_else(|| {
-            if job.expires_at < UNIX_EPOCH {
-                AdmissionError::Expired
-            } else {
-                rejected("deadline-out-of-range")
-            }
-        })?;
+        let expiry = database_timestamp(job.expires_at)
+            .filter(crate::timestamp::exportable)
+            .ok_or_else(|| {
+                if job.expires_at < UNIX_EPOCH {
+                    AdmissionError::Expired
+                } else {
+                    rejected("deadline-out-of-range")
+                }
+            })?;
         if expiry <= now {
             return Err(AdmissionError::Expired.into());
         }
@@ -273,6 +275,15 @@ impl PostgresAdmissionRepository {
         .fetch_one(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
+        // Metadata writers can hold the queue independently of the partition.
+        // Anchor readiness and the deadline check after that wait.
+        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        if expiry <= now {
+            return Err(AdmissionError::Expired.into());
+        }
         let queue_count: i64 = queue.get("pending_count");
         if queue_count >= partition.get::<i64, _>("max_user_pending") {
             return Err(AdmissionError::CapacityExceeded.into());

@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt::{self, Display};
 
 use crate::{
-    rate_slot::slot_after,
+    timestamp::checked_add_micros as slot_after,
     transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
 };
 use chrono::{DateTime, Utc};

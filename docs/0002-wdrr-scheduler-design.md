@@ -221,7 +221,9 @@ acceptance and scheduler admission can be repaired.
 
 The first adapter implements this admission path against explicitly
 provisioned capacity and partition rows. It checks active mode, cost, inline
-payload size, deadline, and global/partition/user pending quotas. User-policy
+payload size, deadline, and global/partition/user pending quotas. New deadlines must fit
+UTC years 0001–9999. The adapter samples database time again after acquiring
+the queue lock to reject expired work and set initial readiness. User-policy
 checks, configuration mutation, and lifecycle transitions remain
 Milestone 2 or later work.
 
