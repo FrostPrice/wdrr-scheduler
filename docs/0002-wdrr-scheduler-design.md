@@ -1167,7 +1167,8 @@ and regression evidence are implemented; local time never enters durable writers
 
 
 The 0104/0105 L1 implementation now provides explicit serialized-entry/capacity,
-TTL and source-timeout budgets with local LRU, exact expiry and source/memory
+TTL and source-timeout budgets with indexed LRU and expiration. Hits update
+only the requested entry. Reads report remaining residency and source/memory
 provenance. Minimum policy versions turn old cache entries into misses and refuse
 old source values. Missing rows are not cached; valid oversized source values
 succeed uncached. Exact-key bounded sequential refresh preserves prior cache-only
