@@ -103,7 +103,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
                  AND lease_expires_at <= statement_timestamp() AND expires_at > statement_timestamp() \
                  AND NOT cancellation_requested AND previous_attempts > 0 \
                  AND previous_attempts < $1 \
-                 AND expires_at <= statement_timestamp() + ($3::bigint * interval '1 microsecond') \
+                 AND EXTRACT(EPOCH FROM expires_at - statement_timestamp()) * 1000000 <= $3::bigint \
                  ORDER BY lease_expires_at, job_id LIMIT $2",
             )
             .bind(
@@ -388,7 +388,7 @@ impl PostgresExhaustedLeaseRecoveryRepository {
              AND attempt_started_at IS NOT NULL AND previous_attempts > 0 \
              AND previous_attempts < $5 AND lease_expires_at <= clock_timestamp() \
              AND expires_at > clock_timestamp() \
-             AND expires_at <= clock_timestamp() + ($6::bigint * interval '1 microsecond') \
+             AND EXTRACT(EPOCH FROM expires_at - clock_timestamp()) * 1000000 <= $6::bigint \
              AND NOT cancellation_requested"
             }
             TerminalReason::Deadline => {

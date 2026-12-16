@@ -544,7 +544,9 @@ another start. The [exhausted-lease recovery slice](decisions/lifecycle.md#decis
 terminalizes an expired started lease when its attempt budget is spent. The
 [insufficient-window recovery slice](decisions/lifecycle.md#decision-0048)
 terminalizes an expired started lease with remaining budget when the chosen
-retry delay cannot fit before its business deadline. The
+retry delay cannot fit before its business deadline. Compare the remaining
+window with the delay before computing readiness, so even the maximum
+signed microsecond delay can be classified without timestamp overflow. The
 [leased-deadline expiry slice](decisions/lifecycle.md#decision-0039) terminalizes a
 job only after both its business deadline and worker lease have elapsed.
 The [application cancellation slice](decisions/lifecycle.md#decision-0040)

@@ -150,12 +150,11 @@ impl PostgresRetryRepository {
             .await
             .map_err(TransactionFailure::Storage)?;
         let deadline: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
-        let ready_at = now
-            .checked_add_signed(delay)
-            .ok_or(RetryError::InvalidDelay)?;
-        if ready_at >= deadline {
+        // Even a valid BIGINT delay may exceed the timestamp range.
+        if deadline - now <= delay {
             return Ok(RetryOutcome::BusinessDeadlineElapsed);
         }
+        let ready_at = now + delay;
         if job
             .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
             .map_err(inconsistent)?

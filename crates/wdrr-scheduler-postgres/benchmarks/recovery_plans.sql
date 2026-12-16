@@ -59,7 +59,8 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT namespace, tenant, provider, effective_user, job_id, lease_token FROM scheduler_jobs
 WHERE state = 'leased' AND attempt_started_at IS NOT NULL AND NOT cancellation_requested
 AND lease_expires_at <= statement_timestamp() AND previous_attempts < 3
-AND expires_at > statement_timestamp() + interval '1 second'
+AND expires_at > statement_timestamp()
+AND EXTRACT(EPOCH FROM expires_at - statement_timestamp()) * 1000000 > 1000000::bigint
 ORDER BY lease_expires_at, job_id LIMIT 1;
 
 EXPLAIN (ANALYZE, BUFFERS)

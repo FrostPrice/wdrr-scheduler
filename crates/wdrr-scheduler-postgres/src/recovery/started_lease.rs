@@ -57,12 +57,14 @@ impl PostgresStartedLeaseRecoveryRepository {
             .num_microseconds()
             .filter(|value| *value > 0)
             .ok_or(StartedLeaseRecoveryError::InvalidDelay)?;
+        // Compare exact remaining microseconds. Adding a large delay to
+        // the clock can overflow PostgreSQL before a candidate is found.
         let rows = sqlx::query(
             "SELECT namespace, tenant, provider, effective_user, job_id, lease_token \
              FROM scheduler_jobs WHERE state = 'leased' AND attempt_started_at IS NOT NULL \
              AND lease_expires_at <= statement_timestamp() AND expires_at > statement_timestamp() \
              AND NOT cancellation_requested AND previous_attempts < $1 \
-             AND expires_at > statement_timestamp() + ($3::bigint * interval '1 microsecond') \
+             AND EXTRACT(EPOCH FROM expires_at - statement_timestamp()) * 1000000 > $3::bigint \
              ORDER BY lease_expires_at, job_id LIMIT $2",
         )
         .bind(
@@ -201,12 +203,10 @@ impl PostgresStartedLeaseRecoveryRepository {
         let lease_expiry: Option<DateTime<Utc>> =
             job.try_get("lease_expires_at").map_err(inconsistent)?;
         let business_expiry: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
-        let Some(ready_at) = now.checked_add_signed(delay) else {
-            return Err(StartedLeaseRecoveryError::InvalidDelay.into());
-        };
-        if lease_expiry.is_none_or(|value| value > now) || ready_at >= business_expiry {
+        if lease_expiry.is_none_or(|value| value > now) || business_expiry - now <= delay {
             return Ok(false);
         }
+        let ready_at = now + delay;
         let version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
         let next_version = version
             .checked_add(1)
