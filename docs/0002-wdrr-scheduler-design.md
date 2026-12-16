@@ -437,7 +437,11 @@ the handler. The worker receives a job lease and token. Immediately before an
 external call, it performs a short fenced transaction to check cancellation
 and deadline, validate its lease and current provider/user rate policy,
 advance both rate slots, increment `previous_attempts`, and record attempt start.
-Only after that commit does it construct the handler input. The outer
+Before either charge, it calculates both slots from the actual start anchor
+and any later retained slot. A result outside UTC years 0001–9999 returns
+`AttemptStartError::RateSlotOutOfRange` and rolls back the marker and both
+charges. The unstarted claim remains recoverable through handoff expiry.
+Only a successful commit authorizes the handler. The outer
 handler timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this

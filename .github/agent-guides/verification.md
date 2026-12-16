@@ -801,6 +801,8 @@ missing resources, rejected/oversized bodies, and unchanged denied mutations.
 Check positional arrays and duplicate fields through the shared extractor.
 Use `outbox_http` for nonzero fractional digits beyond nanosecond precision and
 `provider_rate_postgres` and `user_rate_postgres` for unexportable intervals.
+Check both slot calculations against the actual start anchor with
+`attempt_start_postgres` and handler refusal with `claim_worker`.
 
 After contract changes, run
 `cargo run -p wdrr-scheduler-management --example export_openapi -- --write`

@@ -1344,3 +1344,24 @@ async fn configured_live_retry_repeats_no_handler_or_application_delay_selection
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn out_of_range_rate_slot_never_authorizes_the_handler()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    sqlx::query("UPDATE scheduler_partitions SET provider_start_interval_us = 300000000000000000")
+        .execute(&fixture.pool)
+        .await?;
+    let handler = handler(&fixture, HandlerOutcome::Succeeded, false);
+    let error = run(&fixture, &claim, &handler).await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<wdrr_scheduler_runtime::ClaimExecutionError>(),
+        Some(&wdrr_scheduler_runtime::ClaimExecutionError::Start(
+            wdrr_scheduler_core::AttemptStartError::RateSlotOutOfRange
+        ))
+    );
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}

@@ -98,7 +98,10 @@ Milestone 0 and record the decision before coding around it.
 - Provider interval updates must take the partition lock and retain the maximum
   of database time, the old next slot, and the last authorized anchor plus the
   new interval. Both provider and shared-user rate updates must preserve
-  UTC years 0001–9999 for audit export. Audit and version the actual change atomically. Matching settings
+  UTC years 0001–9999 for audit export. Recheck both calculated slots at
+  attempt start before charging either. An unexportable slot rolls back the
+  marker and leaves the claim unstarted. Audit and version actual policy
+  changes atomically. Matching settings
   do not move slots or increment versions. Preserve legacy start-anchor tracking
   during mixed-version deployment; policy writes are not provider starts.
 - Concurrency changes must lock the partition, preserve existing reservations,
