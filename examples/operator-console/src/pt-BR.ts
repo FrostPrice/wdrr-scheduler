@@ -456,7 +456,7 @@ export const fields = {
   cancellation_requested: 'Cancelamento solicitado', lease: 'Concessão', worker: 'Executor',
   attempt_started_at: 'Tentativa iniciada em', expires_at: 'Expira em', max_expires_at: 'Expiração máxima',
   handoff_expires_at: 'Expiração da transferência', ready_to_claim: 'Prontas para reserva',
-  claimed: 'Reservadas', generation_exhausted: 'Com geração esgotada', oldest_created_at: 'Criação mais antiga',
+  not_yet_eligible: 'Ainda não elegíveis', claimed: 'Reservadas', generation_exhausted: 'Com geração esgotada', oldest_created_at: 'Criação mais antiga',
   observed_at: 'Observado em', id: 'ID', body_size: 'Tamanho do corpo', claim_expires_at: 'Expiração da reserva',
   created_at: 'Criado em', event_type: 'Tipo de evento', payload_version: 'Versão da carga útil',
   publication_state: 'Estado da publicação', published_at: 'Publicado em', complete: 'Completa',

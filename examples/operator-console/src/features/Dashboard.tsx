@@ -69,7 +69,8 @@ export function Dashboard({ path, revision, health, navigate, latest }: {
     <Panel title={t('Outbox health')} action={open('outbox', 'Open outbox')}>
       {backlog && <Fields data={{
         sample: sampleDescription(backlog), ready_to_claim: backlog.ready_to_claim,
-        claimed: backlog.claimed, oldest_created_at: backlog.oldest_created_at,
+        not_yet_eligible: backlog.not_yet_eligible, claimed: backlog.claimed,
+        generation_exhausted: backlog.generation_exhausted, oldest_created_at: backlog.oldest_created_at,
       }} />}
       <Status result={outbox} />
     </Panel>
