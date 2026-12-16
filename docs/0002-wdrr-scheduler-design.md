@@ -735,7 +735,10 @@ blockers, timing, and credit metadata without granting credit or authorizing a
 claim. No blockers does not establish coordinator/cursor authority or sufficient
 execution budget. The partition router exposes this snapshot under 0071; broader
 eligibility counts in [0079](decisions/operations.md#decision-0079) include
-explicit sample completeness.
+explicit sample completeness. The `head_leased` blocker covers any
+outstanding lease in the FIFO, even a later job behind a restored head.
+The reported head retains its own state. Neither eligibility counts nor
+timed wake hints treat this FIFO as available until release.
 
 The [provider start-rate control](decisions/operations.md#decision-0065) now
 updates one partition's interval with a durable version and atomic before/after

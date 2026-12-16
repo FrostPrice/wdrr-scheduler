@@ -49,7 +49,7 @@
 | Draining | Accepted FIFO work may continue; new admission is blocked. Diagnose queue/rate/capacity blockers. Empty stored counters do not certify completion. |
 | `queue_held` | Confirm the hold's purpose and audit history. Use the authorized hold desired-state control to release it; preserve FIFO and earned credit. |
 | `not_yet_available` | Wait for `ready_at`. If business policy calls for overriding a future retry, inspect that exact job and use version-conditional retry wake. |
-| `head_leased` | Inspect the exact job under its own permission and follow [lease recovery](recover-workers.md). Expired leases still reserve capacity until a durable transition releases them. |
+| `head_leased` | A lease blocks the FIFO. After repair this can be a later job even when the head is pending. Inspect the leased job under its own permission and follow [lease recovery](recover-workers.md). Expired leases still reserve capacity until a durable transition releases them. |
 | `provider_concurrency` / `unstarted_capacity` | Check worker health and lease age first. Capacity changes require their own audited permissions; concurrency decreases do not revoke existing reservations. |
 | `provider_rate` / `user_rate` | Check persisted slots and configured intervals. Rates are ceilings, not a promise of continuous throughput. Inspect again after the slot becomes due. |
 | `user_rate_policy_mismatch` | Check initial shared defaults and deployment versions; follow the [shared policy upgrade procedure](#shared-user-rate-policy-updates) before using the exact shared-key control. |

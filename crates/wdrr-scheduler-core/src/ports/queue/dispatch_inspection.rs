@@ -9,6 +9,7 @@ pub enum QueueDispatchBlock {
     PartitionInactive,
     QueueHeld,
     Empty,
+    /// A lease blocks the head, including a later lease left by FIFO repair.
     HeadLeased,
     NotYetAvailable,
     BusinessDeadline,

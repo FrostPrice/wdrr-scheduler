@@ -9,6 +9,9 @@ BEGIN;
 \ir ../migrations/20260930114240_record_max_lease_deadline.sql
 \ir ../migrations/20260930134517_lease_outbox_publication.sql
 
+\ir ../migrations/20261211160000_add_display_aliases.sql
+\ir ../migrations/20261216182700_enforce_one_lease_per_fifo.sql
+
 INSERT INTO scheduler_partitions (
     namespace, tenant, provider, default_weight, user_rate_scope,
     user_start_interval_us, base_quantum, max_weight, max_job_cost,
@@ -70,79 +73,51 @@ FROM generate_series(1, 1000) AS history(n);
 ANALYZE scheduler_jobs;
 ANALYZE scheduler_user_queues;
 
+PREPARE dispatch(text,text,text,text) AS
+SELECT q.display_alias, q.ring_position, q.weight, q.deficit, q.visit_funded, q.pending_count, q.held,
+       j.job_id AS head_job_id, j.user_sequence AS head_sequence, j.cost AS head_cost,
+       j.state AS head_state, j.ready_at AS head_ready_at, j.expires_at AS head_expires_at,
+       j.cancellation_requested, outstanding.leased IS TRUE AS fifo_leased, p.mode, p.user_rate_scope, p.provider_next_slot_at,
+       p.provider_start_interval_us, p.user_start_interval_us, p.in_flight, p.max_in_flight,
+       p.unstarted, p.max_unstarted, p.base_quantum, p.max_weight, p.max_job_cost, p.max_deficit,
+       r.next_allowed_at AS user_next_allowed_at, r.start_interval_us AS stored_user_interval_us,
+       r.policy_version AS user_policy_version, statement_timestamp() AS observed_at
+       FROM scheduler_user_queues q JOIN scheduler_partitions p
+       ON p.namespace = q.namespace AND p.tenant = q.tenant AND p.provider = q.provider
+       LEFT JOIN LATERAL (SELECT job_id, user_sequence, cost, state, ready_at, expires_at,
+       cancellation_requested FROM scheduler_jobs
+       WHERE namespace = q.namespace AND tenant = q.tenant AND provider = q.provider
+       AND effective_user = q.effective_user AND user_sequence = q.head_sequence
+       LIMIT 1) j ON true
+       LEFT JOIN LATERAL (
+           SELECT true AS leased FROM scheduler_jobs
+           WHERE namespace = q.namespace AND tenant = q.tenant AND provider = q.provider
+           AND effective_user = q.effective_user AND state = 'leased'
+           LIMIT 1
+       ) outstanding ON true
+       LEFT JOIN scheduler_user_rates r ON r.scope = p.user_rate_scope AND r.namespace = p.namespace
+       AND r.tenant = CASE WHEN p.user_rate_scope = 'namespace' THEN '' ELSE p.tenant END
+       AND r.provider = CASE WHEN p.user_rate_scope = 'provider' THEN p.provider ELSE '' END
+       AND r.effective_user = q.effective_user
+       WHERE q.namespace = $1 AND q.tenant = $2 AND q.provider = $3 AND q.effective_user = $4;
+
 UPDATE scheduler_partitions SET user_rate_scope = 'provider' WHERE provider = 'dense';
 ANALYZE scheduler_partitions;
 \echo 'Queue dispatch: provider scope'
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT q.ring_position, q.weight, q.deficit, q.visit_funded, q.pending_count, q.held,
-j.job_id AS head_job_id, j.user_sequence AS head_sequence, j.cost AS head_cost,
-j.state AS head_state, j.ready_at AS head_ready_at, j.expires_at AS head_expires_at,
-j.cancellation_requested, p.mode, p.user_rate_scope, p.provider_next_slot_at,
-p.provider_start_interval_us, p.user_start_interval_us, p.in_flight, p.max_in_flight,
-p.unstarted, p.max_unstarted, p.base_quantum, p.max_weight, p.max_job_cost, p.max_deficit,
-r.next_allowed_at AS user_next_allowed_at, r.start_interval_us AS stored_user_interval_us,
-r.policy_version AS user_policy_version, statement_timestamp() AS observed_at
-FROM scheduler_user_queues q JOIN scheduler_partitions p
-ON p.namespace = q.namespace AND p.tenant = q.tenant AND p.provider = q.provider
-LEFT JOIN LATERAL (SELECT job_id, user_sequence, cost, state, ready_at, expires_at,
-cancellation_requested FROM scheduler_jobs
-WHERE namespace = q.namespace AND tenant = q.tenant AND provider = q.provider
-AND effective_user = q.effective_user AND user_sequence = q.head_sequence
-LIMIT 1) j ON true
-LEFT JOIN scheduler_user_rates r ON r.scope = p.user_rate_scope AND r.namespace = p.namespace
-AND r.tenant = CASE WHEN p.user_rate_scope = 'namespace' THEN '' ELSE p.tenant END
-AND r.provider = CASE WHEN p.user_rate_scope = 'provider' THEN p.provider ELSE '' END
-AND r.effective_user = q.effective_user
-WHERE q.namespace = 'synthetic' AND q.tenant = 'tenant' AND q.provider = 'dense' AND q.effective_user = 'user-00050';
+EXECUTE dispatch('synthetic','tenant','dense','user-00050');
 
 UPDATE scheduler_partitions SET user_rate_scope = 'tenant' WHERE provider = 'dense';
 ANALYZE scheduler_partitions;
 \echo 'Queue dispatch: tenant scope'
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT q.ring_position, q.weight, q.deficit, q.visit_funded, q.pending_count, q.held,
-j.job_id AS head_job_id, j.user_sequence AS head_sequence, j.cost AS head_cost,
-j.state AS head_state, j.ready_at AS head_ready_at, j.expires_at AS head_expires_at,
-j.cancellation_requested, p.mode, p.user_rate_scope, p.provider_next_slot_at,
-p.provider_start_interval_us, p.user_start_interval_us, p.in_flight, p.max_in_flight,
-p.unstarted, p.max_unstarted, p.base_quantum, p.max_weight, p.max_job_cost, p.max_deficit,
-r.next_allowed_at AS user_next_allowed_at, r.start_interval_us AS stored_user_interval_us,
-r.policy_version AS user_policy_version, statement_timestamp() AS observed_at
-FROM scheduler_user_queues q JOIN scheduler_partitions p
-ON p.namespace = q.namespace AND p.tenant = q.tenant AND p.provider = q.provider
-LEFT JOIN LATERAL (SELECT job_id, user_sequence, cost, state, ready_at, expires_at,
-cancellation_requested FROM scheduler_jobs
-WHERE namespace = q.namespace AND tenant = q.tenant AND provider = q.provider
-AND effective_user = q.effective_user AND user_sequence = q.head_sequence
-LIMIT 1) j ON true
-LEFT JOIN scheduler_user_rates r ON r.scope = p.user_rate_scope AND r.namespace = p.namespace
-AND r.tenant = CASE WHEN p.user_rate_scope = 'namespace' THEN '' ELSE p.tenant END
-AND r.provider = CASE WHEN p.user_rate_scope = 'provider' THEN p.provider ELSE '' END
-AND r.effective_user = q.effective_user
-WHERE q.namespace = 'synthetic' AND q.tenant = 'tenant' AND q.provider = 'dense' AND q.effective_user = 'user-00050';
+EXECUTE dispatch('synthetic','tenant','dense','user-00050');
 
 UPDATE scheduler_partitions SET user_rate_scope = 'namespace' WHERE provider = 'dense';
 ANALYZE scheduler_partitions;
 \echo 'Queue dispatch: namespace scope'
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT q.ring_position, q.weight, q.deficit, q.visit_funded, q.pending_count, q.held,
-j.job_id AS head_job_id, j.user_sequence AS head_sequence, j.cost AS head_cost,
-j.state AS head_state, j.ready_at AS head_ready_at, j.expires_at AS head_expires_at,
-j.cancellation_requested, p.mode, p.user_rate_scope, p.provider_next_slot_at,
-p.provider_start_interval_us, p.user_start_interval_us, p.in_flight, p.max_in_flight,
-p.unstarted, p.max_unstarted, p.base_quantum, p.max_weight, p.max_job_cost, p.max_deficit,
-r.next_allowed_at AS user_next_allowed_at, r.start_interval_us AS stored_user_interval_us,
-r.policy_version AS user_policy_version, statement_timestamp() AS observed_at
-FROM scheduler_user_queues q JOIN scheduler_partitions p
-ON p.namespace = q.namespace AND p.tenant = q.tenant AND p.provider = q.provider
-LEFT JOIN LATERAL (SELECT job_id, user_sequence, cost, state, ready_at, expires_at,
-cancellation_requested FROM scheduler_jobs
-WHERE namespace = q.namespace AND tenant = q.tenant AND provider = q.provider
-AND effective_user = q.effective_user AND user_sequence = q.head_sequence
-LIMIT 1) j ON true
-LEFT JOIN scheduler_user_rates r ON r.scope = p.user_rate_scope AND r.namespace = p.namespace
-AND r.tenant = CASE WHEN p.user_rate_scope = 'namespace' THEN '' ELSE p.tenant END
-AND r.provider = CASE WHEN p.user_rate_scope = 'provider' THEN p.provider ELSE '' END
-AND r.effective_user = q.effective_user
-WHERE q.namespace = 'synthetic' AND q.tenant = 'tenant' AND q.provider = 'dense' AND q.effective_user = 'user-00050';
+EXECUTE dispatch('synthetic','tenant','dense','user-00050');
 
+DEALLOCATE dispatch;
 ROLLBACK;

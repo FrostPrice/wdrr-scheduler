@@ -301,22 +301,23 @@ async fn sparse_dense_plans_bound_candidates_before_indexed_head_lookups()
             "ELIGIBILITY_PLAN {profile} {}",
             serde_json::to_string(&plan)?
         );
-        fn inspect(v: &Value, indexes: &mut Vec<String>, head_loops: &mut f64) {
+        fn inspect(v: &Value, indexes: &mut Vec<String>, probes: &mut [u64; 2]) {
             if let Some(index) = v["Index Name"].as_str() {
                 indexes.push(index.to_owned());
                 if v["Relation Name"] == "scheduler_jobs" {
-                    *head_loops = v["Actual Loops"].as_f64().unwrap();
+                    let lease = index == "scheduler_jobs_one_lease_per_fifo";
+                    probes[usize::from(lease)] += v["Actual Loops"].as_u64().unwrap();
                 }
             }
             if let Some(children) = v["Plans"].as_array() {
                 for child in children {
-                    inspect(child, indexes, head_loops)
+                    inspect(child, indexes, probes)
                 }
             }
         }
         let mut indexes = Vec::new();
-        let mut head_loops = 0.;
-        inspect(&plan[0]["Plan"], &mut indexes, &mut head_loops);
+        let mut probes = [0; 2];
+        inspect(&plan[0]["Plan"], &mut indexes, &mut probes);
         assert!(
             indexes
                 .iter()
@@ -324,8 +325,8 @@ async fn sparse_dense_plans_bound_candidates_before_indexed_head_lookups()
             "{indexes:?}"
         );
         assert!(
-            head_loops > 0. && head_loops <= 101.,
-            "expected bounded indexed FIFO head probes: {indexes:?}"
+            probes.iter().all(|n| (1..=101).contains(n)),
+            "expected bounded FIFO head and lease probes: {indexes:?} {probes:?}"
         );
         // Both profiles return at most budget + one queues through bounded head probes.
         assert!(plan[0]["Plan"]["Actual Rows"].as_u64().unwrap() <= 101);

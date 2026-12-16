@@ -136,7 +136,10 @@ replacing the script filename. It uses the queue profiles from the diagnostic
 fixture, 10,102 shared-rate rows, and 1,000 terminal jobs before the target FIFO
 head. The same point query runs with provider, tenant, and namespace rate scopes.
 
-The [captured plans](queue-dispatch-pg17.txt) were recorded on 2026-11-12 with
+The point fixture also probes outstanding leases through
+`scheduler_jobs_one_lease_per_fifo` with a lateral limit of one. A PostgreSQL
+17 rerun used an index-only scan on that index for all three scopes. The
+[earlier captured plans](queue-dispatch-pg17.txt) predate this extra check and were recorded on 2026-11-12 with
 PostgreSQL 17.11, default container settings, warm buffers, and one session.
 All three scopes used queue and rate primary-key index scans. The bounded
 lateral head lookup used the full FIFO unique index condition, including
@@ -215,7 +218,9 @@ loops, and shared buffers for 10,000 registered queues, sparse (100 active) and
 dense (10,000 active) profiles, with 10,000 terminal-history jobs. Budget 100
 returns 100/101 SQL rows, respectively, and classifies at most 100. Both profiles
 use `scheduler_inspect_active_queues` and full FIFO-key index probes under a
-per-head limit; rate lookups are also bounded lateral probes. No planner options
+per-head limit. The current regression also requires an indexed lease probe
+per sampled FIFO, including the lookahead. Rate lookups are bounded lateral
+probes. No planner options
 were overridden. The management PostgreSQL test reproduces these observations:
 
 ```sh

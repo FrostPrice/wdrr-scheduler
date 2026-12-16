@@ -7,7 +7,7 @@ use std::time::Duration;
 use wdrr_scheduler_core::{
     EffectiveUserId, InspectionError, InspectionFuture, PartitionKey, PartitionMode,
     QueueDispatchBlock as Block, QueueDispatchInspectionRepository, QueueDispatchSnapshot,
-    StoredJobState, UserRateScope, WdrConfig, WdrCredit,
+    UserRateScope, WdrConfig, WdrCredit,
 };
 
 impl QueueDispatchInspectionRepository for PostgresInspectionRepository {
@@ -94,7 +94,7 @@ pub(super) fn decode_dispatch(
     }
     if let Some(head) = &queue.head {
         config.validate_cost(head.cost).map_err(invalid)?;
-        if head.state == StoredJobState::Leased {
+        if row.try_get::<bool, _>("fifo_leased").map_err(invalid)? {
             blockers.push(Block::HeadLeased);
         }
         if head.ready_at > observed_at {
