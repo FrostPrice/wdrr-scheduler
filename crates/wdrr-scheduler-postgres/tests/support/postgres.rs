@@ -1,5 +1,7 @@
 //! PostgreSQL connection fixture for integration tests.
 //!
+//! Set `WDRR_TEST_DISPOSABLE_CLUSTER_URL` for a new database per fixture on a
+//! temporary cluster. The caller discards the entire cluster after the run.
 //! Set `WDRR_TEST_DATABASE_URL` to use an existing test database. Otherwise
 //! each fixture starts an isolated PostgreSQL container and owns it until drop.
 
@@ -34,6 +36,37 @@ impl PostgresFixture {
     }
 
     pub async fn start() -> Result<Self, Box<dyn std::error::Error>> {
+        if let Some(url) = std::env::var_os("WDRR_TEST_DISPOSABLE_CLUSTER_URL") {
+            // A single test can start several fixtures. Never reuse a database
+            // across them, even when running one nextest case per process.
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let name = format!(
+                "wdrr_{}_{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
+            let admin = PgPoolOptions::new()
+                .max_connections(1)
+                .connect(
+                    url.to_str()
+                        .ok_or_else(|| io::Error::other("invalid test cluster URL"))?,
+                )
+                .await?;
+            sqlx::query(&format!("CREATE DATABASE {name}"))
+                .execute(&admin)
+                .await?;
+            let options = (*admin.connect_options()).clone().database(&name);
+            admin.close().await;
+            let pool = PgPoolOptions::new()
+                .max_connections(4)
+                .connect_with(options)
+                .await?;
+            return Ok(Self {
+                pool,
+                _container: None,
+            });
+        }
         let (url, container) = match std::env::var("WDRR_TEST_DATABASE_URL") {
             Ok(url) => (url, None),
             Err(std::env::VarError::NotPresent) => {

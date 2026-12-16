@@ -63,6 +63,13 @@ change schema. Use separate containers to run those cases together. The
 insert. New database tests should use the shared fixture with isolated schema or
 data. For migrations, also follow the [migration guide](migrations.md).
 
+For a suite on a temporary PostgreSQL 17 cluster, the shared PostgreSQL
+fixture accepts `WDRR_TEST_DISPOSABLE_CLUSTER_URL` pointing at its admin database.
+It creates a fresh database per fixture, including for tests with multiple
+fixtures. This requires CREATEDB and takes precedence over the single database
+URL. Use only an isolated disposable cluster and discard it after the run.
+Separate reporting-store and cache fixtures still use their own connections.
+
 For Docker-backed runs, replace `PACKAGE` and `BINARY` with the crate and ignored
 test binary from the relevant section:
 
