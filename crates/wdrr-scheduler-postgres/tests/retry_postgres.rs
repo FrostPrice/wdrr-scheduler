@@ -8,9 +8,9 @@ use std::{
 };
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
-    ApplicationReferenceId, ClaimedJob, EffectiveUserId, JobCost, JobId, JobPayload, LeaseToken,
-    NamespaceId, NewJob, PartitionKey, ProviderId, RetryError, RetryOutcome, RetryPolicy,
-    RetryRepository, StartedAttempt, TenantId, WorkerId,
+    ApplicationReferenceId, ClaimTiming, ClaimedJob, EffectiveUserId, JobCost, JobId, JobPayload,
+    LeaseToken, NamespaceId, NewJob, PartitionKey, ProviderId, RetryError, RetryOutcome,
+    RetryPolicy, RetryRepository, StartedAttempt, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{PostgresRetryRepository, migrate_postgres};
 
@@ -120,8 +120,7 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff
+            ClaimTiming::new(timing, handoff).unwrap()
         )
         .await?,
         RingPreparationOutcome::Candidate(_)
@@ -133,8 +132,7 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -149,7 +147,13 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
     assert_eq!(
         claiming
             .claim(
-                partition, &owner, fence, &candidate, &worker, &token, timing, handoff
+                partition,
+                &owner,
+                fence,
+                &candidate,
+                &worker,
+                &token,
+                ClaimTiming::new(timing, handoff).unwrap()
             )
             .await?,
         ClaimOutcome::StaleCandidate
@@ -157,7 +161,13 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
     sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-1'").execute(&fixture.pool).await?;
     let resumed = match claiming
         .claim(
-            partition, &owner, fence, &candidate, &worker, &token, timing, handoff,
+            partition,
+            &owner,
+            fence,
+            &candidate,
+            &worker,
+            &token,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {

@@ -11,6 +11,7 @@ use wdrr_scheduler_core::{
 
 use crate::{
     dispatch::decode_job,
+    rate_slot::slot_after,
     transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction},
 };
 
@@ -288,20 +289,17 @@ impl PostgresAttemptStartRepository {
                 AttemptStartBlock::PolicyChanged,
             ));
         }
-        if partition
-            .try_get::<Option<DateTime<Utc>>, _>("provider_next_slot_at")
-            .map_err(inconsistent)?
-            .is_some_and(|due| due > now)
-        {
+        let provider_next: Option<DateTime<Utc>> = partition
+            .try_get("provider_next_slot_at")
+            .map_err(inconsistent)?;
+        if provider_next.is_some_and(|due| due > now) {
             return Ok(AttemptStartOutcome::Blocked(
                 AttemptStartBlock::ProviderRate,
             ));
         }
-        if rate
-            .try_get::<Option<DateTime<Utc>>, _>("next_allowed_at")
-            .map_err(inconsistent)?
-            .is_some_and(|due| due > now)
-        {
+        let user_next: Option<DateTime<Utc>> =
+            rate.try_get("next_allowed_at").map_err(inconsistent)?;
+        if user_next.is_some_and(|due| due > now) {
             return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate));
         }
         if job
@@ -349,19 +347,28 @@ impl PostgresAttemptStartRepository {
             tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(AttemptStartOutcome::Blocked(block));
         }
+        // An interval accepted earlier can now cross the exportable year limit.
+        // Preserve committed spacing even if the database clock moved backwards.
+        let next = |old: Option<DateTime<Utc>>, interval| {
+            slot_after(rate_anchor.max(old.unwrap_or(rate_anchor)), interval)
+        };
+        let (Some(provider_slot), Some(user_slot)) = (
+            next(provider_next, provider_interval),
+            next(user_next, user_interval),
+        ) else {
+            tx.rollback().await.map_err(TransactionFailure::Storage)?;
+            return Err(AttemptStartError::RateSlotOutOfRange.into());
+        };
         let updated = sqlx::query(
             "UPDATE scheduler_partitions SET unstarted = unstarted - 1, \
-             provider_last_start_at = $4, \
-             provider_next_slot_at = GREATEST($4, \
-                 COALESCE(provider_next_slot_at, $4)) + \
-                 ($5::bigint * interval '1 microsecond') \
+             provider_last_start_at = $4, provider_next_slot_at = $5 \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND unstarted > 0",
         )
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(rate_anchor)
-        .bind(provider_interval)
+        .bind(provider_slot)
         .execute(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;
@@ -369,8 +376,7 @@ impl PostgresAttemptStartRepository {
             return Err(AttemptStartError::InconsistentState.into());
         }
         let updated = sqlx::query(
-            "UPDATE scheduler_user_rates SET last_start_at = $6, next_allowed_at = GREATEST($6, \
-                 COALESCE(next_allowed_at, $6)) + ($7::bigint * interval '1 microsecond') \
+            "UPDATE scheduler_user_rates SET last_start_at = $6, next_allowed_at = $7 \
              WHERE scope = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 \
              AND effective_user = $5",
         )
@@ -380,7 +386,7 @@ impl PostgresAttemptStartRepository {
         .bind(rate_provider)
         .bind(claim.job.effective_user.as_str())
         .bind(rate_anchor)
-        .bind(user_interval)
+        .bind(user_slot)
         .execute(&mut *tx)
         .await
         .map_err(TransactionFailure::Storage)?;

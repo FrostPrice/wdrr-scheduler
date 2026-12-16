@@ -1,13 +1,13 @@
 //! Fenced, bounded PostgreSQL ring preparation without creating a job lease.
 
-use super::{cursor::Cursor, timing::ClaimTiming};
+use super::cursor::Cursor;
 use std::num::NonZeroU16;
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
-    CoordinatorId, CreditDecision, EffectiveUserId, ExecutionTiming, HandoffLimits, JobCost, JobId,
-    PartitionKey, PreparedHead, QueueReadiness, RingPreparationError, RingPreparationFuture,
+    ClaimTiming, CoordinatorId, CreditDecision, EffectiveUserId, JobCost, JobId, PartitionKey,
+    PreparedHead, QueueReadiness, RingPreparationError, RingPreparationFuture,
     RingPreparationOutcome, RingPreparationRepository, SchedulerFence, WdrConfig, WdrCredit,
     Weight,
 };
@@ -42,11 +42,8 @@ impl PostgresRingPreparationRepository {
         owner: &CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
-        let limits =
-            ClaimTiming::new(timing, handoff).ok_or(RingPreparationError::InvalidLimits)?;
         let mut tx = self
             .pool
             .begin()
@@ -99,7 +96,7 @@ impl PostgresRingPreparationRepository {
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
         let required_end = now
-            .checked_add_signed(chrono::Duration::microseconds(limits.required_us))
+            .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
             .ok_or(RingPreparationError::InvalidLimits)?;
         let config = WdrConfig::new(
             positive_u32(partition.try_get("base_quantum").map_err(inconsistent)?)?,
@@ -264,12 +261,11 @@ impl RingPreparationRepository for PostgresRingPreparationRepository {
         owner: &'a CoordinatorId,
         fence: SchedulerFence,
         budget: NonZeroU16,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> RingPreparationFuture<'a> {
         Box::pin(retry_transaction(
             self.transaction_retry.as_ref(),
-            move || self.prepare_inner(partition, owner, fence, budget, timing, handoff),
+            move || self.prepare_inner(partition, owner, fence, budget, timing),
             unavailable,
         ))
     }
@@ -370,33 +366,6 @@ async fn save_credit(
     Ok(())
 }
 
-async fn persist_cursor(
-    tx: &mut Transaction<'_, Postgres>,
-    key: &PartitionKey,
-    owner: &CoordinatorId,
-    fence: SchedulerFence,
-    cursor: Cursor,
-) -> Result<bool, TransactionFailure<RingPreparationError>> {
-    let updated = sqlx::query(
-        "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, ring_turn_end=$8 \
-                 WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-                 AND coordinator_owner = $6 AND coordinator_fence = $7 \
-                 AND coordinator_expires_at > clock_timestamp()",
-    )
-    .bind(key.namespace.as_str())
-    .bind(key.tenant.as_str())
-    .bind(key.provider.as_str())
-    .bind(cursor.position)
-    .bind(cursor.turn)
-    .bind(owner.as_str())
-    .bind(fence.get() as i64)
-    .bind(cursor.end)
-    .execute(&mut **tx)
-    .await
-    .map_err(TransactionFailure::Storage)?;
-    Ok(updated.rows_affected() == 1)
-}
-
 async fn finish(
     mut tx: Transaction<'_, Postgres>,
     key: &PartitionKey,
@@ -407,7 +376,7 @@ async fn finish(
 ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
     // The lease may expire while a bounded walk holds the partition lock.
     // The final write rechecks it and rolls back all queue changes on failure.
-    if !persist_cursor(&mut tx, key, owner, fence, cursor).await? {
+    if !cursor.persist(&mut tx, key, owner, fence).await? {
         tx.rollback().await.map_err(TransactionFailure::Storage)?;
         return Ok(RingPreparationOutcome::StaleCoordinator);
     }

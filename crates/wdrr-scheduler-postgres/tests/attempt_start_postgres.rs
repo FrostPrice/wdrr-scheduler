@@ -8,12 +8,12 @@ use std::time::{Duration, SystemTime};
 
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
-    AttemptStartBlock, AttemptStartOutcome, AttemptStartRepository, ClaimOutcome, ClaimRepository,
-    ClaimedJob, CoordinatorId, CoordinatorRepository, DeclineOutcome, DeclineRepository,
-    ExecutionTiming, HandoffLimits, HandoffRecoveryRepository, JobPayload, LeaseRenewalError,
-    LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken, NamespaceId, PartitionKey, ProviderId,
-    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, StartedAttempt, TenantId,
-    WorkerId,
+    AttemptStartBlock, AttemptStartError, AttemptStartOutcome, AttemptStartRepository,
+    ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CoordinatorId, CoordinatorRepository,
+    DeclineOutcome, DeclineRepository, ExecutionTiming, HandoffLimits, HandoffRecoveryRepository,
+    JobPayload, LeaseRenewalError, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken,
+    NamespaceId, PartitionKey, ProviderId, ProviderLimits, RingPreparationOutcome,
+    RingPreparationRepository, StartedAttempt, TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAttemptStartRepository, PostgresClaimRepository, PostgresCoordinatorRepository,
@@ -104,8 +104,7 @@ async fn claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing,
-                handoff,
+                ClaimTiming::new(timing, handoff).unwrap(),
             )
             .await?
             && head.effective_user.as_str() == user
@@ -120,7 +119,13 @@ async fn claim(
     let token = LeaseToken::new(format!("lease-{provider}-{user}-{ordinal}"))?;
     let ClaimOutcome::Claimed(claim) = claims
         .claim(
-            &partition, &owner, fence, &head, &worker, &token, timing, handoff,
+            &partition,
+            &owner,
+            fence,
+            &head,
+            &worker,
+            &token,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     else {
@@ -951,6 +956,58 @@ async fn either_rate_write_can_exhaust_attempt_authorization()
             AND in_flight=1 AND unstarted=1 AND provider_next_slot_at IS NULL AND provider_last_start_at IS NULL \
             AND NOT EXISTS (SELECT FROM scheduler_user_rates) FROM scheduler_partitions JOIN scheduler_jobs USING(provider) WHERE provider=$1")
             .bind(name).fetch_one(&fixture.pool).await?;
+        assert!(intact);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn unexportable_slots_roll_back_before_either_rate_charge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    let starts = PostgresAttemptStartRepository::new(fixture.pool.clone());
+    // Any premature charge would produce a storage error instead of the
+    // range error, even if subsequently rolled back.
+    sqlx::raw_sql(
+        "CREATE FUNCTION reject_charge() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'unexpected charge'; END $$;
+         CREATE TRIGGER reject_provider BEFORE UPDATE OF provider_next_slot_at ON scheduler_partitions
+         FOR EACH ROW EXECUTE FUNCTION reject_charge();
+         CREATE TRIGGER reject_user BEFORE UPDATE OF next_allowed_at ON scheduler_user_rates
+         FOR EACH ROW EXECUTE FUNCTION reject_charge();",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let huge = 300_000_000_000_000_000_i64;
+    for (name, provider, user) in [("provider-range", huge, 1), ("user-range", 1, huge)] {
+        seed(&fixture, name, name).await?;
+        sqlx::query(
+            "UPDATE scheduler_partitions SET provider_start_interval_us = $2, \
+             user_start_interval_us = $3 WHERE provider = $1",
+        )
+        .bind(name)
+        .bind(provider)
+        .bind(user)
+        .execute(&fixture.pool)
+        .await?;
+        let job = claim(&fixture, name, name).await?;
+        assert_eq!(
+            starts.start(&job).await,
+            Err(AttemptStartError::RateSlotOutOfRange)
+        );
+        let intact: bool = sqlx::query_scalar(
+            "SELECT state = 'leased' AND lease_token = $2 AND previous_attempts = 0 \
+             AND attempt_started_at IS NULL AND in_flight = 1 AND unstarted = 1 \
+             AND provider_next_slot_at IS NULL AND provider_last_start_at IS NULL \
+             AND NOT EXISTS (SELECT FROM scheduler_user_rates) \
+             FROM scheduler_partitions JOIN scheduler_jobs USING (provider) WHERE provider = $1",
+        )
+        .bind(name)
+        .bind(job.lease_token.as_str())
+        .fetch_one(&fixture.pool)
+        .await?;
         assert!(intact);
     }
     Ok(())

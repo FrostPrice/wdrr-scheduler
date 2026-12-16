@@ -33,7 +33,7 @@ impl Display for HandoffLimitsError {
         match self {
             Self::Zero(field) => write!(f, "{field} must be positive"),
             Self::ExceedsDatabaseInteger(field) => {
-                write!(f, "{field} exceeds a PostgreSQL BIGINT")
+                write!(f, "{field} exceeds the database integer range")
             }
             Self::AboveProviderCapacity {
                 max_unstarted,
@@ -74,23 +74,13 @@ impl HandoffLimits {
 
         let handoff_timeout = normalize_duration(handoff_timeout, "handoff timeout")?;
         let safety_margin = normalize_duration(safety_margin, "handoff safety margin")?;
-        let required = handoff_timeout
-            .checked_add(timing.handler_timeout())
-            .and_then(|sum| sum.checked_add(safety_margin))
-            .ok_or(HandoffLimitsError::InsufficientLeaseBudget)?;
-        // The persisted lease may lose sub-microsecond precision. Compare a
-        // rounded-up requirement with a rounded-down available budget.
-        let required_micros =
-            required.as_micros() + u128::from(!required.subsec_nanos().is_multiple_of(1_000));
-        if required_micros > timing.lease_duration().as_micros() {
-            return Err(HandoffLimitsError::InsufficientLeaseBudget);
-        }
-
-        Ok(Self {
+        let limits = Self {
             max_unstarted,
             handoff_timeout,
             safety_margin,
-        })
+        };
+        ClaimTiming::new(timing, limits)?;
+        Ok(limits)
     }
 
     pub fn max_unstarted(self) -> u32 {
@@ -103,6 +93,77 @@ impl HandoffLimits {
 
     pub fn safety_margin(self) -> Duration {
         self.safety_margin
+    }
+}
+
+/// A validated dispatch budget shared by ring preparation and claim.
+/// Requirements round up to whole microseconds and lease budgets round down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClaimTiming {
+    lease_us: i64,
+    max_lease_us: i64,
+    handoff_us: i64,
+    start_budget_us: i64,
+    required_us: i64,
+    max_unstarted: i32,
+}
+
+impl ClaimTiming {
+    /// Validate the actual pairing even when the handoff was constructed
+    /// for a different execution policy.
+    pub fn new(
+        timing: ExecutionTiming,
+        handoff: HandoffLimits,
+    ) -> Result<Self, HandoffLimitsError> {
+        use HandoffLimitsError::{ExceedsDatabaseInteger, InsufficientLeaseBudget};
+
+        let handler = timing.handler_timeout();
+        let handler_us =
+            handler.as_micros() + u128::from(!handler.subsec_nanos().is_multiple_of(1_000));
+        // Each input is a Duration, so the sum in u128 microseconds cannot overflow.
+        let start_budget_us = handler_us + handoff.safety_margin.as_micros();
+        let handoff_us = handoff.handoff_timeout.as_micros();
+        let required_us = start_budget_us + handoff_us;
+        let lease_us = timing.lease_duration().as_micros();
+        if required_us > lease_us {
+            return Err(InsufficientLeaseBudget);
+        }
+        let lease_us =
+            i64::try_from(lease_us).map_err(|_| ExceedsDatabaseInteger("lease duration"))?;
+        let max_lease_us = i64::try_from(timing.max_lease_lifetime().as_micros())
+            .map_err(|_| ExceedsDatabaseInteger("maximum lease lifetime"))?;
+        let max_unstarted = i32::try_from(handoff.max_unstarted())
+            .map_err(|_| ExceedsDatabaseInteger("maximum unstarted claims"))?;
+        // The three required intervals are positive and bounded by lease_us.
+        Ok(Self {
+            lease_us,
+            max_lease_us,
+            handoff_us: handoff_us as i64,
+            start_budget_us: start_budget_us as i64,
+            required_us: required_us as i64,
+            max_unstarted,
+        })
+    }
+
+    pub fn lease_us(self) -> i64 {
+        self.lease_us
+    }
+    pub fn max_lease_us(self) -> i64 {
+        self.max_lease_us
+    }
+    pub fn handoff_us(self) -> i64 {
+        self.handoff_us
+    }
+    /// Handler timeout and the post-handoff safety margin.
+    pub fn start_budget_us(self) -> i64 {
+        self.start_budget_us
+    }
+    /// The full claim window including handoff.
+    pub fn required_us(self) -> i64 {
+        self.required_us
+    }
+    pub fn max_unstarted(self) -> i32 {
+        self.max_unstarted
     }
 }
 

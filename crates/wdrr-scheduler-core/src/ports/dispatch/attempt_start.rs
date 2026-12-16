@@ -32,6 +32,8 @@ pub enum AttemptStartOutcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttemptStartError {
+    /// The current policy would produce a slot outside UTC years 0001–9999.
+    RateSlotOutOfRange,
     InconsistentState,
     Unavailable,
 }
@@ -39,6 +41,7 @@ pub enum AttemptStartError {
 impl Display for AttemptStartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RateSlotOutOfRange => f.write_str("attempt rate slot outside exportable range"),
             Self::InconsistentState => f.write_str("inconsistent durable attempt state"),
             Self::Unavailable => f.write_str("attempt start unavailable"),
         }

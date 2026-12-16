@@ -52,7 +52,7 @@ async fn seed(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn pause_is_audited_idempotent_and_gates_admission_and_dispatch()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = support::postgres::dispatch_limits();
+    let timing = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed(&fixture).await?;
     let controls = PostgresPartitionPauseRepository::new(fixture.pool.clone());
@@ -84,8 +84,7 @@ async fn pause_is_audited_idempotent_and_gates_admission_and_dispatch()
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff
+            timing
         )
         .await?,
         RingPreparationOutcome::PartitionUnavailable
@@ -114,8 +113,7 @@ async fn pause_is_audited_idempotent_and_gates_admission_and_dispatch()
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff
+            timing
         )
         .await?,
         RingPreparationOutcome::Candidate(_)
@@ -218,8 +216,7 @@ async fn pause_preserves_unstarted_lease_and_started_worker_can_finish()
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -234,8 +231,7 @@ async fn pause_preserves_unstarted_lease_and_started_worker_can_finish()
             &candidate,
             &WorkerId::new("worker")?,
             &LeaseToken::new("token")?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -290,7 +286,7 @@ fn weight_command(value: u32) -> QueueWeightCommand {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn weight_changes_preserve_funded_credit_and_only_new_visits_earn_new_quantum()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = support::postgres::dispatch_limits();
+    let timing = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed(&fixture).await?;
     let repository = PostgresQueueWeightRepository::new(fixture.pool.clone());
@@ -320,8 +316,7 @@ async fn weight_changes_preserve_funded_credit_and_only_new_visits_earn_new_quan
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff
+            timing
         )
         .await?,
         RingPreparationOutcome::Candidate(_)
@@ -333,8 +328,7 @@ async fn weight_changes_preserve_funded_credit_and_only_new_visits_earn_new_quan
             &owner,
             fence,
             NonZeroU16::new(1).unwrap(),
-            timing,
-            handoff
+            timing
         )
         .await?,
         RingPreparationOutcome::Candidate(_)
@@ -472,8 +466,7 @@ async fn claim_next(
             &owner,
             fence,
             NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -488,8 +481,7 @@ async fn claim_next(
             &candidate,
             &WorkerId::new("worker")?,
             &LeaseToken::new(token)?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?)
 }

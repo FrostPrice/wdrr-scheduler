@@ -6,7 +6,7 @@ use tokio::{
     sync::{Mutex, watch},
     time,
 };
-use wdrr_scheduler_core::{LeaseToken, WorkerId};
+use wdrr_scheduler_core::{ClaimTiming, LeaseToken, WorkerId};
 
 use crate::{
     ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch,
@@ -103,6 +103,8 @@ impl PartitionRunner<'_> {
         if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
             return Err(PartitionRunError::InvalidTiming);
         }
+        ClaimTiming::new(self.dispatch.timing, self.dispatch.handoff)
+            .map_err(|_| PartitionRunError::InvalidTiming)?;
         if let Some(hints) = hints {
             hints.validate(self.settings.idle_delay)?;
         }

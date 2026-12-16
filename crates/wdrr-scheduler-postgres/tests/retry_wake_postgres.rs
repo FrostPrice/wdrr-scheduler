@@ -429,8 +429,7 @@ async fn claim_after_wake(f: &PostgresFixture) -> Result<(), Box<dyn std::error:
                 &owner,
                 fence,
                 std::num::NonZeroU16::new(1).unwrap(),
-                timing,
-                handoff,
+                ClaimTiming::new(timing, handoff).unwrap(),
             )
             .await?
     else {
@@ -445,8 +444,7 @@ async fn claim_after_wake(f: &PostgresFixture) -> Result<(), Box<dyn std::error:
                 &head,
                 &WorkerId::new("worker")?,
                 &LeaseToken::new("token")?,
-                timing,
-                handoff
+                ClaimTiming::new(timing, handoff).unwrap()
             )
             .await?,
         ClaimOutcome::Claimed(_)

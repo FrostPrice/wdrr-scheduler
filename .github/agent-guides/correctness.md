@@ -34,6 +34,8 @@ Milestone 0 and record the decision before coding around it.
   window. Retained credit follows the first active FIFO successor across
   terminal gaps. A due retry needs no separate state-promotion write.
 - There is at most one leased head in a user/provider FIFO in strict mode.
+  Losing a user rate slot on a current prepared head must commit a fenced
+  cursor advance and clear funding without a debit or reservation.
   Retry or a queue hold blocks only that FIFO. Continue promptly past an
   ineligible user while another is ready; a bounded scan cannot report idle
   merely because its budget ended. Provider partitions make progress
@@ -96,7 +98,10 @@ Milestone 0 and record the decision before coding around it.
 - Provider interval updates must take the partition lock and retain the maximum
   of database time, the old next slot, and the last authorized anchor plus the
   new interval. Both provider and shared-user rate updates must preserve
-  UTC years 0001–9999 for audit export. Audit and version the actual change atomically. Matching settings
+  UTC years 0001–9999 for audit export. Recheck both calculated slots at
+  attempt start before charging either. An unexportable slot rolls back the
+  marker and leaves the claim unstarted. Audit and version actual policy
+  changes atomically. Matching settings
   do not move slots or increment versions. Preserve legacy start-anchor tracking
   during mixed-version deployment; policy writes are not provider starts.
 - Concurrency changes must lock the partition, preserve existing reservations,
@@ -346,7 +351,7 @@ missing and failed reads fall back to that deadline. Floors cannot extend it.
 Earlier `Continue` scans stay prompt; only an existing consecutive-scan yield may
 use a hint to shorten its configured pause. Never retain local dispatch locks or
 writer transactions during hint reads. Shutdown cancels reads/sleeps; pool lane
-validation precedes all dispatch. Preserve normal fences/claim/start revalidation.
+validation includes the combined claim timing and precedes all dispatch. Preserve normal fences/claim/start revalidation.
 
 
 0104's cached inspection controller never supplies authoritative candidates or

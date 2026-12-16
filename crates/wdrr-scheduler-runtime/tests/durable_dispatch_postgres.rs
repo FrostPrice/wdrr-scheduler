@@ -453,8 +453,7 @@ async fn competing_coordinators_fence_scheduling_but_preserve_live_job_completio
                 owner,
                 lease.fence,
                 NonZeroU16::new(1).unwrap(),
-                dispatch.timing,
-                dispatch.handoff
+                ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
             )
             .await?,
         RingPreparationOutcome::StaleCoordinator
@@ -835,10 +834,10 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
         let p = key(scope);
         let peer = key(&format!("{scope}-peer"));
         for partition in [&p, &peer] {
-            h.provision(partition, 1, scope, 1, 60_000_000).await?;
-            h.admit_queue(partition, i, 1, &[1]).await?;
+            h.provision(partition, 1, scope, 1, 2_000_000).await?;
+            h.admit_queue(partition, i, 1, &[1; 3]).await?;
         }
-        h.admit_queue(&p, i + 2, 1, &[1]).await?;
+        h.admit_queue(&p, i + 2, 1, &[1; 3]).await?;
         let dispatch = h.dispatch(&p, &owner, 1, 1);
         let fence = h
             .coordinator
@@ -846,38 +845,60 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
             .await?
             .unwrap()
             .fence;
-        let RingPreparationOutcome::Candidate(head) = h
-            .ring
-            .prepare(
-                &p,
-                &owner,
-                fence,
-                dispatch.visit_budget,
-                dispatch.timing,
-                dispatch.handoff,
-            )
-            .await?
-        else {
-            panic!("expected candidate")
-        };
-        let competing = h.next(&h.dispatch(&peer, &owner, 1, 1)).await?;
-        h.started(&competing).await?;
-        assert_eq!(
-            h.claim
-                .claim(
+        for round in 1..=3 {
+            let RingPreparationOutcome::Candidate(head) = h
+                .ring
+                .prepare(
                     &p,
                     &owner,
                     fence,
-                    &head,
-                    &h.worker,
-                    &h.token(),
-                    dispatch.timing,
-                    dispatch.handoff
+                    dispatch.visit_budget,
+                    ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
                 )
-                .await?,
-            ClaimOutcome::UserRateUnavailable
-        );
-        assert_eq!(h.next(&dispatch).await?.job.effective_user, user(i + 2));
+                .await?
+            else {
+                panic!("expected candidate")
+            };
+            let competing = h.next(&h.dispatch(&peer, &owner, 1, 1)).await?;
+            assert_eq!(head.effective_user, user(i));
+            let attempt = h.started(&competing).await?;
+            assert_eq!(
+                h.claim
+                    .claim(
+                        &p,
+                        &owner,
+                        fence,
+                        &head,
+                        &h.worker,
+                        &h.token(),
+                        ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
+                    )
+                    .await?,
+                ClaimOutcome::UserRateUnavailable
+            );
+            assert_eq!(
+                h.credits(&p).await?[0],
+                (format!("user-{i}"), round, false, 3, Some(1))
+            );
+            h.counters(&p).await?;
+            h.complete(&attempt).await?;
+            // Deterministically reopen A before preparing again. Only durable
+            // advancement can give B the very next budget-one opportunity.
+            sqlx::query(
+                "UPDATE scheduler_user_rates SET next_allowed_at=clock_timestamp() WHERE scope=$1",
+            )
+            .bind(scope)
+            .execute(&h.pool)
+            .await?;
+            let DispatchOutcome::Claimed(other) =
+                dispatch.dispatch_once(&h.worker, &h.token()).await?
+            else {
+                panic!("expected B immediately after losing A's slot")
+            };
+            assert_eq!(other.job.effective_user, user(i + 2));
+            let started = h.started(&other).await?;
+            h.complete(&started).await?;
+        }
         h.counters(&p).await?;
     }
     Ok(())
@@ -1023,5 +1044,69 @@ async fn blocked_lap_with_a_new_tail_visits_each_queue_once() -> Result<()> {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(cursor, ("user-0".into(), 2));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn takeover_resumes_a_funded_mid_ring_head_without_another_quantum() -> Result<()> {
+    let h = Harness::new().await?;
+    let p = key("mid-ring");
+    h.provision(&p, 1, "provider", 1, 1).await?;
+    for (i, cost) in [2, 1, 1].into_iter().enumerate() {
+        h.admit_queue(&p, i, 1, &[cost]).await?;
+    }
+    let owner = CoordinatorId::new("first")?;
+    let dispatch = h.dispatch(&p, &owner, 2, 1);
+    let fence = h
+        .coordinator
+        .acquire(&p, &owner, dispatch.coordinator_lease)
+        .await?
+        .unwrap()
+        .fence;
+    let first = h
+        .ring
+        .prepare(
+            &p,
+            &owner,
+            fence,
+            dispatch.visit_budget,
+            ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
+        )
+        .await?;
+    assert!(
+        matches!(&first,RingPreparationOutcome::Candidate(head) if head.effective_user==user(1))
+    );
+    let before = h.credits(&p).await?;
+    assert_eq!(before[1], ("user-1".into(), 1, true, 1, Some(1)));
+    let bounds = "SELECT ring_cursor,ring_turn_end,ring_turn FROM scheduler_partitions";
+    let state: (i64, i64, i64) = sqlx::query_as(bounds).fetch_one(&h.pool).await?;
+    sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at=clock_timestamp()-interval '1 second'").execute(&h.pool).await?;
+    let successor = CoordinatorId::new("next")?;
+    let fence = h
+        .coordinator
+        .acquire(&p, &successor, dispatch.coordinator_lease)
+        .await?
+        .unwrap()
+        .fence;
+    assert_eq!(
+        h.ring
+            .prepare(
+                &p,
+                &successor,
+                fence,
+                NonZeroU16::MIN,
+                ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
+            )
+            .await?,
+        first
+    );
+    assert_eq!(h.credits(&p).await?, before);
+    assert_eq!(
+        sqlx::query_as::<_, (i64, i64, i64)>(bounds)
+            .fetch_one(&h.pool)
+            .await?,
+        state
+    );
     Ok(())
 }

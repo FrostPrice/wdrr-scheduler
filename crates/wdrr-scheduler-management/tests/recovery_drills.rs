@@ -115,8 +115,7 @@ async fn claim(pool: &sqlx::PgPool) -> Result<ClaimContext, Box<dyn std::error::
                 &owner,
                 fence,
                 NonZeroU16::new(10).unwrap(),
-                timing,
-                handoff,
+                ClaimTiming::new(timing, handoff).unwrap(),
             )
             .await?
         {
@@ -132,8 +131,7 @@ async fn claim(pool: &sqlx::PgPool) -> Result<ClaimContext, Box<dyn std::error::
             &candidate.unwrap(),
             &WorkerId::new("worker-a")?,
             &LeaseToken::new("drill-token")?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     else {
@@ -261,8 +259,7 @@ async fn coordinator_loss_takeover_preserves_worker_lease_and_rejects_stale_fenc
                 &claimed.owner,
                 claimed.fence,
                 NonZeroU16::new(1).unwrap(),
-                claimed.timing,
-                claimed.handoff
+                ClaimTiming::new(claimed.timing, claimed.handoff).unwrap()
             )
             .await?,
         RingPreparationOutcome::StaleCoordinator

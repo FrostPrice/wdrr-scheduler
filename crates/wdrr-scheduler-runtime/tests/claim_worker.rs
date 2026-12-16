@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use wdrr_scheduler_core::{
     AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
     AttemptStartRepository, CancellationCommand, CancellationOutcome, CancellationRepository,
-    ClaimOutcome, ClaimRepository, ClaimedJob, CompletionEvent, CoordinatorId,
+    ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CompletionEvent, CoordinatorId,
     CoordinatorRepository, DeclineOutcome, DeclineRepository, EffectiveUserId, ErrorCode,
     EventType, ExecutionTiming, HandlerFuture, HandlerOutcome, HandoffLimits, JobCost, JobHandler,
     JobId, JobPayload, LeaseToken, NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId,
@@ -102,8 +102,7 @@ async fn single_slot_claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing(),
-                handoff,
+                ClaimTiming::new(timing(), handoff).unwrap(),
             )
             .await?
         {
@@ -115,8 +114,7 @@ async fn single_slot_claim(
                     &head,
                     &WorkerId::new(format!("ready-{ordinal}"))?,
                     &LeaseToken::new(format!("fresh-{ordinal}"))?,
-                    timing(),
-                    handoff,
+                    ClaimTiming::new(timing(), handoff).unwrap(),
                 )
                 .await?);
         }
@@ -334,8 +332,7 @@ async fn seed_and_claim(
                 &owner,
                 fence,
                 NonZeroU16::new(3).unwrap(),
-                timing(),
-                handoff,
+                ClaimTiming::new(timing(), handoff).unwrap(),
             )
             .await?
         {
@@ -352,8 +349,7 @@ async fn seed_and_claim(
             &candidate,
             &WorkerId::new("worker")?,
             &LeaseToken::new("lease-1")?,
-            timing(),
-            handoff,
+            ClaimTiming::new(timing(), handoff).unwrap(),
         )
         .await?
     else {
@@ -1346,5 +1342,26 @@ async fn configured_live_retry_repeats_no_handler_or_application_delay_selection
             .await?;
         assert_eq!(pending, 2);
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn out_of_range_rate_slot_never_authorizes_the_handler()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&fixture).await?;
+    sqlx::query("UPDATE scheduler_partitions SET provider_start_interval_us = 300000000000000000")
+        .execute(&fixture.pool)
+        .await?;
+    let handler = handler(&fixture, HandlerOutcome::Succeeded, false);
+    let error = run(&fixture, &claim, &handler).await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<wdrr_scheduler_runtime::ClaimExecutionError>(),
+        Some(&wdrr_scheduler_runtime::ClaimExecutionError::Start(
+            wdrr_scheduler_core::AttemptStartError::RateSlotOutOfRange
+        ))
+    );
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
     Ok(())
 }

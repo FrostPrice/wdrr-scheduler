@@ -75,8 +75,7 @@ async fn fixture(
                 &owner,
                 lease.fence,
                 NonZeroU16::new(1).unwrap(),
-                timing,
-                handoff,
+                ClaimTiming::new(timing, handoff).unwrap(),
             )
             .await?
     else {
@@ -90,8 +89,7 @@ async fn fixture(
             &head,
             &WorkerId::new("worker")?,
             &LeaseToken::new("token")?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     else {

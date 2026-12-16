@@ -12,7 +12,7 @@ pub use config::{
     ConfigError, JobCost, Quantum, SchedulerConfig, UserRateScope, WdrConfig, Weight,
 };
 pub use fence::{FenceError, SchedulerFence};
-pub use handoff::{HandoffLimits, HandoffLimitsError};
+pub use handoff::{ClaimTiming, HandoffLimits, HandoffLimitsError};
 pub use provider::{ProviderLimits, ProviderRateLimit};
 pub use rate::UserRateLimit;
 pub use retry::{RetryPolicy, RetryPolicyError};

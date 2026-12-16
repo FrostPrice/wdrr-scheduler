@@ -116,8 +116,7 @@ impl RingPreparationRepository for IdlePorts {
         _: &'a CoordinatorId,
         _: SchedulerFence,
         _: NonZeroU16,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> RingPreparationFuture<'a> {
         unreachable!("demo never owns a lease")
     }
@@ -131,8 +130,7 @@ impl ClaimRepository for IdlePorts {
         _: &'a PreparedHead,
         _: &'a WorkerId,
         _: &'a LeaseToken,
-        _: ExecutionTiming,
-        _: HandoffLimits,
+        _: ClaimTiming,
     ) -> ClaimFuture<'a> {
         unreachable!("demo cannot claim")
     }

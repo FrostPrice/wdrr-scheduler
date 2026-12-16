@@ -4,8 +4,8 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::{
-    ClaimedJob, CoordinatorId, ExecutionTiming, HandoffLimits, LeaseToken, PartitionKey,
-    PreparedHead, SchedulerFence, WorkerId,
+    ClaimTiming, ClaimedJob, CoordinatorId, LeaseToken, PartitionKey, PreparedHead, SchedulerFence,
+    WorkerId,
 };
 
 /// A claim consumes a prepared FIFO head only after revalidating it under
@@ -18,7 +18,7 @@ pub enum ClaimOutcome {
     CapacityUnavailable,
     /// Provider slot is closed for the entire partition.
     RateUnavailable,
-    /// Only the selected user is blocked. Continue bounded traversal.
+    /// The selected user lost its rate slot. Its visit ended without a debit.
     UserRateUnavailable,
     PartitionUnavailable,
 }
@@ -62,7 +62,6 @@ pub trait ClaimRepository: Send + Sync {
         candidate: &'a PreparedHead,
         worker: &'a WorkerId,
         lease_token: &'a LeaseToken,
-        timing: ExecutionTiming,
-        handoff: HandoffLimits,
+        timing: ClaimTiming,
     ) -> ClaimFuture<'a>;
 }

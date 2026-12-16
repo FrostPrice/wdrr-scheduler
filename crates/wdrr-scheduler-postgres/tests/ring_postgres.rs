@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::num::NonZeroU16;
@@ -42,7 +43,7 @@ async fn seed_partition(fixture: &PostgresFixture) -> Result<(), Box<dyn std::er
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = support::postgres::dispatch_limits();
+    let timing = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed_partition(&fixture).await?;
     for (user, cost, state) in [
@@ -83,8 +84,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     let fence = SchedulerFence::new(1)?;
     let one = NonZeroU16::new(1).unwrap();
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::StaleCoordinator
     );
     assert_eq!(
@@ -97,8 +97,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     );
 
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::Continue
     );
     let a: (i64, bool) = sqlx::query_as(
@@ -108,8 +107,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     .await?;
     assert_eq!(a, (1, false));
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::Continue
     );
     let b: (i64, bool) = sqlx::query_as(
@@ -118,17 +116,14 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     .fetch_one(&fixture.pool)
     .await?;
     assert_eq!(b, (0, false));
-    let candidate = ring
-        .prepare(&partition, &owner, fence, one, timing, handoff)
-        .await?;
+    let candidate = ring.prepare(&partition, &owner, fence, one, timing).await?;
     let RingPreparationOutcome::Candidate(head) = candidate else {
         panic!("expected c")
     };
     assert_eq!(head.effective_user.as_str(), "c");
     assert_eq!(head.job_id.as_str(), "job-c");
     assert!(matches!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::Candidate(_)
     ));
     let c: (i64, bool) = sqlx::query_as(
@@ -144,8 +139,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
         .execute(&fixture.pool)
         .await?;
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::Continue
     );
     let c: (i64, bool) = sqlx::query_as(
@@ -167,8 +161,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
         .fetch_one(&mut *lock)
         .await?;
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::PartitionUnavailable
     );
     lock.rollback().await?;
@@ -176,8 +169,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at = clock_timestamp() - interval '1 second'")
         .execute(&fixture.pool).await?;
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::StaleCoordinator
     );
     let next = coordinator
@@ -186,12 +178,11 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
         .unwrap();
     assert_eq!(next.fence, SchedulerFence::new(2)?);
     assert_eq!(
-        ring.prepare(&partition, &owner, fence, one, timing, handoff)
-            .await?,
+        ring.prepare(&partition, &owner, fence, one, timing).await?,
         RingPreparationOutcome::StaleCoordinator
     );
     assert_eq!(
-        ring.prepare(&partition, &other, next.fence, one, timing, handoff)
+        ring.prepare(&partition, &other, next.fence, one, timing)
             .await?,
         RingPreparationOutcome::Continue
     );
@@ -200,7 +191,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
         .execute(&fixture.pool)
         .await?;
     assert_eq!(
-        ring.prepare(&partition, &other, next.fence, one, timing, handoff)
+        ring.prepare(&partition, &other, next.fence, one, timing)
             .await?,
         RingPreparationOutcome::NoActiveQueue
     );
@@ -213,7 +204,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     sqlx::query("UPDATE scheduler_user_queues SET held = false, head_sequence = 2, next_sequence = 3 WHERE effective_user = 'a'")
         .execute(&fixture.pool).await?;
     assert_eq!(
-        ring.prepare(&partition, &other, next.fence, one, timing, handoff)
+        ring.prepare(&partition, &other, next.fence, one, timing)
             .await,
         Err(RingPreparationError::InconsistentState)
     );
@@ -242,7 +233,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     .execute(&fixture.pool)
     .await?;
     assert_eq!(
-        ring.prepare(&partition, &other, next.fence, one, timing, handoff)
+        ring.prepare(&partition, &other, next.fence, one, timing)
             .await?,
         RingPreparationOutcome::Continue
     );
@@ -257,7 +248,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     .execute(&fixture.pool)
     .await?;
     let candidate = ring
-        .prepare(&partition, &other, next.fence, one, timing, handoff)
+        .prepare(&partition, &other, next.fence, one, timing)
         .await?;
     let RingPreparationOutcome::Candidate(head) = candidate else {
         panic!("expected b")
@@ -285,7 +276,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
     .execute(&fixture.pool)
     .await?;
     assert_eq!(
-        ring.prepare(&partition, &other, next.fence, one, timing, handoff)
+        ring.prepare(&partition, &other, next.fence, one, timing)
             .await?,
         RingPreparationOutcome::StaleCoordinator
     );
@@ -302,7 +293,7 @@ async fn fenced_ring_preparation_persists_bounded_visits_and_skips_blocked_heads
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn rejected_preparation_releases_partition_lock_before_returning()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (timing, handoff) = support::postgres::dispatch_limits();
+    let timing = support::postgres::dispatch_limits();
     let fixture = PostgresFixture::start().await?;
     seed_partition(&fixture).await?;
     let partition = key();
@@ -325,21 +316,7 @@ async fn rejected_preparation_releases_partition_lock_before_returning()
                 CREATE TRIGGER expire_fence AFTER UPDATE ON scheduler_user_queues FOR EACH ROW EXECUTE FUNCTION expire_fence();")
                 .execute(&fixture.pool).await?;
         }
-        // SQLx runs after_release before flushing rollback queued by Drop.
-        // Hold that cleanup task so a queued rollback cannot race this probe.
-        let cleanup = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
-        let gate = cleanup.clone();
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .after_release(move |_, _| {
-                let gate = gate.clone();
-                Box::pin(async move {
-                    gate.acquire().await.expect("test gate stays open").forget();
-                    Ok(true)
-                })
-            })
-            .connect_with((*fixture.pool.connect_options()).clone())
-            .await?;
+        let (pool, cleanup) = support::release::gated_pool(&fixture).await?;
         let ring = PostgresRingPreparationRepository::new(pool.clone());
         let outcome = ring
             .prepare(
@@ -348,7 +325,6 @@ async fn rejected_preparation_releases_partition_lock_before_returning()
                 SchedulerFence::new(if case == "fence" { 1 } else { 2 })?,
                 NonZeroU16::new(1).unwrap(),
                 timing,
-                handoff,
             )
             .await?;
         let expected = if case == "paused" {

@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS scheduler_partitions (
     max_user_pending bigint NOT NULL CHECK (max_user_pending > 0),
     pending_count bigint NOT NULL DEFAULT 0 CHECK (pending_count >= 0),
     ring_cursor bigint,
+    ring_turn_end bigint,
+    CONSTRAINT scheduler_partitions_ring_bounds CHECK (
+        (ring_cursor IS NULL AND ring_turn_end IS NULL) OR
+        (ring_cursor IS NOT NULL AND ring_turn_end IS NOT NULL AND ring_cursor <= ring_turn_end)
+    ),
     ring_turn bigint NOT NULL DEFAULT 0 CHECK (ring_turn >= 0),
     provider_next_slot_at timestamptz,
     provider_start_interval_us bigint NOT NULL CHECK (provider_start_interval_us > 0),

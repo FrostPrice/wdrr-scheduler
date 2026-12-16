@@ -21,7 +21,10 @@ decisions before editing tables that carry scheduler state.
   backfills and constraint changes explicitly, with an ordering that works
   for existing rows. Never edit `_sqlx_migrations` to bypass validation.
 - The initial schema migration was corrected while this repository had no
-  application users. A disposable database that applied its old contents
+  application users. The pre-release correction for decision 0115 also put
+  `ring_turn_end` and its cursor constraint in the baseline and removed the
+  separate column migration. This exception only covers that correction.
+  A disposable database that applied its old contents
   must be recreated before using the corrected baseline. For a database
   whose data must be retained, stop and plan a reviewed transition from its
   recorded migration history; do not silently reset it.

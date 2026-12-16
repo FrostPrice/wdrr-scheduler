@@ -80,8 +80,7 @@ async fn claim_next(
             &owner,
             fence,
             NonZeroU16::new(10).unwrap(),
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?
     {
@@ -96,8 +95,7 @@ async fn claim_next(
             &candidate,
             &WorkerId::new("worker")?,
             &LeaseToken::new(token)?,
-            timing,
-            handoff,
+            ClaimTiming::new(timing, handoff).unwrap(),
         )
         .await?)
 }

@@ -282,8 +282,10 @@ queue-local credit transitions and deterministic reference scenarios. Its
 require an active FIFO head whose `ready_at` has arrived and whose queue is
 not held. The time left before expiry must exceed the combined handoff,
 handler and safety budgets. Claim also requires provider capacity and
-available provider and user rate slots. A user-only rate conflict resumes
-bounded traversal. Attempt start rechecks and charges both rates, then
+available provider and user rate slots. When a still-current funded head loses its user slot,
+claim ends its visit and advances the cursor under the final coordinator
+fence. The queue keeps its deficit and no capacity or rate is charged.
+Traversal resumes at that saved position even if the slot reopens immediately. Attempt start rechecks and charges both rates, then
 rechecks the handoff, lease and business deadlines before commit. A leased or
 retry-waiting head makes that user queue ineligible until completion/recovery
 or retry readiness. [Due retry resumption](decisions/postgres.md#decision-0063) now
@@ -293,7 +295,11 @@ accepts `retry_wait` heads directly in preparation and fenced claim once
 temporarily ineligible user without adding quantum or consuming a provider
 slot, retains only bounded residual credit, and resumes at other ready users.
 An empty queue resets its deficit and rejoins at a fresh tail position on new work.
-Preparation and claim persist the inclusive tail at turn entry. New positions
+Preparation and claim persist the inclusive tail at turn entry.
+The pre-release schema defines the cursor and boundary together. Both must
+be absent or both present with the cursor at or below the boundary. Recreate
+disposable development databases that used the earlier baseline. See the
+[migration guide](../.github/agent-guides/migrations.md). New positions
 wait for the next turn, including across coordinator changes. When a wrap
 exposes new positions after a blocked lap, preparation can visit them within
 the remaining budget. Otherwise it returns `Continue` after a blocked lap.
@@ -308,6 +314,10 @@ polls this step with one ready worker lane. The opt-in
 [bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
 collection of these lanes, validates every lane before starting either pool
 entry point, stops siblings after errors, and drains running workers.
+Core `ClaimTiming` checks the configured handoff and execution policy together.
+Requirements round up to microseconds and lease durations round down. Each
+lane validates that pairing before any token generation or coordinator
+acquisition. Both preparation and claim receive the same validated budget.
 A local per-partition mutex serializes each pool's dispatch steps through claim;
 it ends before worker execution. It reduces local `SKIP LOCKED` contention without
 granting scheduling authority or replacing durable locks and fences.
@@ -427,7 +437,11 @@ the handler. The worker receives a job lease and token. Immediately before an
 external call, it performs a short fenced transaction to check cancellation
 and deadline, validate its lease and current provider/user rate policy,
 advance both rate slots, increment `previous_attempts`, and record attempt start.
-Only after that commit does it construct the handler input. The outer
+Before either charge, it calculates both slots from the actual start anchor
+and any later retained slot. A result outside UTC years 0001–9999 returns
+`AttemptStartError::RateSlotOutOfRange` and rolls back the marker and both
+charges. The unstarted claim remains recoverable through handoff expiry.
+Only a successful commit authorizes the handler. The outer
 handler timeout is shorter than the lease duration; renewal is bounded by a
 maximum lease lifetime. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this
