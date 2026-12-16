@@ -41,10 +41,14 @@ credential verification, request/database timeouts, and Prometheus configuration
 | --- | --- |
 | `wdrr_partition_*` | Stored pending, leased/unstarted reservations and ceilings, paused/draining mode, coordinator-live observation, and database observation time per deployment alias. Counters are not reconciled. Existing leases may exceed a decreased concurrency ceiling. Coordinator-live is not caller authority or process-health proof. |
 | `wdrr_eligibility_*` | Fixed budget, classified count, completeness, sampled eligible and per-reason blocker counts, observation time, and optional sampled oldest readiness age. Blockers overlap; partial counts are not partition totals. Age is since persisted readiness, not continuously eligible duration. |
-| `wdrr_outbox_*` | Fixed budget, sampled backlog, completeness, sampled ready/claimed/exhausted deliveries, observation time, and optional sampled oldest creation age. An incomplete zero-ready prefix cannot prove publisher idleness. Future creation timestamps clamp age to zero. |
+| `wdrr_outbox_*` | Fixed budget, sampled backlog, completeness, sampled ready, not yet eligible, claimed and exhausted deliveries, observation time, and optional sampled oldest creation age. An incomplete zero-ready prefix cannot prove publisher idleness. Future creation timestamps clamp age to zero. |
 | `wdrr_recovery_batches_total` | Process-local returned batch successes/failures, labeled by seven fixed categories and outcome. An empty successful batch still increments completed. |
 | `wdrr_recovery_observed_transitions_total` | Transitions returned by successful batches to this process, by category. This is not an exact durable committed total. |
 | `wdrr_recovery_cycle_timeouts_total` | Process-local timed-out recovery cycles; some work may already have committed. |
+
+The `wdrr_outbox_not_yet_eligible_deliveries` gauge counts reusable unclaimed
+deliveries created after the database observation time. The ready, not yet
+eligible, claimed and exhausted gauges sum to `wdrr_outbox_sampled_deliveries`.
 
 Every database read has its own observation timestamp. The combined scrape is
 not one cross-scope snapshot. Omitted oldest-age series mean no sampled oldest
