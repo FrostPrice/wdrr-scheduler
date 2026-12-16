@@ -23,6 +23,7 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0070 — Audited retry wake](#decision-0070)
 - [0079 — Bounded partition eligibility diagnostics and recovery guidance](#decision-0079)
 - [0102 — Shared user-rate controls](#decision-0102)
+- [0117 — Outbox health by dispatch eligibility](#decision-0117)
 
 <a id="decision-0052"></a>
 ## 0052 — Bounded user-queue reconciliation
@@ -1297,3 +1298,26 @@ now documents both constructors/profiles, exact scope paths, independent tokens,
 closed desired-state requests, outcomes and reader-upgrade order. This completes
 the 0102 library/HTTP package; broader main implementation and deferred deployment/
 load acceptance remain tracked in the requirement inventory.
+
+<a id="decision-0117"></a>
+## 0117 — Outbox health by dispatch eligibility
+
+Accepted. Amends [0062](#decision-0062) and
+[0076](management.md#decision-0076) to follow the
+[0116 dispatcher](lifecycle.md#decision-0116).
+
+After a database clock change an unpublished row can have a future creation
+time. Classify the bounded creation-ordered sample at one statement timestamp.
+Live claims take precedence, including the final generation. Without a live
+claim, exhausted generations remain exhausted. For reusable deliveries use
+claim expiry when present and creation time otherwise. Count those due by
+the observation as ready and the rest as `not_yet_eligible`.
+
+The four counts must sum to the sample size, excluding the completeness
+lookahead. The new count is required in core and HTTP, and is visible in the
+console and the `wdrr_outbox_not_yet_eligible_deliveries` gauge. Page order,
+continuation, publication authority and sample bounds are unchanged.
+
+Acceptance covers clock skew, boundary equality, transition to claimability,
+final-generation precedence, complete and partial samples, read-only HTTP,
+metrics and console rendering.

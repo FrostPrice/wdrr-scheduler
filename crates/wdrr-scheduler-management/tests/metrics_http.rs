@@ -127,7 +127,8 @@ impl OutboxHealthInspectionRepository for Repo {
                 oldest_created_at: (!self.empty).then_some(
                     UNIX_EPOCH + Duration::from_secs(if self.future_outbox { 180 } else { 60 }),
                 ),
-                ready_to_claim: if self.empty { 0 } else { 1 },
+                ready_to_claim: u16::from(!self.empty && !self.future_outbox),
+                not_yet_eligible: u16::from(!self.empty && self.future_outbox),
                 claimed: if self.empty || self.bad_outbox { 0 } else { 1 },
                 generation_exhausted: 0,
             })
@@ -300,6 +301,11 @@ async fn empty_age_is_omitted_and_errors_return_no_partial_metrics() {
     let (status, _, body) = get(&future, "/metrics", "metrics").await;
     assert_eq!(status, 200);
     assert_eq!(samples(&body)["wdrr_outbox_oldest_age_seconds"], "0");
+    assert_eq!(samples(&body)["wdrr_outbox_ready_deliveries"], "0");
+    assert_eq!(
+        samples(&body)["wdrr_outbox_not_yet_eligible_deliveries"],
+        "1"
+    );
     for (tenant, status) in [("missing", 404), ("offline", 503), ("corrupt", 500)] {
         let (s, c, b) = get(
             &app(Arc::new(Repo::default()), tenant),

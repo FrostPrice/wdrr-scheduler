@@ -66,6 +66,7 @@ async fn empty_backlog_and_health_are_complete_read_only_observations()
     assert_eq!(s, 200);
     assert_eq!(h["sample_limit"], 100);
     assert_eq!(h["sampled_count"], 0);
+    assert_eq!(h["not_yet_eligible"], 0);
     assert_eq!(h["complete"], true);
     assert_eq!(h["oldest_created_at"], Value::Null);
     assert_eq!(
@@ -186,6 +187,14 @@ async fn bounded_health_classifies_prefix_without_mutation_and_supports_read_onl
     // The only state change above is the deliberate fixture claim.
     sqlx::query("UPDATE scheduler_outbox SET claim_generation=0,claim_expires_at=NULL WHERE delivery_id='a'").execute(&f.pool).await?;
     assert_eq!(snapshot(&f).await, before);
+    sqlx::query("UPDATE scheduler_outbox SET created_at=statement_timestamp()+interval '1 hour' WHERE delivery_id='a'").execute(&f.pool).await?;
+    let skewed = snapshot(&f).await;
+    let (status, health) = get(&app, &format!("{ROOT}/health")).await;
+    assert_eq!(status, 200);
+    assert_eq!(health["complete"], true);
+    assert_eq!(health["not_yet_eligible"], 1);
+    assert_eq!(health["ready_to_claim"], 0);
+    assert_eq!(snapshot(&f).await, skewed);
     pool.close().await;
     Ok(())
 }

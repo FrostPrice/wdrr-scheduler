@@ -71,6 +71,7 @@ impl Default for Repo {
                 complete: true,
                 oldest_created_at: None,
                 ready_to_claim: 0,
+                not_yet_eligible: 0,
                 claimed: 0,
                 generation_exhausted: 0,
             },
@@ -288,10 +289,11 @@ async fn full_pages_hint_continuation_short_and_empty_pages_do_not() {
 async fn health_reports_only_the_bounded_sample_with_explicit_completeness() {
     for complete in [true, false] {
         let health = OutboxBacklogHealth {
-            sampled_count: 3,
+            sampled_count: 4,
             complete,
             oldest_created_at: Some(UNIX_EPOCH - Duration::from_micros(1)),
             ready_to_claim: 1,
+            not_yet_eligible: 1,
             claimed: 1,
             generation_exhausted: 1,
             ..Repo::default().health
@@ -303,18 +305,19 @@ async fn health_reports_only_the_bounded_sample_with_explicit_completeness() {
             }),
             Arc::new(Policy::default()),
         );
-        let (s, v) = read(&app, "/v1/outbox/health?limit=3").await;
+        let (s, v) = read(&app, "/v1/outbox/health?limit=4").await;
         assert_eq!(s, 200);
         assert_eq!(v["complete"], complete);
-        assert_eq!(v["sample_limit"], 3);
-        assert_eq!(v["sampled_count"], 3);
+        assert_eq!(v["sample_limit"], 4);
+        assert_eq!(v["sampled_count"], 4);
+        assert_eq!(v["not_yet_eligible"], 1);
         assert_eq!(v["oldest_created_at"], "1969-12-31T23:59:59.999999Z");
     }
     let repo = Arc::new(Repo::default());
     let app = app(repo.clone(), Arc::new(Policy::default()));
     assert_eq!(
         read(&app, "/v1/outbox/health").await.1,
-        json!({"sample_limit":100,"observed_at":"1970-01-01T00:00:00Z","sampled_count":0,"complete":true,"oldest_created_at":null,"ready_to_claim":0,"claimed":0,"generation_exhausted":0})
+        json!({"sample_limit":100,"observed_at":"1970-01-01T00:00:00Z","sampled_count":0,"complete":true,"oldest_created_at":null,"ready_to_claim":0,"not_yet_eligible":0,"claimed":0,"generation_exhausted":0})
     );
     assert_eq!(read(&app, "/v1/outbox/unpublished").await.0, 200);
     assert_eq!(repo.pages.lock().unwrap()[0].limit(), 50);

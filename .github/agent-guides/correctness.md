@@ -160,7 +160,9 @@ Milestone 0 and record the decision before coding around it.
   empty history differs from a missing job. Decode only returned rows, keep
   lookahead bounded, and never expose payloads or mutation tokens.
 - Outbox health aggregation must operate on a capped prefix plus a completeness
-  lookahead. Never present incomplete sample counts as global totals or infer
+  lookahead. Use dispatch eligibility for reusable deliveries. Ready, claimed,
+  exhausted and not-yet-eligible counts must cover exactly the sample.
+  Never present incomplete sample counts as global totals or infer
   publisher idleness from a partial sample. Backlog page continuation uses both
   creation time and delivery ID without timestamp rounding.
 - Global outbox HTTP requires a separate global authorizer and independent page

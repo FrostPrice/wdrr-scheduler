@@ -90,6 +90,8 @@ pub struct OutboxBacklogHealth {
     pub complete: bool,
     pub oldest_created_at: Option<SystemTime>,
     pub ready_to_claim: u16,
+    /// Reusable unclaimed deliveries whose creation time is still in the future.
+    pub not_yet_eligible: u16,
     pub claimed: u16,
     pub generation_exhausted: u16,
 }

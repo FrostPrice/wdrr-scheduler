@@ -475,6 +475,7 @@ async fn backlog_health_distinguishes_full_and_partial_prefix_counts()
         (full.ready_to_claim, full.claimed, full.generation_exhausted),
         (3, 2, 1)
     );
+    assert_eq!(full.not_yet_eligible, 0);
     assert_eq!(full.oldest_created_at, partial.oldest_created_at);
     assert!(full.oldest_created_at.unwrap() <= full.observed_at);
     let five = repository
@@ -484,6 +485,35 @@ async fn backlog_health_distinguishes_full_and_partial_prefix_counts()
     assert_eq!(
         (five.ready_to_claim, five.claimed, five.generation_exhausted),
         (2, 2, 1)
+    );
+    sqlx::query("UPDATE scheduler_outbox SET created_at = statement_timestamp()+interval '1 hour' WHERE published_at IS NULL").execute(&fixture.pool).await?;
+    let skewed = repository
+        .backlog_health(OutboxHealthLimit::new(5)?)
+        .await?;
+    assert!(!skewed.complete);
+    assert_eq!(skewed.sampled_count, 5);
+    // The lookahead is the other unclaimed delivery. The expired reusable
+    // claim stays ready even when its creation time is in the future.
+    assert_eq!(
+        (
+            skewed.ready_to_claim,
+            skewed.not_yet_eligible,
+            skewed.claimed,
+            skewed.generation_exhausted
+        ),
+        (1, 1, 2, 1)
+    );
+    let full = repository
+        .backlog_health(OutboxHealthLimit::new(6)?)
+        .await?;
+    assert_eq!(
+        (
+            full.ready_to_claim,
+            full.not_yet_eligible,
+            full.claimed,
+            full.generation_exhausted
+        ),
+        (1, 2, 2, 1)
     );
     assert_eq!(
         repository

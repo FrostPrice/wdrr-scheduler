@@ -53,11 +53,11 @@ function start(command: string, args: string[], cwd: string, env: NodeJS.Process
 
 type Servers = { origin: string; readOnlyOrigin: string; upstream: string };
 
-export function startLauncher(upstream?: string, readOnly = false) {
+export function startLauncher(upstream?: string, readOnly = false, credential = consoleCredential) {
   const args = ['launcher/cli.mjs', '--no-browser'];
   if (upstream) args.push('--url', upstream);
   if (readOnly) args.push('--read-only');
-  return start(process.execPath, args, exampleDir, { ...process.env, WDRR_MANAGEMENT_TOKEN: consoleCredential });
+  return start(process.execPath, args, exampleDir, { ...process.env, WDRR_MANAGEMENT_TOKEN: credential });
 }
 
 export const test = base.extend<object, { servers: Servers }>({

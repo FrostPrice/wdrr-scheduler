@@ -155,11 +155,15 @@ Publication and insertion can change membership between statement snapshots.
 
 Health accepts `limit` (default 100, maximum 1000). Responses expose
 `sample_limit`, `sampled_count`, `complete`, database observation time, nullable
-oldest creation time, and sampled ready/claimed/exhausted counts. Incomplete
-counts describe an oldest prefix; zero ready count does not establish publisher
-idleness. Reads return body-free metadata, never claim generations or mutation
-tokens, and never authorize publication. See
-[decision 0076](../../docs/decisions/management.md#decision-0076).
+oldest creation time, and four counts that sum to `sampled_count`. Live
+claims count as `claimed` even at the last generation. Other exhausted rows
+count as `generation_exhausted`. Reusable rows count as `ready_to_claim` when
+their claim expiry or, if absent, creation time is due. Future unclaimed
+rows count as `not_yet_eligible`. An incomplete sample covers only the oldest
+prefix, so zero ready rows cannot establish publisher idleness. Reads return
+body-free metadata, never claim generations or mutation tokens, and never
+authorize publication. See [decision 0076](../../docs/decisions/management.md#decision-0076)
+and [decision 0117](../../docs/decisions/operations.md#decision-0117).
 
 ## Scoped reconciliation and repair
 

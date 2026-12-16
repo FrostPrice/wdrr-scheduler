@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { expect, test } from './console-fixture';
+import { expect, startLauncher, test } from './console-fixture';
 
 const partition = '/api/v1/partitions/sample/tenant/provider';
 
@@ -347,4 +347,19 @@ test('renders the simulator and retains language and theme preferences on reload
   await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByRole('button', { name: 'Avançar uma etapa' })).toBeVisible();
+});
+
+test('reports future deliveries separately in both health views', async ({ page, servers }) => {
+  const reader = startLauncher(servers.upstream, true, 'synthetic-global-reader');
+  try {
+    await page.goto(await reader.url());
+    const health = panel(page, 'Outbox health');
+    const future = health.getByText('not yet eligible', { exact: true }).locator('..').locator('dd');
+    await expect(future).toHaveText('0');
+    await view(page, 'Outbox').click();
+    await expect(panel(page, 'Unpublished deliveries')).toBeVisible();
+    await expect(future).toHaveText('0');
+  } finally {
+    await reader.stop();
+  }
 });

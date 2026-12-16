@@ -8787,6 +8787,7 @@
           "complete",
           "oldest_created_at",
           "ready_to_claim",
+          "not_yet_eligible",
           "claimed",
           "generation_exhausted"
         ],
@@ -8804,6 +8805,13 @@
           "generation_exhausted": {
             "type": "integer",
             "format": "int32",
+            "maximum": 1000,
+            "minimum": 0
+          },
+          "not_yet_eligible": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reusable unclaimed deliveries created after the database observation.",
             "maximum": 1000,
             "minimum": 0
           },

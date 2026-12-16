@@ -647,7 +647,10 @@ provided by 0072; applications must still authorize direct job-ID-only port acce
 The [bounded outbox backlog diagnostics](decisions/operations.md#decision-0062)
 now add global unpublished pages ordered by creation timestamp and delivery ID,
 plus a capped health sample of the oldest unpublished prefix. Health reports
-completeness and sample-only ready, claimed, and exhausted counts. Incomplete
+completeness and [four sample counts](decisions/operations.md#decision-0117).
+Live claims take precedence over exhausted generations. For other rows the
+dispatcher cutoff separates ready deliveries from those not yet eligible.
+The four counts sum to the sample size. Incomplete
 samples cannot establish a global total or publisher idleness. Both ports use
 statement snapshots and the existing backlog index without claiming deliveries.
 

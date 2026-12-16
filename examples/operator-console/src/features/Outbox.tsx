@@ -14,7 +14,8 @@ export function Outbox({ revision }: { revision: number }) {
     <Panel title={t('Outbox health')} wide>
       {data && <Fields data={{
         sample: `${data.sampled_count} / ${data.sample_limit} · ${data.complete ? t('Complete') : t('Partial')}`,
-        ready_to_claim: data.ready_to_claim, claimed: data.claimed, generation_exhausted: data.generation_exhausted,
+        ready_to_claim: data.ready_to_claim, not_yet_eligible: data.not_yet_eligible,
+        claimed: data.claimed, generation_exhausted: data.generation_exhausted,
         oldest_created_at: data.oldest_created_at, observed_at: data.observed_at,
       }} />}
       <Status result={health} />

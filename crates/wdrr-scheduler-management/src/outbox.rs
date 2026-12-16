@@ -229,7 +229,10 @@ pub(crate) fn health_view(
     if h.sampled_count > limit.get()
         || (!h.complete && h.sampled_count != limit.get())
         || (h.sampled_count == 0) != h.oldest_created_at.is_none()
-        || u32::from(h.ready_to_claim) + u32::from(h.claimed) + u32::from(h.generation_exhausted)
+        || u32::from(h.ready_to_claim)
+            + u32::from(h.not_yet_eligible)
+            + u32::from(h.claimed)
+            + u32::from(h.generation_exhausted)
             != u32::from(h.sampled_count)
     {
         return Err(ApiError::inconsistent());
@@ -241,6 +244,7 @@ pub(crate) fn health_view(
         complete: h.complete,
         oldest_created_at: optional_time(h.oldest_created_at)?,
         ready_to_claim: h.ready_to_claim,
+        not_yet_eligible: h.not_yet_eligible,
         claimed: h.claimed,
         generation_exhausted: h.generation_exhausted,
     })

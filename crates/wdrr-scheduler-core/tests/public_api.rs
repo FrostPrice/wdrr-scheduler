@@ -1156,6 +1156,7 @@ impl wdrr_scheduler_core::OutboxHealthInspectionRepository for NoopOutboxBacklog
                 complete: true,
                 oldest_created_at: None,
                 ready_to_claim: 0,
+                not_yet_eligible: 0,
                 claimed: 0,
                 generation_exhausted: 0,
             })

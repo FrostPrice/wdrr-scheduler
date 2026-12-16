@@ -67,8 +67,12 @@
      "${MANAGEMENT_URL}/v1/outbox/unpublished?limit=50"
    ```
 
-3. Record sample completeness and sampled ready/claimed/exhausted counts. A zero
-   ready count in an incomplete oldest prefix does not prove publisher idleness.
+3. Record `complete`, `ready_to_claim`, `not_yet_eligible`, `claimed` and
+   `generation_exhausted`. The four counts must add up to `sampled_count`.
+   A nonzero `not_yet_eligible` means reusable unclaimed deliveries have future
+   creation times. Check database clock alignment after failover and sample
+   again as database time advances. A zero ready count in an incomplete
+   oldest prefix does not prove publisher idleness.
    Page continuation requires both timestamp and ID, preserving microseconds;
    use the returned pair and URL-encode it. A full-page hint may lead to an empty
    page. Concurrent publication changes page membership.
