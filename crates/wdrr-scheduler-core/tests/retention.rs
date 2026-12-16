@@ -44,6 +44,7 @@ impl RetentionRepository for Repository {
                 skipped: 1,
                 removed_bytes: 0,
                 next: Some(RetentionCursor {
+                    sweep_started_at: std::time::UNIX_EPOCH,
                     since: std::time::UNIX_EPOCH,
                     id: RetentionRecordId::new("row").unwrap(),
                 }),

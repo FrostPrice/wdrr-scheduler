@@ -48,6 +48,7 @@ impl RetentionRepository for Fake {
                 skipped: 1,
                 removed_bytes: 0,
                 next: (count < 3).then(|| RetentionCursor {
+                    sweep_started_at: UNIX_EPOCH,
                     since: UNIX_EPOCH,
                     id: RetentionRecordId::new(format!("row-{count}")).unwrap(),
                 }),

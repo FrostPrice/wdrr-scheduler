@@ -590,8 +590,10 @@ published-body windows. Identity, immutable/lifecycle metadata, delivery history
 and audit remain indefinitely. SHA-256 content comparison explicitly replaces
 byte comparison only after terminal payload scrubbing. Indexed candidate prefixes
 and independent timestamp/ID cursors prevent blocked/locked prefixes from starving
-later records. Each scrub and its actor/reason/window/size audit commit atomically;
-no scheduling counters, leases, credit or rates change. A database trigger records
+later records. Each continuation retains the database time of the first
+page. A fixed age boundary lets the sweep finish and revisit skipped records
+even as new rows become eligible. Each scrub and its audit commit atomically.
+No scheduling counters, leases, credit or rates change. A database trigger records
 terminal time for legacy writers and conservatively anchors old terminal rows at
 migration time. No HTTP route, default TTL, physical row deletion or external-object
 erasure is added. Upgrade admission readers before enabling maintenance; see the

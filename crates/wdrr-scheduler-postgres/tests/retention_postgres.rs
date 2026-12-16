@@ -456,6 +456,7 @@ async fn invalid_cursor_refuses_before_storage_and_tied_timestamp_cursor_preserv
     let repository = PostgresRetentionRepository::new(pool.clone());
     let mut request = command(RetentionClass::PublishedOutboxBody, 1);
     request.after = Some(RetentionCursor {
+        sweep_started_at: UNIX_EPOCH + Duration::from_secs(253_402_300_799),
         since: UNIX_EPOCH + Duration::from_nanos(1),
         id: RetentionRecordId::new("a")?,
     });
@@ -464,6 +465,7 @@ async fn invalid_cursor_refuses_before_storage_and_tied_timestamp_cursor_preserv
         Err(RetentionError::InvalidCursor)
     );
     request.after = Some(RetentionCursor {
+        sweep_started_at: UNIX_EPOCH + Duration::from_secs(253_402_300_799),
         since: UNIX_EPOCH - Duration::from_secs(1),
         id: RetentionRecordId::new("a")?,
     });
@@ -871,6 +873,7 @@ async fn retention_retry_exhaustion_nonretryable_legacy_and_invalid_cursor_prese
         );
         let mut cmd = command(class, 2);
         cmd.after = Some(RetentionCursor {
+            sweep_started_at: UNIX_EPOCH + Duration::from_secs(253_402_300_799),
             since: UNIX_EPOCH + Duration::from_nanos(1),
             id: RetentionRecordId::new("cursor")?,
         });
@@ -1027,5 +1030,41 @@ async fn retention_retry_uses_fresh_database_age_cutoff() -> TestResult {
         );
         assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn full_pages_of_new_work_cannot_postpone_revisiting_a_skipped_payload() -> TestResult {
+    let fixture = PostgresFixture::start().await?;
+    let pool = &fixture.pool;
+    migrate_postgres(pool).await?;
+    seed(pool).await?;
+    terminal(pool, &job("blocked")).await?;
+    terminal(pool, &job("ready")).await?;
+    sqlx::query("UPDATE scheduler_outbox SET published_at=clock_timestamp() WHERE job_id='ready'")
+        .execute(pool)
+        .await?;
+    let repo = PostgresRetentionRepository::new(pool.clone());
+    let mut request = command(RetentionClass::TerminalJobPayload, 1);
+    let first = repo.scrub(&request).await?;
+    assert_eq!(first.skipped, 1);
+    let start = first.next.as_ref().unwrap().sweep_started_at;
+    request.after = first.next;
+    terminal(pool, &job("later")).await?;
+    publish(pool).await?;
+    let next = repo.scrub(&request).await?;
+    assert_eq!(next.scrubbed, 1);
+    assert_eq!(next.next.as_ref().unwrap().sweep_started_at, start);
+    request.after = next.next;
+    terminal(pool, &job("newest")).await?;
+    publish(pool).await?;
+    let end = repo.scrub(&request).await?;
+    assert_eq!(end.examined, 0);
+    assert!(end.next.is_none());
+    request.after = end.next;
+    let revisit = repo.scrub(&request).await?;
+    assert_eq!(revisit.scrubbed, 1);
+    assert_eq!(revisit.next.unwrap().id.as_str(), "blocked");
     Ok(())
 }

@@ -55,6 +55,11 @@ impl PostgresRetentionRepository {
             .as_ref()
             .map(|cursor| cursor_time(cursor.since).map(|time| (time, cursor.id.as_str())))
             .transpose()?;
+        let started = command
+            .after
+            .as_ref()
+            .map(|cursor| cursor_time(cursor.sweep_started_at))
+            .transpose()?;
         let window_us = command.window.duration().as_micros() as i64;
         let mut tx = self
             .pool
@@ -73,8 +78,11 @@ impl PostgresRetentionRepository {
                 include_str!("retention/sql/outbox_candidates.sql")
             }
         };
+        // A cursor may narrow discovery, never make a young record eligible.
+        // The post-lock updates still enforce the window using current DB time.
+        let sweep_started_at = started.unwrap_or(now).min(now);
         let candidates = sqlx::query(select)
-            .bind(now)
+            .bind(sweep_started_at)
             .bind(window_us)
             .bind(after.map(|(time, _)| time))
             .bind(after.map(|(_, id)| id))
@@ -92,6 +100,7 @@ impl PostgresRetentionRepository {
         if candidates.len() == usize::from(command.limit.get()) {
             let last = candidates.last().expect("positive limit");
             batch.next = Some(RetentionCursor {
+                sweep_started_at: sweep_started_at.into(),
                 since: last
                     .try_get::<DateTime<Utc>, _>("since")
                     .map_err(|_| RetentionError::CorruptRow)?
