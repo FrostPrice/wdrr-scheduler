@@ -116,7 +116,8 @@ impl PostgresCoordinatorRepository {
              coordinator_fence = $5, coordinator_expires_at = \
              GREATEST(coordinator_expires_at, $6) \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-             AND $6 > clock_timestamp() AND (NOT $7::boolean OR coordinator_expires_at > clock_timestamp()) \
+             AND GREATEST(coordinator_expires_at, $6) > clock_timestamp() \
+             AND (NOT $7::boolean OR coordinator_expires_at > clock_timestamp()) \
              RETURNING coordinator_expires_at",
         )
         .bind(partition.namespace.as_str())

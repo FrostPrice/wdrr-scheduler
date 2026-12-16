@@ -88,6 +88,14 @@ async fn coordinator_takeover_fences_stale_owner() -> Result<(), Box<dyn std::er
             .await,
         Err(CoordinatorError::InvalidDuration)
     );
+    // A shorter request may elapse in transit. Same-owner transitions
+    // preserve the longer live lease and its fence.
+    let short = Duration::from_micros(1);
+    assert_eq!(
+        repository.renew(&key, winner, first.fence, short).await?,
+        Some(first)
+    );
+    assert_eq!(repository.acquire(&key, winner, short).await?, Some(first));
     let renewed = repository
         .renew(&key, winner, first.fence, ttl)
         .await?

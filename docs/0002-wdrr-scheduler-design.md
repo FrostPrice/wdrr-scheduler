@@ -101,9 +101,11 @@ The PostgreSQL [coordinator lease adapter](decisions/postgres.md#decision-0026)
 acquires and renews the partition lease. Each lane checks for a positive
 signed whole-microsecond duration before dispatch and rejects spans
 that cannot fit anywhere in UTC years 0001–9999. PostgreSQL time after
-the lock determines whether the actual expiry fits that range. The
-[fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner, fence,
-and expiry before and after creating an unstarted lease.
+the lock determines whether the actual expiry fits that range. A renewal
+or same-owner acquisition preserves the longer live expiry and its fence.
+An expired fence cannot be renewed. The
+[fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner,
+fence and expiry before and after creating an unstarted lease.
 
 ## Partition and rate scopes
 
