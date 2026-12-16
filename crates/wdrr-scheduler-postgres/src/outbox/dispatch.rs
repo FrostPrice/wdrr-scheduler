@@ -154,11 +154,22 @@ impl PostgresOutboxDispatcher {
                     .begin()
                     .await
                     .map_err(TransactionFailure::Storage)?;
-                sqlx::query("SELECT 1 FROM scheduler_outbox WHERE delivery_id = $1 FOR UPDATE")
-                    .bind(delivery_id.as_str())
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(TransactionFailure::Storage)?;
+                // Discard receipts already known to be stale without waiting
+                // for a newer publisher or a retention transaction.
+                let current = sqlx::query(
+                    "SELECT 1 FROM scheduler_outbox WHERE delivery_id = $1 \
+                     AND claim_generation = $2 AND published_at IS NULL \
+                     AND claim_expires_at > clock_timestamp() FOR UPDATE",
+                )
+                .bind(delivery_id.as_str())
+                .bind(generation)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(TransactionFailure::Storage)?;
+                if current.is_none() {
+                    tx.rollback().await.map_err(TransactionFailure::Storage)?;
+                    return Ok(false);
+                }
                 let result = sqlx::query(
                     "UPDATE scheduler_outbox SET published_at = clock_timestamp(), \
                      claim_expires_at = NULL WHERE delivery_id = $1 AND claim_generation = $2 \

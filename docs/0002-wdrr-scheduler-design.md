@@ -650,8 +650,9 @@ mechanism; a wake-up is never a work
 record. The [outbox dispatch adapter](decisions/lifecycle.md#decision-0035)
 uses a database claim lease and generation fence so transport calls happen
 outside transactions and stale publishers cannot acknowledge newer claims.
-Acknowledgement locks the delivery before checking generation and live expiry,
-including on every known-abort retry.
+Acknowledgement skips already stale receipts before taking a row lock.
+Each attempt, including a known-abort retry, rechecks generation, publication
+state and live expiry after acquiring the lock.
 [Next eligibility](decisions/lifecycle.md#decision-0116) orders new rows by
 creation and retries by claim expiry, with delivery ID breaking ties. This
 lets waiting rows progress even after a retry delay longer than the lease.
