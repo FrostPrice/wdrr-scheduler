@@ -361,7 +361,9 @@ coordinator lease/fence, and persists cursor, turn, and funded visit credit.
 It returns a provisional head. The claim transaction locks the partition
 again, then any shared user-rate row, the selected queue, and its FIFO head.
 It revalidates mode, coordinator authority, rate opportunity, capacity,
-readiness, deadline, cost, and head identity under those locks.
+readiness, deadline, cost, and head identity under those locks. After the
+last blocking lock it samples database time again for the coordinator lease,
+rate slots, FIFO readiness, deadline budget and new lease timestamps.
 
 The claim transaction subtracts cost, moves or retains the cursor, increments
 the provider in-flight and unstarted reservations, creates a unique job lease
