@@ -876,7 +876,9 @@ nine constructor profiles; earlier constructors retain their capabilities.
 [0078](decisions/management.md#decision-0078) adds separate read-only and
 repair-enabled global capacity constructors. Independent global check/repair
 permissions through `CapacityAuthorizer` precede parsing and repository access;
-partition/job and outbox grants imply neither. Checks preserve bounded lookahead
+partition/job and outbox grants imply neither. Global repair and user-rate
+reads and writes reject nonempty query strings after authorization, before
+body parsing or storage access. Checks preserve bounded lookahead
 and null incomplete-match semantics. Repairs recount under the singleton writer
 lock and audit the authenticated actor and actual correction atomically. Repeats
 add no audit; incomplete and over-policy counts are refused. Only global pending

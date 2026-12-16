@@ -101,6 +101,11 @@ impl FromRequestParts<CapacityState> for AuthorizedCapacity {
                 .authorizer
                 .authorize_capacity(bearer, operation)
                 .await?;
+            if operation == CapacityOperation::RepairGlobalCapacity
+                && parts.uri.query().is_some_and(|query| !query.is_empty())
+            {
+                return Err(ApiError::invalid());
+            }
             Ok::<_, ApiError>(Self { actor })
         }
         .await

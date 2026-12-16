@@ -581,3 +581,30 @@ async fn postgres_http_updates_repeat_and_audit_only_the_authenticated_exact_sha
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn unsupported_queries_fail_after_authorization_before_body_or_storage() {
+    let p = Arc::new(Policy::default());
+    let r = Arc::new(repo());
+    let router = app(p.clone(), r.clone());
+    for path in [
+        "/users/user",
+        "/tenants/tenant/users/user",
+        "/tenants/tenant/providers/provider/users/user",
+    ] {
+        let path = format!("{path}?dry_run=true");
+        for (method, token, content, expected) in [
+            ("PUT", "reader", Some("application/json"), 403),
+            ("PUT", "writer", Some("application/json"), 400),
+            ("PUT", "writer", None, 400),
+            ("GET", "reader", None, 400),
+            ("GET", "writer", None, 403),
+        ] {
+            let (status, _) =
+                request(router.clone(), method, &path, Some(token), content, BODY).await;
+            assert_eq!(status, expected);
+        }
+    }
+    assert_eq!(p.seen.lock().unwrap().len(), 15);
+    assert_eq!(r.calls.load(Ordering::SeqCst), 0);
+}

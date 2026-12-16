@@ -150,6 +150,9 @@ impl FromRequestParts<UserRateState> for AuthorizedUserRate {
                 .authorizer
                 .authorize_user_rate(bearer_credential(&parts.headers)?, &target)
                 .await?;
+            if parts.uri.query().is_some_and(|query| !query.is_empty()) {
+                return Err(ApiError::invalid());
+            }
             Ok::<_, ApiError>(Self { target, actor })
         }
         .await
