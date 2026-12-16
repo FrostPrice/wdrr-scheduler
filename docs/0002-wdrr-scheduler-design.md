@@ -373,6 +373,16 @@ readiness, deadline, cost, and head identity under those locks. After the
 last blocking lock it samples database time again for the coordinator lease,
 rate slots, FIFO readiness, deadline budget and new lease timestamps.
 
+An absent tenant or namespace rate row leaves its key unlocked. In that
+case claim sets a savepoint before locking the queue and job. After sampling
+the clock it checks the key again in a separate, non-locking statement so
+the snapshot includes peer starts committed by the sampled time. If the row
+appeared, claim rolls back to the savepoint, keeps the partition lock and
+locks the rate row before reacquiring the queue and job. It samples time
+again and validates the newly locked state. This sequence can restart once
+within the claim transaction. A still-absent key remains uncharged until
+attempt start, which serializes competing first starts.
+
 The claim transaction subtracts cost, moves or retains the cursor, increments
 the provider in-flight and unstarted reservations, creates a unique job lease
 token with a bounded deadline, and commits. It does not advance user or

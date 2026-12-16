@@ -491,6 +491,10 @@ async fn shared_tenant_user_rate_authorizes_only_one_cross_provider_start() -> R
     }
     let a = h.next(&h.dispatch(&one, &owner, 1, 1)).await?;
     let b = h.next(&h.dispatch(&two, &owner, 1, 1)).await?;
+    let rates: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_user_rates")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(rates, 0, "only attempt start creates a missing rate row");
     let (a_started, b_started) = tokio::join!(h.start.start(&a), h.start.start(&b));
     let (attempt, declined) = match (a_started?, b_started?) {
         (
@@ -840,7 +844,10 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
     .enumerate()
     {
         let p = key(&format!("{scope}-{i}"));
-        let peer = key(&format!("{scope}-peer-{i}"));
+        let mut peer = key(&format!("{scope}-peer-{i}"));
+        if scope == "namespace" {
+            peer.tenant = TenantId::new("other-tenant")?;
+        }
         h.provision(&p, 1, scope, 1, 2_000_000).await?;
         h.provision(&peer, 1, scope, 1, peer_interval).await?;
         for partition in [&p, &peer] {
@@ -848,6 +855,14 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
         }
         h.admit_queue(&p, i + 4, 1, &[1; 3]).await?;
         let dispatch = h.dispatch(&p, &owner, 1, 1);
+        let handoff = HandoffLimits::new(
+            1,
+            Duration::from_millis(100),
+            dispatch.handoff.safety_margin(),
+            ProviderLimits::new(Duration::from_micros(1), 1)?,
+            dispatch.timing,
+        )?;
+        let timing = ClaimTiming::new(dispatch.timing, handoff)?;
         let fence = h
             .coordinator
             .acquire(&p, &owner, dispatch.coordinator_lease)
@@ -857,34 +872,57 @@ async fn shared_slot_lost_between_preparation_and_claim_only_blocks_one_user() -
         for round in 1..=3 {
             let RingPreparationOutcome::Candidate(head) = h
                 .ring
-                .prepare(
-                    &p,
-                    &owner,
-                    fence,
-                    dispatch.visit_budget,
-                    ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap(),
-                )
+                .prepare(&p, &owner, fence, dispatch.visit_budget, timing)
                 .await?
             else {
                 panic!("expected candidate")
             };
             let competing = h.next(&h.dispatch(&peer, &owner, 1, 1)).await?;
             assert_eq!(head.effective_user, user(i));
-            let attempt = h.started(&competing).await?;
-            assert_eq!(
-                h.claim
-                    .claim(
-                        &p,
-                        &owner,
-                        fence,
-                        &head,
-                        &h.worker,
-                        &h.token(),
-                        ClaimTiming::new(dispatch.timing, dispatch.handoff).unwrap()
-                    )
-                    .await?,
-                ClaimOutcome::UserRateUnavailable
-            );
+            let previous_slot: Option<String> = sqlx::query_scalar(
+                "SELECT provider_next_slot_at::text FROM scheduler_partitions WHERE provider=$1",
+            )
+            .bind(p.provider.as_str())
+            .fetch_one(&h.pool)
+            .await?;
+            let token = h.token();
+            let claim = h
+                .claim
+                .claim(&p, &owner, fence, &head, &h.worker, &token, timing);
+            let (outcome, attempt) = if round == 1 {
+                // Both claims initially see no rate row. Commit the first
+                // shared start only once our claimant is waiting on the job.
+                let mut blocker = h.pool.begin().await?;
+                sqlx::query("SELECT 1 FROM scheduler_jobs WHERE job_id=$1 FOR UPDATE")
+                    .bind(head.job_id.as_str())
+                    .fetch_one(&mut *blocker)
+                    .await?;
+                let start = async {
+                    postgres::wait_for_lock_waiter(&mut blocker).await?;
+                    let attempt = h.started(&competing).await?;
+                    // Hold the lock past the original handoff window.
+                    tokio::time::sleep(handoff.handoff_timeout()).await;
+                    blocker.commit().await?;
+                    Result::Ok(attempt)
+                };
+                let (outcome, attempt) = tokio::join!(claim, start);
+                (outcome?, attempt?)
+            } else {
+                let attempt = h.started(&competing).await?;
+                (claim.await?, attempt)
+            };
+            assert_eq!(outcome, ClaimOutcome::UserRateUnavailable);
+            let untouched: bool = sqlx::query_scalar(
+                "SELECT state='pending' AND lease_token IS NULL AND in_flight=0 \
+                 AND unstarted=0 AND provider_next_slot_at::text IS NOT DISTINCT FROM $2 \
+                 FROM scheduler_jobs \
+                 JOIN scheduler_partitions USING(namespace,tenant,provider) WHERE job_id=$1",
+            )
+            .bind(head.job_id.as_str())
+            .bind(previous_slot)
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(untouched);
             assert_eq!(
                 h.credits(&p).await?[0],
                 (format!("user-{i}"), round, false, 3, Some(1))
