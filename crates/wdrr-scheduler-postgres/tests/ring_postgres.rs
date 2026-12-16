@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::num::NonZeroU16;
@@ -315,21 +316,7 @@ async fn rejected_preparation_releases_partition_lock_before_returning()
                 CREATE TRIGGER expire_fence AFTER UPDATE ON scheduler_user_queues FOR EACH ROW EXECUTE FUNCTION expire_fence();")
                 .execute(&fixture.pool).await?;
         }
-        // SQLx runs after_release before flushing rollback queued by Drop.
-        // Hold that cleanup task so a queued rollback cannot race this probe.
-        let cleanup = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
-        let gate = cleanup.clone();
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .after_release(move |_, _| {
-                let gate = gate.clone();
-                Box::pin(async move {
-                    gate.acquire().await.expect("test gate stays open").forget();
-                    Ok(true)
-                })
-            })
-            .connect_with((*fixture.pool.connect_options()).clone())
-            .await?;
+        let (pool, cleanup) = support::release::gated_pool(&fixture).await?;
         let ring = PostgresRingPreparationRepository::new(pool.clone());
         let outcome = ring
             .prepare(

@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::num::NonZeroU16;
@@ -190,14 +191,26 @@ async fn fenced_claim_reserves_once_and_revalidates_candidate_rate_and_capacity(
     sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() + interval '1 hour' WHERE job_id = 'job-b'")
         .execute(&fixture.pool)
         .await?;
-    assert_eq!(
-        claims
-            .claim(
-                &partition, &owner, fence, &second, &worker, &token_a, timing
-            )
-            .await?,
-        ClaimOutcome::StaleCandidate
-    );
+    // The next dispatch uses SKIP LOCKED. A stale claim must release the
+    // partition before returning, even while SQLx pool cleanup is suspended.
+    let (pool, cleanup) = support::release::gated_pool(&fixture).await?;
+    let result = PostgresClaimRepository::new(pool.clone())
+        .claim(
+            &partition, &owner, fence, &second, &worker, &token_a, timing,
+        )
+        .await;
+    let probe = sqlx::query(
+        "SELECT 1 FROM scheduler_partitions JOIN scheduler_user_queues \
+         USING (namespace, tenant, provider) JOIN scheduler_jobs \
+         USING (namespace, tenant, provider, effective_user) \
+         WHERE job_id = 'job-b' FOR UPDATE NOWAIT",
+    )
+    .fetch_one(&fixture.pool)
+    .await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    assert_eq!(result?, ClaimOutcome::StaleCandidate);
+    probe?;
     sqlx::query("UPDATE scheduler_jobs SET ready_at = clock_timestamp() WHERE job_id = 'job-b'")
         .execute(&fixture.pool)
         .await?;

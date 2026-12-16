@@ -138,9 +138,10 @@ test for migrations.
 The ring preparation regression `rejected_preparation_releases_partition_lock_before_returning`
 pauses SQLx pool-release cleanup with an `after_release` gate. An independent
 `FOR UPDATE NOWAIT` probe must acquire the partition immediately after normal
-stale-owner/fence/expiry, mid-walk expiry or paused-mode refusal. This detects rollback queued by
-transaction drop without relying on sleeps or retries. Ring normal rejection
-paths explicitly await rollback before returning their outcome.
+stale-owner/fence/expiry, mid-walk expiry or paused-mode refusal. The
+`claim_postgres` regression uses the same gate to probe the partition, queue
+and job after a stale candidate. Preparation and claim await rollback before
+returning a refusal so the next dispatch can acquire these locks immediately.
 
 Run `durable_dispatch_postgres` for turn boundaries across arrivals and takeover,
 reactivation order, blocked lap bounds, terminal FIFO gaps, shared-slot races
