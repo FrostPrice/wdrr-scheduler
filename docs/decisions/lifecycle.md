@@ -27,6 +27,7 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0083 — Required retention, optional quarantine](#decision-0083)
 - [0084 — Bounded payload retention](#decision-0084)
 - [0089 — Bounded jittered retry backoff](#decision-0089)
+- [0116 — Order outbox claims by next eligibility](#decision-0116)
 
 <a id="decision-0033"></a>
 ## 0033 — Successful completion and transactional outbox
@@ -1243,3 +1244,18 @@ Applications can compose a supported delay policy instead of duplicating its
 arithmetic. Numeric values and jitter distribution remain application decisions.
 This does not implement transaction-deadlock retry, provider timeouts, automatic
 terminal replay, quarantine or new HTTP policy controls.
+
+<a id="decision-0116"></a>
+## 0116 — Order outbox claims by next eligibility
+
+Accepted. Amends the claim ordering in [0035](#decision-0035).
+A failed event can regain first place every time a sequential runner wakes
+if its lease expires during the retry delay. Order eligible unpublished
+rows by claim expiry when present, otherwise creation time, then delivery ID.
+The claim itself moves a failed or timed-out delivery behind rows already
+waiting. PostgreSQL preserves that order across restarts. Management pages
+retain creation order and the original cursor format.
+
+Acceptance requires progress when retry delay equals the lease, recovery
+after an interrupted publisher, generation-fenced acknowledgement, stable
+delivery IDs and indexed discovery with a large prefix of live claims.

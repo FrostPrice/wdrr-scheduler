@@ -58,7 +58,7 @@ impl PostgresExpiryRepository {
         let rows = sqlx::query(
             "SELECT namespace, tenant, provider, effective_user, job_id \
              FROM scheduler_jobs WHERE state IN ('pending', 'retry_wait') \
-             AND expires_at <= clock_timestamp() ORDER BY expires_at, job_id LIMIT $1",
+             AND expires_at <= statement_timestamp() ORDER BY expires_at, job_id LIMIT $1",
         )
         .bind(i64::from(limit.get()))
         .fetch_all(&self.pool)

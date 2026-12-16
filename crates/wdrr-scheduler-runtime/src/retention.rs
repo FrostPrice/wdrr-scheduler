@@ -121,15 +121,8 @@ impl<R: RetentionRepository> RetentionRunner<R> {
                 Ok(Err(RetentionError::Unavailable)) | Err(_) => self.settings.retry_delay,
                 Ok(Err(error)) => return Err(RetentionRunError::Pass(error)),
             };
-            let sleep = time::sleep(delay);
-            tokio::pin!(sleep);
-            loop {
-                tokio::select! {
-                    _ = &mut sleep => break,
-                    changed = stop.changed() => {
-                        if changed.is_err() || *stop.borrow() { return Ok(()); }
-                    }
-                }
+            if crate::polling::stopped_during(stop, delay).await {
+                return Ok(());
             }
         }
     }

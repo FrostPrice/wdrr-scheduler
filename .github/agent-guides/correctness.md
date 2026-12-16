@@ -169,7 +169,8 @@ Milestone 0 and record the decision before coding around it.
   counts describe only an oldest prefix and cannot prove publisher idleness.
   Keep these reads outside partition/job grants and publication authority.
 - Record outcome and delivery intent together in the transactional outbox.
-  The publisher may repeat a delivery ID; consumers must be idempotent.
+  Claims use next eligibility and delivery ID. Inspection retains creation
+  order. The publisher may repeat a delivery ID and consumers must be idempotent.
 - L1 memory and Redis hold only rebuildable caches, candidate hints, or
   management views. Test the authoritative PostgreSQL fallback under stale,
   missing, and unavailable caches.

@@ -74,6 +74,8 @@ impl PostgresOutboxDispatcher {
 
     /// Claims at most one pending row. The publisher runs after the claim
     /// transaction commits, and acknowledgement is a separate fenced write.
+    /// Creation time orders new deliveries. An expired claim rejoins at its
+    /// expiry time so a long retry delay cannot starve already waiting rows.
     pub async fn dispatch_one<P: OutboxPublisher + ?Sized>(
         &self,
         publisher: &P,
@@ -118,8 +120,8 @@ impl PostgresOutboxDispatcher {
                 let row = sqlx::query(
                     "WITH candidate AS (SELECT delivery_id FROM scheduler_outbox \
              WHERE published_at IS NULL AND claim_generation < 9223372036854775807 \
-             AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp()) \
-             ORDER BY created_at, delivery_id FOR UPDATE SKIP LOCKED LIMIT 1) \
+             AND COALESCE(claim_expires_at, created_at) <= statement_timestamp() \
+             ORDER BY COALESCE(claim_expires_at, created_at), delivery_id FOR UPDATE SKIP LOCKED LIMIT 1) \
              UPDATE scheduler_outbox AS o SET claim_generation = o.claim_generation + 1, \
              claim_expires_at = clock_timestamp() + $1::bigint * interval '1 microsecond' \
              FROM candidate WHERE o.delivery_id = candidate.delivery_id \

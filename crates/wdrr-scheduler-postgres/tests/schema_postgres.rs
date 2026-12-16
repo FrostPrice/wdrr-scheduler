@@ -39,6 +39,18 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
         WHERE table_schema=current_schema() AND table_name='scheduler_partitions' AND column_name='ring_turn_end'").fetch_one(&fixture.pool).await?;
     assert_eq!(boundary, ("bigint".into(), "YES".into()));
 
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261215212500_index_outbox_delivery_eligibility.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    let index: String =
+        sqlx::query_scalar("SELECT pg_get_indexdef('scheduler_outbox_eligibility'::regclass)")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert!(index.contains("COALESCE(claim_expires_at, created_at), delivery_id"));
+    assert!(index.contains("published_at IS NULL") && index.contains("claim_generation <"));
+
     // Replaying the forward claim migration must preserve an existing
     // pending job, not only an empty catalog.
     sqlx::query(

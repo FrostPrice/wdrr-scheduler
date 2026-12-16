@@ -62,6 +62,15 @@ in dense mode; both advance lookups recorded 3. These observations remain
 synthetic and do not prove the future claim transaction's plan or workload
 performance.
 
+## Idle recovery and publication
+
+Run [recovery_plans.sql](recovery_plans.sql) as above. With 1,000 future
+pending jobs, 1,000 live handoffs, 1,000 live started leases and 3,000 live
+delivery claims, PostgreSQL 17.10 used the expiry, handoff, lease and
+outbox eligibility indexes respectively. Each scan put the statement-time
+cutoff in its index condition and reported two shared buffer hits, zero
+results and no rows removed by filtering.
+
 ## Partition expiry discovery
 
 Run `partition_expiry_plans.sql` with the same disposable-database command

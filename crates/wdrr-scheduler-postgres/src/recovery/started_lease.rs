@@ -60,9 +60,9 @@ impl PostgresStartedLeaseRecoveryRepository {
         let rows = sqlx::query(
             "SELECT namespace, tenant, provider, effective_user, job_id, lease_token \
              FROM scheduler_jobs WHERE state = 'leased' AND attempt_started_at IS NOT NULL \
-             AND lease_expires_at <= clock_timestamp() AND expires_at > clock_timestamp() \
+             AND lease_expires_at <= statement_timestamp() AND expires_at > statement_timestamp() \
              AND NOT cancellation_requested AND previous_attempts < $1 \
-             AND expires_at > clock_timestamp() + ($3::bigint * interval '1 microsecond') \
+             AND expires_at > statement_timestamp() + ($3::bigint * interval '1 microsecond') \
              ORDER BY lease_expires_at, job_id LIMIT $2",
         )
         .bind(

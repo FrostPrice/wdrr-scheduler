@@ -45,8 +45,8 @@ impl PostgresHandoffRecoveryRepository {
         let candidates = sqlx::query(
             "SELECT namespace, tenant, provider, effective_user, job_id, lease_owner, lease_token \
              FROM scheduler_jobs WHERE state = 'leased' AND attempt_started_at IS NULL \
-             AND handoff_expires_at <= clock_timestamp() \
-             AND expires_at > clock_timestamp() AND NOT cancellation_requested \
+             AND handoff_expires_at <= statement_timestamp() \
+             AND expires_at > statement_timestamp() AND NOT cancellation_requested \
              ORDER BY handoff_expires_at, job_id LIMIT $1",
         )
         .bind(i64::from(limit.get()))

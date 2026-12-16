@@ -7,6 +7,7 @@
 mod audit_reporting;
 mod outbox;
 mod partition;
+mod polling;
 mod recovery_runner;
 mod retention;
 #[cfg(feature = "telemetry")]
