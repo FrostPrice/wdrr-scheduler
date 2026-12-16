@@ -383,7 +383,14 @@ async fn lost_sink_response_preserves_bounded_backfill_and_replays_immutable_dur
         Err(AuditReportingError::Sink(AuditSinkError::Unavailable))
     );
     let record = sink.record.lock().unwrap().clone().unwrap();
-    assert_eq!(record.id().get(), ids[0] as u64);
+    // Configuration was captured before the first backfill pass, so its
+    // delivery is eligible first even though its audit ID is higher.
+    let configuration: i64 =
+        sqlx::query_scalar("SELECT audit_id FROM scheduler_audit WHERE actor=$1")
+            .bind(command().actor.as_str())
+            .fetch_one(&pair.source.pool)
+            .await?;
+    assert_eq!(record.id().get(), configuration as u64);
     assert_eq!(sink_count(&pair).await?, 1);
     assert_eq!(receipt(&pair, record.id()).await?, (1, false));
     let progress: (i64, bool) = sqlx::query_as(
@@ -392,7 +399,19 @@ async fn lost_sink_response_preserves_bounded_backfill_and_replays_immutable_dur
     .fetch_one(&pair.source.pool)
     .await?;
     assert_eq!(progress, (ids[0], false));
-    expire(&pair, record.id()).await?;
+    // The first backfilled record was waiting before the failed claim
+    // expired. It must get a turn before replay, even after a long pause.
+    sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET lease_expires_at=clock_timestamp() WHERE audit_id=$1")
+        .bind(configuration).execute(&pair.source.pool).await?;
+    let waiting = reporter.step(&sink.sink).await?;
+    assert_eq!(waiting.backfill.examined, 1);
+    assert_eq!(
+        waiting.delivery,
+        AuditDeliveryOutcome::Delivered {
+            audit_id: AuditId::new(ids[0] as u64)?
+        }
+    );
+    assert_eq!(receipt(&pair, record.id()).await?, (1, false));
     let step = reporter.step(&sink.sink).await?;
     assert_eq!(step.backfill.examined, 1);
     assert_eq!(

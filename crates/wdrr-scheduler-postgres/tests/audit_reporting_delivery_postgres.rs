@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
     pub mod transaction_retry;
 }
 use sqlx::Row;
@@ -215,16 +216,26 @@ async fn byte_cap_is_checked_in_database_and_refusal_preserves_claim_state()
     let bytes = first.record.body().len();
     expire(&f, first.record.id()).await?;
     let saved = deliveries(&f).await?;
-    assert!(matches!(
-        repo.claim(&identity, lease(), AuditRecordLimit::new(bytes - 1)?)
-            .await,
-        Err(AuditExportError::RecordTooLarge { .. })
-    ));
-    assert_eq!(deliveries(&f).await?, saved);
+    // Pause pool cleanup after refusal. A rollback queued by Drop would
+    // make the immediate retry skip the locked row and report no work.
+    let (pool, cleanup) = support::release::gated_pool(&f).await?;
+    let gated = PostgresAuditReportingRepository::new(pool);
+    let refused = gated
+        .claim(&identity, lease(), AuditRecordLimit::new(bytes - 1)?)
+        .await;
+    let unchanged = deliveries(&f).await?;
     let exact = repo
         .claim(&identity, lease(), AuditRecordLimit::new(bytes)?)
-        .await?
-        .unwrap();
+        .await;
+    cleanup.add_permits(2);
+    assert_eq!(
+        refused,
+        Err(AuditExportError::RecordTooLarge {
+            audit_id: first.record.id()
+        })
+    );
+    assert_eq!(unchanged, saved);
+    let exact = exact?.expect("refusal releases the row before returning");
     assert_eq!(exact.record, first.record);
     repo.acknowledge(&identity, &exact.receipt).await?;
     let huge:i64=sqlx::query_scalar("INSERT INTO scheduler_audit(scope,actor,action,reason) VALUES('global','operator','synthetic-event',$1) RETURNING audit_id")
@@ -420,5 +431,31 @@ async fn claim_and_ack_retry_only_known_aborts_and_preserve_original_generation_
             );
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn expired_retry_rejoins_behind_waiting_intents_with_stable_ties()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let repo = seed(&fixture).await?;
+    let identity = command().identity;
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO scheduler_audit(scope,actor,action) \
+         SELECT 'global','operator','synthetic-event' FROM generate_series(1,2) RETURNING audit_id",
+    )
+    .fetch_all(&fixture.pool)
+    .await?;
+    let first = repo.claim(&identity, lease(), limit()).await?.unwrap();
+    sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET lease_expires_at=clock_timestamp() WHERE audit_id=$1")
+        .bind(first.record.id().get() as i64).execute(&fixture.pool).await?;
+    for id in ids {
+        let next = repo.claim(&identity, lease(), limit()).await?.unwrap();
+        assert_eq!(next.record.id().get(), id as u64);
+    }
+    let retry = repo.claim(&identity, lease(), limit()).await?.unwrap();
+    assert_eq!(retry.record, first.record);
+    assert_eq!(retry.receipt.generation.get(), 2);
     Ok(())
 }

@@ -89,6 +89,18 @@ async fn upgrade_freezes_old_prefix_without_bulk_backfill_and_replay_preserves_r
     .fetch_all(&f.pool)
     .await?;
     replay(&f).await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261216173000_index_audit_delivery_eligibility.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
+    let index: String = sqlx::query_scalar(
+        "SELECT pg_get_indexdef('scheduler_audit_reporting_eligible'::regclass)",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert!(index.contains("COALESCE(lease_expires_at, enqueued_at), audit_id"));
+    assert!(index.contains("published_at IS NULL") && index.contains("generation <"));
     migrate_postgres(&f.pool).await?;
     assert_eq!(
         sqlx::query_scalar::<_, Vec<i64>>(
