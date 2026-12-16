@@ -95,9 +95,6 @@ impl PostgresRingPreparationRepository {
             tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
-        let required_end = now
-            .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
-            .ok_or(RingPreparationError::InvalidLimits)?;
         let config = WdrConfig::new(
             positive_u32(partition.try_get("base_quantum").map_err(inconsistent)?)?,
             positive_u32(partition.try_get("max_weight").map_err(inconsistent)?)?,
@@ -138,7 +135,7 @@ impl PostgresRingPreparationRepository {
             lowest = lowest.min(Some(position));
             // This is a provisional read. A later claim must lock and recheck
             // the scoped rate row before it can debit credit or reserve capacity.
-            let rate_due = user_rate_due(&mut tx, key, scope, &user, now).await?;
+            let rate_due = user_rate_due(&mut tx, key, scope, &user).await?;
             let queue = sqlx::query(
                 "SELECT weight, deficit, visit_funded, pending_count, head_sequence, held \
                  FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
@@ -167,12 +164,20 @@ impl PostgresRingPreparationRepository {
                 queue.try_get("head_sequence").map_err(inconsistent)?;
             let head = if pending > 0 && !held && rate_due {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
+                // The outer projection runs only after the materialized head
+                // has been locked. A clock in the locking SELECT can be stale
+                // by the time PostgreSQL returns from a row lock wait.
                 let job = sqlx::query(
-                    "SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested \
-                     FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
-                     AND provider = $3 AND effective_user = $4 \
-                     AND state IN ('pending', 'leased', 'retry_wait') \
-                     ORDER BY user_sequence LIMIT 1 FOR UPDATE",
+                    "WITH head AS MATERIALIZED ( \
+                         SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested \
+                         FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
+                         AND provider = $3 AND effective_user = $4 \
+                         AND state IN ('pending', 'leased', 'retry_wait') \
+                         ORDER BY user_sequence LIMIT 1 FOR UPDATE \
+                     ) SELECT head.*, clock_timestamp() AS observed_at, \
+                         EXISTS (SELECT FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
+                             AND provider = $3 AND effective_user = $4 AND state = 'leased') AS fifo_leased \
+                     FROM head",
                 )
                 .bind(key.namespace.as_str())
                 .bind(key.tenant.as_str())
@@ -193,7 +198,7 @@ impl PostgresRingPreparationRepository {
             } else {
                 None
             };
-            let readiness = readiness(head.as_ref(), now, required_end)?;
+            let readiness = readiness(head.as_ref(), timing)?;
             let before = credit;
             let decision = credit
                 .visit(config, weight, readiness)
@@ -228,8 +233,8 @@ impl PostgresRingPreparationRepository {
             selected = cursor
                 .seek(&mut tx, key, true, RingPreparationError::InconsistentState)
                 .await?;
-            // At this fixed time a blocked lap cannot earn any more credit.
-            // Persist the next position so a new transaction can observe changes.
+            // Do not spin on a fully blocked lap. Persist the next position
+            // so a new transaction can observe changes.
             if cursor.position == first {
                 if !needs_credit {
                     if cursor.end <= lap_end {
@@ -302,8 +307,7 @@ fn positive_u64_or_zero(value: i64) -> Result<u64, RingPreparationError> {
 
 fn readiness(
     head: Option<&PgRow>,
-    now: DateTime<Utc>,
-    required_end: DateTime<Utc>,
+    timing: ClaimTiming,
 ) -> Result<QueueReadiness, RingPreparationError> {
     let Some(head) = head else {
         return Ok(QueueReadiness::Blocked);
@@ -312,7 +316,15 @@ fn readiness(
     if !matches!(state, "pending" | "leased" | "retry_wait") {
         return Err(RingPreparationError::InconsistentState);
     }
-    if !matches!(state, "pending" | "retry_wait")
+    let now: DateTime<Utc> = head.try_get("observed_at").map_err(inconsistent)?;
+    let required_end = now
+        .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
+        .ok_or(RingPreparationError::InvalidLimits)?;
+    // Repair can restore an earlier head while a later lease is outstanding.
+    if head
+        .try_get::<bool, _>("fifo_leased")
+        .map_err(inconsistent)?
+        || !matches!(state, "pending" | "retry_wait")
         || head
             .try_get::<bool, _>("cancellation_requested")
             .map_err(inconsistent)?
@@ -396,7 +408,6 @@ async fn user_rate_due(
     key: &PartitionKey,
     scope: &str,
     user: &str,
-    now: DateTime<Utc>,
 ) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let tenant = if scope == "namespace" {
         ""
@@ -408,8 +419,9 @@ async fn user_rate_due(
     } else {
         ""
     };
-    let due: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-        "SELECT next_allowed_at FROM scheduler_user_rates WHERE scope = $1 \
+    let due: Option<bool> = sqlx::query_scalar(
+        "SELECT next_allowed_at IS NULL OR next_allowed_at <= clock_timestamp() \
+         FROM scheduler_user_rates WHERE scope = $1 \
          AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5",
     )
     .bind(scope)
@@ -420,5 +432,5 @@ async fn user_rate_due(
     .fetch_optional(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
-    Ok(due.flatten().is_none_or(|next| next <= now))
+    Ok(due.unwrap_or(true))
 }

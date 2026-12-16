@@ -357,3 +357,60 @@ async fn rejected_preparation_releases_partition_lock_before_returning()
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn lock_wait_consuming_the_claim_window_cannot_fund_a_visit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    seed_partition(&f).await?;
+    sqlx::raw_sql(
+        "INSERT INTO scheduler_user_queues(namespace,tenant,provider,effective_user,next_sequence,head_sequence,weight,pending_count)
+         VALUES ('sample','tenant','provider','user',2,1,1,1);
+         INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at)
+         VALUES ('job','sample','tenant','provider','user',1,'synthetic',1,'inline',1,''::bytea,clock_timestamp()+interval '1 hour');",
+    ).execute(&f.pool).await?;
+    let timing = support::postgres::dispatch_limits();
+    let owner = CoordinatorId::new("owner")?;
+    let fence = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&key(), &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    for (state, lock) in [
+        ("pending", "SELECT 1 FROM scheduler_user_queues FOR UPDATE"),
+        ("retry_wait", "SELECT 1 FROM scheduler_jobs FOR UPDATE"),
+    ] {
+        let cutoff: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+            "UPDATE scheduler_jobs SET state=$1, expires_at=clock_timestamp()+interval '1 second' \
+             + $2::bigint*interval '1 microsecond' RETURNING expires_at-$2::bigint*interval '1 microsecond'",
+        ).bind(state).bind(timing.required_us()).fetch_one(&f.pool).await?;
+        let mut blocker = f.pool.begin().await?;
+        sqlx::query(lock).fetch_one(&mut *blocker).await?;
+        let ring = PostgresRingPreparationRepository::new(f.pool.clone());
+        let owner = owner.clone();
+        let task = tokio::spawn(async move {
+            ring.prepare(&key(), &owner, fence, NonZeroU16::MIN, timing)
+                .await
+        });
+        support::postgres::wait_for_lock_waiter(&mut blocker).await?;
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT clock_timestamp() < $1")
+                .bind(cutoff)
+                .fetch_one(&mut *blocker)
+                .await?
+        );
+        sqlx::query("SELECT pg_sleep_until($1)")
+            .bind(cutoff)
+            .execute(&mut *blocker)
+            .await?;
+        blocker.commit().await?;
+        assert_eq!(task.await??, RingPreparationOutcome::Continue);
+        let credit: (i64, bool) =
+            sqlx::query_as("SELECT deficit, visit_funded FROM scheduler_user_queues")
+                .fetch_one(&f.pool)
+                .await?;
+        assert_eq!(credit, (0, false));
+    }
+    Ok(())
+}

@@ -548,12 +548,10 @@ fn inconsistent(_: sqlx::Error) -> ClaimError {
     ClaimError::InconsistentState
 }
 fn job_update_error(error: sqlx::Error) -> TransactionFailure<ClaimError> {
-    if let sqlx::Error::Database(ref database) = error
-        && database.constraint() == Some("scheduler_jobs_unique_lease_token")
-    {
-        ClaimError::DuplicateLeaseToken.into()
-    } else {
-        TransactionFailure::Storage(error)
+    match error.as_database_error().and_then(|db| db.constraint()) {
+        Some("scheduler_jobs_unique_lease_token") => ClaimError::DuplicateLeaseToken.into(),
+        Some("scheduler_jobs_one_lease_per_fifo") => ClaimError::InconsistentState.into(),
+        _ => TransactionFailure::Storage(error),
     }
 }
 fn positive_u32(value: i32) -> Result<u32, ClaimError> {

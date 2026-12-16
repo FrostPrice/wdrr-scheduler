@@ -24,6 +24,7 @@ BEGIN;
 
 \ir ../migrations/20261211160000_add_display_aliases.sql
 \ir ../migrations/20261216173100_index_inspection_filters.sql
+\ir ../migrations/20261216182700_enforce_one_lease_per_fifo.sql
 
 INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight,
     user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost,
@@ -141,6 +142,20 @@ EXPLAIN (ANALYZE, BUFFERS) EXECUTE partition_health('synthetic', 'tenant', 'dens
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 0, 11, NULL);
 \echo 'Dense continuation through deep terminal history'
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE active_queues('synthetic', 'tenant', 'dense', 10049, 11, NULL);
+\echo 'Preparation through deep terminal history'
+EXPLAIN (ANALYZE, BUFFERS)
+WITH head AS MATERIALIZED (
+    SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested
+    FROM scheduler_jobs
+    WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
+      AND effective_user = 'user-00050' AND state IN ('pending', 'leased', 'retry_wait')
+    ORDER BY user_sequence LIMIT 1 FOR UPDATE
+)
+SELECT head.*, clock_timestamp() AS observed_at, EXISTS (
+    SELECT FROM scheduler_jobs
+    WHERE namespace = 'synthetic' AND tenant = 'tenant' AND provider = 'dense'
+      AND effective_user = 'user-00050' AND state = 'leased'
+) AS fifo_leased FROM head;
 \echo 'FIFO lock through deep terminal history'
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT user_sequence, job_id, state, ready_at, expires_at, cancellation_requested, cost,

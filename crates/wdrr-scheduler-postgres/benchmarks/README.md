@@ -166,7 +166,9 @@ was never executed on a filtered request. Provider pages used both provider
 indexes. Unfiltered sparse, dense and deep continuation pages used the
 inspection ring index with 60, 50 and 50 shared hits in this run. The FIFO
 lock read one row through `scheduler_jobs_active_fifo` with five shared hits
-despite the 1,000 preceding terminal jobs.
+despite the 1,000 preceding terminal jobs. Preparation used the same FIFO
+index plus an index-only lookup on `scheduler_jobs_one_lease_per_fifo`,
+with seven shared hits in total.
 
 The [earlier captured plans](partition-operations-pg17.txt) were recorded on 2026-11-13
 with PostgreSQL 17.11, default container settings, warm buffers, and one session.

@@ -379,8 +379,12 @@ partition again, then any shared user-rate row, the selected queue, and its
 FIFO head. Under those locks it revalidates mode, coordinator authority,
 rate opportunity, capacity, readiness, deadline, cost, and head identity.
 Preparation and claim each lock the first active sequence through the FIFO
-index. A mismatch with the stored head refuses the transition.
-After the last blocking lock it samples database time again for the
+index. A mismatch with the stored head refuses the transition. Preparation
+samples database time after locking the head to check readiness and the full
+claim window before funding a visit. If repair exposes an earlier pending
+job ahead of an outstanding lease, preparation skips that FIFO. A partial
+unique index prevents a second lease until the first one is released.
+After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.
 

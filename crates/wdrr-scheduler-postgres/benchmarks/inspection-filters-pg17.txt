@@ -1,4 +1,29 @@
 PostgreSQL 17.10, partition_operations_plans.sql, 2026-12-16
+Preparation through deep terminal history
+                                                                                   QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ CTE Scan on head  (cost=9.05..9.07 rows=1 width=102) (actual time=0.017..0.018 rows=1 loops=1)
+   Buffers: shared hit=7
+   CTE head
+     ->  Limit  (cost=0.29..0.90 rows=1 width=63) (actual time=0.013..0.014 rows=1 loops=1)
+           Buffers: shared hit=5
+           ->  LockRows  (cost=0.29..552.28 rows=903 width=63) (actual time=0.013..0.013 rows=1 loops=1)
+                 Buffers: shared hit=5
+                 ->  Index Scan using scheduler_jobs_active_fifo on scheduler_jobs  (cost=0.29..543.25 rows=903 width=63) (actual time=0.009..0.009 rows=1 loops=1)
+                       Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+                       Filter: (state = ANY ('{pending,leased,retry_wait}'::text[]))
+                       Buffers: shared hit=4
+   InitPlan 2
+     ->  Index Only Scan using scheduler_jobs_one_lease_per_fifo on scheduler_jobs scheduler_jobs_1  (cost=0.12..8.15 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)
+           Index Cond: ((namespace = 'synthetic'::text) AND (tenant = 'tenant'::text) AND (provider = 'dense'::text) AND (effective_user = 'user-00050'::text))
+           Heap Fetches: 0
+           Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=20
+ Planning Time: 0.209 ms
+ Execution Time: 0.032 ms
+(20 rows)
+
 FIFO lock through deep terminal history
                                                                              QUERY PLAN
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------

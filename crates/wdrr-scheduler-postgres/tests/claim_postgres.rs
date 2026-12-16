@@ -502,3 +502,84 @@ async fn stored_head_cannot_skip_an_earlier_active_job() -> Result<(), Box<dyn s
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn repairing_a_skipped_head_cannot_create_a_second_lease()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        ActorId, EffectiveUserId, ErrorCode, JobId, PreparedHead, QueueRepairCommand,
+        QueueRepairOutcome, QueueRepairRepository, ReconciliationLimit,
+    };
+    use wdrr_scheduler_postgres::PostgresQueueRepairRepository;
+
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::raw_sql(
+        "UPDATE scheduler_jobs SET state='leased', lease_owner='later', lease_token='later-token',
+         claimed_at=clock_timestamp(), handoff_expires_at=clock_timestamp()+interval '1 minute',
+         lease_expires_at=clock_timestamp()+interval '5 minutes',
+         max_lease_expires_at=clock_timestamp()+interval '10 minutes' WHERE user_sequence=2;
+         UPDATE scheduler_partitions SET in_flight=1, unstarted=1;",
+    )
+    .execute(&f.pool)
+    .await?;
+    let candidate = PreparedHead {
+        effective_user: EffectiveUserId::new("user")?,
+        job_id: JobId::new("job-1")?,
+    };
+    let repair = PostgresQueueRepairRepository::new(f.pool.clone())
+        .repair_queue(&QueueRepairCommand {
+            partition: key(),
+            effective_user: candidate.effective_user.clone(),
+            actor: ActorId::new("operator")?,
+            reason: ErrorCode::new("queue-drift")?,
+            limit: ReconciliationLimit::new(2)?,
+        })
+        .await?;
+    assert!(
+        matches!(repair, QueueRepairOutcome::Repaired { corrected, .. } if corrected.head == Some(1))
+    );
+    let owner = CoordinatorId::new("owner")?;
+    let fence = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&key(), &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let prepared = PostgresRingPreparationRepository::new(f.pool.clone())
+        .prepare(&key(), &owner, fence, NonZeroU16::MIN, limits())
+        .await?;
+    let credit: (i64, bool) =
+        sqlx::query_as("SELECT deficit, visit_funded FROM scheduler_user_queues")
+            .fetch_one(&f.pool)
+            .await?;
+
+    // Even a caller holding a funded candidate must be unable to lease it.
+    sqlx::query("UPDATE scheduler_user_queues SET deficit=1, visit_funded=true")
+        .execute(&f.pool)
+        .await?;
+    let claimed = PostgresClaimRepository::new(f.pool.clone())
+        .claim(
+            &key(),
+            &owner,
+            fence,
+            &candidate,
+            &WorkerId::new("worker")?,
+            &LeaseToken::new("other-token")?,
+            limits(),
+        )
+        .await;
+    assert!(matches!(claimed, Err(ClaimError::InconsistentState)));
+    assert_eq!(prepared, RingPreparationOutcome::Continue);
+    assert_eq!(credit, (0, false));
+    let state: (i32, i32, i64, bool, Vec<String>) = sqlx::query_as(
+        "SELECT in_flight, unstarted, deficit, visit_funded,
+         ARRAY(SELECT lease_token FROM scheduler_jobs WHERE state='leased')
+         FROM scheduler_partitions CROSS JOIN scheduler_user_queues",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(state, (1, 1, 1, true, vec!["later-token".into()]));
+    Ok(())
+}

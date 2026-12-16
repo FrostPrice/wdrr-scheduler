@@ -326,6 +326,19 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     assert!(lease_index.0);
     assert!(lease_index.1.contains("WHERE (lease_token IS NOT NULL)"));
 
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261216182700_enforce_one_lease_per_fifo.sql"
+    ))
+    .execute(&fixture.pool)
+    .await?;
+    let fifo_index: String =
+        sqlx::query_scalar("SELECT pg_get_indexdef('scheduler_jobs_one_lease_per_fifo'::regclass)")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert!(fifo_index.starts_with("CREATE UNIQUE INDEX"));
+    assert!(fifo_index.contains("(namespace, tenant, provider, effective_user)"));
+    assert!(fifo_index.ends_with("WHERE (state = 'leased'::text)"));
+
     assert!(
         sqlx::query("UPDATE scheduler_capacity SET pending_count = 3")
             .execute(&fixture.pool)
