@@ -50,6 +50,12 @@ async fn exact_scopes_preserve_start_anchor_committed_slots_and_other_shared_key
         UserRateScope::NamespaceGlobal,
     ] {
         let original = repo.user_rate(&command(scope, 1).key).await?.unwrap();
+        let before = snapshot(&f).await?;
+        assert_eq!(
+            repo.set_user_rate(&command(scope, 300_000_000_000)).await,
+            Err(UserRateError::InvalidInterval)
+        );
+        assert_eq!(snapshot(&f).await?, before);
         let others: Vec<String> = sqlx::query_scalar(
             "SELECT to_jsonb(r)::text FROM scheduler_user_rates r WHERE scope <> $1 ORDER BY scope",
         )

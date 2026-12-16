@@ -65,24 +65,15 @@ impl PostgresUserRateRepository {
             .ok_or(UserRateError::VersionExhausted)?;
         let micros = i64::try_from(command.rate.start_interval().as_micros())
             .map_err(|_| UserRateError::InvalidInterval)?;
-        let delta = chrono::Duration::microseconds(micros);
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        // A subsequent attempt must also be able to persist its next slot.
-        now.checked_add_signed(delta)
-            .ok_or(UserRateError::InvalidInterval)?;
         let last: Option<DateTime<Utc>> = row.try_get("last_start_at").map_err(inconsistent)?;
         let old_next: Option<DateTime<Utc>> =
             row.try_get("next_allowed_at").map_err(inconsistent)?;
-        let mut next = old_next.map_or(now, |value| value.max(now));
-        if let Some(last) = last {
-            next = next.max(
-                last.checked_add_signed(delta)
-                    .ok_or(UserRateError::InvalidInterval)?,
-            );
-        }
+        let next = crate::rate_slot::next_slot(now, last, old_next, micros)
+            .ok_or(UserRateError::InvalidInterval)?;
         let sql = format!(
             "UPDATE scheduler_user_rates SET start_interval_us = $6, policy_version = $7, next_allowed_at = $8 WHERE scope = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5 RETURNING {COLUMNS}"
         );

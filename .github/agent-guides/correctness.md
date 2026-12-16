@@ -95,7 +95,8 @@ Milestone 0 and record the decision before coding around it.
   mode; an empty draining partition stays draining until explicitly resumed.
 - Provider interval updates must take the partition lock and retain the maximum
   of database time, the old next slot, and the last authorized anchor plus the
-  new interval. Audit and version the actual change atomically. Matching settings
+  new interval. Both provider and shared-user rate updates must preserve
+  UTC years 0001–9999 for audit export. Audit and version the actual change atomically. Matching settings
   do not move slots or increment versions. Preserve legacy start-anchor tracking
   during mixed-version deployment; policy writes are not provider starts.
 - Concurrency changes must lock the partition, preserve existing reservations,
@@ -163,7 +164,8 @@ Milestone 0 and record the decision before coding around it.
   publisher idleness from a partial sample. Backlog page continuation uses both
   creation time and delivery ID without timestamp rounding.
 - Global outbox HTTP requires a separate global authorizer and independent page
-  and health permissions before query parsing or storage. Preserve paired
+  and health permissions before query parsing or storage. Check the original
+  fractional digits before any timestamp parser can truncate. Preserve paired
   microsecond timestamp/ID cursors; PostgreSQL owns the ID tie-breaker collation.
   A full-page continuation hint can lead to an empty page. Incomplete health
   counts describe only an oldest prefix and cannot prove publisher idleness.

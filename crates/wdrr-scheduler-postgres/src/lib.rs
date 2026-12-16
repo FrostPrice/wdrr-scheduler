@@ -12,6 +12,7 @@ mod outbox;
 mod partition;
 mod provisioning;
 mod queue;
+mod rate_slot;
 mod reconciliation;
 mod recovery;
 mod retention;

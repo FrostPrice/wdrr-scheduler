@@ -39,6 +39,17 @@ async fn rate_updates_retain_the_original_start_anchor_across_repeated_changes()
     let repository = PostgresProviderRateRepository::new(fixture.pool.clone());
     let original = repository.provider_rate(&key()).await?.unwrap();
     let anchor = original.last_authorized_start_at.unwrap();
+    assert_eq!(
+        repository
+            .set_provider_rate(&command(Duration::from_micros(300_000_000_000_000_000)))
+            .await,
+        Err(ProviderRateError::InvalidInterval)
+    );
+    assert_eq!(repository.provider_rate(&key()).await?.unwrap(), original);
+    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_audit")
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(audits, 0);
     for (index, (interval, bound)) in [(10800, 10800), (7200, 10800), (14400, 14400), (1800, 14400)]
         .into_iter()
         .enumerate()

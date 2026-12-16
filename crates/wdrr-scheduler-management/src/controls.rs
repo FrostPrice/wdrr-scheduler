@@ -13,7 +13,10 @@ use axum::{
     extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::StatusCode,
 };
-use serde::de::DeserializeOwned;
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeOwned, MapAccess, Visitor, value::MapAccessDeserializer},
+};
 use utoipa_axum::{
     router::{OpenApiRouter, UtoipaMethodRouterExt},
     routes,
@@ -113,13 +116,35 @@ pub(crate) fn write_routes() -> OpenApiRouter<ApiState> {
         .routes(routes!(set_unstarted_capacity).layer(Extension(Op::SetUnstartedCapacity)))
         .merge(crate::display_alias::routes())
 }
+// Derived structs also accept positional arrays. Forward the original map
+// directly to the DTO so duplicate keys remain visible to its deserializer.
+struct JsonObject<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(JsonObject)
+            }
+        }
+        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
+    }
+}
+
 pub(crate) async fn body<T: DeserializeOwned, S: Send + Sync>(
     request: Request,
     state: &S,
 ) -> Result<T, ApiError> {
-    Json::<T>::from_request(request, state)
+    Json::<JsonObject<T>>::from_request(request, state)
         .await
-        .map(|Json(v)| v)
+        .map(|Json(JsonObject(v))| v)
         .map_err(|e| match e.status() {
             StatusCode::PAYLOAD_TOO_LARGE => {
                 ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, Code::PayloadTooLarge)

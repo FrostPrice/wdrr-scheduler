@@ -670,7 +670,9 @@ preserves concurrency,
 user rates, permits, and FIFO state. Concurrency updates are provided separately
 by 0067. The partition router exposes these controls under 0071; user-rate
 mutation is provided by 0102 at provider, tenant and namespace scope with
-independent authorization.
+independent authorization. Provider and shared-user setters check retained and
+calculated timestamps against the audit export range of UTC years 0001–9999
+before changing policy, version or audit.
 
 The [partition operational controls](decisions/operations.md#decision-0067)
 now add audited drain/resume and versioned provider concurrency updates. Drain
@@ -730,7 +732,8 @@ slice in an optional Axum crate. Applications supply exact operation/target
 Bearer authorization and the authenticated audit actor. Three read routes expose
 partition health, bounded active queues, and queue dispatch; seven desired-state
 setters expose pause, drain, queue hold/weight, provider spacing/concurrency, and
-unstarted capacity. Bodies are bounded and cannot override actor or scope.
+unstarted capacity. Mutation bodies must be bounded JSON objects. Positional
+arrays, duplicate fields and attempts to override actor or scope are rejected.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
 HTTP tests verify this boundary.
@@ -790,7 +793,8 @@ existing constructors and retry-wake behavior retain their capabilities.
 [0076](decisions/management.md#decision-0076) adds a standalone opt-in global
 outbox HTTP router with its own authorizer and independent page/health operations.
 Partition/job grants never confer global access. Bounded unpublished pages retain
-paired microsecond timestamp/ID continuation without rounding; a full-page cursor
+paired microsecond timestamp/ID continuation without rounding. Nonzero digits
+beyond six fractional places are rejected before parsing. A full-page cursor
 can lead to an empty page. Bounded health observations expose sample limits and
 completeness explicitly, never estimated global totals or publisher-idleness
 proof. Neither read changes durable state or authorizes publication. The full

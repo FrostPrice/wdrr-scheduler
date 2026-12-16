@@ -63,26 +63,17 @@ impl PostgresProviderRateRepository {
             .ok_or(ProviderRateError::VersionExhausted)?;
         let micros = i64::try_from(command.rate.start_interval().as_micros())
             .map_err(|_| ProviderRateError::InvalidInterval)?;
-        let delta = chrono::Duration::microseconds(micros);
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        // A subsequent attempt must also be able to persist its next slot.
-        now.checked_add_signed(delta)
-            .ok_or(ProviderRateError::InvalidInterval)?;
         let last: Option<DateTime<Utc>> = row
             .try_get("provider_last_start_at")
             .map_err(inconsistent)?;
         let old_next: Option<DateTime<Utc>> =
             row.try_get("provider_next_slot_at").map_err(inconsistent)?;
-        let mut next = old_next.map_or(now, |value| value.max(now));
-        if let Some(last) = last {
-            next = next.max(
-                last.checked_add_signed(delta)
-                    .ok_or(ProviderRateError::InvalidInterval)?,
-            );
-        }
+        let next = crate::rate_slot::next_slot(now, last, old_next, micros)
+            .ok_or(ProviderRateError::InvalidInterval)?;
         let sql = format!(
             "UPDATE scheduler_partitions SET provider_start_interval_us = $4, provider_rate_version = $5, provider_next_slot_at = $6 WHERE namespace = $1 AND tenant = $2 AND provider = $3 RETURNING {COLUMNS}"
         );

@@ -198,6 +198,7 @@ async fn rejected_mutations_leave_durable_state_unchanged() -> Result<(), Box<dy
         assert_eq!(put(&router, suffix, spoof).await.0, 400);
     }
     for (suffix, body) in [
+        ("/pause", json!([true, "maintenance"])),
         ("/pause", json!({"paused":true,"reason":""})),
         ("/pause", json!({"paused":"true","reason":"test"})),
         ("/queues/user/weight", json!({"weight":0,"reason":"test"})),
@@ -221,6 +222,11 @@ async fn rejected_mutations_leave_durable_state_unchanged() -> Result<(), Box<dy
         assert_eq!(put(&router, suffix, body).await.0, 400, "{suffix}");
     }
     for (content_type, body, status) in [
+        (
+            Some("application/json"),
+            r#"{"paused":true,"paused":false,"reason":"maintenance"}"#.to_owned(),
+            400,
+        ),
         (Some("application/json"), "{broken".to_owned(), 400),
         (None, "{}".to_owned(), 415),
         (Some("text/plain"), "{}".to_owned(), 415),
