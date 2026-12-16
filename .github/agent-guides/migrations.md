@@ -66,6 +66,15 @@ contains the ordered source files. SQLx embeds that directory relative to the
 PostgreSQL crate's `Cargo.toml`.
 
 
+## One lease per FIFO upgrade
+
+For migration `20261216182700`, keep new claims quiesced and use the
+[duplicate lease preflight and fenced drain](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
+The library runs the check before the SQLx migrator. When running migration
+SQL directly on an existing database, run the same check explicitly.
+`schema_postgres` exercises refusal, preservation of distinct tokens,
+recovery, SQLx replay and enforcement after the upgrade.
+
 ## Audit reporting capture upgrade (0107)
 
 The reporting migration takes a writer-conflicting lock on `scheduler_audit`, adds

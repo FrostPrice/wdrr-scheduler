@@ -142,11 +142,21 @@ Run the two cases against separate fresh databases with an explicit URL.
 Use `ring_postgres` for bounded preparation, cursor/credit persistence, stale
 fences, and rollback on lease expiry. Hold queue and job locks across the
 claim-window boundary and verify that neither pending nor retry heads earn
-credit. Rerun the query-plan fixture for ring query or index changes.
+credit. Also hold a future retry across readiness, committing a new tenant
+slot or updating an existing namespace slot before the retry is due. Verify
+zero credit with both default and repeatable-read pools and unchanged session
+isolation. Rerun the query-plan fixture for ring query or index changes.
 Use `claim_postgres` to verify that preparation and claim refuse a stored
 head that skips earlier pending or leased work. Repair a skipped head with
 a later lease outstanding and check that no second lease is granted.
-Use `schema_postgres` to verify the unique partial FIFO lease index.
+Race two handoff reapers, check once-only release with no transferred credit
+and claim the restored head. In `completion_postgres` cover a displaced
+handoff, stale decline, live success and retry, expired retry and terminal
+recovery. Verify head, counters, outbox and subsequent dispatch.
+Use `schema_postgres` to verify the unique partial FIFO lease index and the
+[upgrade procedure](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
+Seed two distinct tokens on the preceding schema, check unchanged leases
+on preflight refusal, drain via fenced recovery and replay the upgrade.
 
 Use `attempt_start_postgres` for marker and provider/shared-user rate
 serialization, prompt decline, once-only release, expired-handoff recovery,
@@ -229,7 +239,9 @@ representative load profile or contention measurements.
 - Use `insufficient_window_postgres` for the deadline boundary, competing
   reapers, exact FIFO and counters, outbox, and rollback on publication failure.
   Rerun started-lease and exhausted-lease recovery tests when changing the
-  shared terminal path.
+  shared terminal path. At the maximum signed microsecond delay, verify
+  started retry is ineligible, insufficient-window recovery terminalizes
+  once, and `retry_postgres` reports the live retry deadline outcome.
 - Use `exhausted_lease_recovery_postgres` for concurrent terminal recovery,
   exact FIFO and counters, one outbox event, body-size rejection, and rollback
   on outbox failure.
@@ -317,7 +329,9 @@ after the candidate limit.
 
 Run `queue_dispatch_postgres` for simultaneous queue/partition/head blockers, all three shared-rate key scopes,
 interval mismatch, due versus future retries, leased-head preservation, absent
-and empty queues, and read-only behavior. Rerun `retry_postgres`, `ring_postgres`,
+and empty queues, and read-only behavior. For a restored pending head with
+a later expired lease and spare capacity, check the lease blocker, zero
+eligible queues and no timed wake until recovery. Rerun `retry_postgres`, `ring_postgres`,
 and `claim_postgres` for due retry resumption, future readiness revalidation,
 fresh-token fencing, preserved counters, and the next authorized attempt count.
 
@@ -612,7 +626,8 @@ with a restarted publisher. Check the idle discovery plans using
   publisher. Check `cargo check -p wdrr-scheduler-runtime --lib` independently
   so its Tokio features do not depend on dev-dependency feature unification.
 - Use `claim_worker` for durable start-before-handler order, success/failure
-  outbox, retry and exhausted budget, handler timeout, blocked prestart decline,
+  outbox, retry and exhausted budget, handler timeout and same-token replay
+  without another handler invocation, blocked prestart decline,
   prompt started cancellation acknowledgement, confirmed-success precedence, and
   cancellation-preserving decline. Rerun the PostgreSQL attempt-start test when
   changing decline, and check the standalone runtime library build after runtime
@@ -944,7 +959,8 @@ scopes; due retries, leases, held/paused/draining gates; sampled readiness age;
 corrupt sampled/lookahead metadata; authorization before parsing; read-only
 connections and unchanged durable state. The management PostgreSQL test captures
 sparse/dense plans with long terminal history; record candidate bounds, indexed
-head probes, and buffers without treating fixture timing as production evidence.
+head and outstanding lease probes, and buffers without treating fixture timing
+as production evidence.
 
 Metrics/recovery drills (0080) add management metrics_http and ignored
 recovery_drills tests. Verify bounded configuration/label safety, text metadata
