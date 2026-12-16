@@ -527,6 +527,7 @@ fn coordinator_lease_requires_exact_positive_signed_microseconds() {
     for duration in [
         Duration::ZERO,
         Duration::new(1, 1),
+        Duration::from_secs(315_537_897_600),
         Duration::from_micros(i64::MAX as u64 + 1),
     ] {
         assert_eq!(

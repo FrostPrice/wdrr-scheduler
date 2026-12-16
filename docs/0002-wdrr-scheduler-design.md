@@ -99,8 +99,9 @@ leadership; their unique job lease tokens fence completion and renewal. A
 Kubernetes leader lease may reduce contention but cannot replace these checks.
 The PostgreSQL [coordinator lease adapter](decisions/postgres.md#decision-0026)
 acquires and renews the partition lease. Each lane checks for a positive
-signed whole-microsecond duration before dispatch. PostgreSQL time after
-the lock determines the expiry, which must fit UTC years 0001–9999. The
+signed whole-microsecond duration before dispatch and rejects spans
+that cannot fit anywhere in UTC years 0001–9999. PostgreSQL time after
+the lock determines whether the actual expiry fits that range. The
 [fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner, fence,
 and expiry before and after creating an unstarted lease.
 

@@ -415,6 +415,7 @@ async fn pool_rejects_invalid_timing_before_starting_the_first_lane() {
         Mode::InvalidHandoff,
         Mode::InvalidWorker,
         Mode::InvalidCoordinator(Duration::new(1, 1)),
+        Mode::InvalidCoordinator(Duration::from_secs(8_500_000_000_000)),
         Mode::InvalidCoordinator(Duration::from_micros(i64::MAX as u64 + 1)),
     ] {
         for enabled in [false, true] {

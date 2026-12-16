@@ -18,7 +18,13 @@ impl CoordinatorLease {
     /// Validate the request before polling any lane. The repository must also
     /// check the resulting timestamp against its clock after taking the lock.
     pub fn duration_micros(duration: Duration) -> Result<i64, CoordinatorError> {
-        if duration.is_zero() || !duration.subsec_nanos().is_multiple_of(1_000) {
+        // No two timestamps in UTC years 0001–9999 can be this far apart.
+        // Reject impossible spans even without knowing the database clock.
+        const UTC_SPAN: Duration = Duration::from_secs(3_652_059 * 86_400);
+        if duration.is_zero()
+            || !duration.subsec_nanos().is_multiple_of(1_000)
+            || duration >= UTC_SPAN
+        {
             return Err(CoordinatorError::InvalidDuration);
         }
         i64::try_from(duration.as_micros()).map_err(|_| CoordinatorError::InvalidDuration)
