@@ -30,11 +30,6 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
         .execute(&fixture.pool)
         .await?;
 
-    sqlx::raw_sql(include_str!(
-        "../migrations/20261215211500_add_ring_turn_boundary.sql"
-    ))
-    .execute(&fixture.pool)
-    .await?;
     let boundary: (String,String)=sqlx::query_as("SELECT data_type,is_nullable FROM information_schema.columns \
         WHERE table_schema=current_schema() AND table_name='scheduler_partitions' AND column_name='ring_turn_end'").fetch_one(&fixture.pool).await?;
     assert_eq!(boundary, ("bigint".into(), "YES".into()));
@@ -63,6 +58,21 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     )
     .execute(&fixture.pool)
     .await?;
+    for (cursor, end) in [(Some(1_i64), None), (None, Some(2_i64)), (Some(2), Some(1))] {
+        let error = sqlx::query("UPDATE scheduler_partitions SET ring_cursor=$1, ring_turn_end=$2")
+            .bind(cursor)
+            .bind(end)
+            .execute(&fixture.pool)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.as_database_error().and_then(|e| e.constraint()),
+            Some("scheduler_partitions_ring_bounds")
+        );
+    }
+    sqlx::query("UPDATE scheduler_partitions SET ring_cursor=2, ring_turn_end=3, ring_turn=4")
+        .execute(&fixture.pool)
+        .await?;
     sqlx::query(
         "INSERT INTO scheduler_user_queues (namespace, tenant, provider, effective_user, \
          next_sequence, head_sequence, weight, pending_count) \
@@ -92,6 +102,14 @@ async fn migration_creates_bounded_durable_state() -> Result<(), Box<dyn std::er
     ))
     .execute(&fixture.pool)
     .await?;
+    let saved: (i64, i64, i64) =
+        sqlx::query_as("SELECT ring_cursor, ring_turn_end, ring_turn FROM scheduler_partitions")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert_eq!(saved, (2, 3, 4));
+    sqlx::query("UPDATE scheduler_partitions SET ring_cursor=NULL, ring_turn_end=NULL")
+        .execute(&fixture.pool)
+        .await?;
     sqlx::raw_sql(include_str!(
         "../migrations/20260929104010_scope_ring_position_uniqueness.sql"
     ))
