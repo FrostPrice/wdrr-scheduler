@@ -14,6 +14,17 @@ pub struct CoordinatorLease {
     pub expires_at: SystemTime,
 }
 
+impl CoordinatorLease {
+    /// Validate the request before polling any lane. The repository must also
+    /// check the resulting timestamp against its clock after taking the lock.
+    pub fn duration_micros(duration: Duration) -> Result<i64, CoordinatorError> {
+        if duration.is_zero() || !duration.subsec_nanos().is_multiple_of(1_000) {
+            return Err(CoordinatorError::InvalidDuration);
+        }
+        i64::try_from(duration.as_micros()).map_err(|_| CoordinatorError::InvalidDuration)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoordinatorError {
     InvalidDuration,

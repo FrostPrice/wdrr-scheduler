@@ -58,6 +58,15 @@ async fn coordinator_takeover_fences_stale_owner() -> Result<(), Box<dyn std::er
         Err(CoordinatorError::InvalidDuration)
     );
 
+    for seconds in [253_402_300_800, 8_500_000_000_000] {
+        assert_eq!(
+            repository
+                .acquire(&key, &a, Duration::from_secs(seconds))
+                .await,
+            Err(CoordinatorError::InvalidDuration)
+        );
+    }
+
     let (left, right) = tokio::join!(
         repository.acquire(&key, &a, ttl),
         repository.acquire(&key, &b, ttl)
@@ -68,6 +77,17 @@ async fn coordinator_takeover_fences_stale_owner() -> Result<(), Box<dyn std::er
         other => panic!("expected one live coordinator, got {other:?}"),
     };
     assert_eq!(first.fence, SchedulerFence::new(1)?);
+    assert_eq!(
+        repository
+            .renew(
+                &key,
+                winner,
+                first.fence,
+                Duration::from_secs(8_500_000_000_000)
+            )
+            .await,
+        Err(CoordinatorError::InvalidDuration)
+    );
     let renewed = repository
         .renew(&key, winner, first.fence, ttl)
         .await?

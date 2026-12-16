@@ -15,6 +15,8 @@ use wdrr_scheduler_runtime::*;
 enum Mode {
     Idle,
     InvalidHandoff,
+    InvalidWorker,
+    InvalidCoordinator(Duration),
     Rate,
     Capacity,
     Continue,
@@ -277,6 +279,15 @@ async fn run(
             )
             .unwrap();
             other.worker.timing = other.dispatch.timing;
+        } else if matches!(mode, Mode::InvalidWorker) {
+            other.worker.timing = ExecutionTiming::new(
+                Duration::from_secs(5),
+                Duration::from_secs(30),
+                Duration::from_secs(60),
+            )
+            .unwrap();
+        } else if let Mode::InvalidCoordinator(duration) = mode {
+            other.dispatch.coordinator_lease = duration;
         } else if !enabled {
             other.dispatch.coordinator_lease = Duration::from_millis(5);
         }
@@ -301,7 +312,10 @@ async fn run(
             runner.run(&mut rx).await
         }
     };
-    if matches!(mode, Mode::InvalidHandoff) {
+    if matches!(
+        mode,
+        Mode::InvalidHandoff | Mode::InvalidWorker | Mode::InvalidCoordinator(_)
+    ) {
         assert_eq!(tokens.0.load(Ordering::SeqCst), 0);
     }
     (
@@ -396,11 +410,18 @@ async fn pool_validates_every_lane_before_any_dispatch() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn pool_rejects_mismatched_handoff_before_starting_the_first_lane() {
-    for enabled in [false, true] {
-        let (result, calls, times) = run(Mode::InvalidHandoff, enabled, 2, 1, true).await;
-        assert_eq!(result, Err(PartitionRunError::InvalidTiming));
-        assert_eq!(calls, 0);
-        assert!(times.is_empty());
+async fn pool_rejects_invalid_timing_before_starting_the_first_lane() {
+    for mode in [
+        Mode::InvalidHandoff,
+        Mode::InvalidWorker,
+        Mode::InvalidCoordinator(Duration::new(1, 1)),
+        Mode::InvalidCoordinator(Duration::from_micros(i64::MAX as u64 + 1)),
+    ] {
+        for enabled in [false, true] {
+            let (result, calls, times) = run(mode, enabled, 2, 1, true).await;
+            assert_eq!(result, Err(PartitionRunError::InvalidTiming));
+            assert_eq!(calls, 0);
+            assert!(times.is_empty());
+        }
     }
 }

@@ -55,11 +55,7 @@ impl PostgresCoordinatorRepository {
         expected_fence: Option<SchedulerFence>,
         duration: Duration,
     ) -> Result<Option<CoordinatorLease>, TransactionFailure<CoordinatorError>> {
-        let micros =
-            i64::try_from(duration.as_micros()).map_err(|_| CoordinatorError::InvalidDuration)?;
-        if micros == 0 || !duration.subsec_nanos().is_multiple_of(1000) {
-            return Err(CoordinatorError::InvalidDuration.into());
-        }
+        let micros = CoordinatorLease::duration_micros(duration)?;
 
         let mut tx = self
             .pool
@@ -85,6 +81,8 @@ impl PostgresCoordinatorRepository {
             .fetch_one(&mut *tx)
             .await
             .map_err(TransactionFailure::Storage)?;
+        let requested_expiry =
+            crate::rate_slot::slot_after(now, micros).ok_or(CoordinatorError::InvalidDuration)?;
         let current_owner: Option<String> = row
             .try_get("coordinator_owner")
             .map_err(|_| CoordinatorError::Unavailable)?;
@@ -116,11 +114,9 @@ impl PostgresCoordinatorRepository {
         let expires_at: Option<DateTime<Utc>> = sqlx::query_scalar(
             "UPDATE scheduler_partitions SET coordinator_owner = $4, \
              coordinator_fence = $5, coordinator_expires_at = \
-             GREATEST(coordinator_expires_at, clock_timestamp() + \
-               ($6::bigint / 1000000) * interval '1 second' + \
-               ($6::bigint % 1000000) * interval '1 microsecond') \
+             GREATEST(coordinator_expires_at, $6) \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-             AND (NOT $7::boolean OR coordinator_expires_at > clock_timestamp()) \
+             AND $6 > clock_timestamp() AND (NOT $7::boolean OR coordinator_expires_at > clock_timestamp()) \
              RETURNING coordinator_expires_at",
         )
         .bind(partition.namespace.as_str())
@@ -128,7 +124,7 @@ impl PostgresCoordinatorRepository {
         .bind(partition.provider.as_str())
         .bind(owner.as_str())
         .bind(next_fence)
-        .bind(micros)
+        .bind(requested_expiry)
         .bind(live)
         .fetch_optional(&mut *tx)
         .await

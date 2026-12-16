@@ -98,7 +98,9 @@ after takeover. Existing job leases remain valid independently of coordinator
 leadership; their unique job lease tokens fence completion and renewal. A
 Kubernetes leader lease may reduce contention but cannot replace these checks.
 The PostgreSQL [coordinator lease adapter](decisions/postgres.md#decision-0026)
-acquires and renews the partition lease. The
+acquires and renews the partition lease. Each lane checks for a positive
+signed whole-microsecond duration before dispatch. PostgreSQL time after
+the lock determines the expiry, which must fit UTC years 0001–9999. The
 [fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner, fence,
 and expiry before and after creating an unstarted lease.
 
@@ -489,7 +491,9 @@ Applications own provider-client timeouts and their interpretation inside
 `ExecutionTiming::handler_timeout` bounds how long it awaits the entire handler
 future; it does not inspect a provider timeout. A caught application timeout may
 resolve through the ordinary fenced outcome path. Missing handler results keep
-the started lease for safe recovery.
+the started lease for safe recovery. A runner requires the worker timeout
+to equal the timeout used to budget its claim. Pools validate every lane
+before generating tokens or acquiring any coordinator lease.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
 fenced transitions. The implemented
