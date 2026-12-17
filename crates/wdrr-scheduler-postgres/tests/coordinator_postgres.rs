@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::time::Duration;
@@ -169,5 +170,61 @@ async fn expired_same_owner_gets_new_fence_and_exhaustion_is_rejected()
         repository.acquire(&key, &owner, ttl).await,
         Err(CoordinatorError::FenceExhausted)
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn refused_coordinator_transitions_release_the_partition_before_returning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    insert_partition(&f.pool, "provider-1").await?;
+    let key = partition("provider-1");
+    let owner = CoordinatorId::new("owner")?;
+    let peer = CoordinatorId::new("peer")?;
+    let ttl = Duration::from_secs(60);
+    let lease = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&key, &owner, ttl)
+        .await?
+        .unwrap();
+    // This fits the duration type but adding it to today's clock exceeds year 9999.
+    let overflow = Duration::from_secs(253_402_300_800);
+    for (who, fence, duration, expected) in [
+        (
+            &owner,
+            None,
+            overflow,
+            Err(CoordinatorError::InvalidDuration),
+        ),
+        (
+            &owner,
+            Some(lease.fence),
+            overflow,
+            Err(CoordinatorError::InvalidDuration),
+        ),
+        (&peer, None, ttl, Ok(None)),
+        (&owner, Some(SchedulerFence::new(2)?), ttl, Ok(None)),
+    ] {
+        let (pool, cleanup) = support::release::gated_pool(&f).await?;
+        let repo = PostgresCoordinatorRepository::new(pool.clone());
+        let result = match fence {
+            Some(fence) => repo.renew(&key, who, fence, duration).await,
+            None => repo.acquire(&key, who, duration).await,
+        };
+        let stored = sqlx::query_as::<_, (String, i64, chrono::DateTime<chrono::Utc>)>(
+            "SELECT coordinator_owner, coordinator_fence, coordinator_expires_at
+             FROM scheduler_partitions FOR UPDATE NOWAIT",
+        )
+        .fetch_one(&f.pool)
+        .await;
+        cleanup.add_permits(1);
+        pool.close().await;
+        assert_eq!(result, expected);
+        assert_eq!(
+            stored?,
+            (owner.as_str().to_owned(), 1, lease.expires_at.into())
+        );
+    }
     Ok(())
 }

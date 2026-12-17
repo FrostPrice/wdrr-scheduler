@@ -143,7 +143,10 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 Use `coordinator_postgres` for acquisition, expiry, renewal, fencing,
 preserving a longer live lease on a one-microsecond request and rejecting
 unexportable or overflowing expiries.
-Run the two cases against separate fresh databases with an explicit URL.
+Pause pool cleanup and probe the partition with `FOR UPDATE NOWAIT` after
+invalid expiries, conflicting acquisitions and stale renewals. Verify
+owner, fence and expiry are unchanged. With an explicit URL, run each
+case against a separate fresh database.
 Use `ring_postgres` for bounded preparation, cursor/credit persistence, stale
 fences, and rollback on lease expiry. Hold queue and job locks across the
 claim-window boundary and verify that neither pending nor retry heads earn

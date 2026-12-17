@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     CoordinatorError, CoordinatorFuture, CoordinatorId, CoordinatorLease, CoordinatorRepository,
     PartitionKey, SchedulerFence,
@@ -62,6 +62,26 @@ impl PostgresCoordinatorRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result =
+            Self::transition_locked(&mut tx, partition, owner, expected_fence, micros).await;
+        if matches!(result, Ok(Some(_))) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            // Preparation and claim may immediately try this row with SKIP LOCKED.
+            tx.rollback()
+                .await
+                .map_err(|_| CoordinatorError::Unavailable)?;
+        }
+        result
+    }
+
+    async fn transition_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        partition: &PartitionKey,
+        owner: &CoordinatorId,
+        expected_fence: Option<SchedulerFence>,
+        micros: i64,
+    ) -> Result<Option<CoordinatorLease>, TransactionFailure<CoordinatorError>> {
         let row = sqlx::query(
             "SELECT coordinator_owner, coordinator_expires_at, coordinator_fence \
              FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 \
@@ -70,7 +90,7 @@ impl PostgresCoordinatorRepository {
         .bind(partition.namespace.as_str())
         .bind(partition.tenant.as_str())
         .bind(partition.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else { return Ok(None) };
@@ -78,7 +98,7 @@ impl PostgresCoordinatorRepository {
         // Read server time after the partition lock is held. A waiter must not
         // decide ownership using a timestamp sampled before its lock wait.
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let requested_expiry = crate::timestamp::checked_add_micros(now, micros)
@@ -127,13 +147,12 @@ impl PostgresCoordinatorRepository {
         .bind(next_fence)
         .bind(requested_expiry)
         .bind(live)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(expires_at) = expires_at else {
             return Ok(None);
         };
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(Some(CoordinatorLease {
             fence,
             expires_at: expires_at.into(),

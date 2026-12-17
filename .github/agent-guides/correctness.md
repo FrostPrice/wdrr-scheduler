@@ -255,10 +255,11 @@ cancellation and individual expiry adapters currently retry those aborts.
 Coordinator renewal must retain and revalidate its original fence after backoff;
 aborted writes mint no fence. Drop the old transaction before jitter/backoff
 and re-run normal locks, immutable-input and database-time policy/deadline
-checks. Admission, preparation, claim, attempt start, handoff release,
-renewal, completion, retry scheduling, lease recovery and queue hold or
-release must await outer rollback on pre-commit errors and outcomes with
-no durable effect. A savepoint rollback can retain the partition lock.
+checks. Admission, coordinator acquisition and renewal, preparation, claim,
+attempt start, handoff release, lease renewal, completion, retry scheduling,
+lease recovery and queue hold or release must await outer rollback on
+pre-commit errors and outcomes with no durable effect. A savepoint rollback
+can retain the partition lock.
 Preserve the original SQLSTATE after a successful rollback
 and return `Unavailable` without retrying if rollback fails. Never retry
 arbitrary storage errors or publish/call handlers in the transaction loop.
