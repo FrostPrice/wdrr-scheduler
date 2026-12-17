@@ -1122,3 +1122,89 @@ async fn release_displaced_started_lease(
     claim(&f, 2).await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn displaced_third_lease_requires_repair_before_completion()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository, ReconciliationLimit,
+    };
+    use wdrr_scheduler_postgres::PostgresQueueRepairRepository;
+
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let start = PostgresAttemptStartRepository::new(f.pool.clone());
+    let AttemptStartOutcome::Started(later) = start.start(&claim(&f, 1).await?).await? else {
+        panic!("attempt must start")
+    };
+    displace_lease(&f).await?;
+    // The active prefix is 1,2 and the lease is 3. The stored head is
+    // correct but this FIFO still reports only two active jobs.
+    sqlx::raw_sql(
+        "INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,
+             application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at)
+         VALUES ('job-0','sample','tenant','provider','user',1,'request-0',1,'inline',1,''::bytea,
+                 now()+interval '1 hour');
+         UPDATE scheduler_user_queues SET head_sequence=1;
+         UPDATE scheduler_partitions SET pending_count=3;
+         UPDATE scheduler_capacity SET pending_count=3;",
+    )
+    .execute(&f.pool)
+    .await?;
+
+    let complete = PostgresSuccessCompletionRepository::new(f.pool.clone());
+    let limits = OutboxLimits::new(2)?;
+    let upgrade = migrate_postgres(&f.pool).await;
+    let release = complete.complete_success(&later, &event(), limits).await;
+    assert!(
+        upgrade.is_err() && release.is_err(),
+        "upgrade {upgrade:?}, release {release:?}"
+    );
+    assert!(upgrade.unwrap_err().to_string().contains("leased FIFO"));
+    assert_eq!(release, Err(SuccessCompletionError::InconsistentState));
+    let state: (i64,i64,i64,i64,i32,String,i64) = sqlx::query_as(
+        "SELECT head_sequence,q.pending_count,p.pending_count,c.pending_count,in_flight,lease_token,
+             (SELECT count(*) FROM scheduler_outbox)
+         FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_capacity c
+         CROSS JOIN scheduler_jobs WHERE user_sequence=3",
+    ).fetch_one(&f.pool).await?;
+    assert_eq!(state, (1, 2, 3, 3, 1, "lease-1".into(), 0));
+
+    let repair = PostgresQueueRepairRepository::new(f.pool.clone())
+        .repair_queue(&QueueRepairCommand {
+            partition: key(),
+            effective_user: EffectiveUserId::new("user")?,
+            actor: ActorId::new("operator")?,
+            reason: ErrorCode::new("queue-drift")?,
+            limit: ReconciliationLimit::new(3)?,
+        })
+        .await?;
+    assert!(
+        matches!(repair, QueueRepairOutcome::Repaired { corrected, .. }
+        if corrected.pending == 3 && corrected.head == Some(1))
+    );
+    migrate_postgres(&f.pool).await?;
+    assert!(matches!(
+        complete.complete_success(&later, &event(), limits).await?,
+        SuccessCompletionOutcome::Completed { .. }
+    ));
+    for number in [0, 2] {
+        let AttemptStartOutcome::Started(head) = start.start(&claim(&f, number).await?).await?
+        else {
+            panic!("remaining head must start")
+        };
+        assert!(matches!(
+            complete.complete_success(&head, &event(), limits).await?,
+            SuccessCompletionOutcome::Completed { .. }
+        ));
+    }
+    let state: (Option<i64>,i64,i64,i64,i32,i64) = sqlx::query_as(
+        "SELECT head_sequence,q.pending_count,p.pending_count,c.pending_count,in_flight,
+             (SELECT count(*) FROM scheduler_outbox)
+         FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_capacity c",
+    ).fetch_one(&f.pool).await?;
+    assert_eq!(state, (None, 0, 0, 0, 0, 3));
+    Ok(())
+}

@@ -28,7 +28,9 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    with `psql -X -v ON_ERROR_STOP=1 -f` and the file path, or call
    `migrate_postgres` with the migration role. The latter proceeds directly
    to migrations if the check passes. The check compares the first two active
-   rows with the stored head and singleton count even on an indexed database.
+   rows with the stored head and count even on an indexed database. A lease
+   beyond both rows requires a count of at least three. This bounded check
+   cannot detect every counter mismatch.
    A refusal preserves the leases and reservations. Expired tokens count until
    released.
 

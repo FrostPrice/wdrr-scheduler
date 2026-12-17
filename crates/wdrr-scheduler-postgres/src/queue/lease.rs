@@ -68,10 +68,13 @@ pub(crate) async fn position<E: Copy>(
     .fetch_all(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
+    // Count each known job once. A displaced lease can be beyond both
+    // sampled rows, even when sequence gaps hide its exact position.
+    let minimum_pending = active.len() as i64 + i64::from(!active.contains(&sequence));
     if active.first() != Some(&head)
         || head > sequence
-        || pending <= 0
-        || (pending == 1) != (active.len() == 1)
+        || pending < minimum_pending
+        || (active.len() == 1 && pending != 1)
     {
         return Err(inconsistent.into());
     }

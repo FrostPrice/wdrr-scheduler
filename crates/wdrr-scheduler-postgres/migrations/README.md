@@ -12,8 +12,8 @@ before SQLx. Direct SQL and SQLx CLI users must run that check themselves with
 error handling enabled. It verifies that an existing FIFO lease index is
 valid, unique, on the expected table and keys, and restricted to leased jobs.
 It also checks for a missing index after SQLx recorded the migration.
-The check compares the stored head and singleton
-count with the first two active jobs of every leased FIFO, including after
+The check compares the stored head and count with the first two active
+jobs and the lease itself, counting each distinct job once, including after
 `20261216182700_enforce_one_lease_per_fifo.sql`. Complete bounded queue
 repair before recovering inconsistent leases. Keep writers stopped through
 the upgrade.

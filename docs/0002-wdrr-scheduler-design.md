@@ -398,8 +398,8 @@ job ahead of an outstanding lease, preparation skips that FIFO. A partial
 unique index prevents a second lease until the first one is released.
 The [upgrade preflight](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
 requires bounded queue repair before recovery if a leased FIFO's stored
-head or singleton count disagrees with its first two active rows. This check
-also runs when the unique index exists. Before relying on that index the
+head or count contradicts the first two active rows and the lease. This
+check also runs when the unique index exists. Before relying on that index the
 preflight verifies its table, validity, uniqueness, keys and leased-state
 predicate. A conflicting object or a missing index after SQLx recorded its
 creation blocks startup migration. Duplicate leases require a fenced drain
@@ -544,6 +544,10 @@ cancellation request keeps the lease for terminal recovery. A stale token
 cannot authorize decline. The original token still fences decline,
 already-started outcomes and recovery. These
 transitions check the first two active sequences under the queue lock.
+A single active row requires a count of one. A lease outside the two
+sampled rows proves at least three jobs are active. Both preflight and
+release reject a count below the number of distinct known jobs. A complete
+recount remains the responsibility of bounded queue repair.
 Retry or decline keeps the displaced job in place. Decline records its
 entire refund as truncated even if the job is back at the head. Releasing
 the handoff clears the marker so a new claim owns its own debit.

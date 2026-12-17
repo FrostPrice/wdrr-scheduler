@@ -41,12 +41,13 @@ BEGIN
 
     -- Match queue::lease::position even when the unique index already
     -- exists. The first two active rows distinguish a singleton from a
-    -- longer FIFO. A later lease behind a correctly stored head is valid.
+    -- longer FIFO. A lease outside that sample proves one more active job.
     IF EXISTS (
         SELECT FROM scheduler_jobs leased
         JOIN scheduler_user_queues q USING (namespace, tenant, provider, effective_user)
         CROSS JOIN LATERAL (
-            SELECT min(user_sequence) AS head, count(*) AS sampled
+            SELECT min(user_sequence) AS head, count(*) AS sampled,
+                   1 + count(*) FILTER (WHERE user_sequence <> leased.user_sequence) AS minimum_pending
             FROM (
                 SELECT j.user_sequence FROM scheduler_jobs j
                 WHERE j.namespace = leased.namespace AND j.tenant = leased.tenant
@@ -57,7 +58,8 @@ BEGIN
         ) fifo
         WHERE leased.state = 'leased'
           AND (q.head_sequence IS DISTINCT FROM fifo.head
-               OR q.pending_count <= 0 OR (q.pending_count = 1) <> (fifo.sampled = 1))
+               OR q.pending_count < fifo.minimum_pending
+               OR (fifo.sampled = 1 AND q.pending_count <> 1))
     ) THEN
         RAISE EXCEPTION 'leased FIFO has inconsistent head or pending count and requires bounded queue repair before recovery'
             USING ERRCODE = 'check_violation',
