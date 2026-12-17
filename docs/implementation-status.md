@@ -17,11 +17,11 @@ for domain directories.
 
 | ID | Requirement | Current evidence and remaining verification |
 | --- | --- | --- |
-| N1 | Shared durable queue, credit, rate and lease state | PostgreSQL owns admission, ring, claim and attempt-start state. `admission_retry_postgres` checks accounting across aborted transactions. `durable_dispatch_postgres` races admission against final completion and checks exact FIFO and capacity state. |
+| N1 | Shared durable queue, credit, rate and lease state | PostgreSQL owns admission, ring, claim and attempt-start state. `admission_retry_postgres` checks accounting across aborted transactions. `admission_postgres` checks that expiry behind a queue lock releases capacity, partition and queue locks before returning. `durable_dispatch_postgres` races admission against final completion and checks exact FIFO and capacity state. |
 | N2 | One active fenced strict coordinator | `coordinator_postgres` checks renewal and monotonic fences. Runtime `concurrent_resilience_postgres` verifies that takeover fences old dispatch authority while workers continue. Applications own deployment churn acceptance under 0109. |
-| N3 | Per-user/provider FIFO | `claim_postgres` checks preparation and claim against earlier pending and leased jobs under head drift. `ring_postgres` verifies progress past a renewal lock and immediate lock release on head mismatch. A partial unique index prevents a second lease after queue repair. `completion_postgres` checks that a displaced handoff cannot start or recover discarded credit after an earlier head leaves. `schema_postgres` exercises [upgrade checks and recovery](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade) with duplicate leases before index creation and a single lease on a skipped head both before and after index creation. Runtime pool and durable-dispatch tests check FIFO state through claims, completion, retry and recovery. |
-| N4 | Current coordinator/job tokens authorize mutations | `claim_postgres`, `attempt_start_postgres` and `completion_postgres` cover stale candidates, late starts, renewal and outcome replay. `completion_postgres` probes lock release after stale starts and declines. `claim_worker` checks prompt fenced decline of displaced handoffs before and after the earlier head leaves, blocked starts and exhausted retries without handler calls, and timeout replay without a second call. |
-| N5 | Shared provider/user rate ceilings | Preparation observes shared slots after lock waits. Claim rechecks eligibility and attempt start charges both slots atomically. `dispatch_retry_postgres` and `durable_dispatch_postgres` exercise competing providers. Audited user-rate changes have independent HTTP and live workflows (0102). |
+| N3 | Per-user/provider FIFO | `claim_postgres` checks preparation and claim against earlier pending and leased jobs under head drift. `ring_postgres` verifies progress past locked leases and rate-blocked retries, and immediate lock release on head mismatch. A partial unique index prevents a second lease after queue repair. `completion_postgres` checks that a displaced handoff cannot start or recover discarded credit after an earlier head leaves. `schema_postgres` exercises [upgrade checks and recovery](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade) with duplicate leases, invalid or missing indexes and a lease on a skipped head. `completion_postgres` checks the minimum count for a third, displaced lease through refusal, bounded repair and subsequent completion. Runtime pool and durable-dispatch tests check FIFO state through claims, completion, retry and recovery. |
+| N4 | Current coordinator/job tokens authorize mutations | `claim_postgres`, `attempt_start_postgres` and `completion_postgres` cover stale candidates, late starts, renewal and outcome replay. `completion_postgres` probes lock release after stale starts, declines and inconsistent lease transitions. `worker_retry_postgres` checks immediate lock release after unchanged renewal and skips locked retries on stale renewal. `claim_worker` checks prompt fenced decline of displaced handoffs before and after the earlier head leaves, blocked starts and exhausted retries without handler calls, and timeout replay without a second call. |
+| N5 | Shared provider/user rate ceilings | Preparation checks the scoped slot before locking the head and rechecks after lock waits. Claim rechecks eligibility and attempt start charges both slots atomically. `dispatch_retry_postgres` and `durable_dispatch_postgres` exercise competing providers. Audited user-rate changes have independent HTTP and live workflows (0102). |
 | N6 | Weights cannot bypass rate/concurrency ceilings | Core credit tests and the independent oracle in `durable_dispatch_postgres` compare weighted selection across costs and scan budgets. `claim_capacity_postgres` and `attempt_start_postgres` exercise separate reservation and rate gates. Representative share measurement is deferred under 0094. |
 | N7 | Terminal state, counters, head and outbox commit together | `terminal_recovery_retry_postgres` checks atomic release and publication intent through aborted transactions. `concurrent_resilience_postgres` verifies replay after a lost completion response without rerunning the handler. |
 | N8 | Cache/process/transport are not authority | PostgreSQL remains authoritative. `cache_postgres` verifies that stale hints cannot bypass holds, FIFO, fences or attempt start. `memory`, `redis_store` and `redis_layers` cover eviction, operation timeouts, expiry and fallback. Cached advice implements no authoritative port. |
@@ -29,23 +29,30 @@ for domain directories.
 ### Functional verification on 2026-12-17
 
 The five-crate correctness review covered N1–N8 above. Workspace nextest
-passed 687 tests with default features and 709 with all features, including
+passed 692 tests with default features and 714 with all features, including
 ignored functional tests with disposable PostgreSQL 17 databases and Redis.
-The all-features run used two nonoverlapping batches of 355 and 354 tests.
+Each configuration ran in two nonoverlapping batches. The default batches
+covered 346 tests each. The all-features batches covered 358 and 356 tests.
 Both configurations excluded `retention_load_postgres` and
 `dispatch_load_postgres` under [0094](decisions/delivery.md#decision-0094).
 All five ignored load entry points refused each database override before
 setup. The queue hold test verified immediate lock release after a missing
 queue or a repeated hold or release.
 
-All 56 selected PostgreSQL tests also passed individually with a fresh
-`WDRR_TEST_DATABASE_URL` per test. This covered `ring_postgres`,
-`completion_postgres`, `outbox_dispatch_postgres`, `schema_postgres` and
-the two displaced handoff cases in `claim_worker`.
+All 64 selected PostgreSQL tests also passed individually with a fresh
+`WDRR_TEST_DATABASE_URL` per test. This covered `admission_postgres`,
+`ring_postgres`, `completion_postgres`, `outbox_dispatch_postgres`,
+`schema_postgres`, the two displaced handoff cases in `claim_worker` and
+the two renewal lock cases in `worker_retry_postgres`.
 
 The PostgreSQL ring, queue dispatch, partition operations and recovery plan
-fixtures passed. Before and after the unique lease index, the upgrade
-preflight used the active FIFO index to read at most two jobs per lease.
+fixtures passed on PostgreSQL 17.10. The rate checks used the user-rate
+primary key with three shared buffer hits and no filtered rows. Before
+and after index creation, the upgrade check used the active FIFO index
+for a bounded lookup per lease (6,000 shared hits over 2,000 leases).
+A separate sweep of 210 combinations of lease position, queue size,
+stored count and head matched the expected preflight outcomes on each
+side of index creation.
 The two-store audit CLI verified migration, replay, delivery,
 shutdown and conflict refusal. Formatting, workspace and standalone library
 checks, Clippy, doctests, tracing and the OpenAPI snapshot passed. These

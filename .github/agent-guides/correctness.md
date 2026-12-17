@@ -42,6 +42,10 @@ Milestone 0 and record the decision before coding around it.
   preparation and claim, including the whole handoff, handler and safety
   window. Retained credit follows the first active FIFO successor across
   terminal gaps. A due retry needs no separate state-promotion write.
+  Preparation checks for a closed user slot before taking a job lock.
+  A closed slot or outstanding lease still needs a non-locking FIFO head
+  check. Before awarding credit, recheck the scoped rate in a fresh
+  statement using the post-lock time.
 - There is at most one leased head in a user/provider FIFO in strict mode.
   Losing a user rate slot on a current prepared head must commit a fenced
   cursor advance and clear funding without a debit or reservation.
@@ -251,10 +255,11 @@ cancellation and individual expiry adapters currently retry those aborts.
 Coordinator renewal must retain and revalidate its original fence after backoff;
 aborted writes mint no fence. Drop the old transaction before jitter/backoff
 and re-run normal locks, immutable-input and database-time policy/deadline
-checks. Preparation, claim, attempt start, handoff release and queue
-hold or release must await outer rollback on pre-commit errors and
-outcomes with no durable effect. A savepoint rollback can retain the
-partition lock. Preserve the original SQLSTATE after a successful rollback
+checks. Admission, preparation, claim, attempt start, handoff release,
+renewal, completion, retry scheduling, lease recovery and queue hold or
+release must await outer rollback on pre-commit errors and outcomes with
+no durable effect. A savepoint rollback can retain the partition lock.
+Preserve the original SQLSTATE after a successful rollback
 and return `Unavailable` without retrying if rollback fails. Never retry
 arbitrary storage errors or publish/call handlers in the transaction loop.
 The attempt limit includes the first try. Exhaustion consumes no extra jitter.

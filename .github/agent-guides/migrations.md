@@ -72,8 +72,11 @@ When upgrading existing databases, keep new claims quiesced and use the
 [leased FIFO preflight, bounded repair and fenced drain](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
 The library runs the check before the SQLx migrator. When running migration
 SQL directly on an existing database, run the same check explicitly.
-A unique lease index cannot establish that the stored head is correct.
-Check leased FIFOs on both sides of migration `20261216182700`.
+Before trusting the unique lease index, check its schema, table, validity,
+uniqueness, key definitions and predicate. Refuse a missing index when
+SQLx has recorded migration `20261216182700`. Check leased FIFOs on both
+sides of that migration. A lease outside the first two active sequences
+proves a minimum of three jobs even if the stored head is correct.
 `schema_postgres` exercises refusal, preservation of tokens, incomplete and
 complete queue repair, recovery, SQLx replay and enforcement after upgrade.
 

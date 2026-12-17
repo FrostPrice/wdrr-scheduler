@@ -131,6 +131,8 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 - `schema_postgres` checks migrations, safe DDL replay, and a capacity constraint.
 - `admission_postgres` checks concurrent retries, FIFO, pending quotas,
   the inspection year range and expiry while waiting for a queue lock.
+  Gate SQLx cleanup after expiry and use `FOR UPDATE NOWAIT` on capacity,
+  partition and queue together. Confirm the original quotas and sequence.
 - `provisioning_postgres` and `capacity_postgres` check partition and capacity creation,
   including concurrent create-only retries, conflicts, and audit. Reject
   unusable initial rate intervals across all user scopes and check that a
@@ -148,10 +150,11 @@ claim-window boundary and verify that neither pending nor retry heads earn
 credit. Also hold a future retry across readiness, committing a new tenant
 slot or updating an existing namespace slot before the retry is due. Verify
 zero credit with both default and repeatable-read pools and unchanged session
-isolation. Hold the started job lock of a rate-blocked user while preparing
-the next ready user. Verify that preparation finishes before the lock is
-released, preserves residual credit and clears visit funding. Rerun the
-query-plan fixture for ring query or index changes.
+isolation. For a rate-blocked user, hold the job lock while preparing
+the next ready user. Cover both a started lease and an unleased retry.
+Verify that preparation finishes before the lock is released, preserves
+residual credit and clears visit funding. Rerun the query-plan fixture
+for ring query or index changes.
 Use `claim_postgres` to verify that preparation and claim refuse a stored
 head that skips earlier pending or leased work. Repair a skipped head with
 a later lease outstanding and check that no second lease is granted.
@@ -161,15 +164,23 @@ handoff, stale decline, live success and retry, expired retry and terminal
 recovery. Cancel the earlier job after full queue repair and expire it
 after head-only repair. Verify that the old handoff remains unable to
 start. Both decline and reaping must truncate the full cost. A new claim
-can still receive its own refund.
-Verify head, counters, outbox and subsequent dispatch.
+can still receive its own refund. With two pending jobs before a third
+leased job and a stored count of two, verify both upgrade and completion
+refuse. Repair the count and check completion with the original token and
+the remaining two jobs in FIFO order. Verify head, counters and outbox.
+Pause pool cleanup to probe locks after an inconsistent count blocks
+live retry, completion, expired retry and terminal recovery.
 Use `schema_postgres` to verify the unique partial FIFO lease index and the
 [upgrade procedure](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
-Seed two distinct tokens on the preceding schema. Also check a single
-handoff on a skipped head before index creation and one started lease after
-index creation. Verify that refusal preserves tokens, counters and migration
-history. Install the additive marker and require a complete bounded repair
-before recovery when the first active sequence or singleton count differs.
+Seed two distinct tokens on the preceding schema. Check refusal with a
+non-unique namesake and an invalid index from a failed concurrent build.
+After SQLx records the migration, test a missing index and indexes with
+the wrong table, key list or predicate. Check replay after restoring
+the expected definition. Also check a single handoff on a skipped head
+before index creation and one started lease after index creation. Verify
+that refusal preserves tokens, counters and migration history. Install
+the additive marker and require a complete bounded repair
+before recovery when the head or count contradicts the known active jobs.
 Drain via fenced recovery and replay the upgrade. Check the displacement
 backfill after the restored head leaves and verify the constraint definition.
 Use `head_repair_postgres` to check rollback of both head and marker on
@@ -178,7 +189,9 @@ audit insertion failure.
 Use `attempt_start_postgres` for marker and provider/shared-user rate
 serialization, prompt decline, once-only release, expired-handoff recovery,
 concurrent reapers, and late-worker refusal. Check post-start renewal against
-the persisted maximum, early repeats, stale tokens, and expired leases. Run
+the persisted maximum, early repeats, stale tokens, and expired leases.
+In `worker_retry_postgres`, verify an unchanged renewal releases the job
+before returning and a late renewal skips a locked retry. Run
 the claim test separately when persisted lease fields change and the schema
 test for migrations.
 
