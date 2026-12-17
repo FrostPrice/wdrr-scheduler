@@ -6,6 +6,8 @@ DECLARE
     jobs regclass;
     lease_index oid;
     has_history boolean := false;
+    enqueue_recorded boolean := false;
+    enqueue_valid boolean;
     index_recorded boolean := false;
     marker_recorded boolean := false;
     marker_valid boolean;
@@ -64,17 +66,36 @@ BEGIN
     -- An empty SQLx ledger can precede the first DDL on a fresh database.
     IF to_regclass('_sqlx_migrations') IS NOT NULL THEN
         SELECT count(*) > 0,
+               count(*) FILTER (WHERE version = 20261216173000) > 0,
                count(*) FILTER (WHERE version = 20261216182700) > 0,
                count(*) FILTER (WHERE version = 20261216202653) > 0
-        INTO has_history, index_recorded, marker_recorded
+        INTO has_history, enqueue_recorded, index_recorded, marker_recorded
         FROM _sqlx_migrations WHERE success;
     END IF;
+    IF jobs IS NULL AND has_history THEN
+        RAISE EXCEPTION 'missing scheduler_jobs table after recorded migrations'
+            USING ERRCODE = 'check_violation',
+                  HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
+    END IF;
+
+    -- A NULL enqueue time can hide a delivery from discovery indefinitely.
+    -- Allow absence only while the original ADD COLUMN is still pending.
+    SELECT a.atttypid = 'timestamptz'::regtype AND a.atttypmod IN (-1, 6)
+           AND a.attnotnull AND a.attgenerated = ''
+           AND pg_function_is_visible('pg_catalog.statement_timestamp()'::regprocedure)
+           AND pg_get_expr(d.adbin, d.adrelid) IS NOT DISTINCT FROM format('%I()', 'statement_timestamp')
+    INTO enqueue_valid
+    FROM pg_attribute a
+    LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    WHERE a.attrelid = to_regclass('scheduler_audit_reporting_deliveries')
+      AND a.attname = 'enqueued_at' AND NOT a.attisdropped;
+    IF enqueue_valid IS FALSE OR (enqueue_recorded AND enqueue_valid IS NULL) THEN
+        RAISE EXCEPTION 'missing or incompatible scheduler_audit_reporting_deliveries.enqueued_at'
+            USING ERRCODE = 'check_violation',
+                  HINT = 'Check the column and preserve receipts. See migrations/README.md.';
+    END IF;
+
     IF jobs IS NULL THEN
-        IF has_history THEN
-            RAISE EXCEPTION 'missing scheduler_jobs table after recorded migrations'
-                USING ERRCODE = 'check_violation',
-                      HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
-        END IF;
         RETURN;
     END IF;
 

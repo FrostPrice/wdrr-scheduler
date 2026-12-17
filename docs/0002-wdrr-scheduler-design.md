@@ -1338,6 +1338,10 @@ All source adapters support explicit known-abort retry with original identity,
 limits or receipt. Claim orders by next eligibility and then audit ID.
 New intents enter at capture or backfill time and retries rejoin at lease
 expiry so one unavailable delivery cannot monopolize a sequential reporter.
+The upgrade preflight and a forward migration verify that `enqueued_at` is
+a non-null, full-precision `timestamptz` with a `statement_timestamp()`
+default. Incompatible columns require [reviewed repair](../crates/wdrr-scheduler-postgres/migrations/README.md#audit-delivery-eligibility)
+before reporting resumes.
 Claim locks one unpublished intent with SKIP LOCKED, suppresses
 oversized serialized data before transfer, and installs a database-time generation
 lease. Version-one JSON explicitly lists current audit columns; wide integers are

@@ -10,6 +10,23 @@ schema. The preflight rejects visible scheduler tables or a SQLx ledger
 outside `current_schema()`, including temporary tables and fallback
 installations. Use the same schema for application connections.
 
+## Audit delivery eligibility
+
+[Migration 20261216173000](20261216173000_index_audit_delivery_eligibility.sql)
+adds `scheduler_audit_reporting_deliveries.enqueued_at`. The preflight
+checks an existing column before that migration and requires it after
+SQLx records the version. [Migration 20261217133839](20261217133839_verify_audit_delivery_enqueue_time.sql)
+verifies the result for direct upgrades as well.
+
+The column must be a non-null, full-precision `timestamptz` with the built-in
+`statement_timestamp()` default. A missing time can make an unpublished
+delivery invisible. If validation fails, keep writers and reporters stopped
+and inspect the column and affected rows. Have the schema owner review
+any type conversion and restore missing enqueue times before enforcing
+the definition. Preserve existing valid times, audit IDs, generation,
+lease and publication state. Verify the eligibility index and rerun
+preflight and migrations before resuming. Never reset SQLx history.
+
 ## Upgrading to one lease per FIFO
 
 Before upgrading an existing database, stop new claims and follow the
