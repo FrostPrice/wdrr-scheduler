@@ -107,7 +107,7 @@ impl RedisProjectionStore {
         command: Cmd,
         timeout: Duration,
     ) -> Result<T, RedisCacheError> {
-        tokio::time::timeout(timeout, async {
+        crate::read::timeout(timeout, async {
             let mut slot = self.connection.lock().await;
             // Taking ownership ensures cancellation cannot retain a connection
             // with an unfinished command. Waiters have their own bounded budgets.
@@ -143,6 +143,24 @@ impl RedisProjectionStore {
         identity: &ProjectionIdentity,
         limit: CacheEntryLimit,
     ) -> Result<Option<RedisProjectionEntry>, RedisCacheError> {
+        Ok(self
+            .read_with_deadline(identity, limit)
+            .await?
+            .and_then(|(bytes, deadline)| {
+                let remaining_ttl = deadline.saturating_duration_since(Instant::now());
+                (!remaining_ttl.is_zero()).then_some(RedisProjectionEntry {
+                    bytes,
+                    remaining_ttl,
+                })
+            }))
+    }
+    /// Keep one absolute deadline from before the command through L1
+    /// promotion. Re-anchoring a duration after an await could extend expiry.
+    pub(crate) async fn read_with_deadline(
+        &self,
+        identity: &ProjectionIdentity,
+        limit: CacheEntryLimit,
+    ) -> Result<Option<(Vec<u8>, Instant)>, RedisCacheError> {
         let started = Instant::now();
         let mut command = redis::cmd("EVAL");
         command
@@ -163,16 +181,11 @@ impl RedisProjectionStore {
         {
             return Err(RedisCacheError::InvalidEntry);
         }
-        let remaining_ttl = Duration::from_millis(millis as u64)
-            .saturating_sub(started.elapsed())
-            .saturating_sub(Duration::from_millis(1));
-        if remaining_ttl.is_zero() {
-            return Ok(None);
-        }
-        Ok(Some(RedisProjectionEntry {
-            bytes,
-            remaining_ttl,
-        }))
+        // Subtract a millisecond for Redis timestamp precision.
+        Ok(started
+            .checked_add(Duration::from_millis(millis as u64 - 1))
+            .filter(|deadline| *deadline > Instant::now())
+            .map(|deadline| (bytes, deadline)))
     }
     pub async fn write(
         &self,

@@ -112,10 +112,26 @@ async fn source_redis_memory_provenance_promotion_and_real_expiry() {
     let memory = cache.read(&r).await.unwrap();
     assert_eq!(memory.origin, ProjectionOrigin::Memory);
     assert!(memory.remaining_ttl.unwrap() <= ttl);
+    // A coarser application clock may not tick during a short Redis TTL.
+    // L1 promotion must still honor the Redis deadline.
+    let coarse = MemoryProjectionCache::new(
+        source.clone(),
+        Arc::new(FixedClock(Duration::ZERO)),
+        codec(),
+        MemoryCacheSettings::new(1, Duration::from_secs(30), Duration::from_secs(1)).unwrap(),
+    )
+    .unwrap()
+    .with_redis_store(store);
+    let promoted = coarse.read(&r).await.unwrap();
+    assert_eq!(promoted.origin, ProjectionOrigin::Redis);
+    let hit = coarse.read(&r).await.unwrap();
+    assert_eq!(hit.origin, ProjectionOrigin::Memory);
+    assert!(hit.remaining_ttl <= promoted.remaining_ttl);
     assert_eq!(source.calls.load(Ordering::SeqCst), 1);
     // Promotion must not extend the 300ms Redis residency to the 30s L1 TTL.
     tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(cache.entry_count(), 0);
+    assert_eq!(coarse.entry_count(), 0);
     source.version.store(2, Ordering::SeqCst);
     let fresh = cache.read(&r).await.unwrap();
     assert_eq!(fresh.origin, ProjectionOrigin::Source);
@@ -183,7 +199,7 @@ async fn corrupt_wrong_identity_oversized_persistent_and_old_version_entries_fal
     // The opposite promotion bound: a shorter L1 residency also wins.
     let short = MemoryProjectionCache::new(
         source.clone(),
-        Arc::new(SystemMonotonicClock::new()),
+        Arc::new(FixedClock(Duration::ZERO)),
         codec.clone(),
         MemoryCacheSettings::new(1, Duration::from_millis(100), Duration::from_secs(1)).unwrap(),
     )
@@ -196,6 +212,8 @@ async fn corrupt_wrong_identity_oversized_persistent_and_old_version_entries_fal
     let promoted = short.read(&floor).await.unwrap();
     assert_eq!(promoted.origin, ProjectionOrigin::Memory);
     assert!(promoted.remaining_ttl.unwrap() <= Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(110)).await;
+    assert_eq!(short.entry_count(), 0);
     source.unavailable.store(true, Ordering::SeqCst);
     cache.clear();
     store.remove(&id).await.unwrap();
@@ -301,10 +319,10 @@ async fn bounded_refresh_rebuild_exact_loss_missing_and_outage_preserve_source_s
     );
 }
 
-struct OverflowClock;
-impl MonotonicClock for OverflowClock {
+struct FixedClock(Duration);
+impl MonotonicClock for FixedClock {
     fn elapsed(&self) -> Duration {
-        Duration::MAX
+        self.0
     }
 }
 #[tokio::test]
@@ -314,7 +332,7 @@ async fn redis_only_publication_counts_as_stored_and_oversized_source_is_uncache
     let source = Source::new();
     let cache = MemoryProjectionCache::new(
         source.clone(),
-        Arc::new(OverflowClock),
+        Arc::new(FixedClock(Duration::MAX)),
         codec(),
         MemoryCacheSettings::new(1, Duration::from_secs(1), Duration::from_secs(1)).unwrap(),
     )
