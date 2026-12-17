@@ -520,7 +520,7 @@ async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn late_renewal_lock_on_a_rate_blocked_retry_does_not_block_the_next_user()
+async fn job_lock_on_a_rate_blocked_retry_does_not_block_the_next_user()
 -> Result<(), Box<dyn std::error::Error>> {
     prepare_past_renewal_lock(false).await
 }
@@ -566,7 +566,8 @@ async fn prepare_past_renewal_lock(leased: bool) -> Result<(), Box<dyn std::erro
         .execute(&f.pool)
         .await?;
     }
-    // Renewal locks by ID before checking whether the job is still leased.
+    // Model a job lock held independently of the partition, including
+    // contention from a late renewal on an older replica.
     let mut renewal = f.pool.begin().await?;
     sqlx::query("SELECT 1 FROM scheduler_jobs WHERE job_id='job-a' FOR UPDATE")
         .fetch_one(&mut *renewal)

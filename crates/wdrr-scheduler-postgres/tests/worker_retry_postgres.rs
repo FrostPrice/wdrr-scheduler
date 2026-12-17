@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
     #[allow(dead_code)] // This suite uses the shared retry policy only.
     pub mod transaction_retry;
 }
@@ -561,5 +562,59 @@ async fn renewal_drop_completion_and_expiry_during_backoff_cannot_extend_old_wor
         assert_eq!(snapshot(&f).await?, before);
         assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn unchanged_renewal_releases_the_job_before_returning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (f, claim) = fixture(Duration::from_secs(20)).await?;
+    let attempt = started(&f, &claim).await?;
+    let (pool, cleanup) = support::release::gated_pool(&f).await?;
+    let result = PostgresLeaseRenewalRepository::new(pool.clone())
+        .renew(&attempt, Duration::from_micros(1))
+        .await;
+    let lock = sqlx::query("SELECT 1 FROM scheduler_jobs FOR UPDATE NOWAIT")
+        .fetch_one(&f.pool)
+        .await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    assert_eq!(
+        result?,
+        LeaseRenewalOutcome::Unchanged {
+            expires_at: claim.lease_expires_at
+        }
+    );
+    lock?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn late_renewal_skips_the_lock_on_a_retry() -> Result<(), Box<dyn std::error::Error>> {
+    let (f, claim) = fixture(Duration::from_secs(20)).await?;
+    let attempt = started(&f, &claim).await?;
+    assert_eq!(
+        PostgresRetryRepository::new(f.pool.clone())
+            .schedule_retry(&attempt, RetryPolicy::new(2)?, Duration::from_secs(1))
+            .await?,
+        RetryOutcome::Scheduled,
+    );
+    let mut blocker = f.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM scheduler_jobs WHERE state='retry_wait' FOR UPDATE")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let renew = PostgresLeaseRenewalRepository::new(f.pool.clone());
+    tokio::select! {
+        result = renew.renew(&attempt, Duration::from_secs(30)) => {
+            assert_eq!(result?, LeaseRenewalOutcome::StaleLease);
+        }
+        waiter = support::postgres::wait_for_lock_waiter(&mut blocker) => {
+            waiter?;
+            panic!("stale renewal waited on an unleased job");
+        }
+    }
+    blocker.rollback().await?;
     Ok(())
 }

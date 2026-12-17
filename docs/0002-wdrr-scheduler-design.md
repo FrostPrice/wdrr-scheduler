@@ -507,7 +507,9 @@ and any later retained slot. A result outside UTC years 0001–9999 returns
 charges. The unstarted claim remains recoverable through handoff expiry.
 Only a successful commit authorizes the handler. The outer
 handler timeout is shorter than the lease duration; renewal is bounded by a
-maximum lease lifetime. The
+maximum lease lifetime. Renewal filters on leased state, owner and token
+before locking the job. It checks authority and deadlines under the lock
+and completes rollback before reporting an unchanged or refused renewal. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](decisions/runtime.md#decision-0044) enforces the handler timeout,

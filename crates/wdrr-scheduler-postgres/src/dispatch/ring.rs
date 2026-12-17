@@ -186,9 +186,9 @@ impl PostgresRingPreparationRepository {
                 queue.try_get("head_sequence").map_err(inconsistent)?;
             let head = if pending > 0 && !held {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
-                // A renewal may hold a job lock even after a retry. Check for
-                // a closed slot after waiting on the queue. A blocked FIFO
-                // still needs a sequence check, but no job lock or credit.
+                // Check for a closed slot after waiting on the queue. A
+                // blocked FIFO still needs a sequence check, but no job
+                // lock or credit, regardless of who holds the job lock.
                 let leased: bool = queue.try_get("fifo_leased").map_err(inconsistent)?;
                 let blocked = leased || !user_rate_due(tx, key, scope, &user, None).await?;
                 let lookup = if blocked {
