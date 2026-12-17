@@ -228,3 +228,77 @@ async fn refused_coordinator_transitions_release_the_partition_before_returning(
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn expiry_during_update_allows_acquisition_only_with_a_new_fence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    insert_partition(&f.pool, "provider-1").await?;
+    let repo = PostgresCoordinatorRepository::new(f.pool.clone());
+    let key = partition("provider-1");
+    let owner = CoordinatorId::new("owner")?;
+    let ttl = Duration::from_secs(30);
+    let lease = repo.acquire(&key, &owner, ttl).await?.unwrap();
+
+    // Pause between the server time read and the UPDATE's live-fence check.
+    // The sequence proves the lease was still live when each write began,
+    // including writes that roll back.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE expiry_waits;
+         CREATE FUNCTION wait_for_coordinator_expiry() RETURNS trigger LANGUAGE plpgsql AS $$
+         DECLARE deadline timestamptz;
+         BEGIN
+           SELECT coordinator_expires_at INTO STRICT deadline FROM scheduler_partitions;
+           IF deadline > clock_timestamp() THEN
+             PERFORM nextval('expiry_waits');
+             PERFORM pg_sleep_until(deadline);
+           END IF;
+           RETURN NULL;
+         END $$;
+         CREATE TRIGGER wait_for_expiry BEFORE UPDATE OF coordinator_owner
+           ON scheduler_partitions FOR EACH STATEMENT
+           EXECUTE FUNCTION wait_for_coordinator_expiry();",
+    )
+    .execute(&f.pool)
+    .await?;
+    let arm = async |fence: i64| {
+        sqlx::query(
+            "UPDATE scheduler_partitions SET coordinator_fence = $1,
+                    coordinator_expires_at = clock_timestamp() + interval '500 milliseconds'",
+        )
+        .bind(fence)
+        .execute(&f.pool)
+        .await
+    };
+    let stored = async || {
+        sqlx::query_as::<_, (i64, bool, i64)>(
+            "SELECT coordinator_fence, coordinator_expires_at > clock_timestamp(),
+                    (SELECT last_value FROM expiry_waits WHERE is_called)
+             FROM scheduler_partitions FOR UPDATE NOWAIT",
+        )
+        .fetch_one(&f.pool)
+        .await
+    };
+
+    arm(1).await?;
+    assert_eq!(repo.renew(&key, &owner, lease.fence, ttl).await?, None);
+    assert_eq!(stored().await?, (1, false, 1));
+
+    arm(1).await?;
+    let acquired = repo
+        .acquire(&key, &owner, ttl)
+        .await?
+        .expect("new generation");
+    assert_eq!(acquired.fence, SchedulerFence::new(2)?);
+    assert_eq!(stored().await?, (2, true, 2));
+
+    arm(i64::MAX).await?;
+    assert_eq!(
+        repo.acquire(&key, &owner, ttl).await,
+        Err(CoordinatorError::FenceExhausted)
+    );
+    assert_eq!(stored().await?, (i64::MAX, false, 3));
+    Ok(())
+}

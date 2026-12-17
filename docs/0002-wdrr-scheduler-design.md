@@ -103,7 +103,10 @@ signed whole-microsecond duration before dispatch and rejects spans
 that cannot fit anywhere in UTC years 0001–9999. PostgreSQL time after
 the lock determines whether the actual expiry fits that range. A renewal
 or same-owner acquisition preserves the longer live expiry and its fence.
-An expired fence cannot be renewed. Acquisition and renewal finish rollback
+An expired fence cannot be renewed. If a live lease expires between the
+locked read and the write, same-owner acquisition can still claim a new
+generation under that lock. PostgreSQL rechecks both the old lease's
+expiry and the requested deadline. Acquisition and renewal finish rollback
 on refusal or pre-commit error before returning or retrying, so a rejected
 transition releases the partition for the next dispatch. The
 [fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner,

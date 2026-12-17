@@ -115,48 +115,58 @@ impl PostgresCoordinatorRepository {
         let live = current_expiry.is_some_and(|expiry| expiry > now);
         let same_owner = current_owner.as_deref() == Some(owner.as_str());
 
-        let next_fence = if let Some(expected) = expected_fence {
+        if let Some(expected) = expected_fence {
             if !live || !same_owner || current_fence != expected.get() as i64 {
                 return Ok(None);
             }
-            current_fence
         } else if live && !same_owner {
             return Ok(None);
-        } else if live {
-            current_fence
-        } else {
-            current_fence
-                .checked_add(1)
-                .ok_or(CoordinatorError::FenceExhausted)?
-        };
-        let fence =
-            SchedulerFence::try_from(next_fence).map_err(|_| CoordinatorError::Unavailable)?;
-        let expires_at: Option<DateTime<Utc>> = sqlx::query_scalar(
-            "UPDATE scheduler_partitions SET coordinator_owner = $4, \
-             coordinator_fence = $5, coordinator_expires_at = \
-             GREATEST(coordinator_expires_at, $6) \
-             WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-             AND GREATEST(coordinator_expires_at, $6) > clock_timestamp() \
-             AND (NOT $7::boolean OR coordinator_expires_at > clock_timestamp()) \
-             RETURNING coordinator_expires_at",
-        )
-        .bind(partition.namespace.as_str())
-        .bind(partition.tenant.as_str())
-        .bind(partition.provider.as_str())
-        .bind(owner.as_str())
-        .bind(next_fence)
-        .bind(requested_expiry)
-        .bind(live)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(TransactionFailure::Storage)?;
-        let Some(expires_at) = expires_at else {
-            return Ok(None);
-        };
-        Ok(Some(CoordinatorLease {
-            fence,
-            expires_at: expires_at.into(),
-        }))
+        }
+
+        let mut keep_fence = live;
+        loop {
+            let next_fence = if keep_fence {
+                current_fence
+            } else {
+                current_fence
+                    .checked_add(1)
+                    .ok_or(CoordinatorError::FenceExhausted)?
+            };
+            let fence =
+                SchedulerFence::try_from(next_fence).map_err(|_| CoordinatorError::Unavailable)?;
+            let expires_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+                "UPDATE scheduler_partitions SET coordinator_owner = $4, \
+                 coordinator_fence = $5, coordinator_expires_at = \
+                 GREATEST(coordinator_expires_at, $6) \
+                 WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
+                 AND GREATEST(coordinator_expires_at, $6) > clock_timestamp() \
+                 AND COALESCE(coordinator_expires_at > clock_timestamp(), false) = $7 \
+                 RETURNING coordinator_expires_at",
+            )
+            .bind(partition.namespace.as_str())
+            .bind(partition.tenant.as_str())
+            .bind(partition.provider.as_str())
+            .bind(owner.as_str())
+            .bind(next_fence)
+            .bind(requested_expiry)
+            .bind(keep_fence)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+            if let Some(expires_at) = expires_at {
+                return Ok(Some(CoordinatorLease {
+                    fence,
+                    expires_at: expires_at.into(),
+                }));
+            }
+            if !keep_fence || expected_fence.is_some() {
+                return Ok(None);
+            }
+            // The live lease can expire between the read and UPDATE. Only
+            // acquisition may try once more under the same partition lock,
+            // requiring expiry and a new fence. Renewal never changes fences.
+            keep_fence = false;
+        }
     }
 }
 
