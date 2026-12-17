@@ -594,7 +594,10 @@ async fn shutdown_in_claim_poll_declines_before_start_and_reports_decline_errors
 #[tokio::test(start_paused = true)]
 async fn unavailable_start_waits_for_fresh_dispatch_or_shutdown() {
     for hints in [false, true] {
-        let (result, reads, times) = run(Mode::StartUnavailable, hints, 2, 1, false).await;
+        let run_start = run(Mode::StartUnavailable, hints, 2, 1, false);
+        #[cfg(feature = "telemetry")]
+        let run_start = check_unavailable_warning(run_start);
+        let (result, reads, times) = run_start.await;
         assert_eq!(result, Ok(()));
         assert_eq!((reads, times.len()), (0, 2));
         assert_eq!(times[1] - times[0], Duration::from_millis(30));
@@ -613,4 +616,42 @@ async fn unavailable_start_waits_for_fresh_dispatch_or_shutdown() {
         );
         assert_eq!(times.len(), 1);
     }
+}
+
+#[cfg(feature = "telemetry")]
+async fn check_unavailable_warning<T>(operation: impl Future<Output = T>) -> T {
+    use std::sync::Arc;
+    use tracing::instrument::WithSubscriber;
+    use tracing_subscriber::prelude::*;
+
+    #[derive(Clone, Default)]
+    struct Warnings(Arc<Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Warnings {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == "wdrr_scheduler_runtime::partition_runner" {
+                assert_eq!(*event.metadata().level(), tracing::Level::WARN);
+                event.record(
+                    &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                        assert_eq!(field.name(), "message");
+                        self.0.lock().unwrap().push(format!("{value:?}"));
+                    },
+                );
+            }
+        }
+    }
+
+    let warnings = Warnings::default();
+    let result = operation
+        .with_subscriber(tracing_subscriber::registry().with(warnings.clone()))
+        .await;
+    assert_eq!(
+        warnings.0.lock().unwrap().as_slice(),
+        ["worker write unavailable, delaying dispatch"]
+    );
+    result
 }

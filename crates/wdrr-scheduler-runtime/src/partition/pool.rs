@@ -32,8 +32,9 @@ impl std::error::Error for PartitionPoolError {}
 /// partition row. Workers execute outside that mutex; different partitions
 /// have independent mutexes. PostgreSQL remains authoritative across pools.
 ///
-/// Unavailable worker writes pause only their lane. Shutdown and other lane errors stop new claims, then drain all lanes. Dropping
-/// `run` instead cancels local futures and leaves durable leases to recovery.
+/// Unavailable worker writes pause only their lane. Shutdown and other
+/// lane errors stop new claims, then drain all lanes. Dropping `run`
+/// cancels local futures and leaves durable leases to recovery.
 /// Application adapters must bound database calls for shutdown to finish.
 pub struct PartitionPool<'a> {
     lanes: Vec<PartitionRunner<'a>>,

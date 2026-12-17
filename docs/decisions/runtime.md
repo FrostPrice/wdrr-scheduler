@@ -1385,7 +1385,9 @@ retry delay. Resume dispatch with a fresh token. Keep sibling lanes running.
 Leave any outstanding lease to the separately supervised recovery runner.
 A committed completion needs no recovery. Applications still own external
 idempotency, monitoring and HTTP shutdown. Repeated unavailability may
-indicate a persistent fault and should be visible through opt-in tracing.
+indicate a persistent fault. Opt-in tracing emits one fixed warning per
+unavailable worker write without arguments, error values or identifiers,
+preserving the [0088](#decision-0088) privacy boundary.
 
 ### Acceptance checklist
 

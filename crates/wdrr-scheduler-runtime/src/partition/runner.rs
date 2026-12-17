@@ -181,7 +181,6 @@ impl PartitionRunner<'_> {
                             #[cfg(feature = "tracing")]
                             tracing::warn!(
                                 target: "wdrr_scheduler_runtime::partition_runner",
-                                ?error,
                                 "worker write unavailable, delaying dispatch"
                             );
                             self.settings.retry_delay

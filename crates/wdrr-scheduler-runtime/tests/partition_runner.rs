@@ -558,6 +558,13 @@ async fn pool_drains_sibling_after_permanent_completion_error()
     run_pool_case(PoolCase::OversizedEvent, false).await
 }
 
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn hint_enabled_pool_drains_sibling_after_permanent_completion_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    run_pool_case(PoolCase::OversizedEvent, true).await
+}
+
 struct CompletionProbe<'a> {
     repository: &'a PostgresSuccessCompletionRepository,
     oversized: bool,

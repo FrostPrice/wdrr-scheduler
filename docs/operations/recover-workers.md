@@ -106,6 +106,14 @@ backfill and the unique index build. Keep claim writers stopped throughout.
 
 ## Stuck or expired job leases
 
+Run the recovery loop independently of dispatch. Under
+[0118](../decisions/runtime.md#decision-0118), a worker write that returns
+`Unavailable` pauses that lane for the configured retry delay. Dispatch
+resumes with a fresh token. The original write may already have committed.
+If the opt-in tracing warning repeats, check PostgreSQL connectivity, storage
+errors, recovery progress and lease age. The application decides whether
+to stop accepting HTTP requests.
+
 1. Obtain exact-job inspection permission and inspect lifecycle/lease metadata.
    Distinguish unstarted handoffs from attempts with a committed start marker.
 2. For an unstarted expired handoff, keep the bounded recovery runner active.
