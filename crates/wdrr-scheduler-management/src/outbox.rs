@@ -83,6 +83,9 @@ impl FromRequestParts<OutboxState> for AuthorizedOutbox {
                 .ok_or_else(ApiError::inconsistent)?;
             let bearer = bearer_credential(&parts.headers)?;
             state.authorizer.authorize_outbox(bearer, operation).await?;
+            if let Some(query) = parts.uri.query() {
+                crate::parameters::validate_encoding(query)?;
+            }
             Ok::<_, ApiError>(Self)
         }
         .await
@@ -156,23 +159,25 @@ async fn unpublished(
     if deliveries.len() > usize::from(page.limit()) {
         return Err(ApiError::inconsistent());
     }
-    let mut previous = page
+    let after = page
         .after
         .as_ref()
         .map(|c| (c.created_at, c.delivery_id.as_str()));
+    let mut previous_time = after.map(|(time, _)| time);
     let mut seen = std::collections::HashSet::new();
     for delivery in &deliveries {
         let key = (delivery.created_at, delivery.id.as_str());
         // PostgreSQL owns the ID tie-breaker collation; do not impose Rust
         // string ordering on equal-time IDs from an application adapter.
-        if previous.is_some_and(|p| key.0 < p.0 || key == p)
+        if Some(key) == after
+            || previous_time.is_some_and(|time| delivery.created_at < time)
             || !seen.insert(delivery.id.as_str())
             || delivery.published_at.is_some()
             || delivery.publication_state == DeliveryPublicationState::Published
         {
             return Err(ApiError::inconsistent());
         }
-        previous = Some(key);
+        previous_time = Some(delivery.created_at);
     }
     let next_after = if deliveries.len() == usize::from(page.limit()) {
         let last = deliveries.last().ok_or_else(ApiError::inconsistent)?;

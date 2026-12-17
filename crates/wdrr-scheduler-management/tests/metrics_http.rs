@@ -79,7 +79,14 @@ impl PartitionHealthInspectionRepository for Repo {
                 provider_rate_version: 1,
                 provider_concurrency_version: 1,
                 unstarted_capacity_version: 1,
-                dispatch_blockers: vec![],
+                dispatch_blockers: if p.tenant.as_str() == "missing-gates" {
+                    vec![]
+                } else {
+                    vec![
+                        PartitionDispatchBlock::ProviderConcurrency,
+                        PartitionDispatchBlock::UnstartedCapacity,
+                    ]
+                },
             }))
         })
     }
@@ -306,7 +313,12 @@ async fn empty_age_is_omitted_and_errors_return_no_partial_metrics() {
         samples(&body)["wdrr_outbox_not_yet_eligible_deliveries"],
         "1"
     );
-    for (tenant, status) in [("missing", 404), ("offline", 503), ("corrupt", 500)] {
+    for (tenant, status) in [
+        ("missing", 404),
+        ("offline", 503),
+        ("corrupt", 500),
+        ("missing-gates", 500),
+    ] {
         let (s, c, b) = get(
             &app(Arc::new(Repo::default()), tenant),
             "/metrics",

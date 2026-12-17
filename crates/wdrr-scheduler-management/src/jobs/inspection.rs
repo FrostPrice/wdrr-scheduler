@@ -116,7 +116,25 @@ async fn deliveries(
         .scoped_job_deliveries(&scope, &page)
         .await?
         .ok_or_else(ApiError::missing)?;
-    if snapshot.deliveries.iter().any(|d| d.job_id != scope.job_id) {
+    let limit = usize::from(page.limit());
+    if snapshot.deliveries.len() > limit {
+        return Err(ApiError::inconsistent());
+    }
+    let mut previous = page.after;
+    let mut ids = std::collections::HashSet::new();
+    for delivery in &snapshot.deliveries {
+        if delivery.job_id != scope.job_id
+            || previous.is_some_and(|v| delivery.transition_version <= v)
+            || !ids.insert(&delivery.id)
+        {
+            return Err(ApiError::inconsistent());
+        }
+        previous = Some(delivery.transition_version);
+    }
+    if snapshot
+        .next_after_transition_version
+        .is_some_and(|next| snapshot.deliveries.len() != limit || Some(next) != previous)
+    {
         return Err(ApiError::inconsistent());
     }
     Ok(Json(job_views::deliveries(&snapshot)?))

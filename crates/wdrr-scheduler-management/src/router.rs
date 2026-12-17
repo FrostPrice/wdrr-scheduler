@@ -138,6 +138,7 @@ impl<S: AuthorizationState> FromRequestParts<S> for AuthorizedPartition {
                 .extensions
                 .get::<ManagementOperation>()
                 .ok_or_else(ApiError::inconsistent)?;
+            crate::parameters::validate_encoding(parts.uri.path())?;
             let p: RouteParams = match operation {
                 ManagementOperation::InspectJob
                 | ManagementOperation::InspectJobDeliveries
@@ -204,16 +205,17 @@ impl<S: AuthorizationState> FromRequestParts<S> for AuthorizedPartition {
                 operation,
             };
             let actor = authorize_bearer(state.authorizer(), &parts.headers, &target).await?;
-            if !matches!(
-                operation,
-                ManagementOperation::ListActiveQueues
+            if let Some(query) = parts.uri.query().filter(|q| !q.is_empty()) {
+                match operation {
+                    ManagementOperation::ListActiveQueues
                     | ManagementOperation::InspectEligibility
                     | ManagementOperation::InspectJobDeliveries
                     | ManagementOperation::CheckPartitionConsistency
-                    | ManagementOperation::CheckQueueConsistency
-            ) && parts.uri.query().is_some_and(|q| !q.is_empty())
-            {
-                return Err(ApiError::invalid());
+                    | ManagementOperation::CheckQueueConsistency => {
+                        crate::parameters::validate_encoding(query)?;
+                    }
+                    _ => return Err(ApiError::invalid()),
+                }
             }
             Ok::<Self, ApiError>(Self { target, actor })
         }
@@ -268,7 +270,7 @@ async fn health(
         .partition_health(&auth.target.partition)
         .await?
         .ok_or_else(ApiError::missing)?;
-    Ok(Json(views::health(&snapshot)?))
+    Ok(Json(views::health(&auth.target.partition, &snapshot)?))
 }
 #[utoipa::path(
     get, path = "/v1/partitions/{namespace}/{tenant}/{provider}/queues", operation_id = "listActiveQueues",
@@ -311,6 +313,35 @@ async fn active_queues(
         .active_queues(&auth.target.partition, &page)
         .await?
         .ok_or_else(ApiError::missing)?;
+    let limit = usize::from(page.limit());
+    if snapshot.queues.len() > limit {
+        return Err(ApiError::inconsistent());
+    }
+    let mut previous = page.after_ring_position().unwrap_or(0);
+    let mut users = std::collections::HashSet::new();
+    let mut heads = std::collections::HashSet::new();
+    for queue in &snapshot.queues {
+        let head = queue.head.as_ref().ok_or_else(ApiError::inconsistent)?;
+        if queue.partition != auth.target.partition
+            || queue.pending_count == 0
+            || queue.ring_position <= previous
+            || !users.insert(&queue.effective_user)
+            || !heads.insert(&head.id)
+            || page.user_match().is_some_and(|filter| {
+                queue.effective_user.as_str() != filter.as_str()
+                    && queue.display_alias.as_ref() != Some(filter)
+            })
+        {
+            return Err(ApiError::inconsistent());
+        }
+        previous = queue.ring_position;
+    }
+    if snapshot
+        .next_after_ring_position
+        .is_some_and(|next| snapshot.queues.len() != limit || next != previous)
+    {
+        return Err(ApiError::inconsistent());
+    }
     Ok(Json(views::active_queues(&snapshot)?))
 }
 #[utoipa::path(
@@ -342,5 +373,8 @@ async fn dispatch(
         .queue_dispatch(&auth.target.partition, user)
         .await?
         .ok_or_else(ApiError::missing)?;
+    if snapshot.queue.partition != auth.target.partition || snapshot.queue.effective_user != *user {
+        return Err(ApiError::inconsistent());
+    }
     Ok(Json(views::dispatch(&snapshot)?))
 }

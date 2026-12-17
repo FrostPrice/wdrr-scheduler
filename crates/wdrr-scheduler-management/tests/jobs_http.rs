@@ -155,10 +155,30 @@ impl ScopedJobInspectionRepository for Repo {
             } else {
                 None
             };
-            Ok(Some(JobDeliverySnapshot {
+            if s.job_id.as_str() == "oversized" {
+                return Ok(Some(JobDeliverySnapshot {
+                    deliveries: rows,
+                    next_after_transition_version: None,
+                }));
+            }
+            let mut result = JobDeliverySnapshot {
                 deliveries: rows.into_iter().take(page.limit() as usize).collect(),
                 next_after_transition_version: next,
-            }))
+            };
+            match s.job_id.as_str() {
+                "reversed" => result.deliveries.reverse(),
+                "repeat" => result.deliveries[0].transition_version = page.after.unwrap(),
+                "wrong-next" => {
+                    result.next_after_transition_version = Some(TransitionVersion::new(5).unwrap())
+                }
+                "short" => {
+                    result.next_after_transition_version =
+                        result.deliveries.last().map(|v| v.transition_version)
+                }
+                "duplicate" => result.deliveries[1].id = result.deliveries[0].id.clone(),
+                _ => {}
+            }
+            Ok(Some(result))
         })
     }
 }
@@ -411,4 +431,29 @@ async fn errors_and_inconsistent_adapter_identity_are_sanitized() {
         get(old, &format!("{ROOT}/job"), Some("all-reader")).await.0,
         404
     );
+}
+
+#[tokio::test]
+async fn delivery_pages_must_be_bounded_and_advance_the_requested_cursor() {
+    let app = router(Arc::new(Policy::default()), Arc::new(Repo::default()));
+    for (id, query) in [
+        ("oversized", "limit=1"),
+        ("reversed", "limit=2"),
+        ("repeat", "after_transition_version=6"),
+        ("wrong-next", "limit=1"),
+        ("short", "limit=3"),
+        ("duplicate", "limit=2"),
+    ] {
+        let (status, v) = get(
+            app.clone(),
+            &format!("{ROOT}/{id}/deliveries?{query}"),
+            Some("all-reader"),
+        )
+        .await;
+        assert_eq!(status, 500, "{id}");
+        assert_eq!(
+            v,
+            serde_json::json!({"error":{"code":"inconsistent_state"}})
+        );
+    }
 }

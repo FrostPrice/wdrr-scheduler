@@ -166,37 +166,7 @@ async fn scrape(
             .await?
             .ok_or_else(ApiError::missing)?;
         let p = &h.partition;
-        if p.key != target.partition
-            || p.max_pending == 0
-            || p.max_user_pending == 0
-            || p.max_in_flight == 0
-            || p.max_unstarted == 0
-            || p.max_unstarted > p.max_in_flight
-            || p.unstarted > p.max_unstarted
-            || p.unstarted > p.in_flight
-        {
-            return Err(ApiError::inconsistent());
-        }
-        let coordinator_status = match (&h.coordinator_owner, p.coordinator_expires_at) {
-            (None, None) => CoordinatorStatus::Unowned,
-            (Some(_), Some(expiry)) if p.coordinator_fence.is_some() => {
-                if expiry > h.observed_at {
-                    CoordinatorStatus::Live
-                } else {
-                    CoordinatorStatus::Expired
-                }
-            }
-            _ => return Err(ApiError::inconsistent()),
-        };
-        if h.coordinator_status != coordinator_status
-            || h.provider_start_interval.is_zero()
-            || h.provider_rate_version == 0
-            || h.provider_concurrency_version == 0
-            || h.unstarted_capacity_version == 0
-        {
-            return Err(ApiError::inconsistent());
-        }
-        views::health(&h)?;
+        views::health(&target.partition, &h)?;
         let labels = format!("target=\"{}\"", target.label);
         out.gauge(
             "wdrr_partition_pending_jobs",
