@@ -1059,3 +1059,78 @@ async fn full_pages_of_new_work_cannot_postpone_revisiting_a_skipped_payload() -
     assert_eq!(revisit.next.unwrap().id.as_str(), "blocked");
     Ok(())
 }
+
+// PostgreSQL's first finite timestamp is Julian day zero at midnight UTC.
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn retention_accepts_the_first_finite_cutoff_and_rejects_underflow() -> TestResult {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    let earliest: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT 'J0'::timestamp AT TIME ZONE 'UTC'")
+            .fetch_one(&f.pool)
+            .await?;
+    let Some(earliest) =
+        UNIX_EPOCH.checked_sub(Duration::from_secs(earliest.timestamp().unsigned_abs()))
+    else {
+        // Some platforms cannot construct a SystemTime this far before 1970.
+        return Ok(());
+    };
+    let window = Duration::from_secs(36_500 * 86_400);
+    let repo = PostgresRetentionRepository::new(f.pool.clone());
+    for class in [
+        RetentionClass::TerminalJobPayload,
+        RetentionClass::PublishedOutboxBody,
+    ] {
+        let mut cmd = command(class, 1);
+        cmd.window = RetentionWindow::new(window)?;
+        let first = RetentionCursor {
+            sweep_started_at: earliest + window,
+            since: earliest,
+            id: RetentionRecordId::new("first")?,
+        };
+        cmd.after = Some(first.clone());
+        assert_eq!(repo.scrub(&cmd).await?.examined, 0);
+        cmd.after = Some(RetentionCursor {
+            sweep_started_at: first.sweep_started_at - Duration::from_micros(1),
+            ..first
+        });
+        assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::InvalidCursor));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_retention_dates_are_refused_even_with_a_closed_pool() -> TestResult {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new());
+    pool.close().await;
+    let repo = PostgresRetentionRepository::new(pool);
+    let mut cmd = command(RetentionClass::TerminalJobPayload, 1);
+    cmd.window = RetentionWindow::new(Duration::from_secs(36_500 * 86_400))?;
+    // The maximum window pushes a 4700 BC anchor below the PostgreSQL minimum.
+    let ancient = chrono::NaiveDate::from_ymd_opt(-4699, 1, 1)
+        .unwrap()
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_utc();
+    let before_epoch = |seconds| UNIX_EPOCH.checked_sub(Duration::from_secs(seconds));
+    for (sweep_started_at, since) in [
+        before_epoch(ancient.timestamp().unsigned_abs()).map(|t| (t, UNIX_EPOCH)),
+        before_epoch(211_000_000_000).map(|t| (UNIX_EPOCH, t)),
+        Some((UNIX_EPOCH + Duration::from_nanos(100), UNIX_EPOCH)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        cmd.after = Some(RetentionCursor {
+            sweep_started_at,
+            since,
+            id: RetentionRecordId::new("cursor")?,
+        });
+        assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::InvalidCursor));
+    }
+    cmd.after = None;
+    assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::Unavailable));
+    Ok(())
+}

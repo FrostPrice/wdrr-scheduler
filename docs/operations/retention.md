@@ -19,7 +19,9 @@ pass, call the core `RetentionRepository::scrub` with a `RetentionCommand`:
   after an exhausted sweep. Pass the entire cursor back unchanged, including
   `sweep_started_at`. Each sweep freezes its age threshold so newly eligible
   rows wait for the next sweep. Keep cursors independent between classes and
-  start a fresh sweep if the retention window changes.
+  start a fresh sweep if the retention window changes. An `InvalidCursor`
+  result means the timestamps or the sweep cutoff cannot be represented
+  at the required precision and range. Restart that class from `None`.
 
 For continuous operation, construct `RetentionRunSettings::new` with optional
 terminal-payload and published-body windows, the candidate limit, pass timeout,

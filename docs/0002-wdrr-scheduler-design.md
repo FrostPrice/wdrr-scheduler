@@ -656,7 +656,11 @@ byte comparison only after terminal payload scrubbing. Indexed candidate prefixe
 and independent timestamp/ID cursors prevent blocked/locked prefixes from starving
 later records. Each continuation retains the database time of the first
 page. A fixed age boundary lets the sweep finish and revisit skipped records
-even as new rows become eligible. Each scrub and its audit commit atomically.
+even as new rows become eligible. Before acquiring a connection, the adapter
+checks that both cursor timestamps have whole-microsecond precision, fit
+Chrono and PostgreSQL, and leave a representable sweep cutoff after window
+subtraction. It returns `InvalidCursor` on failure. Each scrub and its audit
+commit atomically.
 No scheduling counters, leases, credit or rates change. A database trigger records
 terminal time for legacy writers and conservatively anchors old terminal rows at
 migration time. No HTTP route, default TTL, physical row deletion or external-object
