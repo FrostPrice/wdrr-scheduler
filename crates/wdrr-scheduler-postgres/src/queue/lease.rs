@@ -33,6 +33,20 @@ pub(super) async fn mark_displaced_handoffs(
     Ok(())
 }
 
+/// The first two active jobs also bound the maximum count. No job can
+/// occupy the gap before the successor or the unallocated sequence range.
+pub(crate) fn valid_prefix(head: i64, successor: Option<i64>, next: i64, pending: i64) -> bool {
+    if head <= 0 || head >= next {
+        return false;
+    }
+    match successor {
+        None => pending == 1,
+        Some(second) => {
+            second > head && second < next && pending >= 2 && pending - 1 <= next - second
+        }
+    }
+}
+
 pub(crate) struct LeasePosition {
     pub(crate) is_head: bool,
     pub(crate) head_after_terminal: Option<i64>,
@@ -55,6 +69,7 @@ pub(crate) async fn position<E: Copy>(
         .map_err(invalid)?
         .ok_or(inconsistent)?;
     let pending: i64 = queue.try_get("pending_count").map_err(invalid)?;
+    let next_sequence: i64 = queue.try_get("next_sequence").map_err(invalid)?;
     let active: Vec<i64> = sqlx::query_scalar(
         "(SELECT user_sequence FROM scheduler_jobs
           WHERE namespace=$1 AND tenant=$2 AND provider=$3 AND effective_user=$4
@@ -80,8 +95,10 @@ pub(crate) async fn position<E: Copy>(
     let minimum_pending = active.len() as i64 + i64::from(!active.contains(&sequence));
     if active.first() != Some(&head)
         || head > sequence
+        || sequence >= next_sequence
+        || active.last().is_some_and(|&tail| tail >= next_sequence)
         || pending < minimum_pending
-        || (active.len() == 1 && pending != 1)
+        || !valid_prefix(head, active.get(1).copied(), next_sequence, pending)
     {
         return Err(inconsistent.into());
     }

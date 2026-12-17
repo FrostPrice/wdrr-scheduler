@@ -81,6 +81,20 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
             .await?,
         RetryOutcome::BusinessDeadlineElapsed
     );
+    // Consuming the last version on a retry would leave the job unable
+    // to expire or complete. Preserve the lease and permit instead.
+    sqlx::query("UPDATE scheduler_jobs SET transition_version=$1 WHERE job_id='job-1'")
+        .bind(i64::MAX - 1)
+        .execute(&fixture.pool)
+        .await?;
+    assert_eq!(
+        repo.schedule_retry(&attempt, policy, Duration::from_secs(1))
+            .await,
+        Err(RetryError::VersionExhausted)
+    );
+    sqlx::query("UPDATE scheduler_jobs SET transition_version=0 WHERE job_id='job-1'")
+        .execute(&fixture.pool)
+        .await?;
     let (a, b) = tokio::join!(
         repo.schedule_retry(&attempt, policy, Duration::from_secs(30)),
         repo.schedule_retry(&attempt, policy, Duration::from_secs(30))

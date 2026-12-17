@@ -1,6 +1,6 @@
 //! Audited readiness adjustment for one existing retry cycle.
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     JobInspectionScope, RetryWakeCommand, RetryWakeError as Error, RetryWakeFuture,
     RetryWakeOutcome as Outcome, RetryWakeRepository, ScopedRetryWakeCommand,
@@ -59,17 +59,32 @@ impl PostgresRetryWakeRepository {
         let Some(identity) = identity else {
             return Ok(Outcome::NotFound);
         };
-        let namespace: String = identity.try_get("namespace").map_err(inconsistent)?;
-        let tenant: String = identity.try_get("tenant").map_err(inconsistent)?;
-        let provider: String = identity.try_get("provider").map_err(inconsistent)?;
-        let user: String = identity.try_get("effective_user").map_err(inconsistent)?;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::wake_locked(&mut tx, command, scope, &identity).await;
+        if matches!(&result, Ok(Outcome::Woken { .. })) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn wake_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &RetryWakeCommand,
+        scope: Option<&JobInspectionScope>,
+        identity: &sqlx::postgres::PgRow,
+    ) -> Result<Outcome, TransactionFailure<Error>> {
+        let namespace: String = identity.try_get("namespace").map_err(inconsistent)?;
+        let tenant: String = identity.try_get("tenant").map_err(inconsistent)?;
+        let provider: String = identity.try_get("provider").map_err(inconsistent)?;
+        let user: String = identity.try_get("effective_user").map_err(inconsistent)?;
         let partition = sqlx::query("SELECT 1 FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
-            .bind(&namespace).bind(&tenant).bind(&provider).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .bind(&namespace).bind(&tenant).bind(&provider).fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         if partition.is_none() {
             return if scope.is_some() {
                 Ok(Outcome::NotFound)
@@ -77,8 +92,8 @@ impl PostgresRetryWakeRepository {
                 Err(Error::InconsistentState.into())
             };
         }
-        let queue = sqlx::query("SELECT head_sequence, pending_count FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 FOR UPDATE")
-            .bind(&namespace).bind(&tenant).bind(&provider).bind(&user).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        let queue = sqlx::query("SELECT head_sequence, next_sequence, pending_count FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 FOR UPDATE")
+            .bind(&namespace).bind(&tenant).bind(&provider).bind(&user).fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return if scope.is_some() {
                 Ok(Outcome::NotFound)
@@ -105,7 +120,7 @@ impl PostgresRetryWakeRepository {
             query
         };
         let job = query
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
@@ -149,9 +164,9 @@ impl PostgresRetryWakeRepository {
             return Ok(Outcome::NotQueueHead);
         }
         // A matching stored pointer can still skip an earlier active job.
-        crate::queue::lease::position(&mut tx, &queue, &job, Error::InconsistentState).await?;
+        crate::queue::lease::position(tx, &queue, &job, Error::InconsistentState).await?;
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let deadline: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
@@ -159,16 +174,20 @@ impl PostgresRetryWakeRepository {
             return Ok(Outcome::BusinessDeadlineElapsed);
         }
         let previous: DateTime<Utc> = job.try_get("ready_at").map_err(inconsistent)?;
+        // The response and reporting audit both require a four-digit year.
+        if !crate::timestamp::exportable(&previous) {
+            return Err(Error::InconsistentState.into());
+        }
         if previous <= now {
             return Ok(Outcome::AlreadyReady {
                 ready_at: previous.into(),
             });
         }
         let changed = sqlx::query("UPDATE scheduler_jobs SET ready_at = $2 WHERE job_id = $1 AND state = 'retry_wait' AND transition_version = $3 AND NOT cancellation_requested AND ready_at > $2 AND expires_at > clock_timestamp()")
-            .bind(command.job_id.as_str()).bind(now).bind(version).execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .bind(command.job_id.as_str()).bind(now).bind(version).execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
             let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(TransactionFailure::Storage)?;
             return if deadline <= after {
@@ -180,15 +199,14 @@ impl PostgresRetryWakeRepository {
         sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, job_id, actor, action, reason, previous_retry_ready_at, corrected_retry_ready_at, retry_wake_transition_version) VALUES ($1, $2, $3, $4, $5, $6, 'retry-woken', $7, $8, $9, $10)")
             .bind(&namespace).bind(&tenant).bind(&provider).bind(&user).bind(command.job_id.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(previous).bind(now).bind(version)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         if deadline <= after {
             return Ok(Outcome::BusinessDeadlineElapsed);
         }
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(Outcome::Woken {
             previous_ready_at: previous.into(),
             ready_at: now.into(),

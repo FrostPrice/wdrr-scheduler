@@ -189,6 +189,22 @@ async fn wake_preserves_cancellation_deadline_and_already_due_boundaries()
         .fetch_one(&fixture.pool)
         .await?;
     assert_eq!(audits, 0);
+    // An out-of-range timestamp would make the wake audit undeliverable.
+    sqlx::query("UPDATE scheduler_jobs SET ready_at = TIMESTAMPTZ '10000-01-01 00:00:00+00'")
+        .execute(&fixture.pool)
+        .await?;
+    let invalid = ready(&fixture).await?;
+    assert_eq!(
+        repo.wake_scoped_retry(&scoped(1)).await,
+        Err(RetryWakeError::InconsistentState)
+    );
+    assert_eq!(ready(&fixture).await?, invalid);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scheduler_audit")
+            .fetch_one(&fixture.pool)
+            .await?,
+        0
+    );
     // Readiness changes do not consume an additional lifecycle version.
     sqlx::query("UPDATE scheduler_jobs SET transition_version = 9223372036854775807, ready_at = clock_timestamp() + interval '30 minutes'").execute(&fixture.pool).await?;
     assert!(matches!(

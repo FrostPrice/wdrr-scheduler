@@ -157,7 +157,7 @@ impl PostgresAttemptStartRepository {
             return Err(AttemptStartError::InconsistentState.into());
         }
         let queue = sqlx::query(
-            "SELECT head_sequence, pending_count, held FROM scheduler_user_queues \
+            "SELECT head_sequence, next_sequence, pending_count, held FROM scheduler_user_queues \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
              FOR UPDATE",
         )
@@ -177,7 +177,7 @@ impl PostgresAttemptStartRepository {
              cancellation_requested, previous_attempts, attempt_started_at, start_budget_us, \
              claim_rate_scope, claim_rate_policy_version, cost, original_user, \
              application_reference, payload_kind, payload_version, payload_bytes, \
-             payload_reference, handoff_displaced \
+             payload_reference, handoff_displaced, transition_version \
              FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
         )
         .bind(claim.job.id.as_str())
@@ -279,6 +279,17 @@ impl PostgresAttemptStartRepository {
         }
         if displaced {
             return Ok(StartDecision::Blocked(AttemptStartBlock::DisplacedHandoff));
+        }
+        // Claim and start are separate transactions. Recheck that the
+        // current FIFO still allows this lease to be settled before a call.
+        crate::queue::lease::position(tx, &queue, &job, AttemptStartError::InconsistentState)
+            .await?;
+        if job
+            .try_get::<i64, _>("transition_version")
+            .map_err(inconsistent)?
+            == i64::MAX
+        {
+            return Err(AttemptStartError::InconsistentState.into());
         }
         let budget: i64 = job
             .try_get::<Option<i64>, _>("start_budget_us")

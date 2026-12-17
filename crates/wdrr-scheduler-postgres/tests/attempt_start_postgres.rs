@@ -1,4 +1,5 @@
 mod support {
+    pub mod dispatch_deadline;
     pub mod postgres;
     pub mod transaction_retry;
 }
@@ -132,6 +133,130 @@ async fn claim(
         panic!("prepared head must be claimable")
     };
     Ok(*claim)
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn attempt_start_refuses_fifo_drift_before_charging_rates()
+-> Result<(), Box<dyn std::error::Error>> {
+    use support::transaction_retry::snapshot;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f, "one", "user").await?;
+    let handoff = claim(&f, "one", "user").await?;
+    let starts = PostgresAttemptStartRepository::new(f.pool.clone());
+    // Each mismatch appears after a valid reservation. The stored head
+    // still points at this lease, so a pointer check alone would pass.
+    for drift in [
+        "UPDATE scheduler_user_queues SET pending_count=2",
+        "INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user,
+           user_sequence, application_reference, cost, payload_kind, payload_version,
+           payload_bytes, expires_at) VALUES ('other','sample','tenant','one','user',
+           3,'synthetic',1,'inline',1,''::bytea,clock_timestamp()+interval '1 hour');
+         UPDATE scheduler_user_queues SET next_sequence=3",
+        "UPDATE scheduler_user_queues SET next_sequence=4, pending_count=1",
+        "UPDATE scheduler_jobs SET user_sequence=4 WHERE state='leased';
+         UPDATE scheduler_user_queues SET head_sequence=4, next_sequence=6, pending_count=2",
+    ] {
+        sqlx::raw_sql(drift).execute(&f.pool).await?;
+        let before = snapshot(&f).await?;
+        assert_eq!(
+            starts.start(&handoff).await,
+            Err(AttemptStartError::InconsistentState),
+            "{drift}"
+        );
+        assert_eq!(snapshot(&f).await?, before);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn renewal_cannot_revive_a_lease_that_expires_during_the_write()
+-> Result<(), Box<dyn std::error::Error>> {
+    use support::transaction_retry::snapshot;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f, "one", "user").await?;
+    let handoff = claim(&f, "one", "user").await?;
+    let AttemptStartOutcome::Started(attempt) = PostgresAttemptStartRepository::new(f.pool.clone())
+        .start(&handoff)
+        .await?
+    else {
+        panic!("expected started attempt")
+    };
+    sqlx::query(
+        "UPDATE scheduler_jobs SET handoff_expires_at=clock_timestamp(),
+        lease_expires_at=clock_timestamp()+interval '500 milliseconds'",
+    )
+    .execute(&f.pool)
+    .await?;
+    support::dispatch_deadline::delay_write(
+        &f,
+        "lease_expires_at ON scheduler_jobs",
+        "OLD.lease_expires_at",
+    )
+    .await?;
+    let before = snapshot(&f).await?;
+    let repo = PostgresLeaseRenewalRepository::new(f.pool.clone());
+    assert_eq!(
+        repo.renew(&attempt, Duration::from_secs(30)).await?,
+        LeaseRenewalOutcome::StaleLease
+    );
+    assert_eq!(support::dispatch_deadline::waits(&f).await?, 1);
+    assert_eq!(snapshot(&f).await?, before);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn exhausted_transition_version_blocks_start_and_decline()
+-> Result<(), Box<dyn std::error::Error>> {
+    use support::transaction_retry::snapshot;
+    use wdrr_scheduler_core::DeclineError;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f, "one", "user").await?;
+    let handoff = claim(&f, "one", "user").await?;
+    sqlx::query("UPDATE scheduler_jobs SET transition_version=$1")
+        .bind(i64::MAX)
+        .execute(&f.pool)
+        .await?;
+    let before = snapshot(&f).await?;
+    assert_eq!(
+        PostgresAttemptStartRepository::new(f.pool.clone())
+            .start(&handoff)
+            .await,
+        Err(AttemptStartError::InconsistentState)
+    );
+    assert_eq!(
+        PostgresDeclineRepository::new(f.pool.clone())
+            .decline(&handoff)
+            .await,
+        Err(DeclineError::InconsistentState)
+    );
+    assert_eq!(snapshot(&f).await?, before);
+    // Reserve the last version for terminal settlement. A direct completion
+    // is still possible after attempt start, a return to pending is not.
+    sqlx::query("UPDATE scheduler_jobs SET transition_version=$1")
+        .bind(i64::MAX - 1)
+        .execute(&f.pool)
+        .await?;
+    let before = snapshot(&f).await?;
+    assert_eq!(
+        PostgresDeclineRepository::new(f.pool.clone())
+            .decline(&handoff)
+            .await,
+        Err(DeclineError::InconsistentState)
+    );
+    assert_eq!(snapshot(&f).await?, before);
+    assert!(matches!(
+        PostgresAttemptStartRepository::new(f.pool.clone())
+            .start(&handoff)
+            .await?,
+        AttemptStartOutcome::Started(_)
+    ));
+    Ok(())
 }
 
 #[tokio::test]

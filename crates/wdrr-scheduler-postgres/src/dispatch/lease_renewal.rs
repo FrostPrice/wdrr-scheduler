@@ -161,7 +161,9 @@ impl PostgresLeaseRenewalRepository {
             .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        if candidate <= after {
+        // The old lease must still authorize renewal after the write,
+        // even when the proposed extension would be live.
+        if current <= after {
             return Ok(LeaseRenewalOutcome::StaleLease);
         }
         Ok(LeaseRenewalOutcome::Renewed {
