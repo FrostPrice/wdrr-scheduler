@@ -185,7 +185,26 @@ impl PostgresAdmissionRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
-        if let Some(matches) = existing(&mut tx, job).await? {
+        let result = Self::admit_locked(&mut tx, job, alias).await;
+        match &result {
+            Ok(AdmissionOutcome::Accepted) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => {
+                // The capacity lock is shared across all partitions. Finish
+                // rollback before reporting a refusal, duplicate or retry.
+                tx.rollback().await.map_err(unavailable)?;
+            }
+        }
+        result
+    }
+
+    async fn admit_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        job: &NewJob,
+        alias: Option<&DisplayAlias>,
+    ) -> Result<AdmissionOutcome, TransactionFailure<AdmissionError>> {
+        if let Some(matches) = existing(tx, job).await? {
             return if matches {
                 Ok(AdmissionOutcome::AlreadyPresent)
             } else {
@@ -199,11 +218,11 @@ impl PostgresAdmissionRepository {
             "SELECT pending_count, max_pending FROM scheduler_capacity \
              WHERE singleton = true FOR UPDATE",
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?
         .ok_or_else(|| rejected("capacity-not-configured"))?;
-        if let Some(matches) = existing(&mut tx, job).await? {
+        if let Some(matches) = existing(tx, job).await? {
             return if matches {
                 Ok(AdmissionOutcome::AlreadyPresent)
             } else {
@@ -219,7 +238,7 @@ impl PostgresAdmissionRepository {
         .bind(job.partition.namespace.as_str())
         .bind(job.partition.tenant.as_str())
         .bind(job.partition.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?
         .ok_or_else(|| rejected("partition-not-configured"))?;
@@ -235,7 +254,7 @@ impl PostgresAdmissionRepository {
             return Err(rejected("payload-too-large").into());
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let expiry = database_timestamp(job.expires_at)
@@ -269,7 +288,7 @@ impl PostgresAdmissionRepository {
         .bind(job.effective_user.as_str())
         .bind(partition.get::<i32, _>("default_weight"))
         .bind(alias.map(DisplayAlias::as_str))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let queue = sqlx::query(
@@ -281,13 +300,13 @@ impl PostgresAdmissionRepository {
         .bind(job.partition.tenant.as_str())
         .bind(job.partition.provider.as_str())
         .bind(job.effective_user.as_str())
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         // Metadata writers can hold the queue independently of the partition.
         // Anchor readiness and the deadline check after that wait.
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         if expiry <= now {
@@ -336,7 +355,7 @@ impl PostgresAdmissionRepository {
         .bind(reference)
         .bind(now)
         .bind(expiry)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query(
@@ -350,7 +369,7 @@ impl PostgresAdmissionRepository {
         .bind(job.effective_user.as_str())
         .bind(next_sequence)
         .bind(sequence)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query(
@@ -360,14 +379,13 @@ impl PostgresAdmissionRepository {
         .bind(job.partition.namespace.as_str())
         .bind(job.partition.tenant.as_str())
         .bind(job.partition.provider.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query("UPDATE scheduler_capacity SET pending_count = pending_count + 1 WHERE singleton = true")
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(AdmissionOutcome::Accepted)
     }
 }

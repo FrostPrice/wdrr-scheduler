@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::num::NonZeroU16;
@@ -149,6 +150,8 @@ async fn admission_rechecks_expiry_after_queue_lock_and_preserves_quota()
     let fixture = configured().await?;
     let repo = PostgresAdmissionRepository::new(fixture.pool.clone());
     repo.admit(&job("first", "user")).await?;
+    let (pool, cleanup) = support::release::gated_pool(&fixture).await?;
+    let repo = PostgresAdmissionRepository::new(pool.clone());
     let mut tx = fixture.pool.begin().await?;
     sqlx::query("SELECT 1 FROM scheduler_user_queues FOR UPDATE")
         .execute(&mut *tx)
@@ -166,15 +169,20 @@ async fn admission_rechecks_expiry_after_queue_lock_and_preserves_quota()
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    assert_eq!(pending.await?, Err(AdmissionError::Expired));
-    let state: (i64, i64, i64, i64, i64) = sqlx::query_as(
+    let result = pending.await?;
+    // Probe all three locks before SQLx can flush a rollback queued by Drop.
+    let state = sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(
         "SELECT c.pending_count, p.pending_count, q.pending_count, q.next_sequence, \
          (SELECT count(*) FROM scheduler_jobs) FROM scheduler_capacity c \
-         CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_user_queues q",
+         CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_user_queues q \
+         FOR UPDATE OF c, p, q NOWAIT",
     )
     .fetch_one(&fixture.pool)
-    .await?;
-    assert_eq!(state, (1, 1, 1, 2, 1));
+    .await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    assert_eq!(result, Err(AdmissionError::Expired));
+    assert_eq!(state?, (1, 1, 1, 2, 1));
     Ok(())
 }
 
