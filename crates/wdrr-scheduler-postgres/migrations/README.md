@@ -3,6 +3,13 @@
 Read the repository-wide [PostgreSQL migration guide](../../../.github/agent-guides/migrations.md)
 before adding or changing SQL here.
 
+## Selecting the installation
+
+Set the migration connection's `search_path` to the intended scheduler
+schema. The preflight rejects visible scheduler tables or a SQLx ledger
+outside `current_schema()`, including temporary tables and fallback
+installations. Use the same schema for application connections.
+
 ## Upgrading to one lease per FIFO
 
 Before upgrading an existing database, stop new claims and follow the

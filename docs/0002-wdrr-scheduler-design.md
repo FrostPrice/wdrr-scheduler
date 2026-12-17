@@ -407,8 +407,10 @@ predicate. A conflicting object or a missing index after SQLx recorded its
 creation blocks startup migration. A missing jobs table with successful
 migration history also blocks startup. The library holds SQLx's migration
 advisory lock from before the preflight through migration so concurrent
-replicas observe consistent schema and history. Duplicate leases require
-a fenced drain before index creation.
+replicas observe consistent schema and history. SQLx history and visible
+scheduler tables must resolve in the current migration schema. A shadowing
+temporary table or a fallback to another installation blocks startup.
+Duplicate leases require a fenced drain before index creation.
 
 The preflight verifies any existing handoff marker column and check
 constraint. Both must exist once SQLx records their migration. A forward

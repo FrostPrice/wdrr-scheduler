@@ -1044,3 +1044,77 @@ async fn direct_backfill_distinguishes_a_new_claim_and_a_count_only_repair()
     assert_eq!(snapshot().await?, marked);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn migration_cannot_borrow_tables_or_history_from_another_installation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    sqlx::raw_sql("CREATE SCHEMA app; CREATE SCHEMA parked;")
+        .execute(&f.pool)
+        .await?;
+    let connect = |path| {
+        let options = (*f.pool.connect_options())
+            .clone()
+            .options([("search_path", path)]);
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+    };
+    let app = connect("app").await?;
+    migrate_postgres(&app).await?;
+    let mixed = connect("app,public").await?;
+    migrate_postgres(&mixed).await?;
+
+    // Both installations have a valid SQLx ledger and unique lease index.
+    // Moving a table out of app makes an unqualified lookup fall through.
+    for table in [
+        "scheduler_jobs",
+        "_sqlx_migrations",
+        "scheduler_user_queues",
+        "scheduler_audit_reporting_deliveries",
+    ] {
+        sqlx::query(&format!("ALTER TABLE app.{table} SET SCHEMA parked"))
+            .execute(&app)
+            .await?;
+        let error = migrate_postgres(&mixed).await.unwrap_err();
+        assert!(
+            error.to_string().contains(table) && error.to_string().contains("schema"),
+            "{error}"
+        );
+        sqlx::query(&format!("ALTER TABLE parked.{table} SET SCHEMA app"))
+            .execute(&app)
+            .await?;
+        migrate_postgres(&mixed).await?;
+    }
+    migrate_postgres(&f.pool).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn preflight_rejects_shadowed_tables_and_an_entire_fallback_installation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    wdrr_scheduler_postgres::migrate_postgres(&f.pool).await?;
+    for setup in [
+        "CREATE TEMP TABLE _sqlx_migrations (LIKE public._sqlx_migrations)",
+        "CREATE SCHEMA app; SET LOCAL search_path = app,public",
+    ] {
+        let mut tx = f.pool.begin().await?;
+        sqlx::raw_sql(setup).execute(&mut *tx).await?;
+        let error = sqlx::query(include_str!("../src/fifo_lease_preflight.sql"))
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.as_database_error().and_then(|e| e.code()).as_deref(),
+            Some("23514")
+        );
+        tx.rollback().await?;
+    }
+    Ok(())
+}

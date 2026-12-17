@@ -29,6 +29,11 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    `migrate_postgres` with the migration role. The latter proceeds directly
    to migrations if the check passes. It holds the SQLx migration lock for
    both steps. If running SQL manually, exclude concurrent migration runs.
+   Check `SHOW search_path` and `SELECT current_schema()` with the migration
+   role. Set the path explicitly to the intended installation. If a table or
+   the SQLx ledger resolves outside that schema, investigate missing objects
+   and temporary tables before proceeding. Do not use a second installation
+   to supply missing tables.
    A missing `scheduler_jobs` table with successful migration history requires
    investigation and restoration from a verified backup. Never reset the
    migration ledger to recreate an empty jobs table.

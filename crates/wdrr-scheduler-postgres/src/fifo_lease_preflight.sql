@@ -1,7 +1,9 @@
 -- Run with claims quiesced. This is an upgrade check, never a lease release.
 DO $preflight$
 DECLARE
-    jobs regclass := to_regclass('scheduler_jobs');
+    target_schema name := current_schema();
+    relation_name text;
+    jobs regclass;
     lease_index oid;
     has_history boolean := false;
     index_recorded boolean := false;
@@ -9,14 +11,33 @@ DECLARE
     marker_valid boolean;
     check_valid boolean;
 BEGIN
+    -- SQLx and the migration files use unqualified names. A missing local
+    -- table must not borrow another installation's rows or migration history.
+    IF target_schema IS NULL THEN
+        RAISE EXCEPTION 'no current schema for scheduler migrations'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    FOREACH relation_name IN ARRAY ARRAY[
+        '_sqlx_migrations', 'scheduler_capacity', 'scheduler_partitions',
+        'scheduler_user_rates', 'scheduler_user_queues', 'scheduler_jobs',
+        'scheduler_outbox', 'scheduler_audit', 'scheduler_audit_reporting_state',
+        'scheduler_audit_reporting_deliveries'
+    ] LOOP
+        IF to_regclass(relation_name) IS DISTINCT FROM
+           to_regclass(format('%I.%I', target_schema, relation_name)) THEN
+            RAISE EXCEPTION '% resolves outside the current migration schema', relation_name
+                USING ERRCODE = 'check_violation',
+                      HINT = 'Select the scheduler schema explicitly and check for missing or shadowed tables.';
+        END IF;
+    END LOOP;
+    jobs := to_regclass(format('%I.scheduler_jobs', target_schema));
+
     -- CREATE INDEX IF NOT EXISTS only checks the name in the table's
     -- schema. Neither a namesake nor a failed concurrent build fences claims.
     SELECT c.oid INTO lease_index
     FROM pg_class c
-    WHERE c.relnamespace = COALESCE(
-        (SELECT relnamespace FROM pg_class WHERE oid = jobs),
-        (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
-    ) AND c.relname = 'scheduler_jobs_one_lease_per_fifo';
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = target_schema AND c.relname = 'scheduler_jobs_one_lease_per_fifo';
 
     IF lease_index IS NOT NULL AND NOT EXISTS (
         SELECT FROM pg_index i
