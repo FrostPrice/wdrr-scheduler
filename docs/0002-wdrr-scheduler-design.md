@@ -385,8 +385,10 @@ index. A mismatch with the stored head refuses the transition. Preparation
 awaits rollback on every refusal or error, releasing locks and discarding
 earlier credit changes before the next attempt. With the
 partition locked, preparation checks for an outstanding FIFO lease while
-locking the queue. On a leased FIFO it verifies the sequence without locking
-the job, so renewal cannot stall other users. For a prospective candidate it
+locking the queue. After acquiring the queue it checks the scoped user
+rate without locking. For a leased FIFO or a closed slot, it verifies the
+sequence without locking the job so a late renewal cannot stall other users.
+An open slot is provisional. For a prospective candidate it
 locks the first active job and samples database time to check readiness and the full
 claim window before funding a visit. Preparation explicitly uses
 `READ COMMITTED` and then reads the scoped rate without locking in a

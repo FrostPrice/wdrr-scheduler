@@ -515,6 +515,17 @@ async fn shared_slot_taken_before_retry_readiness(
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
 -> Result<(), Box<dyn std::error::Error>> {
+    prepare_past_renewal_lock(true).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn late_renewal_lock_on_a_rate_blocked_retry_does_not_block_the_next_user()
+-> Result<(), Box<dyn std::error::Error>> {
+    prepare_past_renewal_lock(false).await
+}
+
+async fn prepare_past_renewal_lock(leased: bool) -> Result<(), Box<dyn std::error::Error>> {
     let f = PostgresFixture::start().await?;
     seed_partition(&f).await?;
     sqlx::raw_sql(
@@ -527,11 +538,7 @@ async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
          SELECT 'job-'||effective_user,namespace,tenant,provider,effective_user,
                 1,'synthetic',1,'inline',1,''::bytea,clock_timestamp()+interval '1 hour'
            FROM scheduler_user_queues;
-         UPDATE scheduler_jobs SET state='leased', lease_owner='worker', lease_token='token',
-             claimed_at=now(), attempt_started_at=now(), handoff_expires_at=now()+interval '1 second',
-             lease_expires_at=now()+interval '1 minute', max_lease_expires_at=now()+interval '2 minutes'
-           WHERE effective_user='a';
-         UPDATE scheduler_partitions SET in_flight=1, pending_count=2;
+         UPDATE scheduler_partitions SET pending_count=2;
          INSERT INTO scheduler_user_rates(scope,namespace,tenant,provider,effective_user,
              start_interval_us,next_allowed_at)
          VALUES ('provider','sample','tenant','provider','a',1000,now()+interval '1 minute');",
@@ -543,7 +550,23 @@ async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
         .await?
         .unwrap()
         .fence;
-    // Renewal locks the started job independently of the partition.
+    if leased {
+        sqlx::raw_sql(
+            "UPDATE scheduler_jobs SET state='leased', lease_owner='worker', lease_token='token',
+                 claimed_at=now(), attempt_started_at=now(), handoff_expires_at=now()+interval '1 second',
+                 lease_expires_at=now()+interval '1 minute', max_lease_expires_at=now()+interval '2 minutes'
+               WHERE effective_user='a';
+             UPDATE scheduler_partitions SET in_flight=1;",
+        ).execute(&f.pool).await?;
+    } else {
+        sqlx::query(
+            "UPDATE scheduler_jobs SET state='retry_wait', previous_attempts=1, ready_at=now()
+                     WHERE effective_user='a'",
+        )
+        .execute(&f.pool)
+        .await?;
+    }
+    // Renewal locks by ID before checking whether the job is still leased.
     let mut renewal = f.pool.begin().await?;
     sqlx::query("SELECT 1 FROM scheduler_jobs WHERE job_id='job-a' FOR UPDATE")
         .fetch_one(&mut *renewal)
@@ -553,7 +576,7 @@ async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
         outcome = ring.prepare(&partition, &owner, fence, NonZeroU16::new(2).unwrap(), support::postgres::dispatch_limits()) => outcome?,
         waiter = support::postgres::wait_for_lock_waiter(&mut renewal) => {
             waiter?;
-            panic!("preparation waited on the leased job");
+            panic!("preparation waited on the rate-blocked job");
         }
     };
     renewal.rollback().await?;

@@ -186,11 +186,12 @@ impl PostgresRingPreparationRepository {
                 queue.try_get("head_sequence").map_err(inconsistent)?;
             let head = if pending > 0 && !held {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
-                // The partition lock stabilizes lease membership. Renewal only
-                // changes expiry and may hold a job lock independently. Still
-                // verify the first active sequence on a blocked FIFO.
+                // A renewal may hold a job lock even after a retry. Check for
+                // a closed slot after waiting on the queue. A blocked FIFO
+                // still needs a sequence check, but no job lock or credit.
                 let leased: bool = queue.try_get("fifo_leased").map_err(inconsistent)?;
-                let lookup = if leased {
+                let blocked = leased || !user_rate_due(tx, key, scope, &user, None).await?;
+                let lookup = if blocked {
                     "SELECT user_sequence FROM scheduler_jobs
                      WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4
                        AND state IN ('pending', 'leased', 'retry_wait')
@@ -221,7 +222,7 @@ impl PostgresRingPreparationRepository {
                 {
                     return Err(RingPreparationError::InconsistentState.into());
                 }
-                (!leased).then_some(job)
+                (!blocked).then_some(job)
             } else {
                 None
             };
@@ -236,7 +237,7 @@ impl PostgresRingPreparationRepository {
                     key,
                     scope,
                     &user,
-                    job.try_get("observed_at").map_err(inconsistent)?,
+                    Some(job.try_get("observed_at").map_err(inconsistent)?),
                 )
                 .await?
             {
@@ -445,7 +446,7 @@ async fn user_rate_due(
     key: &PartitionKey,
     scope: &str,
     user: &str,
-    observed_at: DateTime<Utc>,
+    observed_at: Option<DateTime<Utc>>,
 ) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let tenant = if scope == "namespace" {
         ""
@@ -458,7 +459,7 @@ async fn user_rate_due(
         ""
     };
     let due: Option<bool> = sqlx::query_scalar(
-        "SELECT next_allowed_at IS NULL OR next_allowed_at <= $6 \
+        "SELECT next_allowed_at IS NULL OR next_allowed_at <= COALESCE($6, clock_timestamp()) \
          FROM scheduler_user_rates WHERE scope = $1 \
          AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5",
     )
