@@ -343,8 +343,10 @@ Requirements round up to microseconds and lease durations round down. Each
 lane validates that pairing before any token generation or coordinator
 acquisition. Both preparation and claim receive the same validated budget.
 A local per-partition mutex serializes each pool's dispatch steps through claim;
-it ends before worker execution. It reduces local `SKIP LOCKED` contention without
-granting scheduling authority or replacing durable locks and fences.
+it ends before worker execution. A queued lane rechecks shutdown after
+acquiring the mutex, before generating a token or acquiring coordinator
+authority. The mutex reduces local `SKIP LOCKED` contention without granting
+scheduling authority or replacing durable locks and fences.
 The coordinator follows a bounded ring walk after the persisted cursor.
 [Bounded wake advice](decisions/runtime.md#decision-0103) now provides database-time
 readiness/shared-slot observations through an independent read-only port. Opt-in

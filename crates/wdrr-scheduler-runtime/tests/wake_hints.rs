@@ -25,6 +25,9 @@ enum Mode {
     StaleCoordinator,
     PartitionUnavailable,
     Busy,
+    StopQueued,
+    StopOnUnlock,
+    FailQueued,
     CoordinatorError,
     RingError,
     ClaimError,
@@ -49,6 +52,18 @@ impl CoordinatorRepository for DispatchPorts {
                 self.stop.send_replace(true);
             }
             match self.mode {
+                Mode::StopQueued | Mode::StopOnUnlock | Mode::FailQueued => {
+                    // Let the second lane queue behind this in-flight dispatch.
+                    tokio::task::yield_now().await;
+                    if matches!(self.mode, Mode::FailQueued) {
+                        return Err(CoordinatorError::FenceExhausted);
+                    }
+                    self.stop.send_replace(true);
+                    if matches!(self.mode, Mode::StopQueued) {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    Ok(None)
+                }
                 Mode::Busy => Ok(None),
                 Mode::CoordinatorError => Err(CoordinatorError::Unavailable),
                 Mode::Timeout => std::future::pending().await,
@@ -288,7 +303,12 @@ async fn run(
             .unwrap();
         } else if let Mode::InvalidCoordinator(duration) = mode {
             other.dispatch.coordinator_lease = duration;
-        } else if !enabled {
+        } else if !enabled
+            && !matches!(
+                mode,
+                Mode::StopQueued | Mode::StopOnUnlock | Mode::FailQueued
+            )
+        {
             other.dispatch.coordinator_lease = Duration::from_millis(5);
         }
         let pool = PartitionPool::new(vec![lane(&worker), other]).unwrap();
@@ -301,7 +321,7 @@ async fn run(
             let PartitionPoolError::Lane { index, error } = error else {
                 panic!("unexpected pool error");
             };
-            assert_eq!(index, 1);
+            assert_eq!(index, usize::from(!matches!(mode, Mode::FailQueued)));
             error
         })
     } else {
@@ -317,6 +337,11 @@ async fn run(
         Mode::InvalidHandoff | Mode::InvalidWorker | Mode::InvalidCoordinator(_)
     ) {
         assert_eq!(tokens.0.load(Ordering::SeqCst), 0);
+    } else if matches!(
+        mode,
+        Mode::StopQueued | Mode::StopOnUnlock | Mode::FailQueued
+    ) {
+        assert_eq!(tokens.0.load(Ordering::SeqCst), 1);
     }
     (
         result,
@@ -423,6 +448,31 @@ async fn pool_rejects_invalid_timing_before_starting_the_first_lane() {
             assert_eq!(result, Err(PartitionRunError::InvalidTiming));
             assert_eq!(calls, 0);
             assert!(times.is_empty());
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn queued_lane_stops_before_dispatch_on_shutdown_or_sibling_failure() {
+    for enabled in [false, true] {
+        for (mode, expected) in [
+            (Mode::StopQueued, Ok(())),
+            (Mode::StopOnUnlock, Ok(())),
+            (
+                Mode::FailQueued,
+                Err(PartitionRunError::Dispatch(DispatchError::Coordinator(
+                    CoordinatorError::FenceExhausted,
+                ))),
+            ),
+        ] {
+            let (result, hints, times) = run(mode, enabled, 2, 1, true).await;
+            assert_eq!(result, expected);
+            assert_eq!(hints, 0);
+            assert_eq!(
+                times.len(),
+                1,
+                "queued lane acquired coordinator after {mode:?}"
+            );
         }
     }
 }

@@ -127,19 +127,21 @@ async fn supervise(
 ) -> Result<(), PartitionPoolError> {
     let mut lanes: Vec<_> = lanes.into_iter().map(Some).collect();
     let mut first_error = None;
-    let mut stopping = *stop.borrow() || stop.has_changed().is_err();
-    if stopping {
-        shutdown.send_replace(true);
-    }
+    let mut stopping = false;
+    // Keep a read handle available while select waits on stop.changed().
+    let stop_state = stop.clone();
     loop {
-        if !stopping && (*stop.borrow() || stop.has_changed().is_err()) {
-            stopping = true;
-            shutdown.send_replace(true);
-        }
+        let monitor_stop = !stopping;
         let finished = std::future::poll_fn(|cx| {
             // Poll every live lane once so one busy lane cannot starve siblings.
             let mut finished = Vec::new();
             for (index, lane) in lanes.iter_mut().enumerate() {
+                // A preceding lane can release its dispatch mutex in the
+                // same poll that requests shutdown. Notify the waiter first.
+                if !stopping && (*stop_state.borrow() || stop_state.has_changed().is_err()) {
+                    stopping = true;
+                    shutdown.send_replace(true);
+                }
                 if let Some(future) = lane
                     && let Poll::Ready(result) = future.as_mut().poll(cx)
                 {
@@ -172,7 +174,7 @@ async fn supervise(
                     return first_error.map_or(Ok(()), Err);
                 }
             }
-            changed = stop.changed(), if !stopping => {
+            changed = stop.changed(), if monitor_stop => {
                 if changed.is_err() || *stop.borrow() {
                     stopping = true;
                     shutdown.send_replace(true);
