@@ -624,8 +624,11 @@ the [leased cancellation reaper](decisions/lifecycle.md#decision-0041)
 terminalizes requested jobs after the worker lease expires, even when their
 business deadline has elapsed.
 The [continuous recovery runner](decisions/runtime.md#decision-0047) now polls
-these bounded reapers; each PostgreSQL transaction still owns its eligibility,
-lease fence, counters, and outbox transition.
+these bounded reapers. Each PostgreSQL transaction owns its eligibility,
+lease fence, counters, and outbox transition. Expired handoff release and
+started-lease retry check database time again after the audit write. If
+the business deadline has passed, the transaction rolls back and preserves
+the lease for terminal expiry.
 
 The [worker retry slice](decisions/lifecycle.md#decision-0042) releases a live started lease
 after a retryable result while retaining the head and pending quota.

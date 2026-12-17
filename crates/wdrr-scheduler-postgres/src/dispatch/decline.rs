@@ -324,6 +324,21 @@ impl PostgresDeclineRepository {
         .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
+        if expired_only {
+            // Keep credit, reservations and the lease intact for leased
+            // expiry if the business window closed during release.
+            let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(TransactionFailure::Storage)?;
+            if job
+                .try_get::<DateTime<Utc>, _>("expires_at")
+                .map_err(inconsistent)?
+                <= after
+            {
+                return Ok(ReleaseOutcome::NotDue);
+            }
+        }
         Ok(ReleaseOutcome::Released(truncated))
     }
 }

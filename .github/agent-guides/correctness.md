@@ -303,6 +303,10 @@ normal writer lock order. Refund/reservations/version/audit commit once. A
 replaced token, started marker, cancellation or changed deadline/handoff timing
 after backoff is skipped. Earlier batch commits survive later exhaustion.
 
+For both expired handoff release and started retry recovery, check the
+business deadline again after audit. Roll back elapsed candidates including
+credit, permits and audit so terminal leased expiry can process them.
+
 Started recovery retries (0096) preserve FIFO, pending quotas, credit and rates;
 readiness/permit/version/audit commit once. Recheck token, cancellation, current
 lease expiry and deadline window after backoff. Never rescan a bounded pass or
