@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::{num::NonZeroU16, time::Duration};
@@ -14,6 +15,29 @@ use wdrr_scheduler_postgres::{
     PostgresCoordinatorRepository, PostgresQueueHoldRepository, PostgresRingPreparationRepository,
     migrate_postgres,
 };
+
+// Hold pool cleanup so a queued rollback cannot race the next dispatch.
+async fn unchanged_hold(
+    fixture: &PostgresFixture,
+    command: &QueueHoldCommand,
+    held: bool,
+) -> Result<QueueHoldOutcome, Box<dyn std::error::Error>> {
+    let (pool, cleanup) = support::release::gated_pool(fixture).await?;
+    let outcome = PostgresQueueHoldRepository::new(pool.clone())
+        .set_held(command, held)
+        .await;
+    let locks = sqlx::query(
+        "SELECT 1 FROM scheduler_partitions p
+         JOIN scheduler_user_queues q USING (namespace, tenant, provider)
+         FOR UPDATE OF p, q NOWAIT",
+    )
+    .fetch_one(&fixture.pool)
+    .await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    locks?;
+    Ok(outcome?)
+}
 
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL; run explicitly with --ignored"]
@@ -68,7 +92,7 @@ async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
         reason: ErrorCode::new("maintenance")?,
     };
     assert_eq!(
-        holds.set_held(&missing, true).await?,
+        unchanged_hold(&fixture, &missing, true).await?,
         QueueHoldOutcome::NotFound
     );
     let coordinator = PostgresCoordinatorRepository::new(fixture.pool.clone());
@@ -86,7 +110,7 @@ async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
         QueueHoldOutcome::Changed
     );
     assert_eq!(
-        holds.set_held(&command, true).await?,
+        unchanged_hold(&fixture, &command, true).await?,
         QueueHoldOutcome::AlreadyInRequestedState
     );
     assert_eq!(
@@ -106,7 +130,7 @@ async fn hold_and_release_preserve_fifo_quota_and_audit_each_change()
         QueueHoldOutcome::Changed
     );
     assert_eq!(
-        holds.set_held(&command, false).await?,
+        unchanged_hold(&fixture, &command, false).await?,
         QueueHoldOutcome::AlreadyInRequestedState
     );
     let mut outcome = RingPreparationOutcome::Continue;

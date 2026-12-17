@@ -1,6 +1,6 @@
 //! Audited, idempotent hold and release of a user FIFO.
 
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     QueueHoldCommand, QueueHoldError, QueueHoldFuture, QueueHoldOutcome, QueueHoldRepository,
 };
@@ -34,12 +34,30 @@ impl PostgresQueueHoldRepository {
         command: &QueueHoldCommand,
         held: bool,
     ) -> Result<QueueHoldOutcome, TransactionFailure<QueueHoldError>> {
-        let key = &command.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::set_held_locked(&mut tx, command, held).await;
+        match &result {
+            Ok(QueueHoldOutcome::Changed) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => {
+                // A repeated command can be followed immediately by dispatch.
+                tx.rollback().await.map_err(unavailable)?;
+            }
+        }
+        result
+    }
+
+    async fn set_held_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &QueueHoldCommand,
+        held: bool,
+    ) -> Result<QueueHoldOutcome, TransactionFailure<QueueHoldError>> {
+        let key = &command.partition;
         // Match the partition -> queue lock order used by ring and claim.
         let partition = sqlx::query(
             "SELECT 1 FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 \
@@ -48,7 +66,7 @@ impl PostgresQueueHoldRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if partition.is_none() {
@@ -62,7 +80,7 @@ impl PostgresQueueHoldRepository {
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(command.effective_user.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
@@ -81,7 +99,7 @@ impl PostgresQueueHoldRepository {
         .bind(key.provider.as_str())
         .bind(command.effective_user.as_str())
         .bind(held)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query(
@@ -95,10 +113,9 @@ impl PostgresQueueHoldRepository {
         .bind(command.actor.as_str())
         .bind(if held { "queue-held" } else { "queue-released" })
         .bind(command.reason.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(QueueHoldOutcome::Changed)
     }
 }
