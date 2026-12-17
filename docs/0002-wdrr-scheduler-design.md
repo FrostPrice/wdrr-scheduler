@@ -106,7 +106,7 @@ or same-owner acquisition preserves the longer live expiry and its fence.
 An expired fence cannot be renewed. If a live lease expires between the
 locked read and the write, same-owner acquisition can still claim a new
 generation under that lock. PostgreSQL rechecks both the old lease's
-expiry and the requested deadline. Acquisition and renewal finish rollback
+expiry and the requested deadline after the write. Acquisition and renewal finish rollback
 on refusal or pre-commit error before returning or retrying, so a rejected
 transition releases the partition for the next dispatch. The
 [fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner,
@@ -231,7 +231,8 @@ The first adapter implements this admission path against explicitly
 provisioned capacity and partition rows. It checks active mode, cost, inline
 payload size, deadline, and global/partition/user pending quotas. New deadlines must fit
 UTC years 0001–9999. The adapter samples database time again after acquiring
-the queue lock to reject expired work and set initial readiness. A duplicate,
+the queue lock to reject expired work and set initial readiness. It checks
+expiry again after the final capacity write. A duplicate,
 refusal or pre-commit failure finishes rollback before returning or retrying
 so the global capacity lock is available to other partitions. User-policy
 checks, configuration mutation, and lifecycle transitions remain
@@ -360,8 +361,11 @@ runner/pool entry points can shorten idle, rate-blocked or configured continuati
 pauses while preserving each original polling deadline. Earlier continuations
 remain prompt; incomplete/error hints fall back to polling. Legacy entry points
 retain configured polling. Advice never selects a job or grants execution authority.
-Each lane checks both external and sibling shutdown directly when a claim
-returns. On shutdown the runner
+Each lane checks external and sibling shutdown directly when dispatch
+returns, before either executing a claim or reading a hint. A hint received
+at or after its read deadline cannot shorten the polling interval. Runtime
+timeouts check the budget before each poll of the operation. A single
+synchronous poll can still run to completion. On shutdown the runner
 [declines the unstarted handoff](decisions/lifecycle.md#decision-0054) before exiting.
 If a batch finds no claimable queue, it persists its traversal position or
 continues promptly in later batches; exhausting a
@@ -420,7 +424,10 @@ preflight verifies its table, validity, uniqueness, keys and leased-state
 predicate. A conflicting object or a missing index after SQLx recorded its
 creation blocks startup migration. Startup also requires every table whose
 creating migration succeeded and the jobs table after any successful
-migration history. The library holds SQLx's migration
+migration history. These must be permanent tables. Once their migrations
+succeed, startup checks the terminal timestamp and reporting capture
+triggers and the reporting state row. Constraints keep operational
+timestamps within the database driver's finite decoding range. The library holds SQLx's migration
 advisory lock from before the preflight through migration so concurrent
 replicas observe consistent schema and history. SQLx history and visible
 scheduler tables must resolve in the current migration schema. A shadowing
@@ -434,7 +441,9 @@ unstarted leases with earlier active work or a qualifying head repair
 since claim. A preinstalled constraint alone cannot certify that backfill.
 After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
-timestamps.
+timestamps. The final reservation must still have a live handoff and
+sufficient business time after the write. Cursor writes also recheck
+the coordinator deadline before returning success.
 
 An absent tenant or namespace rate row leaves its key unlocked. In that
 case claim sets a savepoint before locking the queue and job. After sampling
@@ -540,7 +549,8 @@ lifetime at the remaining business window before adding them to database
 time. Renewal filters on leased state, owner and token
 before locking the job. It checks authority and deadlines under the lock
 and caps the extension at the remaining lifetime and business window
-before timestamp addition. It completes rollback before reporting an
+before timestamp addition. The previous lease must still be live after
+the renewal write. The repository completes rollback before reporting an
 unchanged or refused renewal. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this
 ordering without choosing numeric defaults; the single-claim
@@ -582,11 +592,17 @@ already-started outcomes and recovery. These transitions, immediate
 cancellation and individual expiry check the first two active sequences
 under the queue lock.
 Claim checks for an active successor before debiting credit, even if that
-successor is not ready. A single active row requires a count of one. A lease
+successor is not ready. Attempt start repeats the FIFO check before
+charging either rate. Known sequences must precede the next allocation.
+Gaps before the second active job reduce the maximum possible count.
+A single active row requires a count of one. A lease
 outside the two sampled rows proves at least three jobs are active. Both preflight and
 release reject a count below the number of distinct known jobs, including
 a separate displaced lease when cancelling or expiring a pending job. A complete
-recount remains the responsibility of bounded queue repair. Live completion,
+recount remains the responsibility of bounded queue repair. Claim requires
+room for another attempt and a terminal transition. Decline and retry
+also reserve the final lifecycle version for terminal settlement.
+Live completion,
 retry, cancellation, individual expiry and per-lease recovery await
 rollback on refusals, receipt replays and pre-commit errors before another
 operation can need the capacity or partition lock.
@@ -781,7 +797,9 @@ Weight updates preserve earned credit and funded visits, applying the new quantu
 at the next unfunded eligible visit. Both mutations audit before/after values
 atomically. The [authenticated partition router](decisions/management.md#decision-0071)
 exposes these setters alongside the audited drain, rate, and capacity controls
-described below.
+described below. Controls and repairs finish their transactions before
+returning, including when a command is refused or already satisfied.
+This releases row locks for immediate dispatch and other writers.
 
 The current [inspection slice](decisions/postgres.md#decision-0022) provides bounded
 PostgreSQL partition pages and direct queue-head reads through a read-only
@@ -882,6 +900,7 @@ one unleased `retry_wait` head under partition, queue, and job locks. The comman
 requires the observed lifecycle transition version and refuses stale versions,
 other states, non-head work, cancellation, and elapsed deadlines. It checks
 the stored head against the first active sequence under the queue lock.
+The original readiness must be representable in the audit and response.
 A matching already-due retry is a no-op. The update and before/after audit
 commit together,
 with deadline checks on the write and after audit; failure rolls back readiness.
@@ -898,6 +917,9 @@ partition health, bounded active queues, and queue dispatch; seven desired-state
 setters expose pause, drain, queue hold/weight, provider spacing/concurrency, and
 unstarted capacity. Mutation bodies must be bounded JSON objects. Positional
 arrays, duplicate fields and attempts to override actor or scope are rejected.
+Malformed percent escapes and invalid encoded UTF-8 are refused before
+resolving opaque identifiers. Responses must match the authorized target
+and requested filters. Page results must respect limits and advance the cursor.
 The OpenAPI contract uses decimal strings for wide counters/versions/intervals,
 UTC timestamps, sanitized errors, and non-cacheable responses. PostgreSQL-backed
 HTTP tests verify this boundary.
@@ -1262,7 +1284,9 @@ complete within the documented cache boundary. The optional member now supplies 
 and bounded provisional candidate views. Serialization/hashing dependencies stay
 inside the optional member. Bounded exact-key codecs cover all seven families.
 The envelope, tagged value and typed records require JSON objects with unique
-fields. Arrays are reserved for collections such as queues and blockers.
+fields. Family and enum labels must be strings. Arrays are reserved for
+collections such as queues and blockers. Health blockers must agree
+with the gates observed in that snapshot.
 L1 and opt-in Redis storage/expiry/fallback/refresh are now implemented below;
 existing constructors install no cache.
 
@@ -1291,7 +1315,9 @@ The implemented 0104 opt-in Redis layer uses fixed exact-key bounded
 PTTL/STRLEN/GET script reads and atomic positive SET PX writes. Explicit operation
 budgets include lazy connection acquisition. Each command uses its current
 read or write timeout even when reusing the connection. L1 promotion must preserve the
-smaller remaining Redis/L1 residency. Cache failures remain source misses and
+smaller remaining Redis/L1 residency. The initial Redis read sets an
+absolute upper bound that still applies if the local cache clock stalls.
+Cache failures remain source misses and
 cannot fabricate empty or successful source observations. No implicit HTTP cache
 or Redis execution authority is added. Eight real Redis fixtures verify storage,
 expiry, corruption, version floors, outage fallback and bounded rebuild from an
