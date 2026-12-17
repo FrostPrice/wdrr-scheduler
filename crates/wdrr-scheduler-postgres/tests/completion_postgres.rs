@@ -1192,21 +1192,7 @@ async fn displaced_third_lease_requires_repair_before_completion()
     let AttemptStartOutcome::Started(later) = start.start(&claim(&f, 1).await?).await? else {
         panic!("attempt must start")
     };
-    displace_lease(&f).await?;
-    // The active prefix is 1,2 and the lease is 3. The stored head is
-    // correct but this FIFO still reports only two active jobs.
-    sqlx::raw_sql(
-        "INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,
-             application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at)
-         VALUES ('job-0','sample','tenant','provider','user',1,'request-0',1,'inline',1,''::bytea,
-                 now()+interval '1 hour');
-         UPDATE scheduler_user_queues SET head_sequence=1;
-         UPDATE scheduler_partitions SET pending_count=3;
-         UPDATE scheduler_capacity SET pending_count=3;",
-    )
-    .execute(&f.pool)
-    .await?;
-
+    insert_missing_predecessor(&f).await?;
     let complete = PostgresSuccessCompletionRepository::new(f.pool.clone());
     let limits = OutboxLimits::new(2)?;
     let upgrade = migrate_postgres(&f.pool).await;
@@ -1259,5 +1245,148 @@ async fn displaced_third_lease_requires_repair_before_completion()
          FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p CROSS JOIN scheduler_capacity c",
     ).fetch_one(&f.pool).await?;
     assert_eq!(state, (None, 0, 0, 0, 0, 3));
+    Ok(())
+}
+
+async fn insert_missing_predecessor(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    displace_lease(f).await?;
+    // The active prefix is 1,2 and the lease is 3. The stored head is
+    // correct but this FIFO still reports only two active jobs.
+    sqlx::raw_sql(
+        "INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,
+             application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at)
+         VALUES ('job-0','sample','tenant','provider','user',1,'request-0',1,'inline',1,''::bytea,
+                 now()+interval '1 hour');
+         UPDATE scheduler_user_queues SET head_sequence=1;
+         UPDATE scheduler_partitions SET pending_count=3;
+         UPDATE scheduler_capacity SET pending_count=3;",
+    )
+    .execute(&f.pool)
+    .await?;
+
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn displaced_third_handoff_requires_repair_before_cancellation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        CancellationError, QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository,
+        ReconciliationLimit,
+    };
+    use wdrr_scheduler_postgres::PostgresQueueRepairRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let handoff = claim(&f, 1).await?;
+    insert_missing_predecessor(&f).await?;
+    let cancel = PostgresCancellationRepository::new(f.pool.clone());
+    let command = CancellationCommand {
+        job_id: handoff.job.id.clone(),
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("requested")?,
+    };
+    let limits = OutboxLimits::new(2)?;
+    assert_eq!(
+        cancel.cancel(&command, &event(), limits).await,
+        Err(CancellationError::InconsistentState)
+    );
+    let state = async || {
+        sqlx::query_as::<_, (i64, i64, i64, i64, i32, i32, Option<String>, bool, i64, i64)>(
+            "SELECT head_sequence, q.pending_count, p.pending_count, c.pending_count,
+                    in_flight, unstarted, lease_token, handoff_displaced,
+                    (SELECT count(*) FROM scheduler_outbox),
+                    (SELECT count(*) FROM scheduler_audit WHERE action='job_cancelled')
+             FROM scheduler_user_queues q CROSS JOIN scheduler_partitions p
+             CROSS JOIN scheduler_capacity c CROSS JOIN scheduler_jobs WHERE user_sequence=3",
+        )
+        .fetch_one(&f.pool)
+        .await
+    };
+    assert_eq!(
+        state().await?,
+        (1, 2, 3, 3, 1, 1, Some("lease-1".into()), true, 0, 0)
+    );
+    let repair = PostgresQueueRepairRepository::new(f.pool.clone())
+        .repair_queue(&QueueRepairCommand {
+            partition: key(),
+            effective_user: EffectiveUserId::new("user")?,
+            actor: command.actor.clone(),
+            reason: ErrorCode::new("queue-drift")?,
+            limit: ReconciliationLimit::new(3)?,
+        })
+        .await?;
+    assert!(
+        matches!(repair, QueueRepairOutcome::Repaired { corrected, .. }
+            if corrected.pending == 3 && corrected.head == Some(1))
+    );
+    assert!(matches!(
+        cancel.cancel(&command, &event(), limits).await?,
+        CancellationOutcome::Cancelled { .. }
+    ));
+    assert!(matches!(
+        cancel.cancel(&command, &event(), limits).await?,
+        CancellationOutcome::AlreadyCancelled { .. }
+    ));
+    assert_eq!(state().await?, (1, 2, 2, 2, 0, 0, None, false, 1, 1));
+    claim(&f, 0).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn only_the_completing_attempt_can_replay_its_success_receipt()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{RetryPolicy, StartedLeaseRecoveryRepository};
+    use wdrr_scheduler_postgres::PostgresStartedLeaseRecoveryRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let start = PostgresAttemptStartRepository::new(f.pool.clone());
+    let AttemptStartOutcome::Started(first) = start.start(&claim(&f, 1).await?).await? else {
+        panic!("first attempt must start")
+    };
+    sqlx::query("UPDATE scheduler_jobs SET lease_expires_at=clock_timestamp(), handoff_expires_at=claimed_at WHERE job_id='job-1'")
+        .execute(&f.pool).await?;
+    let recovered = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone())
+        .recover_expired(
+            NonZeroU16::MIN,
+            RetryPolicy::new(2)?,
+            Duration::from_micros(1),
+        )
+        .await?;
+    assert_eq!(recovered.retried, vec![first.claim().job.id.clone()]);
+    let next = claim_with_token(&f, 1, LeaseToken::new("second")?).await?;
+    let AttemptStartOutcome::Started(second) = start.start(&next).await? else {
+        panic!("recovered attempt must start")
+    };
+    assert_eq!(second.attempt_number().get(), 2);
+    let complete = PostgresSuccessCompletionRepository::new(f.pool.clone());
+    let limits = OutboxLimits::new(2)?;
+    let SuccessCompletionOutcome::Completed {
+        delivery_id,
+        transition_version,
+    } = complete.complete_success(&second, &event(), limits).await?
+    else {
+        panic!("second attempt must complete")
+    };
+    assert_eq!(
+        complete.complete_success(&first, &event(), limits).await?,
+        SuccessCompletionOutcome::StaleLease
+    );
+    assert_eq!(
+        complete.complete_success(&second, &event(), limits).await?,
+        SuccessCompletionOutcome::AlreadyCompleted {
+            delivery_id,
+            transition_version
+        }
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scheduler_outbox")
+            .fetch_one(&f.pool)
+            .await?,
+        1
+    );
     Ok(())
 }

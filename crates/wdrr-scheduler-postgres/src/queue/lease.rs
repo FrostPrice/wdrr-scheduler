@@ -38,10 +38,10 @@ pub(crate) struct LeasePosition {
     pub(crate) head_after_terminal: Option<i64>,
 }
 
-/// The caller has locked partition, queue and job and matched the lease and
-/// queue identity. Repair can move the head ahead of that lease. The queue
-/// lock stabilizes membership, so no second job lock is needed. The first
-/// two active rows suffice even if the leased job is much farther back.
+/// The caller has locked the partition, queue and active job, checked their
+/// identities and verified any required lease. The queue lock stabilizes
+/// membership. The first two active rows plus the target bound the count
+/// even when a queue repair has moved the head ahead of the target.
 pub(crate) async fn position<E: Copy>(
     tx: &mut Transaction<'_, Postgres>,
     queue: &PgRow,

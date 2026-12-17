@@ -257,7 +257,8 @@ aborted writes mint no fence. Drop the old transaction before jitter/backoff
 and re-run normal locks, immutable-input and database-time policy/deadline
 checks. Admission, coordinator acquisition and renewal, preparation, claim,
 attempt start, handoff release, lease renewal, completion, retry scheduling,
-lease recovery and queue hold or release must await outer rollback on
+cancellation, individual expiry, lease recovery and queue hold or release
+must await outer rollback on
 pre-commit errors and outcomes with no durable effect. A savepoint rollback
 can retain the partition lock.
 Preserve the original SQLSTATE after a successful rollback

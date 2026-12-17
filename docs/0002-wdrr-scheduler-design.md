@@ -547,7 +547,9 @@ to equal the timeout used to budget its claim. Pools validate every lane
 before generating tokens or acquiring any coordinator lease.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
-fenced transitions. The implemented
+fenced transitions. A worker can replay a terminal receipt only when both
+the terminal outcome and the stored attempt number match. A late result
+from an earlier attempt returns a stale lease. The implemented
 [worker outcome retry extension](decisions/retries.md#decision-0093)
 adds explicit known-abort transaction retry without replaying handlers, event
 encoding or application delay selection; unknown commit outcomes remain errors.
@@ -562,14 +564,16 @@ releases the locks before the next dispatch or retry. The worker can decline
 immediately and release both reservations without calling the handler. A
 cancellation request keeps the lease for terminal recovery. A stale token
 cannot authorize decline. The original token still fences decline,
-already-started outcomes and recovery. These
-transitions check the first two active sequences under the queue lock.
+already-started outcomes and recovery. These transitions, immediate
+cancellation and individual expiry check the first two active sequences
+under the queue lock.
 A single active row requires a count of one. A lease outside the two
 sampled rows proves at least three jobs are active. Both preflight and
 release reject a count below the number of distinct known jobs. A complete
 recount remains the responsibility of bounded queue repair. Live completion,
-retry and per-lease recovery await rollback on refusals and pre-commit
-errors before another operation can need the capacity or partition lock.
+retry, cancellation, individual expiry and per-lease recovery await
+rollback on refusals, receipt replays and pre-commit errors before another
+operation can need the capacity or partition lock.
 Retry or decline keeps the displaced job in place. Decline records its
 entire refund as truncated even if the job is back at the head. Releasing
 the handoff clears the marker so a new claim owns its own debit.

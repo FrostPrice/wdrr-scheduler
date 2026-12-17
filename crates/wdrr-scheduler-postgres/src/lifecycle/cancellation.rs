@@ -1,6 +1,6 @@
 //! Idempotent application cancellation with a leased-job request boundary.
 
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     CancellationCommand, CancellationError, CancellationEvent, CancellationFuture,
     CancellationOutcome, CancellationRepository, DeliveryId, JobInspectionScope, OutboxEnvelope,
@@ -68,19 +68,38 @@ impl PostgresCancellationRepository {
         let Some(identity) = identity else {
             return Ok(CancellationOutcome::NotFound);
         };
-        let namespace: String = identity.try_get("namespace").map_err(inconsistent)?;
-        let tenant: String = identity.try_get("tenant").map_err(inconsistent)?;
-        let provider: String = identity.try_get("provider").map_err(inconsistent)?;
-        let user: String = identity.try_get("effective_user").map_err(inconsistent)?;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result =
+            Self::cancel_locked(&mut tx, &identity, command, event, limits, scope.is_some()).await;
+        match &result {
+            Ok(CancellationOutcome::Requested | CancellationOutcome::Cancelled { .. }) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => tx.rollback().await.map_err(unavailable)?,
+        }
+        result
+    }
+
+    async fn cancel_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        identity: &sqlx::postgres::PgRow,
+        command: &CancellationCommand,
+        event: &CancellationEvent,
+        limits: OutboxLimits,
+        scoped: bool,
+    ) -> Result<CancellationOutcome, TransactionFailure<CancellationError>> {
+        let namespace: String = identity.try_get("namespace").map_err(inconsistent)?;
+        let tenant: String = identity.try_get("tenant").map_err(inconsistent)?;
+        let provider: String = identity.try_get("provider").map_err(inconsistent)?;
+        let user: String = identity.try_get("effective_user").map_err(inconsistent)?;
         let capacity = sqlx::query(
             "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?
         .ok_or(CancellationError::InconsistentState)?;
@@ -91,11 +110,11 @@ impl PostgresCancellationRepository {
         .bind(&namespace)
         .bind(&tenant)
         .bind(&provider)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
-            return if scope.is_some() {
+            return if scoped {
                 Ok(CancellationOutcome::NotFound)
             } else {
                 Err(CancellationError::InconsistentState.into())
@@ -105,15 +124,15 @@ impl PostgresCancellationRepository {
             "SELECT head_sequence, pending_count FROM scheduler_user_queues \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 FOR UPDATE",
         ).bind(&namespace).bind(&tenant).bind(&provider).bind(&user)
-            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
-            return if scope.is_some() {
+            return if scoped {
                 Ok(CancellationOutcome::NotFound)
             } else {
                 Err(CancellationError::InconsistentState.into())
             };
         };
-        let predicate = if scope.is_some() {
+        let predicate = if scoped {
             " AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5"
         } else {
             ""
@@ -122,7 +141,7 @@ impl PostgresCancellationRepository {
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, cancellation_requested, attempt_started_at, transition_version FROM scheduler_jobs WHERE job_id = $1{predicate} FOR UPDATE"
         );
         let query = sqlx::query(&sql).bind(command.job_id.as_str());
-        let query = if scope.is_some() {
+        let query = if scoped {
             query
                 .bind(&namespace)
                 .bind(&tenant)
@@ -132,7 +151,7 @@ impl PostgresCancellationRepository {
             query
         };
         let job = query
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
@@ -155,7 +174,7 @@ impl PostgresCancellationRepository {
             let stored: Option<String> = sqlx::query_scalar(
                 "SELECT delivery_id FROM scheduler_outbox WHERE job_id = $1 AND transition_version = $2",
             ).bind(command.job_id.as_str()).bind(stored_version)
-                .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+                .fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
             let delivery_id = DeliveryId::new(stored.ok_or(CancellationError::InconsistentState)?)
                 .map_err(|_| CancellationError::InconsistentState)?;
             return Ok(CancellationOutcome::AlreadyCancelled {
@@ -185,14 +204,14 @@ impl PostgresCancellationRepository {
                  AND state = 'leased' AND NOT cancellation_requested",
             )
             .bind(command.job_id.as_str())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
             if changed.rows_affected() != 1 {
                 return Err(CancellationError::InconsistentState.into());
             }
             insert_audit(
-                &mut tx,
+                tx,
                 &namespace,
                 &tenant,
                 &provider,
@@ -200,15 +219,12 @@ impl PostgresCancellationRepository {
                 "cancellation_requested",
             )
             .await?;
-            tx.commit().await.map_err(TransactionFailure::Storage)?;
             return Ok(CancellationOutcome::Requested);
         }
-        let queue_count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
-        if queue_count <= 0
-            || partition
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
+        if partition
+            .try_get::<i64, _>("pending_count")
+            .map_err(inconsistent)?
+            <= 0
             || capacity
                 .try_get::<i64, _>("pending_count")
                 .map_err(inconsistent)?
@@ -228,31 +244,10 @@ impl PostgresCancellationRepository {
         {
             return Err(CancellationError::InconsistentState.into());
         }
-        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
-        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
-        let next_head = if head == Some(sequence) {
-            let next: Option<i64> = sqlx::query_scalar(
-                "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 \
-                 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
-                 AND user_sequence > $5 AND state IN ('pending', 'leased', 'retry_wait')",
-            )
-            .bind(&namespace)
-            .bind(&tenant)
-            .bind(&provider)
-            .bind(&user)
-            .bind(sequence)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(TransactionFailure::Storage)?;
-            if (queue_count == 1) != next.is_none() {
-                return Err(CancellationError::InconsistentState.into());
-            }
-            next
-        } else if head.is_some_and(|value| value < sequence) && queue_count > 1 {
-            head
-        } else {
-            return Err(CancellationError::InconsistentState.into());
-        };
+        let next_head =
+            crate::queue::lease::position(tx, &queue, &job, CancellationError::InconsistentState)
+                .await?
+                .head_after_terminal;
         let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
         let next_version = old_version
             .checked_add(1)
@@ -280,7 +275,7 @@ impl PostgresCancellationRepository {
         )
         .bind(command.job_id.as_str())
         .bind(next_version)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -293,7 +288,7 @@ impl PostgresCancellationRepository {
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
              AND pending_count > 0",
         ).bind(&namespace).bind(&tenant).bind(&provider).bind(&user).bind(next_head)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
             return Err(CancellationError::InconsistentState.into());
         }
@@ -307,7 +302,7 @@ impl PostgresCancellationRepository {
         .bind(&tenant)
         .bind(&provider)
         .bind(i32::from(unstarted_lease))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -317,7 +312,7 @@ impl PostgresCancellationRepository {
             "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
              WHERE singleton = true AND pending_count > 0",
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -333,19 +328,10 @@ impl PostgresCancellationRepository {
         .bind(event.event_type.as_str())
         .bind(i32::from(event.payload_version.get()))
         .bind(&event.body)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        insert_audit(
-            &mut tx,
-            &namespace,
-            &tenant,
-            &provider,
-            command,
-            "job_cancelled",
-        )
-        .await?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+        insert_audit(tx, &namespace, &tenant, &provider, command, "job_cancelled").await?;
         Ok(CancellationOutcome::Cancelled {
             delivery_id,
             transition_version: version,

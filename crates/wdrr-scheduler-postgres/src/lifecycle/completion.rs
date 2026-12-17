@@ -170,7 +170,14 @@ impl PostgresTerminalCompletionRepository {
             return Ok(SuccessCompletionOutcome::StaleLease);
         }
         let state: &str = job.try_get("state").map_err(inconsistent)?;
-        if state == terminal.as_str() {
+        // A later attempt can reach the same terminal state after recovery.
+        // Only the attempt recorded on the job can replay its delivery.
+        let same_attempt = job
+            .try_get::<i32, _>("previous_attempts")
+            .map_err(inconsistent)?
+            == i32::try_from(attempt.attempt_number().get())
+                .map_err(|_| SuccessCompletionError::InconsistentState)?;
+        if state == terminal.as_str() && same_attempt {
             let version =
                 transition_version(job.try_get("transition_version").map_err(inconsistent)?)?;
             let stored: Option<String> = sqlx::query_scalar(
@@ -208,12 +215,7 @@ impl PostgresTerminalCompletionRepository {
         {
             return Ok(SuccessCompletionOutcome::NotStarted);
         }
-        if job
-            .try_get::<i32, _>("previous_attempts")
-            .map_err(inconsistent)?
-            != i32::try_from(attempt.attempt_number().get())
-                .map_err(|_| SuccessCompletionError::InconsistentState)?
-        {
+        if !same_attempt {
             return Ok(SuccessCompletionOutcome::StaleLease);
         }
         let next_head = crate::queue::lease::position(
