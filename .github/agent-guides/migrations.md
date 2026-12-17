@@ -74,7 +74,10 @@ Hold SQLx's advisory lock on one session from before the preflight through
 the last migration. Release it on errors and discard the session on
 cancellation. For direct SQL, exclude concurrent migrations and run the
 same check explicitly. A missing jobs table with successful SQLx history
-must block startup.
+must block startup. Compare the schema of each visible scheduler table
+and the SQLx ledger with `current_schema()` before trusting names resolved
+by `search_path`. When adding a scheduler table, include it in that check.
+
 Before trusting the unique lease index, check its schema, table, validity,
 uniqueness, key definitions and predicate. Refuse a missing index when
 SQLx has recorded migration `20261216182700`. Check leased FIFOs on both
@@ -89,6 +92,12 @@ one transaction. A matching constraint can predate the backfill.
 complete queue repair, recovery, SQLx replay and enforcement after upgrade.
 
 ## Audit reporting capture upgrade (0107)
+
+Validate the enqueue column before allowing migration `20261216173000`
+to reuse an existing definition and on subsequent migrations. It must be
+a non-null, full-precision `timestamptz` with the built-in
+`statement_timestamp()` default. Keep the preflight and forward validation
+consistent. See the [repair guidance](../../crates/wdrr-scheduler-postgres/migrations/README.md#audit-delivery-eligibility).
 
 The reporting migration takes a writer-conflicting lock on `scheduler_audit`, adds
 its capture ledger and freezes the historical boundary without bulk backfill.

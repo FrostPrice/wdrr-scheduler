@@ -18,8 +18,8 @@ for domain directories.
 | ID | Requirement | Current evidence and remaining verification |
 | --- | --- | --- |
 | N1 | Shared durable queue, credit, rate and lease state | PostgreSQL owns admission, ring, claim and attempt-start state. `admission_retry_postgres` checks accounting across aborted transactions. `admission_postgres` checks that expiry behind a queue lock releases capacity, partition and queue locks before returning. `durable_dispatch_postgres` races admission against final completion and checks exact FIFO and capacity state. |
-| N2 | One active fenced strict coordinator | `coordinator_postgres` checks renewal, monotonic fences and immediate lock release after refused acquisition or renewal. Runtime `concurrent_resilience_postgres` verifies that takeover fences old dispatch authority while workers continue. Applications own deployment churn acceptance under 0109. |
-| N3 | Per-user/provider FIFO | `claim_postgres` checks preparation and claim against earlier pending and leased jobs under head drift. `ring_postgres` verifies progress past locked leases and rate-blocked retries, and immediate lock release on head mismatch. A partial unique index prevents a second lease after queue repair. `completion_postgres` checks that a displaced handoff cannot start or recover discarded credit after an earlier head leaves. `schema_postgres` exercises [upgrade checks and recovery](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade) with concurrent migrations, missing tables and indexes, duplicate leases, a skipped head and displacement backfill under an existing constraint. `completion_postgres` checks the minimum count for a third, displaced lease through refusal, bounded repair and subsequent completion. Runtime pool and durable-dispatch tests check FIFO state through claims, completion, retry and recovery. |
+| N2 | One active fenced strict coordinator | `coordinator_postgres` checks renewal, generation changes when a lease expires during acquisition and immediate lock release after refused acquisition or renewal. Runtime `concurrent_resilience_postgres` verifies that takeover fences old dispatch authority while workers continue. Applications own deployment churn acceptance under 0109. |
+| N3 | Per-user/provider FIFO | `claim_postgres` checks preparation and claim against earlier pending and leased jobs under head drift. `ring_postgres` verifies progress past locked leases and rate-blocked retries, and immediate lock release on head mismatch. A partial unique index prevents a second lease after queue repair. `completion_postgres` checks that a displaced handoff cannot start or recover discarded credit after an earlier head leaves. `schema_postgres` exercises [upgrade checks and recovery](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade) with concurrent migrations, schema isolation, missing tables and indexes, duplicate leases, a skipped head and displacement backfill under an existing constraint. `completion_postgres` checks the minimum count for a third, displaced lease through refusal, bounded repair and subsequent completion. Runtime pool and durable-dispatch tests check FIFO state through claims, completion, retry and recovery. |
 | N4 | Current coordinator/job tokens authorize mutations | `claim_postgres`, `attempt_start_postgres` and `completion_postgres` cover stale candidates, late starts, renewal and outcome replay. `completion_postgres` probes lock release after stale starts, declines and inconsistent lease transitions. `worker_retry_postgres` checks immediate lock release after unchanged renewal and skips locked retries on stale renewal. `claim_worker` checks prompt fenced decline of displaced handoffs before and after the earlier head leaves, blocked starts and exhausted retries without handler calls, and timeout replay without a second call. |
 | N5 | Shared provider/user rate ceilings | Preparation checks the scoped slot before locking the head and rechecks after lock waits. Claim rechecks eligibility and attempt start charges both slots atomically. `dispatch_retry_postgres` and `durable_dispatch_postgres` exercise competing providers. Audited user-rate changes have independent HTTP and live workflows (0102). |
 | N6 | Weights cannot bypass rate/concurrency ceilings | Core credit tests and the independent oracle in `durable_dispatch_postgres` compare weighted selection across costs and scan budgets. `claim_capacity_postgres` and `attempt_start_postgres` exercise separate reservation and rate gates. Representative share measurement is deferred under 0094. |
@@ -29,23 +29,30 @@ for domain directories.
 ### Functional verification on 2026-12-17
 
 The five-crate correctness review covered N1–N8 above. Workspace nextest
-passed 700 tests with default features and 722 with all features, including
+passed 722 tests with default features and 744 with all features, including
 ignored functional tests with disposable PostgreSQL 17 databases and Redis.
 Each configuration ran in two nonoverlapping batches. The default batches
-covered 350 tests each. The all-features batches covered 362 and 360 tests.
-The all-features runs used separate clusters in sequence after concurrent
-batches exhausted temporary disk space.
+covered 362 and 360 tests. Each all-features batch covered 372 tests.
+Each batch used a fresh temporary cluster that was discarded before the
+next batch to bound temporary storage.
 Both configurations excluded `retention_load_postgres` and
 `dispatch_load_postgres` under [0094](decisions/delivery.md#decision-0094).
 All five ignored load entry points refused each database override before
 setup. The queue hold test verified immediate lock release after a missing
 queue or a repeated hold or release.
 
-All 74 selected PostgreSQL tests also passed individually with a fresh
+All 119 selected PostgreSQL tests also passed individually with a fresh
 `WDRR_TEST_DATABASE_URL` per test. This covered `admission_postgres`,
-`coordinator_postgres`, `ring_postgres`, `completion_postgres`, `outbox_dispatch_postgres`,
-`schema_postgres`, the two displaced handoff cases in `claim_worker` and
-the two renewal lock cases in `worker_retry_postgres`.
+`audit_reporting_schema_postgres`, `coordinator_postgres`, `ring_postgres`,
+`completion_postgres`, `outbox_dispatch_postgres`, `retention_postgres`,
+`schema_postgres`, the displaced handoff and single-slot recovery cases in
+`claim_worker` and two renewal lock cases in `worker_retry_postgres`.
+The retention retry tests isolate each content class and injected fault
+in a separate case. Ten forced coordinator expiry runs verified renewal
+refusal, reacquisition with a new fence and counter exhaustion. Three
+additional runs of both single-slot tests passed with natural lease expiry.
+Across six windows and four time zones, PostgreSQL accepted cutoffs at
+and just above Julian day zero and refused cutoffs one microsecond below it.
 
 The PostgreSQL ring, queue dispatch, partition operations and recovery plan
 fixtures passed on PostgreSQL 17.10. The rate checks used the user-rate
@@ -58,7 +65,12 @@ side of index creation.
 
 Eight concurrent `migrate-source` processes succeeded on each of a fresh
 installation, replay and replay under `REPEATABLE READ`. Each run left
-32 successful versions and no advisory locks. Direct handoff SQL rolled
+33 successful versions and no advisory locks. With a quoted schema and
+a second installation on the search path, migration refused each missing
+scheduler table and the missing SQLx ledger, then succeeded after each
+restoration. The preflight and forward SQL agreed on 16 enqueue column
+definitions with identifier quoting enabled and disabled.
+Direct handoff SQL rolled
 back both files on an incompatible constraint and replayed successfully
 after resolving the conflict, including with quoted identifiers.
 The two-store audit CLI verified migration, replay, delivery,
@@ -137,7 +149,7 @@ finite checks leave application workload and storage acceptance open.
 | M4.05 | Transport-neutral publisher/acknowledgement/idempotency guidance | Present: `OutboxPublisher`, fenced [next-eligibility dispatch](decisions/lifecycle.md#decision-0116), polling runner, retry/restart tests and `outbox_dispatch_postgres` checks for expiry during lock waits and prompt refusal of stale receipts. [0117](decisions/operations.md#decision-0117) aligns bounded health counts with dispatch eligibility. PostgreSQL, HTTP, metrics and console tests cover the required `not_yet_eligible` count. `recovery_plans.sql` checks idle discovery. Actual transport/consumer deduplication remains application integration. |
 | M4.06 | Bounded reconciliation and audited scoped repair | Present: queue/partition/global check/repair ports, adapters, independent HTTP permissions and tests. |
 | M4.07 | Application-issued idempotent cancel/expiry and deadline reaper | Present: scoped and legacy ports, HTTP lifecycle constructors, worker/reaper races. |
-| M4.08 | Bounded retention preserving active work/history/deduplication | Present library slice: 0084 schema/adapter/runner and concurrent maintenance tests. `retention_postgres` checks frozen sweeps and revisits under sustained arrivals. Identity deletion/FK deletion is intentionally excluded; representative windows/storage validation remains deferred under 0094. |
+| M4.08 | Bounded retention preserving active work/history/deduplication | Present library slice: 0084 schema/adapter/runner and concurrent maintenance tests. `retention_postgres` checks frozen sweeps, revisits under sustained arrivals, the earliest PostgreSQL cutoff and refusal of invalid cursors before pool access. Identity deletion/FK deletion is intentionally excluded; representative windows/storage validation remains deferred under 0094. |
 | M4.09 | Audited queue hold/release; optional quarantine excluded | Present: hold adapter/HTTP and tests. No requirement to add quarantine under 0083. |
 | M4.exit | Crash/outage/rate contention/retention concurrency acceptance | Present finite library fault/race proof: worker loss before/after start, takeover, connection loss, response suppression, stale-token refusal, publisher outage/replay, rate contention and concurrent retention. Exact fixture limits are recorded in 0110. Physical database failover, external provider effects and representative maintenance acceptance are application/deferred-load gates. |
 
@@ -150,7 +162,7 @@ finite checks leave application workload and storage acceptance open.
 | M5.03 | Head/depth/weight/deficit/blockers/quota/position diagnostics | Present bounded snapshots/pages through inspection/dispatch/eligibility adapters and management tests. Readouts are not execution authority or unbounded totals. |
 | M5.04 | Audited pause/drain/rate/weight/cancel/retry/repair | Present for the listed provider/queue/lifecycle and bounded repair controls, including 0102 exact shared user-rate updates and independent live HTTP workflows. `provider_rate_postgres` and `user_rate_postgres` check that out-of-range slots leave policy and audit unchanged. Terminal replay/bulk retry are not silently assumed required or delivered. |
 | M5.05 | OpenTelemetry integration, useful histograms, bounded labels | Present reference implementation: bounded management Prometheus diagnostics, optional tracing and 0106 fixed-operation runtime histograms with explicit buckets and SDK/privacy/error/drop coverage. Application-owned stdout/OTLP metrics/traces example and pinned Collector/Prometheus/Grafana reference are wire-validated for counts, buckets/resources, three traces, two provisioned dashboards and nineteen queries. Actual deployment resources/authentication, workload-derived buckets/alerts and overhead remain application/deferred-load gates. |
-| M5.06 | Reporting store or read-replica audit/history delivery | Present reference implementation: 0107 core/source ports, atomic capture/backfill, indexed next-eligibility rotation, bounded JSON generation leases/ack, generic reporter and separate application PostgreSQL sink. `audit_reporting_delivery_postgres` checks stale and committed receipts under contention. Five real dual-store fixtures verify immutable durable acceptance, least privileges, no source locks, ack/response/timeout/abort replay and conflicts. Runnable command, role/migration/restore runbook and independent two-store CLI/SIGTERM CI validator pass locally. Production sink access/durability/restore and deferred load/storage/lag acceptance remain application gates. |
+| M5.06 | Reporting store or read-replica audit/history delivery | Present reference implementation: 0107 core/source ports, atomic capture/backfill, indexed next-eligibility rotation, bounded JSON generation leases/ack, generic reporter and separate application PostgreSQL sink. `audit_reporting_schema_postgres` verifies enqueue column validation and claims after a reviewed repair. `audit_reporting_delivery_postgres` checks stale and committed receipts under contention. Five real dual-store fixtures verify immutable durable acceptance, least privileges, no source locks, ack/response/timeout/abort replay and conflicts. Runnable command, role/migration/restore runbook and independent two-store CLI/SIGTERM CI validator pass locally. Production sink access/durability/restore and deferred load/storage/lag acceptance remain application gates. |
 | M5.07 | Recoverable Redis configuration/hint/read projections | Present: 0104 optional bounded L1/Redis policy, candidate, management and wake projections with provenance, expiry, version floors, source fallback and exact-key refresh. Cache tests check indexed LRU eviction, expiry and independent read/write budgets. Real PostgreSQL/Redis fixtures check state preservation and claim/start revalidation; continuous runners retain polling under far-future advice/loss. Deployment sizing/load remains separate. |
 | M5.08 | Application failover/outage/restore/shutdown drills | Present library runbooks and finite recovery/shutdown/fault fixtures. Application-specific deployment/restore rehearsals are excluded from library delivery by 0109. |
 | M5.exit | Supported diagnosis/remediation APIs and dashboards | Present supported control/diagnostic APIs, runbooks and runtime/management dashboard references. Required scope is enumerated in 0110 with final local verification. Application-authenticated deployment and production dashboard acceptance remain application-owned. |

@@ -145,7 +145,10 @@ Use the `wdrr-scheduler-postgres` crate for durable adapter and migration checks
 
 Use `coordinator_postgres` for acquisition, expiry, renewal, fencing,
 preserving a longer live lease on a one-microsecond request and rejecting
-unexportable or overflowing expiries.
+unexportable or overflowing expiries. Force expiry between the locked
+time sample and the update. Check that renewal refuses, acquisition
+increments the fence once, and generation exhaustion leaves the old
+lease untouched.
 Pause pool cleanup and probe the partition with `FOR UPDATE NOWAIT` after
 invalid expiries, conflicting acquisitions and stale renewals. Verify
 owner, fence and expiry are unchanged. With an explicit URL, run each
@@ -199,6 +202,8 @@ Block a second migration while installing the FIFO lease index and verify
 that it waits for the SQLx advisory lock before checking the schema.
 Verify a second session can acquire the lock after success, refusal and
 cancellation. Test an empty history and a missing jobs table after upgrade.
+Use two installations to verify that a fallback table, a shadowed ledger
+or an entire installation later on the search path cannot satisfy preflight.
 Use `head_repair_postgres` to check rollback of both head and marker on
 audit insertion failure.
 
@@ -324,8 +329,10 @@ Decision 0084 adds core retention public-contract tests, PostgreSQL
 `retention_postgres` tests (run with ignored tests enabled), and runtime
 `retention_runner` tests. Verify migration upgrade/backfill/replay/catalog shape,
 independent windows, bounded locked/unpublished prefixes, keyset precision,
-and revisits during continuous arrivals. Verify
-all supported terminal states, active/leased/sidelined protection, live publication
+and revisits during continuous arrivals. Check both content classes at
+PostgreSQL's first finite cutoff and one microsecond below it. Probe
+invalid dates with a closed pool to verify refusal before acquisition.
+Verify all supported terminal states, active/leased/sidelined protection, live publication
 claims, unchanged scheduling/history metadata, admission conflicts/retries after
 inline/reference scrubbing, repeat lifecycle results, concurrent once-only audits,
 audit-failure rollback, dropped-pass rollback/replay, runtime cursor alternation,
@@ -889,6 +896,11 @@ scrape is supplied; do not fabricate populated state. Grafana first-start readin
 is a bounded functional guard, not a deployment SLO. No load workload is executed.
 
 ### Audit reporting runner and reference
+
+In `audit_reporting_schema_postgres`, verify that the preflight and direct
+SQL reject incompatible enqueue types, precision, defaults and nullability.
+Check refusal before SQLx records the migration and after replay. Preserve
+receipts and verify actual claims for repaired and newly captured rows.
 
 Pure runtime reporting tests check explicit settings, exact operation order,
 no later calls after source/sink failure, receipt replay/loss, and every stage's
