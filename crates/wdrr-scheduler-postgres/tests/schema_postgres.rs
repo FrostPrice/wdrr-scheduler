@@ -1118,3 +1118,57 @@ async fn preflight_rejects_shadowed_tables_and_an_entire_fallback_installation()
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn preflight_requires_each_table_only_after_its_creating_migration()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    // Reporting tables are still absent on this legitimate upgrade path.
+    sqlx::migrate::Migrator::new(support::migrations::Before(20261207163821))
+        .await?
+        .run(&f.pool)
+        .await?;
+    migrate_postgres(&f.pool).await?;
+    let history: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE success")
+        .fetch_one(&f.pool)
+        .await?;
+    for table in [
+        "scheduler_capacity",
+        "scheduler_partitions",
+        "scheduler_user_rates",
+        "scheduler_user_queues",
+        "scheduler_jobs",
+        "scheduler_outbox",
+        "scheduler_audit",
+        "scheduler_audit_reporting_state",
+        "scheduler_audit_reporting_deliveries",
+    ] {
+        sqlx::query(&format!(
+            "ALTER TABLE {table} RENAME TO temporarily_missing"
+        ))
+        .execute(&f.pool)
+        .await?;
+        let error = migrate_postgres(&f.pool).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("missing {table} table")),
+            "{error}"
+        );
+        sqlx::query(&format!(
+            "ALTER TABLE temporarily_missing RENAME TO {table}"
+        ))
+        .execute(&f.pool)
+        .await?;
+    }
+    migrate_postgres(&f.pool).await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM _sqlx_migrations WHERE success")
+            .fetch_one(&f.pool)
+            .await?,
+        history
+    );
+    Ok(())
+}

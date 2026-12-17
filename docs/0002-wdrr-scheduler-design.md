@@ -418,8 +418,9 @@ head or count contradicts the first two active rows and the lease. This
 check also runs when the unique index exists. Before relying on that index the
 preflight verifies its table, validity, uniqueness, keys and leased-state
 predicate. A conflicting object or a missing index after SQLx recorded its
-creation blocks startup migration. A missing jobs table with successful
-migration history also blocks startup. The library holds SQLx's migration
+creation blocks startup migration. Startup also requires every table whose
+creating migration succeeded and the jobs table after any successful
+migration history. The library holds SQLx's migration
 advisory lock from before the preflight through migration so concurrent
 replicas observe consistent schema and history. SQLx history and visible
 scheduler tables must resolve in the current migration schema. A shadowing
