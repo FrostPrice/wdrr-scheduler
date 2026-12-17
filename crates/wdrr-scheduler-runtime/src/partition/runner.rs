@@ -62,6 +62,8 @@ impl PartitionRunSettings {
 }
 
 /// One worker lane. The next claim waits for the previous worker to return.
+/// An unavailable worker write delays the next dispatch. The caller must
+/// run lease recovery independently to settle any abandoned work.
 /// Shutdown declines a claim whose handoff has not started, then waits for an
 /// already executing worker; its external call is bounded by
 /// `ClaimWorker`'s handler timeout, while database calls need operational
@@ -74,9 +76,17 @@ pub struct PartitionRunner<'a> {
     pub settings: PartitionRunSettings,
 }
 
+// The pool can only forward shutdown between lane polls. A single poll
+// can finish a claim and enter the worker before the supervisor runs again.
+fn stopping(stop: &watch::Receiver<bool>, external: Option<&watch::Receiver<bool>>) -> bool {
+    let requested =
+        |signal: &watch::Receiver<bool>| *signal.borrow() || signal.has_changed().is_err();
+    requested(stop) || external.is_some_and(requested)
+}
+
 impl PartitionRunner<'_> {
     pub async fn run(&self, stop: &mut watch::Receiver<bool>) -> Result<(), PartitionRunError> {
-        self.run_with_dispatch_lock(stop, None).await
+        self.run_with_options(stop, None, None, None).await
     }
 
     /// Optional hints only shorten eligible idle waits; periodic polling remains.
@@ -85,15 +95,7 @@ impl PartitionRunner<'_> {
         stop: &mut watch::Receiver<bool>,
         hints: &PartitionWakeHints<'_>,
     ) -> Result<(), PartitionRunError> {
-        self.run_with_options(stop, None, Some(hints)).await
-    }
-
-    pub(crate) async fn run_with_dispatch_lock(
-        &self,
-        stop: &mut watch::Receiver<bool>,
-        dispatch_lock: Option<&Mutex<()>>,
-    ) -> Result<(), PartitionRunError> {
-        self.run_with_options(stop, dispatch_lock, None).await
+        self.run_with_options(stop, None, None, Some(hints)).await
     }
 
     pub(crate) fn validate_options(
@@ -125,13 +127,14 @@ impl PartitionRunner<'_> {
     pub(crate) async fn run_with_options(
         &self,
         stop: &mut watch::Receiver<bool>,
+        external_stop: Option<&watch::Receiver<bool>>,
         dispatch_lock: Option<&Mutex<()>>,
         hints: Option<&PartitionWakeHints<'_>>,
     ) -> Result<(), PartitionRunError> {
         self.validate_options(hints)?;
         let mut continuations = 0_u16;
         loop {
-            if *stop.borrow() || stop.has_changed().is_err() {
+            if stopping(stop, external_stop) {
                 return Ok(());
             }
             let Some(result) = time::timeout(self.settings.dispatch_timeout, async {
@@ -141,7 +144,7 @@ impl PartitionRunner<'_> {
                 };
                 // Shutdown or a sibling failure can arrive while this lane
                 // waits for the previous dispatch to release the partition.
-                if *stop.borrow() || stop.has_changed().is_err() {
+                if stopping(stop, external_stop) {
                     return None;
                 }
                 let token = self.tokens.next_token();
@@ -160,7 +163,7 @@ impl PartitionRunner<'_> {
             let delay = match result {
                 Ok(Ok(DispatchOutcome::Claimed(claim))) => {
                     continuations = 0;
-                    if *stop.borrow() || stop.has_changed().is_err() {
+                    if stopping(stop, external_stop) {
                         // A claim can commit while shutdown is requested.
                         // Release its unstarted reservation before exiting;
                         // cancellation or a stale token retains its normal
@@ -170,11 +173,20 @@ impl PartitionRunner<'_> {
                         })?;
                         return Ok(());
                     }
-                    self.worker
-                        .execute(&claim)
-                        .await
-                        .map_err(PartitionRunError::Worker)?;
-                    continue;
+                    match self.worker.execute(&claim).await {
+                        Ok(_) => continue,
+                        Err(error) if error.unavailable() => {
+                            // The write may have committed. Only resume dispatch,
+                            // with a fresh token, after the ordinary retry delay.
+                            #[cfg(feature = "tracing")]
+                            tracing::warn!(
+                                target: "wdrr_scheduler_runtime::partition_runner",
+                                "worker write unavailable, delaying dispatch"
+                            );
+                            self.settings.retry_delay
+                        }
+                        Err(error) => return Err(PartitionRunError::Worker(error)),
+                    }
                 }
                 Ok(Ok(DispatchOutcome::Continue)) => {
                     continuations += 1;

@@ -104,6 +104,12 @@ Milestone 0 and record the decision before coding around it.
   a guessed result or immediately retrying it. Recheck the handoff, lease
   and business deadlines after both rate writes before authorizing execution.
 
+- Under [0118](../../docs/decisions/runtime.md#decision-0118) only typed
+  unavailable worker writes use the interruptible retry delay. Keep shutdown
+  declines and permanent failures visible to the caller. Never replay an
+  uncertain attempt in the polling loop. Check external and sibling shutdown
+  after dispatch before entering the worker.
+
 - Partition pause/resume must preserve existing leases and serialize with
   admission, claim, and attempt start under the partition lock. Started workers
   can still finish. This control refuses draining mode; use the explicit drain
@@ -296,6 +302,10 @@ Handoff recovery retries (0096) preserve original candidate identity/token and
 normal writer lock order. Refund/reservations/version/audit commit once. A
 replaced token, started marker, cancellation or changed deadline/handoff timing
 after backoff is skipped. Earlier batch commits survive later exhaustion.
+
+For both expired handoff release and started retry recovery, check the
+business deadline again after audit. Roll back elapsed candidates including
+credit, permits and audit so terminal leased expiry can process them.
 
 Started recovery retries (0096) preserve FIFO, pending quotas, credit and rates;
 readiness/permit/version/audit commit once. Recheck token, cancellation, current

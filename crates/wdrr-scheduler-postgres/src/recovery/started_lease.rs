@@ -235,7 +235,7 @@ impl PostgresStartedLeaseRecoveryRepository {
              max_lease_expires_at = NULL, start_budget_us = NULL, claim_rate_scope = NULL, \
              claim_rate_policy_version = NULL, attempt_started_at = NULL, transition_version = $4 \
              WHERE job_id = $1 AND lease_token = $2 AND state = 'leased' \
-             AND lease_expires_at <= clock_timestamp() AND expires_at > $3 \
+             AND lease_expires_at <= clock_timestamp() AND expires_at > $3 AND expires_at > clock_timestamp() \
              AND NOT cancellation_requested AND attempt_started_at IS NOT NULL",
         ).bind(&c.job_id).bind(&c.token).bind(ready_at).bind(next_version)
             .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
@@ -266,7 +266,13 @@ impl PostgresStartedLeaseRecoveryRepository {
         .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        Ok(true)
+        // The audit can block past the deadline. Roll back the entire
+        // transition so terminal recovery still sees the started lease.
+        let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        Ok(after < business_expiry)
     }
 }
 

@@ -3,6 +3,7 @@ DO $preflight$
 DECLARE
     target_schema name := current_schema();
     relation_name text;
+    created_by bigint;
     jobs regclass;
     lease_index oid;
     has_history boolean := false;
@@ -19,17 +20,32 @@ BEGIN
         RAISE EXCEPTION 'no current schema for scheduler migrations'
             USING ERRCODE = 'check_violation';
     END IF;
-    FOREACH relation_name IN ARRAY ARRAY[
-        '_sqlx_migrations', 'scheduler_capacity', 'scheduler_partitions',
-        'scheduler_user_rates', 'scheduler_user_queues', 'scheduler_jobs',
-        'scheduler_outbox', 'scheduler_audit', 'scheduler_audit_reporting_state',
-        'scheduler_audit_reporting_deliveries'
-    ] LOOP
+    -- Check ledger visibility first. On fresh or partial installations SQLx
+    -- can still create tables whose creating migration has not succeeded.
+    FOR relation_name, created_by IN VALUES
+        ('_sqlx_migrations', NULL),
+        ('scheduler_capacity', 202609250001),
+        ('scheduler_partitions', 202609250001),
+        ('scheduler_user_rates', 202609250001),
+        ('scheduler_user_queues', 202609250001),
+        ('scheduler_jobs', 202609250001),
+        ('scheduler_outbox', 202609250001),
+        ('scheduler_audit', 202609250001),
+        ('scheduler_audit_reporting_state', 20261207163821),
+        ('scheduler_audit_reporting_deliveries', 20261207163821)
+    LOOP
         IF to_regclass(relation_name) IS DISTINCT FROM
            to_regclass(format('%I.%I', target_schema, relation_name)) THEN
             RAISE EXCEPTION '% resolves outside the current migration schema', relation_name
                 USING ERRCODE = 'check_violation',
                       HINT = 'Select the scheduler schema explicitly and check for missing or shadowed tables.';
+        END IF;
+        IF to_regclass(relation_name) IS NULL AND to_regclass('_sqlx_migrations') IS NOT NULL THEN
+            IF EXISTS (SELECT FROM _sqlx_migrations WHERE success AND version = created_by) THEN
+                RAISE EXCEPTION 'missing % table after recorded migrations', relation_name
+                    USING ERRCODE = 'check_violation',
+                          HINT = 'Restore the missing table before running the scheduler.';
+            END IF;
         END IF;
     END LOOP;
     jobs := to_regclass(format('%I.scheduler_jobs', target_schema));

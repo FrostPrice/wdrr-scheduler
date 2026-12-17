@@ -816,10 +816,14 @@ worker refusal and retain the sequential/shutdown-after-claim regression cases.
 In `wake_hints`, queue a second lane behind the partition mutex. With and
 without hints, require no second token or coordinator call on sibling failure,
 shutdown during the wait or shutdown in the poll that releases the mutex.
-The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
-a semaphore-blocked sibling. Require the pool to stay pending until release,
-return the real completion error, retain the failed job's started lease, commit
-the sibling once and leave four successors untouched. Remove the trigger and
+The PostgreSQL unavailable completion case uses a fixture-only rejecting outbox trigger and
+a semaphore-blocked sibling. Under 0118, retain the failed job's started
+lease, commit the sibling once and let its successor run. With an oversized
+event, require the pool to drain and return the permanent error, leaving
+four successors untouched. Test an unavailable start with and without hints,
+shutdown during backoff, and shutdown during the poll returning a committed
+claim. Verify a fresh token after the retry delay and no unauthorized calls.
+Remove the trigger in the unavailable completion case and
 complete/replay the original attempt with identical receipt and no handler replay.
 Check exact partition/global capacity and outbox totals. Synthetic supervisor
 tests independently exercise stop/error draining; neither fixture proves provider
@@ -864,9 +868,10 @@ channels. Public-port runner tests must distinguish prompt continuations from an
 already configured yield and retain error/capacity retry behavior. A stalled
 hint cannot hold the pool dispatch lock; validate all lanes before starting.
 Run `partition_runner` real PostgreSQL cases through legacy and hint entry points,
-including a future retry FIFO, worker waves, cross-partition progress and sibling
-drain after completion error. Retain tracing privacy/capture checks; no new span
-fields or global subscriber are needed. Dedicated load execution stays deferred.
+including a future retry FIFO, worker waves, cross-partition progress, continued
+polling after an unavailable completion and sibling drain after a permanent
+completion error. Check that the availability warning carries only its fixed
+message using a scoped subscriber. Dedicated load execution stays deferred.
 
 ### Tracing and telemetry
 
@@ -1063,7 +1068,8 @@ The 0104 cache codec checks must round-trip all seven families, all shared scope
 wide values above JavaScript's exact integer range, nullable and pre-epoch/
 sub-microsecond observations, modes/status/blockers and bounded queue pages.
 Check exact and over-limit encoding, over-limit rejection before parsing, closed
-and duplicate fields, wrong deployment/key/family, unsupported schema, canonical
+and duplicate fields, positional arrays in place of objects (including nested
+records), wrong deployment/key/family, unsupported schema, canonical
 decimal fields and malformed projections. Preserve source page data and exclude
 payload/credential/mutation-token fields. Keep serialization in the optional
 member and inspect the core normal dependency tree. These checks do not prove

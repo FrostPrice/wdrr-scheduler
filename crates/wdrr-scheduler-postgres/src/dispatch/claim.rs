@@ -321,8 +321,9 @@ impl PostgresClaimRepository {
             credit.advance();
             CursorMove::Advance
         } else {
+            let pending: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
             let next_cost =
-                next_ready_cost(tx, key, candidate, sequence, now, required_end).await?;
+                next_ready_cost(tx, key, candidate, sequence, pending, now, required_end).await?;
             credit
                 .commit_claim(config, cost, next_cost)
                 .map_err(|_| ClaimError::InconsistentState)?
@@ -572,6 +573,7 @@ async fn next_ready_cost(
     key: &PartitionKey,
     candidate: &PreparedHead,
     sequence: i64,
+    pending: i64,
     now: DateTime<Utc>,
     required_end: DateTime<Utc>,
 ) -> Result<Option<JobCost>, TransactionFailure<ClaimError>> {
@@ -589,6 +591,11 @@ async fn next_ready_cost(
     .fetch_optional(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
+    // Even an unready successor counts toward the FIFO's active population.
+    // Reject a lease that the same bounded check would refuse to settle.
+    if (pending > 1) != next.is_some() {
+        return Err(ClaimError::InconsistentState.into());
+    }
     let Some(next) = next else { return Ok(None) };
     if !matches!(
         next.try_get::<&str, _>("state").map_err(inconsistent)?,

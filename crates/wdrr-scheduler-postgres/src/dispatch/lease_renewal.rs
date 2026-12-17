@@ -132,11 +132,9 @@ impl PostgresLeaseRenewalRepository {
         if current <= now || business <= now || max <= now {
             return Ok(LeaseRenewalOutcome::StaleLease);
         }
-        let candidate = now
-            .checked_add_signed(chrono::Duration::microseconds(micros))
-            .ok_or(LeaseRenewalError::InvalidDuration)?
-            .min(max)
-            .min(business);
+        // A valid microsecond duration can exceed Chrono's timestamp range.
+        let remaining = max.min(business) - now;
+        let candidate = now + chrono::Duration::microseconds(micros).min(remaining);
         if candidate <= current {
             return Ok(LeaseRenewalOutcome::Unchanged {
                 expires_at: SystemTime::from(current),

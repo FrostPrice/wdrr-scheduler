@@ -34,9 +34,10 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    the SQLx ledger resolves outside that schema, investigate missing objects
    and temporary tables before proceeding. Do not use a second installation
    to supply missing tables.
-   A missing `scheduler_jobs` table with successful migration history requires
-   investigation and restoration from a verified backup. Never reset the
-   migration ledger to recreate an empty jobs table.
+   If a table is missing after its creating migration succeeded, investigate
+   and restore it from a verified backup. This also applies to missing
+   `scheduler_jobs` after any successful migration. Never reset the ledger
+   to recreate empty tables.
 
    The check compares the first two active rows with the stored head and
    count even on an indexed database. A lease beyond both rows requires
@@ -104,6 +105,14 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    calls to make the index build succeed.
 
 ## Stuck or expired job leases
+
+Run the recovery loop independently of dispatch. Under
+[0118](../decisions/runtime.md#decision-0118), a worker write that returns
+`Unavailable` pauses that lane for the configured retry delay. Dispatch
+resumes with a fresh token. The original write may already have committed.
+If the opt-in tracing warning repeats, check PostgreSQL connectivity, storage
+errors, recovery progress and lease age. The application decides whether
+to stop accepting HTTP requests.
 
 1. Obtain exact-job inspection permission and inspect lifecycle/lease metadata.
    Distinguish unstarted handoffs from attempts with a committed start marker.

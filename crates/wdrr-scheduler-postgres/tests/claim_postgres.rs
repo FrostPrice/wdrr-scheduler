@@ -700,3 +700,86 @@ async fn extreme_lease_durations_are_capped_by_the_job_deadline()
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn claim_rejects_inconsistent_counts_even_with_an_unready_successor()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::query("UPDATE scheduler_user_queues SET head_sequence=1")
+        .execute(&f.pool)
+        .await?;
+    let partition = key();
+    let owner = CoordinatorId::new("owner")?;
+    let fence = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&partition, &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    let RingPreparationOutcome::Candidate(head) =
+        PostgresRingPreparationRepository::new(f.pool.clone())
+            .prepare(&partition, &owner, fence, NonZeroU16::MIN, limits())
+            .await?
+    else {
+        panic!("expected prepared head")
+    };
+    let repo = PostgresClaimRepository::new(f.pool.clone());
+    let worker = WorkerId::new("worker")?;
+    for (token, drift) in [
+        ("ready", "UPDATE scheduler_user_queues SET pending_count=1"),
+        (
+            "future",
+            "UPDATE scheduler_jobs SET ready_at=now()+interval '1 minute' WHERE user_sequence=2",
+        ),
+        (
+            "singleton",
+            "UPDATE scheduler_jobs SET state='expired' WHERE user_sequence=2;
+                       UPDATE scheduler_user_queues SET pending_count=2",
+        ),
+    ] {
+        sqlx::raw_sql(drift).execute(&f.pool).await?;
+        assert!(
+            matches!(
+                repo.claim(
+                    &partition,
+                    &owner,
+                    fence,
+                    &head,
+                    &worker,
+                    &LeaseToken::new(token)?,
+                    limits()
+                )
+                .await,
+                Err(ClaimError::InconsistentState)
+            ),
+            "{token}"
+        );
+        let state: (i32, i32, i64, bool, i64) = sqlx::query_as(
+            "SELECT in_flight, unstarted, deficit, visit_funded,
+             (SELECT count(*) FROM scheduler_jobs WHERE lease_token IS NOT NULL)
+             FROM scheduler_partitions CROSS JOIN scheduler_user_queues",
+        )
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!(state, (0, 0, 1, true, 0));
+    }
+    sqlx::query("UPDATE scheduler_jobs SET state='pending' WHERE user_sequence=2")
+        .execute(&f.pool)
+        .await?;
+    assert!(matches!(
+        repo.claim(
+            &partition,
+            &owner,
+            fence,
+            &head,
+            &worker,
+            &LeaseToken::new("fixed")?,
+            limits()
+        )
+        .await?,
+        ClaimOutcome::Claimed(_)
+    ));
+    Ok(())
+}

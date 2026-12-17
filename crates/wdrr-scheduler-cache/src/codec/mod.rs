@@ -28,6 +28,40 @@ impl fmt::Display for CacheCodecError {
 }
 impl Error for CacheCodecError {}
 
+// Derived structs and adjacently tagged enums also accept positional
+// sequences. Hand their visitors the original map so duplicate fields
+// remain visible, including when data precedes the family tag.
+struct Object<W>(std::marker::PhantomData<W>);
+
+macro_rules! object_record {
+    ($wire:ty, $target:ty) => {
+        impl Object<$wire> {
+            fn serialize<S: serde::Serializer>(value: &$target, s: S) -> Result<S::Ok, S::Error> {
+                <$wire>::serialize(value, s)
+            }
+
+            fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<$target, D::Error> {
+                d.deserialize_map(Self(std::marker::PhantomData))
+            }
+        }
+
+        impl<'de> serde::de::Visitor<'de> for Object<$wire> {
+            type Value = $target;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a cache record object")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> Result<Self::Value, M::Error> {
+                <$wire>::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            }
+        }
+    };
+}
+
 mod scalars;
 mod value;
 use crate::{ProjectionKey, ProjectionValue};
@@ -84,8 +118,16 @@ pub struct ProjectionCodec {
 struct Envelope {
     schema: u16,
     identity: String,
+    #[serde(with = "Object::<WireValue>")]
     value: WireValue,
 }
+object_record!(WireValue, WireValue);
+object_record!(Envelope, Envelope);
+
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct Entry(#[serde(with = "Object::<Envelope>")] Envelope);
+
 impl ProjectionCodec {
     pub fn new(
         deployment_namespace: &str,
@@ -111,11 +153,11 @@ impl ProjectionCodec {
         value
             .validate_for(key)
             .map_err(|_| CacheCodecError::InvalidProjection)?;
-        let envelope = Envelope {
+        let envelope = Entry(Envelope {
             schema: 1,
             identity: self.identity(key)?.storage_key().into(),
             value: value.clone().into(),
-        };
+        });
         let mut writer = BoundedBytes {
             bytes: Vec::with_capacity(self.limit.get().min(4096)),
             limit: self.limit.get(),
@@ -138,7 +180,7 @@ impl ProjectionCodec {
         if bytes.len() > self.limit.get() {
             return Err(CacheCodecError::Oversized);
         }
-        let envelope: Envelope =
+        let Entry(envelope) =
             serde_json::from_slice(bytes).map_err(|_| CacheCodecError::Malformed)?;
         if envelope.schema != 1 {
             return Err(CacheCodecError::UnsupportedVersion);

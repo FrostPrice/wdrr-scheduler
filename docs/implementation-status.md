@@ -26,6 +26,37 @@ for domain directories.
 | N7 | Terminal state, counters, head and outbox commit together | `terminal_recovery_retry_postgres` checks atomic release and publication intent through aborted transactions. `concurrent_resilience_postgres` verifies replay after a lost completion response without rerunning the handler. |
 | N8 | Cache/process/transport are not authority | PostgreSQL remains authoritative. `cache_postgres` verifies that stale hints cannot bypass holds, FIFO, fences or attempt start. `memory`, `redis_store` and `redis_layers` cover eviction, operation timeouts, expiry and fallback. Cached advice implements no authoritative port. |
 
+### Worker resilience and queue correctness on 2026-12-17
+
+Under [0118](decisions/runtime.md#decision-0118), `wake_hints` verifies
+that a lane declines a claim returned during shutdown and waits for the
+retry delay after an unavailable attempt start. `partition_runner` verifies
+that a sibling FIFO progresses after an unavailable completion, while a
+permanent error still drains the pool. Both paths run with and without
+wake hints. Applications supervise recovery and HTTP shutdown independently.
+
+- `claim_postgres`, `completion_postgres` and `retry_wake_postgres` cover
+  inconsistent counts, displaced leases and a stored head that skips an
+  earlier active job.
+- `handoff_retry_postgres` delays each recovery audit past the business
+  deadline and verifies rollback followed by terminal leased expiry.
+  `attempt_start_postgres` checks renewal at the signed microsecond limit.
+- `schema_postgres` checks all nine required tables against migration
+  history and verifies an upgrade from before reporting tables existed.
+- `codec` and `redis_layers` reject positional records and verify source
+  fallback on malformed Redis data.
+
+Across workspace runs and targeted reruns, all 741 default-feature and
+763 all-feature functional tests passed with disposable PostgreSQL 17
+and Redis fixtures where required. Two cache tests and one admission
+reconnect test failed during overlapping runs and passed in isolation
+with unchanged timeouts. Eleven PostgreSQL regressions also passed with
+a fresh `WDRR_TEST_DATABASE_URL` per test. The nine `wake_hints` tests
+passed 100 consecutive runs in each configuration. Formatting, workspace
+and standalone library checks, Clippy, eight doctests and OpenAPI verification
+passed. Both configurations excluded `retention_load_postgres` and
+`dispatch_load_postgres` under [0094](decisions/delivery.md#decision-0094).
+
 ### Functional verification on 2026-12-17
 
 The five-crate correctness review covered N1–N8 above. Workspace nextest

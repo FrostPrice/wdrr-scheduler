@@ -181,3 +181,68 @@ async fn handoff_later_candidate_exhaustion_keeps_the_first_commit()
     assert_eq!(calls(&f).await?, 2);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn deadline_during_decline_audit_preserves_handoff_for_terminal_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    deadline_during_audit(false).await
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn deadline_during_retry_audit_preserves_started_lease_for_terminal_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    deadline_during_audit(true).await
+}
+
+async fn deadline_during_audit(started: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let f = fixture(started, false).await?;
+    // A nontransactional sequence proves the candidate reached the audit
+    // before the deadline. Wait only until that job's database deadline.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE recovery_audit_attempt;
+         CREATE FUNCTION wait_for_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
+         DECLARE deadline timestamptz;
+         BEGIN
+           SELECT expires_at INTO deadline FROM scheduler_jobs WHERE job_id=NEW.job_id;
+           IF deadline > clock_timestamp() THEN
+               PERFORM nextval('recovery_audit_attempt');
+               PERFORM pg_sleep_until(deadline);
+           END IF;
+           RETURN NEW;
+         END $$;
+         CREATE TRIGGER delay_release AFTER INSERT ON scheduler_audit
+         FOR EACH ROW WHEN (NEW.action IN ('unstarted_decline','started_lease_retry'))
+         EXECUTE FUNCTION wait_for_deadline();
+         UPDATE scheduler_jobs SET expires_at=clock_timestamp()+interval '600 milliseconds'
+         WHERE job_id='job-a';",
+    )
+    .execute(&f.pool)
+    .await?;
+    let before = snapshot(&f).await?;
+    if started {
+        let result = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone())
+            .recover_expired(one(), RetryPolicy::new(2)?, Duration::from_millis(1))
+            .await?;
+        assert!(result.retried.is_empty());
+    } else {
+        let result = PostgresHandoffRecoveryRepository::new(f.pool.clone())
+            .recover_expired(one())
+            .await?;
+        assert!(result.recovered.is_empty());
+    }
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT is_called FROM recovery_audit_attempt")
+            .fetch_one(&f.pool)
+            .await?
+    );
+    assert_eq!(snapshot(&f).await?, before);
+    let expired = PostgresLeasedExpiryRepository::new(f.pool.clone())
+        .expire_due(one(), &event(), OutboxLimits::new(2)?)
+        .await?;
+    assert_eq!(expired.expired.len(), 1);
+    assert_eq!(expired.expired[0].job_id.as_str(), "job-a");
+    assert_eq!(totals(&f).await?, (1, 0, 0, 1, 1, 1));
+    Ok(())
+}

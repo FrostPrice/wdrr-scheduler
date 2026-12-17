@@ -338,6 +338,12 @@ polls this step with one ready worker lane. The opt-in
 [bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
 collection of these lanes, validates every lane before starting either pool
 entry point, stops siblings after errors, and drains running workers.
+Under [0118](decisions/runtime.md#decision-0118), an unavailable worker write
+pauses just that lane for the configured retry delay. The lane reports the
+failure through opt-in tracing and resumes dispatch with a fresh token.
+It never repeats the claim or handler on its own. The application must also
+run recovery for any outstanding leases. Permanent worker errors still
+stop the pool.
 Core `ClaimTiming` checks the configured handoff and execution policy together.
 Requirements round up to microseconds and lease durations round down. Each
 lane validates that pairing before any token generation or coordinator
@@ -354,7 +360,8 @@ runner/pool entry points can shorten idle, rate-blocked or configured continuati
 pauses while preserving each original polling deadline. Earlier continuations
 remain prompt; incomplete/error hints fall back to polling. Legacy entry points
 retain configured polling. Advice never selects a job or grants execution authority.
-When shutdown is observed after a claim returns, the runner
+Each lane checks both external and sibling shutdown directly when a claim
+returns. On shutdown the runner
 [declines the unstarted handoff](decisions/lifecycle.md#decision-0054) before exiting.
 If a batch finds no claimable queue, it persists its traversal position or
 continues promptly in later batches; exhausting a
@@ -411,8 +418,9 @@ head or count contradicts the first two active rows and the lease. This
 check also runs when the unique index exists. Before relying on that index the
 preflight verifies its table, validity, uniqueness, keys and leased-state
 predicate. A conflicting object or a missing index after SQLx recorded its
-creation blocks startup migration. A missing jobs table with successful
-migration history also blocks startup. The library holds SQLx's migration
+creation blocks startup migration. Startup also requires every table whose
+creating migration succeeded and the jobs table after any successful
+migration history. The library holds SQLx's migration
 advisory lock from before the preflight through migration so concurrent
 replicas observe consistent schema and history. SQLx history and visible
 scheduler tables must resolve in the current migration schema. A shadowing
@@ -531,7 +539,9 @@ maximum lease lifetime. Claim caps both the initial duration and the maximum
 lifetime at the remaining business window before adding them to database
 time. Renewal filters on leased state, owner and token
 before locking the job. It checks authority and deadlines under the lock
-and completes rollback before reporting an unchanged or refused renewal. The
+and caps the extension at the remaining lifetime and business window
+before timestamp addition. It completes rollback before reporting an
+unchanged or refused renewal. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](decisions/runtime.md#decision-0044) enforces the handler timeout,
@@ -571,9 +581,11 @@ cannot authorize decline. The original token still fences decline,
 already-started outcomes and recovery. These transitions, immediate
 cancellation and individual expiry check the first two active sequences
 under the queue lock.
-A single active row requires a count of one. A lease outside the two
-sampled rows proves at least three jobs are active. Both preflight and
-release reject a count below the number of distinct known jobs. A complete
+Claim checks for an active successor before debiting credit, even if that
+successor is not ready. A single active row requires a count of one. A lease
+outside the two sampled rows proves at least three jobs are active. Both preflight and
+release reject a count below the number of distinct known jobs, including
+a separate displaced lease when cancelling or expiring a pending job. A complete
 recount remains the responsibility of bounded queue repair. Live completion,
 retry, cancellation, individual expiry and per-lease recovery await
 rollback on refusals, receipt replays and pre-commit errors before another
@@ -614,8 +626,11 @@ the [leased cancellation reaper](decisions/lifecycle.md#decision-0041)
 terminalizes requested jobs after the worker lease expires, even when their
 business deadline has elapsed.
 The [continuous recovery runner](decisions/runtime.md#decision-0047) now polls
-these bounded reapers; each PostgreSQL transaction still owns its eligibility,
-lease fence, counters, and outbox transition.
+these bounded reapers. Each PostgreSQL transaction owns its eligibility,
+lease fence, counters, and outbox transition. Expired handoff release and
+started-lease retry check database time again after the audit write. If
+the business deadline has passed, the transaction rolls back and preserves
+the lease for terminal expiry.
 
 The [worker retry slice](decisions/lifecycle.md#decision-0042) releases a live started lease
 after a retryable result while retaining the head and pending quota.
@@ -865,8 +880,10 @@ payloads or mutation tokens are returned. Management HTTP is supplied by 0071, b
 [Audited retry wake](decisions/operations.md#decision-0070) now shortens a future delay for
 one unleased `retry_wait` head under partition, queue, and job locks. The command
 requires the observed lifecycle transition version and refuses stale versions,
-other states, non-head work, cancellation, and elapsed deadlines. A matching
-already-due retry is a no-op. The update and before/after audit commit together,
+other states, non-head work, cancellation, and elapsed deadlines. It checks
+the stored head against the first active sequence under the queue lock.
+A matching already-due retry is a no-op. The update and before/after audit
+commit together,
 with deadline checks on the write and after audit; failure rolls back readiness.
 It preserves the retry state, lifecycle version, attempts, FIFO, credit, counters,
 leases, and rate slots and emits no terminal outbox event. Held/paused gates
@@ -1243,7 +1260,9 @@ explicit cache provenance, bounded expiry/refresh and PostgreSQL fallback. Cache
 reads never become scheduler authority or implicit HTTP reads. Implementation is
 complete within the documented cache boundary. The optional member now supplies typed projection/source contracts
 and bounded provisional candidate views. Serialization/hashing dependencies stay
-inside the optional member; bounded exact-key codecs now cover all seven families.
+inside the optional member. Bounded exact-key codecs cover all seven families.
+The envelope, tagged value and typed records require JSON objects with unique
+fields. Arrays are reserved for collections such as queues and blockers.
 L1 and opt-in Redis storage/expiry/fallback/refresh are now implemented below;
 existing constructors install no cache.
 

@@ -403,15 +403,36 @@ async fn started_lease_renewal_stays_within_claim_lifetime()
     };
     assert!(first > claim.lease_expires_at);
     assert!(first <= SystemTime::from(max));
+    let maximum = Duration::from_micros(i64::MAX as u64);
+    assert_eq!(
+        renewals
+            .renew(&started, maximum + Duration::from_micros(1))
+            .await,
+        Err(LeaseRenewalError::InvalidDuration)
+    );
     let LeaseRenewalOutcome::Renewed { expires_at: capped } =
-        renewals.renew(&started, Duration::from_secs(70)).await?
+        renewals.renew(&started, maximum).await?
     else {
         panic!("lease must extend to its cap")
     };
     assert_eq!(capped, SystemTime::from(max));
     assert_eq!(
-        renewals.renew(&started, Duration::from_secs(70)).await?,
+        renewals.renew(&started, maximum).await?,
         LeaseRenewalOutcome::Unchanged { expires_at: capped }
+    );
+    // Simulate an older lease whose stored maximum exceeds the business window.
+    let deadline: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "UPDATE scheduler_jobs SET expires_at=max_lease_expires_at+interval '1 second',
+             max_lease_expires_at=max_lease_expires_at+interval '1 minute'
+         WHERE job_id='job-renew-user-a' RETURNING expires_at",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(
+        renewals.renew(&started, maximum).await?,
+        LeaseRenewalOutcome::Renewed {
+            expires_at: deadline.into()
+        }
     );
     let mut forged_claim = claim.clone();
     forged_claim.lease_token = LeaseToken::new("wrong-token")?;

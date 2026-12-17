@@ -133,7 +133,16 @@ async fn corrupt_wrong_identity_oversized_persistent_and_old_version_entries_fal
     let id = codec.identity(r.key()).unwrap();
     let mut raw = client.get_multiplexed_async_connection().await.unwrap();
     let wrong = codec.encode(request("b").key(), &value(9)).unwrap();
-    for bytes in [b"bad json".to_vec(), wrong, vec![b'x'; 4097]] {
+    let mut positional: serde_json::Value =
+        serde_json::from_slice(&codec.encode(r.key(), &value(9)).unwrap()).unwrap();
+    let data = &mut positional["value"]["data"];
+    *data = serde_json::json!([data["rate"], data["version"], null, null]);
+    for bytes in [
+        b"bad json".to_vec(),
+        wrong,
+        vec![b'x'; 4097],
+        serde_json::to_vec(&positional).unwrap(),
+    ] {
         redis::cmd("SET")
             .arg(id.storage_key())
             .arg(bytes)

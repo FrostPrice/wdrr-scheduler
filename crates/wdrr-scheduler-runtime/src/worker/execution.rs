@@ -67,6 +67,20 @@ pub enum ClaimExecutionError {
     Cancellation(StartedCancellationError),
 }
 
+impl ClaimExecutionError {
+    pub(crate) fn unavailable(&self) -> bool {
+        matches!(
+            self,
+            Self::Start(AttemptStartError::Unavailable)
+                | Self::Decline(DeclineError::Unavailable)
+                | Self::Success(SuccessCompletionError::Unavailable)
+                | Self::Failure(FailureCompletionError::Unavailable)
+                | Self::Retry(RetryError::Unavailable)
+                | Self::Cancellation(StartedCancellationError::Unavailable)
+        )
+    }
+}
+
 impl std::fmt::Display for ClaimExecutionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{self:?}")
@@ -236,5 +250,36 @@ impl ClaimWorker<'_> {
             .await
             .map_err(ClaimExecutionError::Cancellation)?;
         Ok(ClaimExecutionOutcome::Cancelled(outcome))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_unavailable_writes_allow_continued_polling() {
+        use ClaimExecutionError::*;
+        for error in [
+            Start(AttemptStartError::Unavailable),
+            Decline(DeclineError::Unavailable),
+            Success(SuccessCompletionError::Unavailable),
+            Failure(FailureCompletionError::Unavailable),
+            Retry(RetryError::Unavailable),
+            Cancellation(StartedCancellationError::Unavailable),
+        ] {
+            assert!(error.unavailable());
+        }
+        for error in [
+            Start(AttemptStartError::RateSlotOutOfRange),
+            Decline(DeclineError::InconsistentState),
+            Success(SuccessCompletionError::BodyTooLarge),
+            Failure(FailureCompletionError::VersionExhausted),
+            Retry(RetryError::InvalidDelay),
+            Cancellation(StartedCancellationError::InconsistentState),
+            Decision(ErrorCode::new("unavailable").unwrap()),
+        ] {
+            assert!(!error.unavailable());
+        }
     }
 }

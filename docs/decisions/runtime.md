@@ -18,6 +18,7 @@ later decisions may amend earlier records. [Decision index](README.md).
 - [0105 — Monotonic application clock boundary](#decision-0105)
 - [0106 — Application-owned runtime telemetry and dashboards](#decision-0106)
 - [0107 — Durable audit reporting delivery](#decision-0107)
+- [0118 — Continue polling after unavailable worker writes](#decision-0118)
 
 <a id="decision-0043"></a>
 ## 0043 — Continuous outbox publisher runtime
@@ -211,7 +212,8 @@ before an idle delay so blocked active queues do not cause an unbounded busy
 loop. Empty or rate-blocked scans use the idle delay; coordinator contention,
 capacity contention, partition unavailability, and transient database errors
 use the retry delay. Inconsistent durable state stops the runner. A worker
-error stops the lane and leaves any durable lease for recovery.
+error stops the lane and leaves any durable lease for recovery, subject to
+the storage availability amendment in [0118](#decision-0118).
 
 A Tokio watch signal stops polling between dispatches or after the current
 worker completes. If shutdown is observed after a claim returns and before
@@ -1364,3 +1366,35 @@ Related: [retained history](lifecycle.md#decision-0084),
 [writer retry coverage](retries.md#decision-0101),
 [active design](../0002-wdrr-scheduler-design.md),
 [main inventory](../implementation-status.md).
+
+<a id="decision-0118"></a>
+## 0118 — Continue polling after unavailable worker writes
+
+Status: Implemented. Amends [0046](#decision-0046) and
+[0087](delivery.md#decision-0087).
+
+A storage interruption during worker execution can stop every lane in a pool.
+The same failure during dispatch already uses the configured retry delay.
+Either side of a commit can produce an unavailable response. A lost response
+does not establish whether the attempt started or a completion committed.
+
+Keep the single-claim worker's typed result. In continuous runners only,
+an unavailable start, decline, successful or failed completion, retry write
+or cancellation acknowledgement pauses that lane for its interruptible
+retry delay. Resume dispatch with a fresh token. Keep sibling lanes running.
+Leave any outstanding lease to the separately supervised recovery runner.
+A committed completion needs no recovery. Applications still own external
+idempotency, monitoring and HTTP shutdown. Repeated unavailability may
+indicate a persistent fault. Opt-in tracing emits one fixed warning per
+unavailable worker write without arguments, error values or identifiers,
+preserving the [0088](#decision-0088) privacy boundary.
+
+### Acceptance checklist
+
+- [x] Never invoke the handler on uncertain start or repeat it on uncertain
+      completion. Check retained leases and already committed outcomes.
+- [x] Preserve the full delay with and without wake hints. Stop promptly
+      during backoff and decline a returned claim on external shutdown.
+- [x] Keep healthy lanes progressing. Retain error propagation and sibling
+      drain for invalid state, policy, decision and other permanent failures.
+- [x] Preserve shutdown semantics including reporting failed shutdown declines.

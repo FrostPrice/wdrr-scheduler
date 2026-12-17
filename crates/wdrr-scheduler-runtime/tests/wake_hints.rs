@@ -27,6 +27,11 @@ enum Mode {
     Busy,
     StopQueued,
     StopOnUnlock,
+    StopOnClaim,
+    FailedShutdownDecline,
+    StartUnavailable,
+    StopDuringBackoff,
+    StartInvalid,
     FailQueued,
     CoordinatorError,
     RingError,
@@ -38,6 +43,7 @@ struct DispatchPorts {
     stop: watch::Sender<bool>,
     calls: AtomicUsize,
     times: Mutex<Vec<Instant>>,
+    declines: AtomicUsize,
 }
 impl CoordinatorRepository for DispatchPorts {
     fn acquire<'a>(
@@ -103,6 +109,11 @@ impl RingPreparationRepository for DispatchPorts {
                 | Mode::Capacity
                 | Mode::UserRate
                 | Mode::StaleCandidate
+                | Mode::StopOnClaim
+                | Mode::FailedShutdownDecline
+                | Mode::StartUnavailable
+                | Mode::StopDuringBackoff
+                | Mode::StartInvalid
                 | Mode::ClaimError => RingPreparationOutcome::Candidate(PreparedHead {
                     effective_user: EffectiveUserId::new("user").unwrap(),
                     job_id: JobId::new("job").unwrap(),
@@ -115,12 +126,12 @@ impl RingPreparationRepository for DispatchPorts {
 impl ClaimRepository for DispatchPorts {
     fn claim<'a>(
         &'a self,
-        _: &'a PartitionKey,
+        key: &'a PartitionKey,
         _: &'a CoordinatorId,
         _: SchedulerFence,
-        _: &'a PreparedHead,
-        _: &'a WorkerId,
-        _: &'a LeaseToken,
+        head: &'a PreparedHead,
+        worker: &'a WorkerId,
+        token: &'a LeaseToken,
         _: ClaimTiming,
     ) -> ClaimFuture<'a> {
         Box::pin(async move {
@@ -130,6 +141,40 @@ impl ClaimRepository for DispatchPorts {
                 Mode::Capacity => Ok(ClaimOutcome::CapacityUnavailable),
                 Mode::StaleCandidate => Ok(ClaimOutcome::StaleCandidate),
                 Mode::ClaimError => Err(ClaimError::Unavailable),
+                Mode::StopOnClaim
+                | Mode::FailedShutdownDecline
+                | Mode::StartUnavailable
+                | Mode::StopDuringBackoff
+                | Mode::StartInvalid => {
+                    if self.calls.load(Ordering::SeqCst) == 2 {
+                        assert_eq!(token.as_str(), "token-1");
+                        return Ok(ClaimOutcome::StaleCoordinator);
+                    }
+                    assert_eq!(token.as_str(), "token-0");
+                    if matches!(self.mode, Mode::StopOnClaim | Mode::FailedShutdownDecline) {
+                        self.stop.send_replace(true);
+                    }
+                    Ok(ClaimOutcome::Claimed(Box::new(ClaimedJob {
+                        job: NewJob {
+                            id: head.job_id.clone(),
+                            partition: key.clone(),
+                            effective_user: head.effective_user.clone(),
+                            original_user: None,
+                            application_reference: ApplicationReferenceId::new("request").unwrap(),
+                            cost: JobCost::new(1).unwrap(),
+                            payload: JobPayload::Inline {
+                                version: NonZeroU16::MIN,
+                                bytes: vec![],
+                            },
+                            expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(60),
+                        },
+                        worker: worker.clone(),
+                        lease_token: token.clone(),
+                        previous_attempts: 0,
+                        lease_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(30),
+                        handoff_expires_at: SystemTime::UNIX_EPOCH + Duration::from_secs(2),
+                    })))
+                }
                 _ => unreachable!(),
             }
         })
@@ -168,8 +213,39 @@ impl PartitionWakeInspectionRepository for Hint {
 }
 struct Never;
 macro_rules! unused_port {($port:ident,fn $method:ident<$lt:lifetime>($($args:tt)*)->$ret:ty)=>{impl $port for Never {fn $method<$lt>($($args)*)->$ret {unreachable!("idle polling cannot execute worker paths")}}};}
-unused_port!(AttemptStartRepository,fn start<'a>(&'a self,_:&'a ClaimedJob)->AttemptStartFuture<'a>);
-unused_port!(DeclineRepository,fn decline<'a>(&'a self,_:&'a ClaimedJob)->DeclineFuture<'a>);
+impl AttemptStartRepository for DispatchPorts {
+    fn start<'a>(&'a self, _: &'a ClaimedJob) -> AttemptStartFuture<'a> {
+        Box::pin(async move {
+            match self.mode {
+                Mode::StartUnavailable => Err(AttemptStartError::Unavailable),
+                Mode::StopDuringBackoff => {
+                    let stop = self.stop.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(3)).await;
+                        stop.send_replace(true);
+                    });
+                    Err(AttemptStartError::Unavailable)
+                }
+                Mode::StartInvalid => Err(AttemptStartError::InconsistentState),
+                _ => panic!("unexpected start after shutdown"),
+            }
+        })
+    }
+}
+impl DeclineRepository for DispatchPorts {
+    fn decline<'a>(&'a self, _: &'a ClaimedJob) -> DeclineFuture<'a> {
+        Box::pin(async move {
+            self.declines.fetch_add(1, Ordering::SeqCst);
+            match self.mode {
+                Mode::StopOnClaim => Ok(DeclineOutcome::Declined {
+                    truncated_credit: 0,
+                }),
+                Mode::FailedShutdownDecline => Err(DeclineError::Unavailable),
+                _ => panic!("unexpected decline"),
+            }
+        })
+    }
+}
 unused_port!(SuccessCompletionRepository,fn complete_success<'a>(&'a self,_:&'a StartedAttempt,_:&'a SuccessEvent,_:OutboxLimits)->SuccessCompletionFuture<'a>);
 unused_port!(FailureCompletionRepository,fn complete_failure<'a>(&'a self,_:&'a StartedAttempt,_:&'a FailureEvent,_:OutboxLimits)->FailureCompletionFuture<'a>);
 unused_port!(RetryRepository,fn schedule_retry<'a>(&'a self,_:&'a StartedAttempt,_:RetryPolicy,_:Duration)->RetryFuture<'a>);
@@ -210,6 +286,7 @@ async fn run(
         stop: tx,
         calls: AtomicUsize::new(0),
         times: Mutex::default(),
+        declines: AtomicUsize::new(0),
     };
     let hint = Hint {
         calls: AtomicUsize::new(0),
@@ -256,8 +333,8 @@ async fn run(
             .unwrap(),
         },
         worker: ClaimWorker {
-            start: &Never,
-            decline: &Never,
+            start: &ports,
+            decline: &ports,
             success: &Never,
             failure: &Never,
             retry: &Never,
@@ -306,7 +383,11 @@ async fn run(
         } else if !enabled
             && !matches!(
                 mode,
-                Mode::StopQueued | Mode::StopOnUnlock | Mode::FailQueued
+                Mode::StopQueued
+                    | Mode::StopOnUnlock
+                    | Mode::FailQueued
+                    | Mode::StopOnClaim
+                    | Mode::FailedShutdownDecline
             )
         {
             other.dispatch.coordinator_lease = Duration::from_millis(5);
@@ -321,7 +402,13 @@ async fn run(
             let PartitionPoolError::Lane { index, error } = error else {
                 panic!("unexpected pool error");
             };
-            assert_eq!(index, usize::from(!matches!(mode, Mode::FailQueued)));
+            assert_eq!(
+                index,
+                usize::from(!matches!(
+                    mode,
+                    Mode::FailQueued | Mode::FailedShutdownDecline
+                ))
+            );
             error
         })
     } else {
@@ -343,6 +430,13 @@ async fn run(
     ) {
         assert_eq!(tokens.0.load(Ordering::SeqCst), 1);
     }
+    assert_eq!(
+        ports.declines.load(Ordering::SeqCst),
+        usize::from(matches!(
+            mode,
+            Mode::StopOnClaim | Mode::FailedShutdownDecline
+        ))
+    );
     (
         result,
         hint.calls.load(Ordering::SeqCst),
@@ -475,4 +569,89 @@ async fn queued_lane_stops_before_dispatch_on_shutdown_or_sibling_failure() {
             );
         }
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_in_claim_poll_declines_before_start_and_reports_decline_errors() {
+    for pool in [false, true] {
+        for hints in [false, true] {
+            for mode in [Mode::StopOnClaim, Mode::FailedShutdownDecline] {
+                let (result, reads, times) = run(mode, hints, 2, 1, pool).await;
+                let expected = if matches!(mode, Mode::FailedShutdownDecline) {
+                    Err(PartitionRunError::Worker(ClaimExecutionError::Decline(
+                        DeclineError::Unavailable,
+                    )))
+                } else {
+                    Ok(())
+                };
+                assert_eq!(result, expected);
+                assert_eq!((reads, times.len()), (0, 1));
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn unavailable_start_waits_for_fresh_dispatch_or_shutdown() {
+    for hints in [false, true] {
+        let run_start = run(Mode::StartUnavailable, hints, 2, 1, false);
+        #[cfg(feature = "telemetry")]
+        let run_start = check_unavailable_warning(run_start);
+        let (result, reads, times) = run_start.await;
+        assert_eq!(result, Ok(()));
+        assert_eq!((reads, times.len()), (0, 2));
+        assert_eq!(times[1] - times[0], Duration::from_millis(30));
+
+        let (result, reads, times) = run(Mode::StopDuringBackoff, hints, 2, 1, false).await;
+        assert_eq!(result, Ok(()));
+        assert_eq!((reads, times.len()), (0, 1));
+        assert!(times[0].elapsed() < Duration::from_millis(30));
+
+        let (result, _, times) = run(Mode::StartInvalid, hints, 2, 1, false).await;
+        assert_eq!(
+            result,
+            Err(PartitionRunError::Worker(ClaimExecutionError::Start(
+                AttemptStartError::InconsistentState
+            )))
+        );
+        assert_eq!(times.len(), 1);
+    }
+}
+
+#[cfg(feature = "telemetry")]
+async fn check_unavailable_warning<T>(operation: impl Future<Output = T>) -> T {
+    use std::sync::Arc;
+    use tracing::instrument::WithSubscriber;
+    use tracing_subscriber::prelude::*;
+
+    #[derive(Clone, Default)]
+    struct Warnings(Arc<Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Warnings {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == "wdrr_scheduler_runtime::partition_runner" {
+                assert_eq!(*event.metadata().level(), tracing::Level::WARN);
+                event.record(
+                    &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                        assert_eq!(field.name(), "message");
+                        self.0.lock().unwrap().push(format!("{value:?}"));
+                    },
+                );
+            }
+        }
+    }
+
+    let warnings = Warnings::default();
+    let result = operation
+        .with_subscriber(tracing_subscriber::registry().with(warnings.clone()))
+        .await;
+    assert_eq!(
+        warnings.0.lock().unwrap().as_slice(),
+        ["worker write unavailable, delaying dispatch"]
+    );
+    result
 }

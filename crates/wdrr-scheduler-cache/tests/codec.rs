@@ -435,3 +435,89 @@ fn malformed_health_and_duplicate_queue_identity_are_not_valid_cache_observation
         Err(CacheCodecError::InvalidProjection)
     );
 }
+
+#[test]
+fn positional_arrays_cannot_replace_wire_objects() {
+    let c = codec(8192);
+    for (key, value) in values() {
+        let encoded = c.encode(&key, &value).unwrap();
+        let mut wire: Value = serde_json::from_slice(&encoded).unwrap();
+        let reject = |v: &Value| {
+            assert_eq!(c.decode(&key, &bytes(v)), Err(CacheCodecError::Malformed));
+        };
+        reject(&json!([wire["schema"], wire["identity"], wire["value"]]));
+        let mut tagged = wire.clone();
+        tagged["value"] = json!([wire["value"]["family"], wire["value"]["data"]]);
+        reject(&tagged);
+
+        let data = &mut wire["value"]["data"];
+        let positional = |record: &Value, fields: &[&str]| {
+            Value::Array(fields.iter().map(|field| record[*field].clone()).collect())
+        };
+        match value {
+            ProjectionValue::ProviderRate(_) | ProjectionValue::UserRate(_) => {
+                *data = positional(
+                    data,
+                    &[
+                        "rate",
+                        "version",
+                        "last_authorized_start_at",
+                        "next_slot_at",
+                    ],
+                );
+            }
+            ProjectionValue::ProviderConcurrency(_) => {
+                *data = positional(
+                    data,
+                    &[
+                        "max_in_flight",
+                        "max_unstarted",
+                        "in_flight",
+                        "unstarted",
+                        "version",
+                    ],
+                );
+            }
+            ProjectionValue::UnstartedCapacity(_) => {
+                *data = positional(
+                    data,
+                    &[
+                        "max_unstarted",
+                        "max_in_flight",
+                        "unstarted",
+                        "in_flight",
+                        "version",
+                    ],
+                );
+            }
+            ProjectionValue::Wake(_) => {
+                *data = positional(
+                    data,
+                    &[
+                        "observed_at",
+                        "sampled_count",
+                        "complete",
+                        "next_timed_opportunity_at",
+                    ],
+                );
+            }
+            ProjectionValue::PartitionHealth(_) => {
+                let partition = &mut data["partition"]["key"];
+                assert!(partition.is_object());
+                *partition = positional(partition, &["namespace", "tenant", "provider"]);
+            }
+            ProjectionValue::ActiveQueues(page) if !page.queues.is_empty() => {
+                let head = &mut data["queues"][0]["head"];
+                assert!(head.is_object());
+                *head = positional(
+                    head,
+                    &["id", "sequence", "cost", "state", "ready_at", "expires_at"],
+                );
+            }
+            ProjectionValue::ActiveQueues(_) => {
+                *data = positional(data, &["observed_at", "queues", "next_after_ring_position"]);
+            }
+        }
+        reject(&wire);
+    }
+}
