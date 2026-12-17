@@ -1,7 +1,41 @@
 -- Run with claims quiesced. This is an upgrade check, never a lease release.
 DO $preflight$
+DECLARE
+    jobs regclass := to_regclass('scheduler_jobs');
+    lease_index oid;
 BEGIN
-    IF to_regclass('scheduler_jobs') IS NULL THEN
+    -- CREATE INDEX IF NOT EXISTS only checks the name in the table's
+    -- schema. Neither a namesake nor a failed concurrent build fences claims.
+    SELECT c.oid INTO lease_index
+    FROM pg_class c
+    WHERE c.relnamespace = COALESCE(
+        (SELECT relnamespace FROM pg_class WHERE oid = jobs),
+        (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+    ) AND c.relname = 'scheduler_jobs_one_lease_per_fifo';
+
+    IF lease_index IS NOT NULL AND NOT EXISTS (
+        SELECT FROM pg_index i
+        WHERE i.indexrelid = lease_index AND i.indrelid = jobs
+          AND i.indisvalid AND i.indisready AND i.indislive
+          AND i.indisunique AND i.indimmediate
+          AND i.indnkeyatts = 4 AND i.indexprs IS NULL
+          AND ARRAY(
+              SELECT a.attname
+              FROM unnest(i.indkey, i.indclass, i.indcollation)
+                   WITH ORDINALITY AS k(attnum, opclass, coll, pos)
+              JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+              JOIN pg_opclass op ON op.oid = k.opclass
+              WHERE k.pos <= i.indnkeyatts AND k.coll = a.attcollation AND op.opcdefault
+              ORDER BY k.pos
+          ) = ARRAY['namespace', 'tenant', 'provider', 'effective_user']::name[]
+          AND pg_get_expr(i.indpred, i.indrelid) = format('(%I = %L::%s)', 'state', 'leased', 'text'::regtype)
+    ) THEN
+        RAISE EXCEPTION 'incompatible scheduler_jobs_one_lease_per_fifo index'
+            USING ERRCODE = 'check_violation',
+                  HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
+    END IF;
+
+    IF jobs IS NULL THEN
         RETURN;
     END IF;
 
@@ -30,7 +64,7 @@ BEGIN
                   HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
     END IF;
 
-    IF to_regclass('scheduler_jobs_one_lease_per_fifo') IS NULL AND EXISTS (
+    IF lease_index IS NULL AND EXISTS (
         SELECT 1 FROM scheduler_jobs
         WHERE state = 'leased'
         GROUP BY namespace, tenant, provider, effective_user
@@ -39,6 +73,15 @@ BEGIN
         RAISE EXCEPTION 'duplicate FIFO leases must drain through fenced recovery before migration 20261216182700'
             USING ERRCODE = 'check_violation',
                   HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
+    END IF;
+
+    -- SQLx will skip a migration it has already recorded.
+    IF lease_index IS NULL AND to_regclass('_sqlx_migrations') IS NOT NULL THEN
+        IF EXISTS (SELECT FROM _sqlx_migrations WHERE version = 20261216182700 AND success) THEN
+            RAISE EXCEPTION 'missing scheduler_jobs_one_lease_per_fifo after migration 20261216182700'
+                USING ERRCODE = 'check_violation',
+                      HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
+        END IF;
     END IF;
 END
 $preflight$;

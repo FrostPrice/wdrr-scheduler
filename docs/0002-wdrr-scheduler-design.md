@@ -399,8 +399,11 @@ unique index prevents a second lease until the first one is released.
 The [upgrade preflight](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
 requires bounded queue repair before recovery if a leased FIFO's stored
 head or singleton count disagrees with its first two active rows. This check
-also runs when the unique index exists. Duplicate leases require a fenced
-drain before index creation.
+also runs when the unique index exists. Before relying on that index the
+preflight verifies its table, validity, uniqueness, keys and leased-state
+predicate. A conflicting object or a missing index after SQLx recorded its
+creation blocks startup migration. Duplicate leases require a fenced drain
+before index creation.
 After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.

@@ -418,10 +418,48 @@ async fn duplicate_fifo_leases_require_a_fenced_drain_before_the_unique_index()
            previous_attempts=CASE WHEN user_sequence=1 THEN 1 ELSE 0 END,
            attempt_started_at=CASE WHEN user_sequence=1 THEN clock_timestamp()-interval '2 minutes' END;",
     ).execute(&f.pool).await?;
+    // A name collision must not bypass duplicate detection. A failed
+    // concurrent unique build leaves a real invalid index in the catalog.
+    sqlx::query(
+        "CREATE INDEX scheduler_jobs_one_lease_per_fifo
+         ON scheduler_jobs(namespace,tenant,provider,effective_user) WHERE state='leased'",
+    )
+    .execute(&f.pool)
+    .await?;
+    assert_fifo_index_refused(&f).await?;
+    sqlx::query("DROP INDEX scheduler_jobs_one_lease_per_fifo")
+        .execute(&f.pool)
+        .await?;
+    let failed = sqlx::query(
+        "CREATE UNIQUE INDEX CONCURRENTLY scheduler_jobs_one_lease_per_fifo
+         ON scheduler_jobs(namespace,tenant,provider,effective_user) WHERE state='leased'",
+    )
+    .execute(&f.pool)
+    .await
+    .unwrap_err();
+    assert!(
+        failed
+            .as_database_error()
+            .is_some_and(|e| e.is_unique_violation())
+    );
+    assert!(!sqlx::query_scalar::<_,bool>(
+        "SELECT indisvalid FROM pg_index WHERE indexrelid='scheduler_jobs_one_lease_per_fifo'::regclass",
+    ).fetch_one(&f.pool).await?);
+    assert_fifo_index_refused(&f).await?;
+    sqlx::query("DROP INDEX scheduler_jobs_one_lease_per_fifo")
+        .execute(&f.pool)
+        .await?;
     let error = migrate_postgres(&f.pool).await.unwrap_err();
     assert!(
         error.to_string().contains("duplicate FIFO leases"),
         "{error}"
+    );
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM _sqlx_migrations WHERE version >= 20261216182700)",
+        )
+        .fetch_one(&f.pool)
+        .await?
     );
     let before: (Vec<String>,i32,i32,bool)=sqlx::query_as(
         "SELECT ARRAY(SELECT lease_token FROM scheduler_jobs ORDER BY user_sequence),in_flight,unstarted,
@@ -657,5 +695,73 @@ async fn single_lease_upgrade(
     .fetch_one(&f.pool)
     .await?;
     assert_eq!(state, (1, 0, 0, 0, true));
+    Ok(())
+}
+
+async fn assert_fifo_index_refused(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    let error = wdrr_scheduler_postgres::migrate_postgres(&f.pool)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("scheduler_jobs_one_lease_per_fifo"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn fifo_index_must_match_the_migration_even_after_sqlx_recorded_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    let mut tx = f.pool.begin().await?;
+    sqlx::raw_sql("CREATE SCHEMA \"FreshSchema\"; SET LOCAL search_path = \"FreshSchema\";")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(include_str!("../src/fifo_lease_preflight.sql"))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql("SET LOCAL search_path = DEFAULT; SET LOCAL quote_all_identifiers = on;")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(include_str!("../src/fifo_lease_preflight.sql"))
+        .execute(&mut *tx)
+        .await?;
+    tx.rollback().await?;
+    sqlx::query("CREATE TABLE other_jobs (LIKE scheduler_jobs)")
+        .execute(&f.pool)
+        .await?;
+    sqlx::query("DROP INDEX scheduler_jobs_one_lease_per_fifo")
+        .execute(&f.pool)
+        .await?;
+    for definition in [
+        "other_jobs(namespace,tenant,provider,effective_user) WHERE state='leased'",
+        "scheduler_jobs(namespace,tenant,provider,job_id) WHERE state='leased'",
+        "scheduler_jobs(namespace,tenant,provider,effective_user,job_id) WHERE state='leased'",
+        "scheduler_jobs(namespace,tenant,provider,effective_user) WHERE state='pending'",
+        "scheduler_jobs(namespace,tenant,provider,effective_user)",
+    ] {
+        sqlx::query(&format!(
+            "CREATE UNIQUE INDEX scheduler_jobs_one_lease_per_fifo ON {definition}"
+        ))
+        .execute(&f.pool)
+        .await?;
+        assert_fifo_index_refused(&f).await?;
+        sqlx::query("DROP INDEX scheduler_jobs_one_lease_per_fifo")
+            .execute(&f.pool)
+            .await?;
+    }
+    // SQLx won't recreate a missing index after recording its migration.
+    assert_fifo_index_refused(&f).await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261216182700_enforce_one_lease_per_fifo.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
+    migrate_postgres(&f.pool).await?;
     Ok(())
 }

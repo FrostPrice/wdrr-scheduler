@@ -31,6 +31,16 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    rows with the stored head and singleton count even on an indexed database.
    A refusal preserves the leases and reservations. Expired tokens count until
    released.
+
+   If the check reports an incompatible `scheduler_jobs_one_lease_per_fifo`,
+   keep writers stopped. Inspect its table, validity, key definitions and
+   predicate. Have the database owner resolve the name conflict after
+   reviewing dependencies. Rerun the check to identify any queue drift or
+   duplicate leases before building the index. If SQLx already recorded
+   migration `20261216182700` but its index is missing, replay the
+   [index DDL](../../crates/wdrr-scheduler-postgres/migrations/20261216182700_enforce_one_lease_per_fifo.sql)
+   once the preflight reports only the missing index. Recheck the catalog
+   with the preflight. SQLx skips previously recorded migrations.
 3. On refusal, keep writers stopped. For a database immediately before or
    after the unique index migration `20261216182700`, install the
    [handoff marker](../../crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql)
@@ -61,7 +71,8 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    deadlines. A zero-work pass alone cannot certify that all leases drained.
 6. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
    returns zero after the drain, verify queue and capacity counters, then
-   rerun `migrate_postgres`. SQLx builds the unique index and safely replays
+   repeat step 2 to handle any missing index, then run `migrate_postgres`.
+   SQLx builds the unique index for pending migrations and safely replays
    and records the marker migration. Check that the unique partial index
    `scheduler_jobs_one_lease_per_fifo` is valid before restarting updated
    replicas. If recovery or reconciliation fails, keep dispatch stopped and
