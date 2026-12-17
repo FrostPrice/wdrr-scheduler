@@ -539,7 +539,9 @@ maximum lease lifetime. Claim caps both the initial duration and the maximum
 lifetime at the remaining business window before adding them to database
 time. Renewal filters on leased state, owner and token
 before locking the job. It checks authority and deadlines under the lock
-and completes rollback before reporting an unchanged or refused renewal. The
+and caps the extension at the remaining lifetime and business window
+before timestamp addition. It completes rollback before reporting an
+unchanged or refused renewal. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](decisions/runtime.md#decision-0044) enforces the handler timeout,
