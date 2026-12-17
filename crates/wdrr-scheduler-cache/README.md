@@ -34,8 +34,9 @@ envelopes tied to `ProjectionIdentity`. Construct it with an explicit
 `CacheEntryLimit` (1 byte to 1 MiB); bounds apply before decoding and during
 serialization. Wide integers are decimal strings; timestamps are signed decimal
 nanoseconds from Unix epoch, preserving negative and sub-microsecond values.
-Unknown/duplicate fields, unsupported versions, wrong deployment/key/family and
-invalid typed observations are refused with sanitized errors. Encoded values
+Envelopes, tagged values and their records must be JSON objects. Positional
+arrays, unknown or duplicate fields, unsupported versions, wrong deployment,
+key or family and invalid typed observations return sanitized errors. Encoded values
 contain no payload bodies, credentials, audit actors or mutation tokens.
 The compiled public example shows the round trip. The codec grants no freshness proof or execution authority.
 

@@ -1260,7 +1260,9 @@ explicit cache provenance, bounded expiry/refresh and PostgreSQL fallback. Cache
 reads never become scheduler authority or implicit HTTP reads. Implementation is
 complete within the documented cache boundary. The optional member now supplies typed projection/source contracts
 and bounded provisional candidate views. Serialization/hashing dependencies stay
-inside the optional member; bounded exact-key codecs now cover all seven families.
+inside the optional member. Bounded exact-key codecs cover all seven families.
+The envelope, tagged value and typed records require JSON objects with unique
+fields. Arrays are reserved for collections such as queues and blockers.
 L1 and opt-in Redis storage/expiry/fallback/refresh are now implemented below;
 existing constructors install no cache.
 

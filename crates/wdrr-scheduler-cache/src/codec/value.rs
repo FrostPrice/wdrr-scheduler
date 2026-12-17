@@ -1,5 +1,5 @@
 //! Version-one remote field definitions; core remains serialization-independent.
-use super::scalars::*;
+use super::{Object, scalars::*};
 use crate::ProjectionValue;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{
@@ -18,6 +18,7 @@ struct PartitionKeyWire {
     #[serde(with = "identifier")]
     provider: ProviderId,
 }
+object_record!(PartitionKeyWire, PartitionKey);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "ProviderRateSnapshot", deny_unknown_fields)]
@@ -31,6 +32,7 @@ struct ProviderRateSnapshotWire {
     #[serde(with = "optional_time")]
     next_slot_at: Option<SystemTime>,
 }
+object_record!(ProviderRateSnapshotWire, ProviderRateSnapshot);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "UserRateSnapshot", deny_unknown_fields)]
@@ -44,6 +46,7 @@ struct UserRateSnapshotWire {
     #[serde(with = "optional_time")]
     next_slot_at: Option<SystemTime>,
 }
+object_record!(UserRateSnapshotWire, UserRateSnapshot);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "ProviderConcurrencySnapshot", deny_unknown_fields)]
@@ -55,6 +58,7 @@ struct ProviderConcurrencySnapshotWire {
     #[serde(with = "number")]
     version: u64,
 }
+object_record!(ProviderConcurrencySnapshotWire, ProviderConcurrencySnapshot);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "UnstartedCapacitySnapshot", deny_unknown_fields)]
@@ -66,11 +70,12 @@ struct UnstartedCapacitySnapshotWire {
     #[serde(with = "number")]
     version: u64,
 }
+object_record!(UnstartedCapacitySnapshotWire, UnstartedCapacitySnapshot);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "PartitionSummary", deny_unknown_fields)]
 struct PartitionSummaryWire {
-    #[serde(with = "PartitionKeyWire")]
+    #[serde(with = "Object::<PartitionKeyWire>")]
     key: PartitionKey,
     #[serde(
         default,
@@ -97,11 +102,12 @@ struct PartitionSummaryWire {
     #[serde(with = "optional_time")]
     coordinator_expires_at: Option<SystemTime>,
 }
+object_record!(PartitionSummaryWire, PartitionSummary);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "PartitionHealth", deny_unknown_fields)]
 struct PartitionHealthWire {
-    #[serde(with = "PartitionSummaryWire")]
+    #[serde(with = "Object::<PartitionSummaryWire>")]
     partition: PartitionSummary,
     #[serde(with = "time")]
     observed_at: SystemTime,
@@ -122,6 +128,7 @@ struct PartitionHealthWire {
     #[serde(with = "blockers")]
     dispatch_blockers: Vec<PartitionDispatchBlock>,
 }
+object_record!(PartitionHealthWire, PartitionHealth);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "HeadJobSummary", deny_unknown_fields)]
@@ -139,11 +146,12 @@ struct HeadJobSummaryWire {
     #[serde(with = "time")]
     expires_at: SystemTime,
 }
+object_record!(HeadJobSummaryWire, HeadJobSummary);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "UserQueueSummary", deny_unknown_fields)]
 struct UserQueueSummaryWire {
-    #[serde(with = "PartitionKeyWire")]
+    #[serde(with = "Object::<PartitionKeyWire>")]
     partition: PartitionKey,
     #[serde(with = "identifier")]
     effective_user: EffectiveUserId,
@@ -166,6 +174,7 @@ struct UserQueueSummaryWire {
     #[serde(with = "head")]
     head: Option<HeadJobSummary>,
 }
+object_record!(UserQueueSummaryWire, UserQueueSummary);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "ActiveQueueSnapshot", deny_unknown_fields)]
@@ -177,6 +186,7 @@ struct ActiveQueueSnapshotWire {
     #[serde(with = "optional_number")]
     next_after_ring_position: Option<u64>,
 }
+object_record!(ActiveQueueSnapshotWire, ActiveQueueSnapshot);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "PartitionWakeHint", deny_unknown_fields)]
@@ -188,6 +198,7 @@ struct PartitionWakeHintWire {
     #[serde(with = "optional_time")]
     next_timed_opportunity_at: Option<SystemTime>,
 }
+object_record!(PartitionWakeHintWire, PartitionWakeHint);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "PartitionMode", rename_all = "snake_case")]
@@ -240,7 +251,7 @@ enum StoredJobStateWire {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Head(#[serde(with = "HeadJobSummaryWire")] HeadJobSummary);
+struct Head(#[serde(with = "Object::<HeadJobSummaryWire>")] HeadJobSummary);
 mod head {
     use super::*;
     pub fn serialize<S: Serializer>(
@@ -257,7 +268,7 @@ mod head {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Queue(#[serde(with = "UserQueueSummaryWire")] UserQueueSummary);
+struct Queue(#[serde(with = "Object::<UserQueueSummaryWire>")] UserQueueSummary);
 mod queues {
     use super::*;
     pub fn serialize<S: Serializer>(value: &[UserQueueSummary], s: S) -> Result<S::Ok, S::Error> {
@@ -302,34 +313,36 @@ mod blockers {
 mod health {
     use super::*;
     pub fn serialize<S: Serializer>(v: &PartitionHealth, s: S) -> Result<S::Ok, S::Error> {
-        PartitionHealthWire::serialize(v, s)
+        Object::<PartitionHealthWire>::serialize(v, s)
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Box<PartitionHealth>, D::Error> {
-        PartitionHealthWire::deserialize(d).map(Box::new)
+        Object::<PartitionHealthWire>::deserialize(d).map(Box::new)
     }
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct ProviderRatePayload(
-    #[serde(with = "ProviderRateSnapshotWire")] ProviderRateSnapshot,
+    #[serde(with = "Object::<ProviderRateSnapshotWire>")] ProviderRateSnapshot,
 );
 #[derive(Serialize, Deserialize)]
-pub(super) struct UserRatePayload(#[serde(with = "UserRateSnapshotWire")] UserRateSnapshot);
+pub(super) struct UserRatePayload(
+    #[serde(with = "Object::<UserRateSnapshotWire>")] UserRateSnapshot,
+);
 #[derive(Serialize, Deserialize)]
 pub(super) struct ProviderConcurrencyPayload(
-    #[serde(with = "ProviderConcurrencySnapshotWire")] ProviderConcurrencySnapshot,
+    #[serde(with = "Object::<ProviderConcurrencySnapshotWire>")] ProviderConcurrencySnapshot,
 );
 #[derive(Serialize, Deserialize)]
 pub(super) struct UnstartedCapacityPayload(
-    #[serde(with = "UnstartedCapacitySnapshotWire")] UnstartedCapacitySnapshot,
+    #[serde(with = "Object::<UnstartedCapacitySnapshotWire>")] UnstartedCapacitySnapshot,
 );
 #[derive(Serialize, Deserialize)]
 pub(super) struct PartitionHealthPayload(#[serde(with = "health")] Box<PartitionHealth>);
 #[derive(Serialize, Deserialize)]
 pub(super) struct ActiveQueuesPayload(
-    #[serde(with = "ActiveQueueSnapshotWire")] ActiveQueueSnapshot,
+    #[serde(with = "Object::<ActiveQueueSnapshotWire>")] ActiveQueueSnapshot,
 );
 #[derive(Serialize, Deserialize)]
-pub(super) struct WakePayload(#[serde(with = "PartitionWakeHintWire")] PartitionWakeHint);
+pub(super) struct WakePayload(#[serde(with = "Object::<PartitionWakeHintWire>")] PartitionWakeHint);
 #[derive(Serialize, Deserialize)]
 #[serde(
     tag = "family",
