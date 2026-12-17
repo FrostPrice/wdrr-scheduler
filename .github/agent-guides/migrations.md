@@ -68,12 +68,14 @@ PostgreSQL crate's `Cargo.toml`.
 
 ## One lease per FIFO upgrade
 
-For migration `20261216182700`, keep new claims quiesced and use the
-[duplicate lease preflight and fenced drain](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
+When upgrading existing databases, keep new claims quiesced and use the
+[leased FIFO preflight, bounded repair and fenced drain](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
 The library runs the check before the SQLx migrator. When running migration
 SQL directly on an existing database, run the same check explicitly.
-`schema_postgres` exercises refusal, preservation of distinct tokens,
-recovery, SQLx replay and enforcement after the upgrade.
+A unique lease index cannot establish that the stored head is correct.
+Check leased FIFOs on both sides of migration `20261216182700`.
+`schema_postgres` exercises refusal, preservation of tokens, incomplete and
+complete queue repair, recovery, SQLx replay and enforcement after upgrade.
 
 ## Audit reporting capture upgrade (0107)
 

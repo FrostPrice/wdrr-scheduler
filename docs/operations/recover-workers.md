@@ -12,12 +12,13 @@
    advance fences. Kubernetes ownership and Redis hints do not replace the
    PostgreSQL fence.
 
-## Duplicate FIFO leases before upgrade
+<a id="duplicate-fifo-leases-before-upgrade"></a>
+## Leased FIFO checks before upgrade
 
-Older schemas can contain multiple leases for one user and provider after a
-head repair. Before applying migration `20261216182700` to an existing database,
-take a backup and schedule a maintenance window for the lease scan and unique
-index build. Keep claim writers stopped throughout the upgrade.
+A FIFO can have a single lease on a stored head that skips earlier active
+work. Older schemas can also contain multiple leases after a head repair.
+Take a backup and schedule a maintenance window for the lease scan, any
+backfill and the unique index build. Keep claim writers stopped throughout.
 
 1. Stop admission, coordination, dispatch, new attempt starts and automatic
    restarts on every replica. Partition drain mode still permits dispatch.
@@ -26,13 +27,16 @@ index build. Keep claim writers stopped throughout the upgrade.
 2. Run the [preflight SQL](../../crates/wdrr-scheduler-postgres/src/fifo_lease_preflight.sql)
    with `psql -X -v ON_ERROR_STOP=1 -f` and the file path, or call
    `migrate_postgres` with the migration role. The latter proceeds directly
-   to migrations if the check passes. A duplicate refusal leaves both leases
-   and their reservations intact. Expired tokens count until released.
-3. On refusal, keep writers stopped. On the schema immediately preceding
-   the unique index, install the additive
+   to migrations if the check passes. The check compares the first two active
+   rows with the stored head and singleton count even on an indexed database.
+   A refusal preserves the leases and reservations. Expired tokens count until
+   released.
+3. On refusal, keep writers stopped. For a database immediately before or
+   after the unique index migration `20261216182700`, install the
    [handoff marker](../../crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql)
-   before running updated recovery code. Run the following from the repository
-   root with the migration role and the target database selected.
+   before running updated repair or recovery code. Run the following
+   from the repository root with the migration role and the target database
+   selected. Skip this step when the marker is already installed.
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 --single-transaction \
@@ -42,15 +46,20 @@ index build. Keep claim writers stopped throughout the upgrade.
    This step preserves tokens, reservations and SQLx history. It marks
    unstarted leases behind earlier active jobs and uses repair audit records
    since claim to identify handoffs that have returned to the head.
-4. Use the updated library's repositories directly before startup migration. Verify
-   and if necessary [repair the queue head and counters](reconcile-and-delivery.md)
-   under the normal writer locks. Refuse incomplete or over-limit repairs.
-   Run bounded `RecoveryRunner::recover_once` passes with the application's
+4. Use the updated library's repositories directly before startup migration.
+   Enumerate the distinct `(namespace, tenant, provider, effective_user)` keys
+   of leased jobs in bounded pages. For each key, [check and repair the queue
+   head and counters](reconcile-and-delivery.md) under the normal writer locks.
+   Use `PostgresQueueRepairRepository` with a complete, bounded recount. Stop
+   on incomplete or over-limit repairs. Rerun the standalone preflight SQL.
+   Resolve any remaining head or count mismatch before recovery. A duplicate
+   lease refusal at this point requires the fenced drain below.
+5. Run bounded `RecoveryRunner::recover_once` passes with the application's
    retry policy and terminal events. The reapers check each token and start
    marker, decline expired handoffs, and handle expired started attempts
    through retry or terminal transitions. Allow live leases to reach their
    deadlines. A zero-work pass alone cannot certify that all leases drained.
-5. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
+6. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
    returns zero after the drain, verify queue and capacity counters, then
    rerun `migrate_postgres`. SQLx builds the unique index and safely replays
    and records the marker migration. Check that the unique partial index

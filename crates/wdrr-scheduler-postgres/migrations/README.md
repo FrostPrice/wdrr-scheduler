@@ -5,12 +5,15 @@ before adding or changing SQL here.
 
 ## Upgrading to one lease per FIFO
 
-Before applying `20261216182700_enforce_one_lease_per_fifo.sql` to an existing
-database, stop new claims and follow the
+Before upgrading an existing database, stop new claims and follow the
 [lease drain procedure](../../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
 `migrate_postgres` runs a [read-only preflight](../src/fifo_lease_preflight.sql)
 before SQLx. Direct SQL and SQLx CLI users must run that check themselves with
-error handling enabled. Keep writers stopped between preflight and index creation.
+error handling enabled. The check compares the stored head and singleton
+count with the first two active jobs of every leased FIFO, including after
+`20261216182700_enforce_one_lease_per_fifo.sql`. Complete bounded queue
+repair before recovering inconsistent leases. Keep writers stopped through
+the upgrade.
 
 ## Displaced handoffs
 
@@ -21,7 +24,7 @@ to unstarted leases. Allow time for the backfill and constraint validation
 under the table lock. Stop prior writers before upgrading, since they cannot
 record or clear displacement.
 
-If the duplicate lease preflight refuses the upgrade, follow the
+If the leased FIFO preflight refuses the upgrade, follow the
 [drain procedure](../../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
 to install this additive DDL before running recovery. SQLx replays it after
 the drain without changing recorded handoffs.

@@ -13,9 +13,9 @@ use wdrr_scheduler_core::{
 use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry_transaction};
 
 /// Applies the versioned scheduler schema to a dedicated PostgreSQL database.
-/// Quiesce claim writers during upgrades. Duplicate FIFO leases require
-/// the additive handoff marker and fenced recovery before retrying migration.
-/// See the duplicate lease procedure in docs/operations/recover-workers.md.
+/// Quiesce claim writers during upgrades. If preflight refuses a leased
+/// FIFO, follow docs/operations/recover-workers.md for bounded queue repair
+/// and fenced recovery before retrying migration.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     let mut connection = pool.acquire().await?;
     sqlx::query(include_str!("fifo_lease_preflight.sql"))

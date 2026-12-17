@@ -536,3 +536,126 @@ async fn upgrade_preserves_displacement_after_the_earlier_job_left_the_fifo()
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn preflight_requires_repair_before_reaping_one_skipped_handoff()
+-> Result<(), Box<dyn std::error::Error>> {
+    single_lease_upgrade(20261216182700, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn unique_index_cannot_hide_a_started_lease_on_a_skipped_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    single_lease_upgrade(20261216202653, true).await
+}
+
+async fn single_lease_upgrade(
+    before: i64,
+    started: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::{num::NonZeroU16, time::Duration};
+    use wdrr_scheduler_core::{
+        ActorId, EffectiveUserId, ErrorCode, HandoffRecoveryRepository, NamespaceId, PartitionKey,
+        ProviderId, QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository,
+        ReconciliationLimit, RetryPolicy, StartedLeaseRecoveryRepository, TenantId,
+    };
+    use wdrr_scheduler_postgres::{
+        PostgresHandoffRecoveryRepository, PostgresQueueRepairRepository,
+        PostgresStartedLeaseRecoveryRepository, migrate_postgres,
+    };
+    let f = PostgresFixture::start().await?;
+    sqlx::migrate::Migrator::new(support::migrations::Before(before))
+        .await?
+        .run(&f.pool)
+        .await?;
+    support::queue_drift::seed(&f).await?;
+    let unstarted = i32::from(!started);
+    sqlx::query("UPDATE scheduler_partitions SET in_flight=1, unstarted=$1")
+        .bind(unstarted)
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(
+        "UPDATE scheduler_jobs SET state='leased',lease_owner='worker',lease_token='original',
+         claimed_at=now()-interval '3 minutes', handoff_expires_at=now()-interval '2 minutes',
+         lease_expires_at=now()-interval '1 minute', previous_attempts=CASE WHEN $1 THEN 1 ELSE 0 END,
+         attempt_started_at=CASE WHEN $1 THEN now()-interval '2 minutes' END WHERE user_sequence=2",
+    ).bind(started).execute(&f.pool).await?;
+    let error = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(error.to_string().contains("leased FIFO"), "{error}");
+    let state: (i64, String, i32, i32, bool) = sqlx::query_as(
+        "SELECT head_sequence,lease_token,in_flight,unstarted,
+         NOT EXISTS (SELECT FROM _sqlx_migrations WHERE version >= $1)
+         FROM scheduler_user_queues CROSS JOIN scheduler_partitions CROSS JOIN scheduler_jobs
+         WHERE user_sequence=2",
+    )
+    .bind(before)
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(state, (2, "original".into(), 1, unstarted, true));
+
+    sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await?;
+    let repo = PostgresQueueRepairRepository::new(f.pool.clone());
+    let mut command = QueueRepairCommand {
+        partition: PartitionKey::new(
+            NamespaceId::new("sample")?,
+            TenantId::new("tenant")?,
+            ProviderId::new("provider")?,
+        ),
+        effective_user: EffectiveUserId::new("user")?,
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("queue-drift")?,
+        limit: ReconciliationLimit::new(1)?,
+    };
+    assert_eq!(
+        repo.repair_queue(&command).await?,
+        QueueRepairOutcome::Incomplete
+    );
+    let error = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(error.to_string().contains("leased FIFO"), "{error}");
+    command.limit = ReconciliationLimit::new(2)?;
+    assert!(matches!(repo.repair_queue(&command).await?,
+        QueueRepairOutcome::Repaired { corrected, .. } if corrected.head == Some(1)));
+    // A correct head alone is insufficient if the queue reports one job
+    // and lease recovery would find two active rows.
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=1")
+        .execute(&f.pool)
+        .await?;
+    let error = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(error.to_string().contains("leased FIFO"), "{error}");
+    assert!(matches!(repo.repair_queue(&command).await?,
+        QueueRepairOutcome::Repaired { corrected, .. } if corrected.pending == 2));
+    // A valid earlier head with an outstanding later lease is recoverable.
+    sqlx::query(include_str!("../src/fifo_lease_preflight.sql"))
+        .execute(&f.pool)
+        .await?;
+    if started {
+        let recovered = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone())
+            .recover_expired(
+                NonZeroU16::MIN,
+                RetryPolicy::new(2)?,
+                Duration::from_secs(1),
+            )
+            .await?;
+        assert_eq!(recovered.retried.len(), 1);
+    } else {
+        let recovered = PostgresHandoffRecoveryRepository::new(f.pool.clone())
+            .recover_expired(NonZeroU16::MIN)
+            .await?;
+        assert_eq!(recovered.recovered.len(), 1);
+        assert_eq!(recovered.recovered[0].truncated_credit, 1);
+    }
+    migrate_postgres(&f.pool).await?;
+    let state: (i64, i64, i32, i32, bool) = sqlx::query_as(
+        "SELECT head_sequence,deficit,in_flight,unstarted,lease_token IS NULL
+         FROM scheduler_user_queues CROSS JOIN scheduler_partitions CROSS JOIN scheduler_jobs
+         WHERE user_sequence=2",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(state, (1, 0, 0, 0, true));
+    Ok(())
+}
