@@ -166,10 +166,71 @@ async fn failed_delivery_retries_after_claim_expiry_with_the_same_id()
     Ok(())
 }
 
+const DISPATCH_WAIT: Duration = Duration::from_secs(10);
+type DispatchTask = tokio::task::JoinHandle<Result<OutboxDispatchOutcome, OutboxDispatchError>>;
+
+#[derive(Default)]
 struct SlowPublisher {
-    entered: Arc<Notify>,
-    release: Arc<Notify>,
+    entered: Notify,
+    release: Notify,
     calls: AtomicUsize,
+}
+
+async fn start_slow_dispatch(
+    dispatcher: PostgresOutboxDispatcher,
+    lease: Duration,
+) -> Result<(Arc<SlowPublisher>, DispatchTask), Box<dyn std::error::Error>> {
+    let publisher = Arc::new(SlowPublisher::default());
+    let slow = publisher.clone();
+    let task = tokio::spawn(async move { dispatcher.dispatch_one(slow.as_ref(), lease).await });
+    let task = wait_for_publisher(&publisher.entered, task, DISPATCH_WAIT).await?;
+    Ok((publisher, task))
+}
+
+async fn wait_for_publisher(
+    entered: &Notify,
+    mut task: DispatchTask,
+    limit: Duration,
+) -> Result<DispatchTask, Box<dyn std::error::Error>> {
+    tokio::select! {
+        _ = entered.notified() => Ok(task),
+        result = &mut task => Err(format!("dispatch ended before publisher entry: {result:?}").into()),
+        _ = tokio::time::sleep(limit) => {
+            task.abort();
+            Err("timed out waiting for publisher entry".into())
+        }
+    }
+}
+
+#[tokio::test]
+async fn publisher_entry_reports_early_completion_and_aborts_stalled_dispatch() {
+    let entered = Notify::new();
+    for outcome in [
+        Ok(OutboxDispatchOutcome::Idle),
+        Err(OutboxDispatchError::Unavailable),
+    ] {
+        let expected = format!("{outcome:?}");
+        let task = tokio::spawn(async move { outcome });
+        let error = wait_for_publisher(&entered, task, DISPATCH_WAIT)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(&expected), "{error}");
+    }
+    let (guard, dropped) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        let _guard = guard;
+        std::future::pending().await
+    });
+    let error = wait_for_publisher(&entered, task, Duration::from_millis(1))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("timed out"));
+    assert!(
+        tokio::time::timeout(DISPATCH_WAIT, dropped)
+            .await
+            .unwrap()
+            .is_err()
+    );
 }
 
 impl OutboxPublisher for SlowPublisher {
@@ -193,19 +254,8 @@ async fn expired_claim_cannot_ack_after_another_replica_takes_over()
     migrate_postgres(&fixture.pool).await?;
     seed(&fixture).await?;
     let dispatcher = PostgresOutboxDispatcher::new(fixture.pool.clone());
-    let publisher = Arc::new(SlowPublisher {
-        entered: Arc::new(Notify::new()),
-        release: Arc::new(Notify::new()),
-        calls: AtomicUsize::new(0),
-    });
-    let first_dispatcher = dispatcher.clone();
-    let first_publisher = publisher.clone();
-    let first = tokio::spawn(async move {
-        first_dispatcher
-            .dispatch_one(first_publisher.as_ref(), Duration::from_secs(3600))
-            .await
-    });
-    publisher.entered.notified().await;
+    let (publisher, task) =
+        start_slow_dispatch(dispatcher.clone(), Duration::from_secs(3600)).await?;
     assert_eq!(
         dispatcher
             .dispatch_one(publisher.as_ref(), Duration::from_secs(5))
@@ -222,7 +272,7 @@ async fn expired_claim_cannot_ack_after_another_replica_takes_over()
     ));
     publisher.release.notify_one();
     assert!(matches!(
-        first.await??,
+        tokio::time::timeout(DISPATCH_WAIT, task).await???,
         OutboxDispatchOutcome::LeaseLost { delivery_id } if delivery_id.as_str() == "delivery"
     ));
     assert_eq!(publisher.calls.load(Ordering::SeqCst), 2);
@@ -658,18 +708,7 @@ async fn lock_only_wait_across_expiry_loses_acknowledgement()
     migrate_postgres(&fixture.pool).await?;
     seed(&fixture).await?;
     let dispatcher = PostgresOutboxDispatcher::new(fixture.pool.clone());
-    let publisher = Arc::new(SlowPublisher {
-        entered: Arc::new(Notify::new()),
-        release: Arc::new(Notify::new()),
-        calls: AtomicUsize::new(0),
-    });
-    let slow = publisher.clone();
-    let task = tokio::spawn(async move {
-        dispatcher
-            .dispatch_one(slow.as_ref(), Duration::from_secs(1))
-            .await
-    });
-    publisher.entered.notified().await;
+    let (publisher, task) = start_slow_dispatch(dispatcher, Duration::from_secs(1)).await?;
     let mut tx = fixture.pool.begin().await?;
     let deadline: chrono::DateTime<chrono::Utc> =
         sqlx::query_scalar("SELECT claim_expires_at FROM scheduler_outbox FOR UPDATE")
@@ -683,7 +722,7 @@ async fn lock_only_wait_across_expiry_loses_acknowledgement()
         .await?;
     tx.commit().await?;
     assert!(matches!(
-        task.await??,
+        tokio::time::timeout(DISPATCH_WAIT, task).await???,
         OutboxDispatchOutcome::LeaseLost { .. }
     ));
     assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
@@ -734,18 +773,7 @@ async fn stale_acknowledgement_skips_lock(stale: &str) -> Result<(), Box<dyn std
         .execute(&pool)
         .await?;
     let dispatcher = PostgresOutboxDispatcher::new(pool);
-    let publisher = Arc::new(SlowPublisher {
-        entered: Arc::new(Notify::new()),
-        release: Arc::new(Notify::new()),
-        calls: AtomicUsize::new(0),
-    });
-    let slow = publisher.clone();
-    let task = tokio::spawn(async move {
-        dispatcher
-            .dispatch_one(slow.as_ref(), Duration::from_secs(30))
-            .await
-    });
-    publisher.entered.notified().await;
+    let (publisher, task) = start_slow_dispatch(dispatcher, Duration::from_secs(30)).await?;
     sqlx::query(stale).execute(&f.pool).await?;
     let before = snapshot(&f.pool).await?;
     let mut blocker = f.pool.begin().await?;
@@ -754,7 +782,7 @@ async fn stale_acknowledgement_skips_lock(stale: &str) -> Result<(), Box<dyn std
         .await?;
     publisher.release.notify_one();
     assert!(matches!(
-        task.await??,
+        tokio::time::timeout(DISPATCH_WAIT, task).await???,
         OutboxDispatchOutcome::LeaseLost { .. }
     ));
     assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
