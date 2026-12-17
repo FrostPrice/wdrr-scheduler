@@ -168,15 +168,19 @@ Use `claim_postgres` to verify that preparation and claim refuse a stored
 head that skips earlier pending or leased work. Repair a skipped head with
 a later lease outstanding and check that no second lease is granted.
 Race two handoff reapers, check once-only release with no transferred credit
-and claim the restored head. In `completion_postgres` cover a displaced
+and claim the restored head. Separately, set the maximum lifetime to
+`i64::MAX` microseconds. Test a shorter initial lease and one at that same
+limit. Check both stored expiries against the business deadline.
+In `completion_postgres` cover a displaced
 handoff, stale decline, live success and retry, expired retry and terminal
 recovery. Cancel the earlier job after full queue repair and expire it
 after head-only repair. Verify that the old handoff remains unable to
 start. Both decline and reaping must truncate the full cost. A new claim
 can still receive its own refund. With two pending jobs before a third
-leased job and a stored count of two, verify both upgrade and completion
-refuse. Repair the count and check completion with the original token and
-the remaining two jobs in FIFO order. Verify head, counters and outbox.
+leased job and a stored count of two, verify that preflight, completion and
+immediate cancellation reject the undercount. Repair the count, verify
+that the lease is intact and retry completion or cancellation. Check
+the two remaining jobs in FIFO order, counters and outbox.
 Pause pool cleanup to probe locks after an inconsistent count blocks
 live retry, completion, expired retry and terminal recovery.
 Use `schema_postgres` to verify the unique partial FIFO lease index and the
@@ -224,7 +228,9 @@ partition, queue and first job together after refusing a mismatched or
 missing FIFO head. Use the same gate and probe in `claim_postgres` after a
 stale candidate and in `completion_postgres` after a stale start and a
 losing decline. Each must await rollback before returning so the next
-dispatch can acquire these locks immediately.
+dispatch can acquire these locks immediately. For cancellation and
+individual expiry, probe global capacity together with the partition,
+queue and job after replays, refusals and an oversized event.
 
 Run `durable_dispatch_postgres` for turn boundaries across arrivals and takeover,
 reactivation order, blocked lap bounds, terminal FIFO gaps, shared-slot races
@@ -275,7 +281,9 @@ representative load profile or contention measurements.
 - Run `completion_postgres` for fenced successful completion, FIFO and counter
   updates, concurrent idempotency, outbox rollback, and deadline/cancellation
   guards. It also checks terminal failure, concurrent repeats, cross-outcome
-  rejection, and its outbox.
+  rejection, and its outbox. After retry recovery and a successful second
+  attempt, expect `StaleLease` for the first attempt and the original receipt
+  for the second.
 - Run `outbox_dispatch_postgres` for publisher failure and retry after claim
   expiry, durable acknowledgement, publication outside the claim transaction,
   expiry during a lock-only wait, and stale-claim takeover. Already stale
@@ -403,6 +411,9 @@ unchanged blocked/duplicate starts, and changed policy on an existing handoff.
 
 Run `operational_control_schema_postgres` for upgrade from the original concurrency constraint, preservation of existing
 reservations, DDL and migrator replay, catalog checks, and audit validation.
+Run fresh migrations with `quote_all_identifiers` on and off. Lower the
+ceiling below two existing reservations and use `retention_postgres` to
+scrub both inline and reference payloads under each setting.
 The `policy_control_postgres` suite also verifies drain admission blocking,
 idempotent admission, pre-drain leases, retries and FIFO completion while
 draining, paused-mode isolation, diagnostic agreement, and audit rollback.
@@ -802,6 +813,9 @@ shutdown must drain all six completions, clear heads/credit and release exact
 partition/global reservations. This is a regression for local dispatch contention
 that previously prevented any handler from starting with four lanes. Check duplicate
 worker refusal and retain the sequential/shutdown-after-claim regression cases.
+In `wake_hints`, queue a second lane behind the partition mutex. With and
+without hints, require no second token or coordinator call on sibling failure,
+shutdown during the wait or shutdown in the poll that releases the mutex.
 The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
 a semaphore-blocked sibling. Require the pool to stay pending until release,
 return the real completion error, retain the failed job's started lease, commit
