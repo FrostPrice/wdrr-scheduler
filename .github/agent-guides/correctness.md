@@ -104,6 +104,12 @@ Milestone 0 and record the decision before coding around it.
   a guessed result or immediately retrying it. Recheck the handoff, lease
   and business deadlines after both rate writes before authorizing execution.
 
+- Under [0118](../../docs/decisions/runtime.md#decision-0118) only typed
+  unavailable worker writes use the interruptible retry delay. Keep shutdown
+  declines and permanent failures visible to the caller. Never replay an
+  uncertain attempt in the polling loop. Check external and sibling shutdown
+  after dispatch before entering the worker.
+
 - Partition pause/resume must preserve existing leases and serialize with
   admission, claim, and attempt start under the partition lock. Started workers
   can still finish. This control refuses draining mode; use the explicit drain

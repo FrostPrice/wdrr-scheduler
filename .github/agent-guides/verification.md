@@ -816,10 +816,14 @@ worker refusal and retain the sequential/shutdown-after-claim regression cases.
 In `wake_hints`, queue a second lane behind the partition mutex. With and
 without hints, require no second token or coordinator call on sibling failure,
 shutdown during the wait or shutdown in the poll that releases the mutex.
-The PostgreSQL error-drain case uses a fixture-only rejecting outbox trigger and
-a semaphore-blocked sibling. Require the pool to stay pending until release,
-return the real completion error, retain the failed job's started lease, commit
-the sibling once and leave four successors untouched. Remove the trigger and
+The PostgreSQL unavailable completion case uses a fixture-only rejecting outbox trigger and
+a semaphore-blocked sibling. Under 0118, retain the failed job's started
+lease, commit the sibling once and let its successor run. With an oversized
+event, require the pool to drain and return the permanent error, leaving
+four successors untouched. Test an unavailable start with and without hints,
+shutdown during backoff, and shutdown during the poll returning a committed
+claim. Verify a fresh token after the retry delay and no unauthorized calls.
+Remove the trigger in the unavailable completion case and
 complete/replay the original attempt with identical receipt and no handler replay.
 Check exact partition/global capacity and outbox totals. Synthetic supervisor
 tests independently exercise stop/error draining; neither fixture proves provider

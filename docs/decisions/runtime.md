@@ -1370,7 +1370,7 @@ Related: [retained history](lifecycle.md#decision-0084),
 <a id="decision-0118"></a>
 ## 0118 — Continue polling after unavailable worker writes
 
-Status: Accepted for implementation. Amends [0046](#decision-0046) and
+Status: Implemented. Amends [0046](#decision-0046) and
 [0087](delivery.md#decision-0087).
 
 A storage interruption during worker execution can stop every lane in a pool.
@@ -1389,10 +1389,10 @@ indicate a persistent fault and should be visible through opt-in tracing.
 
 ### Acceptance checklist
 
-- [ ] Never invoke the handler on uncertain start or repeat it on uncertain
+- [x] Never invoke the handler on uncertain start or repeat it on uncertain
       completion. Check retained leases and already committed outcomes.
-- [ ] Preserve the full delay with and without wake hints. Stop promptly
+- [x] Preserve the full delay with and without wake hints. Stop promptly
       during backoff and decline a returned claim on external shutdown.
-- [ ] Keep healthy lanes progressing. Retain error propagation and sibling
+- [x] Keep healthy lanes progressing. Retain error propagation and sibling
       drain for invalid state, policy, decision and other permanent failures.
-- [ ] Preserve shutdown semantics including reporting failed shutdown declines.
+- [x] Preserve shutdown semantics including reporting failed shutdown declines.

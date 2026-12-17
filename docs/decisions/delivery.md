@@ -556,13 +556,13 @@ verify the current FIFO head, terminal predecessors and bounded reservations.
 Duplicate worker IDs are refused; shutdown preserves all six terminal outbox
 intents, empty queue heads, zero credit and exact final capacity counts. Existing
 sequential progression and shutdown-after-claim tests pass alongside it.
-A second PostgreSQL scenario rejects the first job's outbox insert with a
-fixture-only trigger while a sibling handler waits behind a semaphore. The pool
-must remain pending until that sibling is released, then return the real storage
-error. The failed completion rolls back without losing its lease or FIFO head;
-the sibling commits success and four untouched successors stay pending. Removing
-the trigger allows original-attempt completion and matching receipt replay with
-no extra handler call. Partition/global counters and outbox totals remain exact.
+The second scenario originally required the pool to return a storage error
+after draining a blocked sibling. Under [0118](runtime.md#decision-0118),
+a fixture-only trigger rejecting the first outbox insert leaves that job
+leased at its FIFO head while the sibling and its successor can complete.
+A separate oversized event still requires draining before returning the
+error. Original-attempt completion and matching receipt replay require no
+extra handler call. Partition/global counters and outbox totals remain exact.
 A third PostgreSQL scenario holds one partition's writer row lock and observes
 its coordinator query actually waiting on a PostgreSQL lock while another
 partition commits success. Shutdown before writer release leaves the delayed

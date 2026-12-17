@@ -338,8 +338,12 @@ polls this step with one ready worker lane. The opt-in
 [bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
 collection of these lanes, validates every lane before starting either pool
 entry point, stops siblings after errors, and drains running workers.
-The [planned availability amendment](decisions/runtime.md#decision-0118)
-will handle unavailable worker writes inside each lane.
+Under [0118](decisions/runtime.md#decision-0118), an unavailable worker write
+pauses just that lane for the configured retry delay. The lane reports the
+failure through opt-in tracing and resumes dispatch with a fresh token.
+It never repeats the claim or handler on its own. The application must also
+run recovery for any outstanding leases. Permanent worker errors still
+stop the pool.
 Core `ClaimTiming` checks the configured handoff and execution policy together.
 Requirements round up to microseconds and lease durations round down. Each
 lane validates that pairing before any token generation or coordinator
@@ -356,7 +360,8 @@ runner/pool entry points can shorten idle, rate-blocked or configured continuati
 pauses while preserving each original polling deadline. Earlier continuations
 remain prompt; incomplete/error hints fall back to polling. Legacy entry points
 retain configured polling. Advice never selects a job or grants execution authority.
-When shutdown is observed after a claim returns, the runner
+Each lane checks both external and sibling shutdown directly when a claim
+returns. On shutdown the runner
 [declines the unstarted handoff](decisions/lifecycle.md#decision-0054) before exiting.
 If a batch finds no claimable queue, it persists its traversal position or
 continues promptly in later batches; exhausting a
