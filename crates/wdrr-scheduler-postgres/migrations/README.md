@@ -37,8 +37,11 @@ Direct SQL and SQLx CLI users must exclude concurrent migrations and run the
 check themselves with error handling enabled. It verifies that an existing
 FIFO lease index is valid, unique, on the expected table and keys, and
 restricted to leased jobs.
-It also checks for a missing index after SQLx recorded the migration and
-rejects a missing jobs table when SQLx has recorded successful migrations.
+Once SQLx records a creating migration, preflight requires the corresponding
+permanent tables, unique lease index, terminal timestamp trigger, reporting
+capture trigger and reporting state row. Any successful migration history
+also requires a jobs table. Investigate missing or disabled triggers and
+check for affected rows before resuming writes.
 The check compares the stored head and count with the first two active
 jobs and the lease itself, counting each distinct job once, including after
 `20261216182700_enforce_one_lease_per_fifo.sql`. Complete bounded queue
@@ -61,3 +64,17 @@ If the leased FIFO preflight refuses the upgrade, follow the
 [drain procedure](../../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
 to apply both handoff files in one transaction before running recovery.
 SQLx can replay them after the drain without changing recorded handoffs.
+
+## Operational timestamp bounds
+
+[Migration 20261217193010](20261217193010_bound_decoded_timestamps.sql)
+bounds the timestamps decoded directly by SQLx on jobs, partitions, user
+rates, outbox and audit reporting deliveries. PostgreSQL infinities and
+values at or after UTC year 262143 cannot be decoded safely by Chrono.
+The checks allow nulls on optional columns. Preflight verifies their definitions
+after SQLx records the migration. Dropping a checked column removes the entire
+check on its table. Restore the column and replay the bounds before resuming.
+Review any failed check against
+the original row and correct the source value before retrying. The migration
+validates existing rows under table locks and can be replayed without
+rewriting their timestamps.

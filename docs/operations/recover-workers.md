@@ -37,12 +37,23 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    If a table is missing after its creating migration succeeded, investigate
    and restore it from a verified backup. This also applies to missing
    `scheduler_jobs` after any successful migration. Never reset the ledger
-   to recreate empty tables.
+   to recreate empty tables. Check that the relations are permanent tables.
+   Restore a missing reporting state row from verified state, including its
+   source, destination and frozen backfill progress. If a reporting or terminal-time trigger
+   is missing or disabled, restore its definition and review affected audit
+   rows and terminal jobs for missing deliveries or timestamps before resuming.
+   The reporting backfill only covers gaps within its frozen boundary.
+
+   If a timestamp range check is missing or incompatible, verify the affected
+   columns and stored timestamps before replaying the
+   [operational timestamp bounds](../../crates/wdrr-scheduler-postgres/migrations/README.md#operational-timestamp-bounds).
 
    The check compares the first two active rows with the stored head and
    count even on an indexed database. A lease beyond both rows requires
-   a count of at least three. This bounded check
-   cannot detect every counter mismatch.
+   a count of at least three. Each known sequence must be below
+   `next_sequence`. The count cannot exceed one plus the number of
+   allocated positions at or after the second active job. This bounded
+   check cannot detect every counter mismatch.
    A refusal preserves the leases and reservations. Expired tokens count until
    released.
 
