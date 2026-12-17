@@ -407,7 +407,10 @@ impl wdrr_scheduler_core::OutboxBacklogInspectionRepository for PostgresInspecti
             let cursor = page
                 .after
                 .as_ref()
-                .map(|cursor| backlog_cursor_time(cursor.created_at))
+                .map(|cursor| {
+                    crate::timestamp::cursor_time(cursor.created_at, 0)
+                        .ok_or(InspectionError::InvalidCursor)
+                })
                 .transpose()?;
             // Separate statement shapes allow the continuation to be an index
             // range bound, without a nullable-OR cursor predicate.
@@ -433,21 +436,6 @@ impl wdrr_scheduler_core::OutboxBacklogInspectionRepository for PostgresInspecti
     }
 }
 
-fn backlog_cursor_time(value: SystemTime) -> Result<DateTime<Utc>, InspectionError> {
-    let (duration, negative) = match value.duration_since(SystemTime::UNIX_EPOCH) {
-        Ok(duration) => (duration, false),
-        Err(error) => (error.duration(), true),
-    };
-    if !duration.subsec_nanos().is_multiple_of(1_000) {
-        return Err(InspectionError::InvalidCursor);
-    }
-    let mut micros =
-        i64::try_from(duration.as_micros()).map_err(|_| InspectionError::InvalidCursor)?;
-    if negative {
-        micros = micros.checked_neg().ok_or(InspectionError::InvalidCursor)?;
-    }
-    DateTime::from_timestamp_micros(micros).ok_or(InspectionError::InvalidCursor)
-}
 fn backlog_error(error: sqlx::Error) -> InspectionError {
     match error
         .as_database_error()

@@ -411,6 +411,29 @@ async fn backlog_cursor_rejects_rounding_and_supports_pre_epoch_dates()
             .len(),
         1
     );
+    let first: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT 'J0'::timestamp AT TIME ZONE 'UTC'")
+            .fetch_one(&fixture.pool)
+            .await?;
+    if let Some(earliest) =
+        SystemTime::UNIX_EPOCH.checked_sub(Duration::from_secs(first.timestamp().unsigned_abs()))
+    {
+        assert_eq!(
+            repository
+                .unpublished_deliveries(&page(earliest))
+                .await?
+                .len(),
+            1
+        );
+        // Validation must precede pool acquisition, including during an outage.
+        fixture.pool.close().await;
+        if let Some(underflow) = earliest.checked_sub(Duration::from_micros(1)) {
+            assert_eq!(
+                repository.unpublished_deliveries(&page(underflow)).await,
+                Err(InspectionError::InvalidCursor)
+            );
+        }
+    }
     Ok(())
 }
 

@@ -54,12 +54,19 @@ impl PostgresRetentionRepository {
         let after = command
             .after
             .as_ref()
-            .map(|cursor| cursor_time(cursor.since, 0).map(|time| (time, cursor.id.as_str())))
+            .map(|cursor| {
+                crate::timestamp::cursor_time(cursor.since, 0)
+                    .map(|time| (time, cursor.id.as_str()))
+                    .ok_or(RetentionError::InvalidCursor)
+            })
             .transpose()?;
         let started = command
             .after
             .as_ref()
-            .map(|cursor| cursor_time(cursor.sweep_started_at, window_us))
+            .map(|cursor| {
+                crate::timestamp::cursor_time(cursor.sweep_started_at, window_us)
+                    .ok_or(RetentionError::InvalidCursor)
+            })
             .transpose()?;
         let mut tx = self
             .pool
@@ -204,33 +211,4 @@ impl PostgresRetentionRepository {
         tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(batch)
     }
-}
-
-fn cursor_time(
-    value: std::time::SystemTime,
-    subtract_us: i64,
-) -> Result<DateTime<Utc>, RetentionError> {
-    let (duration, negative) = match value.duration_since(std::time::UNIX_EPOCH) {
-        Ok(duration) => (duration, false),
-        Err(error) => (error.duration(), true),
-    };
-    if !duration.subsec_nanos().is_multiple_of(1_000) {
-        return Err(RetentionError::InvalidCursor);
-    }
-    let mut micros =
-        i64::try_from(duration.as_micros()).map_err(|_| RetentionError::InvalidCursor)?;
-    if negative {
-        micros = micros.checked_neg().ok_or(RetentionError::InvalidCursor)?;
-    }
-    // PostgreSQL starts at Julian day zero, 2,440,588 days before the
-    // Unix epoch. Chrono has a lower minimum and a stricter upper bound.
-    // Only the sweep anchor has a window subtracted in the candidate SQL.
-    const POSTGRES_MIN_UNIX_MICROS: i64 = -2_440_588 * 86_400_000_000;
-    if micros
-        .checked_sub(subtract_us)
-        .is_none_or(|cutoff| cutoff < POSTGRES_MIN_UNIX_MICROS)
-    {
-        return Err(RetentionError::InvalidCursor);
-    }
-    DateTime::from_timestamp_micros(micros).ok_or(RetentionError::InvalidCursor)
 }
