@@ -547,7 +547,9 @@ transitions check the first two active sequences under the queue lock.
 A single active row requires a count of one. A lease outside the two
 sampled rows proves at least three jobs are active. Both preflight and
 release reject a count below the number of distinct known jobs. A complete
-recount remains the responsibility of bounded queue repair.
+recount remains the responsibility of bounded queue repair. Live completion,
+retry and per-lease recovery await rollback on refusals and pre-commit
+errors before another operation can need the capacity or partition lock.
 Retry or decline keeps the displaced job in place. Decline records its
 entire refund as truncated even if the job is back at the head. Releasing
 the handoff clears the marker so a new claim owns its own debit.

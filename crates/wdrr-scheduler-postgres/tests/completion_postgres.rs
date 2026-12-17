@@ -1036,8 +1036,8 @@ async fn release_displaced_started_lease(
     terminal: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use wdrr_scheduler_core::{
-        ExhaustedLeaseRecoveryRepository, RetryOutcome, RetryPolicy, RetryRepository,
-        StartedLeaseRecoveryRepository,
+        ExhaustedLeaseRecoveryError, ExhaustedLeaseRecoveryRepository, RetryError, RetryOutcome,
+        RetryPolicy, RetryRepository, StartedLeaseRecoveryError, StartedLeaseRecoveryRepository,
     };
     use wdrr_scheduler_postgres::{
         PostgresExhaustedLeaseRecoveryRepository, PostgresRetryRepository,
@@ -1060,6 +1060,59 @@ async fn release_displaced_started_lease(
     if expired {
         sqlx::query("UPDATE scheduler_jobs SET lease_expires_at=clock_timestamp(), handoff_expires_at=claimed_at WHERE job_id='job-1'")
             .execute(&f.pool).await?;
+    }
+
+    // Every path that refuses an inconsistent lease must free the locks
+    // before the caller can run a bounded repair or another dispatch.
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=1")
+        .execute(&f.pool)
+        .await?;
+    let (pool, cleanup) = support::release::gated_pool(&f).await?;
+    match (expired, terminal) {
+        (true, true) => assert_eq!(
+            PostgresExhaustedLeaseRecoveryRepository::new(pool.clone())
+                .fail_exhausted(NonZeroU16::MIN, policy, &event(), limits)
+                .await
+                .unwrap_err(),
+            ExhaustedLeaseRecoveryError::InconsistentState
+        ),
+        (true, false) => assert_eq!(
+            PostgresStartedLeaseRecoveryRepository::new(pool.clone())
+                .recover_expired(NonZeroU16::MIN, policy, delay)
+                .await
+                .unwrap_err(),
+            StartedLeaseRecoveryError::InconsistentState
+        ),
+        (false, true) => assert_eq!(
+            PostgresSuccessCompletionRepository::new(pool.clone())
+                .complete_success(&started, &event(), limits)
+                .await
+                .unwrap_err(),
+            SuccessCompletionError::InconsistentState
+        ),
+        (false, false) => assert_eq!(
+            PostgresRetryRepository::new(pool.clone())
+                .schedule_retry(&started, policy, delay)
+                .await
+                .unwrap_err(),
+            RetryError::InconsistentState
+        ),
+    }
+    let locks = sqlx::query(
+        "SELECT 1 FROM scheduler_capacity c CROSS JOIN scheduler_partitions p
+         CROSS JOIN scheduler_user_queues q CROSS JOIN scheduler_jobs j
+         WHERE j.job_id='job-1' FOR UPDATE OF c, p, q, j NOWAIT",
+    )
+    .fetch_one(&f.pool)
+    .await;
+    // Recovery also used a connection for candidate discovery.
+    cleanup.add_permits(2);
+    pool.close().await;
+    locks?;
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=2")
+        .execute(&f.pool)
+        .await?;
+    if expired {
         if terminal {
             let repo = PostgresExhaustedLeaseRecoveryRepository::new(f.pool.clone());
             assert_eq!(
