@@ -12,6 +12,97 @@
    advance fences. Kubernetes ownership and Redis hints do not replace the
    PostgreSQL fence.
 
+<a id="duplicate-fifo-leases-before-upgrade"></a>
+## Leased FIFO checks before upgrade
+
+A FIFO can have a single lease on a stored head that skips earlier active
+work. Older schemas can also contain multiple leases after a head repair.
+Take a backup and schedule a maintenance window for the lease scan, any
+backfill and the unique index build. Keep claim writers stopped throughout.
+
+1. Stop admission, coordination, dispatch, new attempt starts and automatic
+   restarts on every replica. Partition drain mode still permits dispatch.
+   Allow in-flight calls to settle and workers to record known outcomes with
+   their original tokens. Never guess a result for an uncertain call.
+2. Run the [preflight SQL](../../crates/wdrr-scheduler-postgres/src/fifo_lease_preflight.sql)
+   with `psql -X -v ON_ERROR_STOP=1 -f` and the file path, or call
+   `migrate_postgres` with the migration role. The latter proceeds directly
+   to migrations if the check passes. It holds the SQLx migration lock for
+   both steps. If running SQL manually, exclude concurrent migration runs.
+   Check `SHOW search_path` and `SELECT current_schema()` with the migration
+   role. Set the path explicitly to the intended installation. If a table or
+   the SQLx ledger resolves outside that schema, investigate missing objects
+   and temporary tables before proceeding. Do not use a second installation
+   to supply missing tables.
+   A missing `scheduler_jobs` table with successful migration history requires
+   investigation and restoration from a verified backup. Never reset the
+   migration ledger to recreate an empty jobs table.
+
+   The check compares the first two active rows with the stored head and
+   count even on an indexed database. A lease beyond both rows requires
+   a count of at least three. This bounded check
+   cannot detect every counter mismatch.
+   A refusal preserves the leases and reservations. Expired tokens count until
+   released.
+
+   If the check reports an incompatible `scheduler_jobs_one_lease_per_fifo`,
+   keep writers stopped. Inspect its table, validity, key definitions and
+   predicate. Have the database owner resolve the name conflict after
+   reviewing dependencies. Rerun the check to identify any queue drift or
+   duplicate leases before building the index. If SQLx already recorded
+   migration `20261216182700` but its index is missing, replay the
+   [index DDL](../../crates/wdrr-scheduler-postgres/migrations/20261216182700_enforce_one_lease_per_fifo.sql)
+   once the preflight reports only the missing index. Recheck the catalog
+   with the preflight. SQLx skips previously recorded migrations.
+
+   If preflight reports a missing or incompatible handoff definition,
+   keep writers stopped. Have the database owner review dependencies and
+   restore the validated `scheduler_jobs_displaced_handoff_check` and the
+   non-null boolean `handoff_displaced` column with default `false`. Preserve
+   existing markers. If the column or its data was lost, recover it from
+   a verified backup before proceeding. For a conflicting constraint
+   before installation, resolve the name conflict first. Rerun preflight.
+3. For a leased FIFO requiring repair or drain, keep writers stopped. On
+   a database immediately before or after the unique index migration
+   `20261216182700`, apply the
+   [handoff marker](../../crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql)
+   and [verified backfill](../../crates/wdrr-scheduler-postgres/migrations/20261217130415_verify_and_backfill_displaced_handoffs.sql)
+   together before running updated repair or recovery code. Run both even
+   if the constraint already exists. From the repository root with the
+   migration role and the target database selected, run
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 --single-transaction \
+     -f crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql \
+     -f crates/wdrr-scheduler-postgres/migrations/20261217130415_verify_and_backfill_displaced_handoffs.sql
+   ```
+
+   This step preserves tokens, reservations and SQLx history. It marks
+   unstarted leases behind earlier active jobs and uses repair audit records
+   since claim to identify handoffs that have returned to the head.
+4. Use the updated library's repositories directly before startup migration.
+   Enumerate the distinct `(namespace, tenant, provider, effective_user)` keys
+   of leased jobs in bounded pages. For each key, [check and repair the queue
+   head and counters](reconcile-and-delivery.md) under the normal writer locks.
+   Use `PostgresQueueRepairRepository` with a complete, bounded recount. Stop
+   on incomplete or over-limit repairs. Rerun the standalone preflight SQL.
+   Resolve any remaining head or count mismatch before recovery. A duplicate
+   lease refusal at this point requires the fenced drain below.
+5. Run bounded `RecoveryRunner::recover_once` passes with the application's
+   retry policy and terminal events. The reapers check each token and start
+   marker, decline expired handoffs, and handle expired started attempts
+   through retry or terminal transitions. Allow live leases to reach their
+   deadlines. A zero-work pass alone cannot certify that all leases drained.
+6. Confirm that `SELECT count(*) FROM scheduler_jobs WHERE state = 'leased'`
+   returns zero after the drain, verify queue and capacity counters, then
+   repeat step 2 to handle any missing index, then run `migrate_postgres`.
+   SQLx builds the unique index for pending migrations and safely replays
+   and records pending handoff migrations. Check that the unique partial index
+   `scheduler_jobs_one_lease_per_fifo` is valid before restarting updated
+   replicas. If recovery or reconciliation fails, keep dispatch stopped and
+   investigate. Never clear tokens, edit migration history, or replay provider
+   calls to make the index build succeed.
+
 ## Stuck or expired job leases
 
 1. Obtain exact-job inspection permission and inspect lifecycle/lease metadata.

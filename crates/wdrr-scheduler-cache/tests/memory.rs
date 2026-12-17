@@ -416,3 +416,31 @@ async fn residency_starts_after_source_read() {
     clock.set(110);
     assert_eq!(cache.entry_count(), 0);
 }
+
+#[tokio::test]
+async fn expired_recent_hit_is_evicted_before_live_lru_and_expiry_tracks_hits() {
+    let source = Source::new(vec![Ok(Some(value(1))); 3]);
+    let clock = Arc::new(Clock::default());
+    let cache = cache(source.clone(), clock.clone(), 2, 4096);
+    cache.read(&request("a")).await.unwrap();
+    clock.set(5);
+    cache.read(&request("b")).await.unwrap();
+    for _ in 0..100 {
+        assert_eq!(
+            cache.read(&request("a")).await.unwrap().origin,
+            ProjectionOrigin::Memory
+        );
+    }
+    clock.set(10);
+    cache.read(&request("c")).await.unwrap();
+    assert_eq!(
+        cache.read(&request("b")).await.unwrap().origin,
+        ProjectionOrigin::Memory
+    );
+    assert_eq!(cache.entry_count(), 2);
+    clock.set(15);
+    assert_eq!(cache.entry_count(), 1);
+    clock.set(20);
+    assert_eq!(cache.entry_count(), 0);
+    assert_eq!(source.calls.load(Ordering::SeqCst), 3);
+}

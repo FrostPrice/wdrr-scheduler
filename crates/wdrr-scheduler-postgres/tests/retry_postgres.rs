@@ -76,6 +76,11 @@ async fn worker_retry_releases_lease_once_without_advancing_fifo()
             .await?,
         RetryOutcome::AttemptsExhausted
     );
+    assert_eq!(
+        repo.schedule_retry(&attempt, policy, Duration::from_micros(i64::MAX as u64))
+            .await?,
+        RetryOutcome::BusinessDeadlineElapsed
+    );
     let (a, b) = tokio::join!(
         repo.schedule_retry(&attempt, policy, Duration::from_secs(30)),
         repo.schedule_retry(&attempt, policy, Duration::from_secs(30))

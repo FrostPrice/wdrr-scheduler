@@ -174,18 +174,30 @@ impl InspectionRepository for PostgresInspectionRepository {
         page: &'a InspectionPage,
     ) -> InspectionFuture<'a, Vec<PartitionSummary>> {
         Box::pin(async move {
-            let sql = format!(
+            // Limit each indexed path before deduplication. A partition can
+            // match both its canonical provider ID and its display alias.
+            let prefix = format!(
                 "SELECT {PARTITION_COLUMNS} FROM scheduler_partitions \
-                 WHERE ($1::text IS NULL OR (namespace, tenant, provider) > ($1, $2, $3)) \
-                 AND ($5::text IS NULL OR provider = $5 OR display_alias = $5) \
-                 ORDER BY namespace, tenant, provider LIMIT $4"
+                 WHERE (namespace, tenant, provider) > ($1, $2, $3)"
             );
-            let rows = sqlx::query(&sql)
-                .bind(page.after.as_ref().map(|key| key.namespace.as_str()))
-                .bind(page.after.as_ref().map(|key| key.tenant.as_str()))
-                .bind(page.after.as_ref().map(|key| key.provider.as_str()))
-                .bind(i64::from(page.limit()))
-                .bind(page.provider_match().map(DisplayAlias::as_str))
+            let order = "ORDER BY namespace, tenant, provider LIMIT $4";
+            let sql = if page.provider_match().is_some() {
+                format!(
+                    "({prefix} AND provider = $5 {order}) UNION \
+                     ({prefix} AND display_alias = $5 {order}) {order}"
+                )
+            } else {
+                format!("{prefix} {order}")
+            };
+            let mut query = sqlx::query(&sql)
+                .bind(page.after.as_ref().map_or("", |key| key.namespace.as_str()))
+                .bind(page.after.as_ref().map_or("", |key| key.tenant.as_str()))
+                .bind(page.after.as_ref().map_or("", |key| key.provider.as_str()))
+                .bind(i64::from(page.limit()));
+            if let Some(filter) = page.provider_match() {
+                query = query.bind(filter.as_str());
+            }
+            let rows = query
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|_| InspectionError::Unavailable)?;

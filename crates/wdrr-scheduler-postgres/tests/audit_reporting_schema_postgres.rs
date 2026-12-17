@@ -1,39 +1,13 @@
 mod support {
+    pub mod migrations;
     pub mod postgres;
 }
-use std::{future::Future, pin::Pin};
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_postgres::migrate_postgres;
 const VERSION: i64 = 20261207163821;
 const DDL: &str = include_str!("../migrations/20261207163821_record_audit_reporting_delivery.sql");
-// Use SQLx's public source extension rather than mutate its hidden Migrator fields.
-#[derive(Debug)]
-struct BeforeReporting;
-impl sqlx::migrate::MigrationSource<'static> for BeforeReporting {
-    fn resolve(
-        self,
-    ) -> Pin<
-        Box<
-            dyn Future<
-                    Output = Result<
-                        Vec<sqlx::migrate::Migration>,
-                        Box<dyn std::error::Error + Send + Sync>,
-                    >,
-                > + Send
-                + 'static,
-        >,
-    > {
-        Box::pin(async {
-            Ok(sqlx::migrate!("./migrations")
-                .iter()
-                .filter(|m| m.version < VERSION)
-                .cloned()
-                .collect())
-        })
-    }
-}
 async fn before(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
-    sqlx::migrate::Migrator::new(BeforeReporting)
+    sqlx::migrate::Migrator::new(support::migrations::Before(VERSION))
         .await?
         .run(&f.pool)
         .await?;
@@ -89,6 +63,18 @@ async fn upgrade_freezes_old_prefix_without_bulk_backfill_and_replay_preserves_r
     .fetch_all(&f.pool)
     .await?;
     replay(&f).await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261216173000_index_audit_delivery_eligibility.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
+    let index: String = sqlx::query_scalar(
+        "SELECT pg_get_indexdef('scheduler_audit_reporting_eligible'::regclass)",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert!(index.contains("COALESCE(lease_expires_at, enqueued_at), audit_id"));
+    assert!(index.contains("published_at IS NULL") && index.contains("generation <"));
     migrate_postgres(&f.pool).await?;
     assert_eq!(
         sqlx::query_scalar::<_, Vec<i64>>(
@@ -201,13 +187,20 @@ async fn migration_barrier_waits_for_old_audit_writer_before_freezing_history()
     let pool = f.pool.clone();
     let migration = tokio::spawn(async move { migrate_postgres(&pool).await });
     // Verify the migration is blocked on the actual audit lock, not a sleep guess.
-    tokio::time::timeout(std::time::Duration::from_secs(5),async {
-        loop {
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='scheduler_audit'::regclass AND mode='ShareRowExclusiveLock' AND NOT granted)").fetch_one(&f.pool).await.unwrap();
-            if waiting {break;}
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM pg_locks \
+             WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) \
+             AND relation='scheduler_audit'::regclass AND mode='ShareRowExclusiveLock' AND NOT granted)",
+        )
+        .fetch_one(&f.pool)
+        .await?
+        {
             tokio::task::yield_now().await;
         }
-    }).await?;
+        Ok::<_, sqlx::Error>(())
+    })
+    .await??;
     assert!(!migration.is_finished());
     writer.commit().await?;
     migration.await??;
@@ -396,5 +389,138 @@ async fn invoker_capture_requires_explicit_writer_grants_and_does_not_grant_rece
     sqlx::query(&format!("DROP ROLE {role}"))
         .execute(&f.pool)
         .await?;
+    Ok(())
+}
+
+const VERIFY_ENQUEUE: &str =
+    include_str!("../migrations/20261217133839_verify_audit_delivery_enqueue_time.sql");
+
+async fn assert_enqueue_refused(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    let err = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(err.to_string().contains("enqueued_at"), "{err}");
+    let direct = sqlx::raw_sql(VERIFY_ENQUEUE)
+        .execute(&f.pool)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        direct.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("23514")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn incompatible_enqueue_column_blocks_upgrade_before_history_or_receipts_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    sqlx::migrate::Migrator::new(support::migrations::Before(20261216173000))
+        .await?
+        .run(&f.pool)
+        .await?;
+    sqlx::query(
+        "ALTER TABLE scheduler_audit_reporting_deliveries ADD COLUMN enqueued_at timestamptz",
+    )
+    .execute(&f.pool)
+    .await?;
+    let id = audit(&f.pool, "waiting").await?;
+    assert_enqueue_refused(&f).await?;
+    sqlx::query("ALTER TABLE scheduler_audit_reporting_deliveries ALTER COLUMN enqueued_at SET DEFAULT statement_timestamp()")
+        .execute(&f.pool).await?;
+    assert_enqueue_refused(&f).await?;
+    let untouched: (i64, bool, i64, bool) = sqlx::query_as(
+        "SELECT audit_id, enqueued_at IS NULL, generation,
+            NOT EXISTS (SELECT FROM _sqlx_migrations WHERE version >= 20261216173000)
+         FROM scheduler_audit_reporting_deliveries",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(untouched, (id, true, 0, true));
+
+    // Simulate a reviewed repair of just the missing timestamp.
+    sqlx::raw_sql(
+        "UPDATE scheduler_audit_reporting_deliveries SET enqueued_at=statement_timestamp()
+         WHERE enqueued_at IS NULL;
+         ALTER TABLE scheduler_audit_reporting_deliveries ALTER COLUMN enqueued_at SET NOT NULL;",
+    )
+    .execute(&f.pool)
+    .await?;
+    migrate_postgres(&f.pool).await?;
+    let new = audit(&f.pool, "captured").await?;
+    use wdrr_scheduler_core::{
+        ActorId, AuditDestinationId, AuditExportIdentity, AuditExportLease, AuditExportRepository,
+        AuditRecordLimit, AuditReportingCommand, AuditReportingRepository, AuditSourceId,
+        ErrorCode,
+    };
+    let repo = wdrr_scheduler_postgres::PostgresAuditReportingRepository::new(f.pool.clone());
+    let command = AuditReportingCommand {
+        identity: AuditExportIdentity {
+            source: AuditSourceId::new("source")?,
+            destination: AuditDestinationId::new("reporting")?,
+        },
+        actor: ActorId::new("operator")?,
+        reason: ErrorCode::new("enable")?,
+    };
+    repo.configure(&command).await?;
+    for expected in [id, new] {
+        let delivery = repo
+            .claim(
+                &command.identity,
+                AuditExportLease::new(std::time::Duration::from_secs(60))?,
+                AuditRecordLimit::new(AuditRecordLimit::MAX_BYTES)?,
+            )
+            .await?
+            .expect("both repaired and newly captured deliveries are claimable");
+        assert_eq!(delivery.receipt.audit_id.get(), expected as u64);
+        assert_eq!(delivery.receipt.generation.get(), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn audit_enqueue_definition_is_checked_after_sqlx_has_recorded_the_migration()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    for change in [
+        "DROP DEFAULT",
+        "SET DEFAULT 'infinity'",
+        "SET DEFAULT CURRENT_TIMESTAMP",
+        "SET DEFAULT statement_timestamp(), ALTER COLUMN enqueued_at DROP NOT NULL",
+    ] {
+        sqlx::query(&format!(
+            "ALTER TABLE scheduler_audit_reporting_deliveries ALTER COLUMN enqueued_at {change}"
+        ))
+        .execute(&f.pool)
+        .await?;
+        assert_enqueue_refused(&f).await?;
+    }
+    sqlx::query("ALTER TABLE scheduler_audit_reporting_deliveries DROP COLUMN enqueued_at")
+        .execute(&f.pool)
+        .await?;
+    assert_enqueue_refused(&f).await?;
+    for kind in ["timestamp", "timestamptz(0)", "date"] {
+        sqlx::query(&format!(
+            "ALTER TABLE scheduler_audit_reporting_deliveries ADD COLUMN enqueued_at {kind}
+             NOT NULL DEFAULT statement_timestamp()",
+        ))
+        .execute(&f.pool)
+        .await?;
+        assert_enqueue_refused(&f).await?;
+        sqlx::query("ALTER TABLE scheduler_audit_reporting_deliveries DROP COLUMN enqueued_at")
+            .execute(&f.pool)
+            .await?;
+    }
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261216173000_index_audit_delivery_eligibility.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
+    sqlx::raw_sql(VERIFY_ENQUEUE).execute(&f.pool).await?;
+    sqlx::query("ALTER TABLE scheduler_audit_reporting_deliveries ALTER COLUMN enqueued_at TYPE timestamptz(6)")
+        .execute(&f.pool).await?;
+    sqlx::raw_sql(VERIFY_ENQUEUE).execute(&f.pool).await?;
+    migrate_postgres(&f.pool).await?;
     Ok(())
 }

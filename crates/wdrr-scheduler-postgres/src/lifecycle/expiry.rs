@@ -3,7 +3,7 @@
 use std::num::NonZeroU16;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     DeliveryId, ExpiredJob, ExpiryBatch, ExpiryError, ExpiryEvent, ExpiryFuture, ExpiryRepository,
     JobExpiryCommand, JobExpiryFuture, JobExpiryOutcome, JobExpiryRepository, JobId,
@@ -191,10 +191,29 @@ impl PostgresExpiryRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result =
+            Self::expire_one_locked(&mut tx, candidate, event, limits, actor, reason).await;
+        match &result {
+            Ok(JobExpiryOutcome::Expired(_)) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => tx.rollback().await.map_err(unavailable)?,
+        }
+        result
+    }
+
+    async fn expire_one_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        candidate: &Candidate,
+        event: &ExpiryEvent,
+        limits: OutboxLimits,
+        actor: &str,
+        reason: Option<&str>,
+    ) -> Result<JobExpiryOutcome, TransactionFailure<ExpiryError>> {
         let capacity = sqlx::query(
             "SELECT pending_count FROM scheduler_capacity WHERE singleton = true FOR UPDATE",
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?
         .ok_or(ExpiryError::InconsistentState)?;
@@ -205,7 +224,7 @@ impl PostgresExpiryRepository {
         .bind(&candidate.namespace)
         .bind(&candidate.tenant)
         .bind(&candidate.provider)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
@@ -220,7 +239,7 @@ impl PostgresExpiryRepository {
         .bind(&candidate.tenant)
         .bind(&candidate.provider)
         .bind(&candidate.user)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
@@ -232,7 +251,7 @@ impl PostgresExpiryRepository {
         )
         .bind(&candidate.job_id)
         .bind(&candidate.namespace).bind(&candidate.tenant).bind(&candidate.provider).bind(&candidate.user)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
@@ -257,7 +276,7 @@ impl PostgresExpiryRepository {
             .map_err(|_| ExpiryError::InconsistentState)?;
             let stored: Option<String> = sqlx::query_scalar(
                 "SELECT delivery_id FROM scheduler_outbox WHERE job_id = $1 AND transition_version = $2"
-            ).bind(&candidate.job_id).bind(stored_version).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            ).bind(&candidate.job_id).bind(stored_version).fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
             return Ok(JobExpiryOutcome::AlreadyExpired(ExpiredJob {
                 job_id: JobId::new(candidate.job_id.clone())
                     .map_err(|_| ExpiryError::InconsistentState)?,
@@ -273,7 +292,7 @@ impl PostgresExpiryRepository {
             return Ok(JobExpiryOutcome::AlreadyTerminal);
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         if job
@@ -283,12 +302,10 @@ impl PostgresExpiryRepository {
         {
             return Ok(JobExpiryOutcome::NotDue);
         }
-        let count: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
-        if count <= 0
-            || partition
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
+        if partition
+            .try_get::<i64, _>("pending_count")
+            .map_err(inconsistent)?
+            <= 0
             || capacity
                 .try_get::<i64, _>("pending_count")
                 .map_err(inconsistent)?
@@ -296,31 +313,10 @@ impl PostgresExpiryRepository {
         {
             return Err(ExpiryError::InconsistentState.into());
         }
-        let sequence: i64 = job.try_get("user_sequence").map_err(inconsistent)?;
-        let head: Option<i64> = queue.try_get("head_sequence").map_err(inconsistent)?;
-        let next_head = if head == Some(sequence) {
-            let next: Option<i64> = sqlx::query_scalar(
-                "SELECT MIN(user_sequence) FROM scheduler_jobs WHERE namespace = $1 \
-                 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
-                 AND user_sequence > $5 AND state IN ('pending', 'leased', 'retry_wait')",
-            )
-            .bind(&candidate.namespace)
-            .bind(&candidate.tenant)
-            .bind(&candidate.provider)
-            .bind(&candidate.user)
-            .bind(sequence)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(TransactionFailure::Storage)?;
-            if (count == 1) != next.is_none() {
-                return Err(ExpiryError::InconsistentState.into());
-            }
-            next
-        } else if head.is_some_and(|value| value < sequence) && count > 1 {
-            head
-        } else {
-            return Err(ExpiryError::InconsistentState.into());
-        };
+        let next_head =
+            crate::queue::lease::position(tx, &queue, &job, ExpiryError::InconsistentState)
+                .await?
+                .head_after_terminal;
         let old_version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
         let next_version = old_version
             .checked_add(1)
@@ -350,7 +346,7 @@ impl PostgresExpiryRepository {
         )
         .bind(&candidate.job_id)
         .bind(next_version)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -368,7 +364,7 @@ impl PostgresExpiryRepository {
         .bind(&candidate.provider)
         .bind(&candidate.user)
         .bind(next_head)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -381,7 +377,7 @@ impl PostgresExpiryRepository {
         .bind(&candidate.namespace)
         .bind(&candidate.tenant)
         .bind(&candidate.provider)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -391,7 +387,7 @@ impl PostgresExpiryRepository {
             "UPDATE scheduler_capacity SET pending_count = pending_count - 1 \
              WHERE singleton = true AND pending_count > 0",
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -407,7 +403,7 @@ impl PostgresExpiryRepository {
         .bind(event.event_type.as_str())
         .bind(i32::from(event.payload_version.get()))
         .bind(&event.body)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query(
@@ -420,10 +416,9 @@ impl PostgresExpiryRepository {
         .bind(&candidate.job_id)
         .bind(actor)
         .bind(reason)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(JobExpiryOutcome::Expired(ExpiredJob {
             job_id,
             delivery_id,

@@ -163,3 +163,29 @@ async fn invalid_event_and_outbox_failure_leave_lease_unchanged()
     assert_eq!(counters, (2, 1));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn maximum_retry_delay_uses_remaining_time_without_overflow()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    seed(&fixture).await?;
+    let limit = NonZeroU16::MIN;
+    let policy = RetryPolicy::new(2)?;
+    let delay = Duration::from_micros(i64::MAX as u64);
+    let started = PostgresStartedLeaseRecoveryRepository::new(fixture.pool.clone());
+    let terminal = PostgresInsufficientWindowRecoveryRepository::new(fixture.pool.clone());
+    assert!(
+        started
+            .recover_expired(limit, policy, delay)
+            .await?
+            .retried
+            .is_empty()
+    );
+    let batch = terminal
+        .fail_insufficient_window(limit, policy, delay, &event(), OutboxLimits::new(2)?)
+        .await?;
+    assert_eq!(batch.failed.len(), 1);
+    assert_eq!(batch.failed[0].job_id.as_str(), "job-1");
+    Ok(())
+}

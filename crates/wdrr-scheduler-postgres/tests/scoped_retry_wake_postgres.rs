@@ -130,16 +130,6 @@ async fn scoped_and_legacy_writers_share_one_audited_idempotent_transition()
     );
     Ok(())
 }
-async fn wait_for_partition_lock(pool: &sqlx::PgPool) -> Result<(), Box<dyn std::error::Error>> {
-    tokio::time::timeout(std::time::Duration::from_secs(5),async {
-        loop {
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE 'SELECT 1 FROM scheduler_partitions%')").fetch_one(pool).await?;
-            if waiting {break Ok::<(),sqlx::Error>(());}
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    }).await??;
-    Ok(())
-}
 #[tokio::test]
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn scope_is_revalidated_after_waiting_for_the_normal_writer_lock()
@@ -154,7 +144,7 @@ async fn scope_is_revalidated_after_waiting_for_the_normal_writer_lock()
         .await?;
     let r = PostgresRetryWakeRepository::new(f.pool.clone());
     let waking = tokio::spawn(async move { r.wake_scoped_retry(&command(1)).await });
-    wait_for_partition_lock(&f.pool).await?;
+    support::postgres::wait_for_lock_waiter(&mut writer).await?;
     sqlx::query("UPDATE scheduler_jobs SET effective_user='other',transition_version=2")
         .execute(&mut *writer)
         .await?;
@@ -180,7 +170,7 @@ async fn current_scope_still_refuses_a_changed_cycle_and_rolls_back_failed_audit
         .await?;
     let r = PostgresRetryWakeRepository::new(f.pool.clone());
     let waking = tokio::spawn(async move { r.wake_scoped_retry(&command(1)).await });
-    wait_for_partition_lock(&f.pool).await?;
+    support::postgres::wait_for_lock_waiter(&mut writer).await?;
     sqlx::query("UPDATE scheduler_jobs SET transition_version=2")
         .execute(&mut *writer)
         .await?;
@@ -223,7 +213,7 @@ async fn scope_disappearing_during_the_lock_wait_is_not_found()
             .await?;
         let r = PostgresRetryWakeRepository::new(f.pool.clone());
         let waking = tokio::spawn(async move { r.wake_scoped_retry(&command(1)).await });
-        wait_for_partition_lock(&f.pool).await?;
+        support::postgres::wait_for_lock_waiter(&mut writer).await?;
         sqlx::query("DELETE FROM scheduler_jobs")
             .execute(&mut *writer)
             .await?;

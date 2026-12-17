@@ -323,10 +323,7 @@ async fn scope_changes_and_disappearance_during_capacity_lock_wait_are_not_found
                 .await?;
             let action = action.to_owned();
             let task = tokio::spawn(async move { post(&app, &action).await });
-            tokio::time::timeout(std::time::Duration::from_secs(5),async {loop {
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT pending_count FROM scheduler_capacity%')").fetch_one(&f.pool).await?;
-            if waiting {break Ok::<(),sqlx::Error>(());}tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }}).await??;
+            support::postgres::wait_for_lock_waiter(&mut tx).await?;
             if remove {
                 sqlx::query("DELETE FROM scheduler_jobs")
                     .execute(&mut *tx)

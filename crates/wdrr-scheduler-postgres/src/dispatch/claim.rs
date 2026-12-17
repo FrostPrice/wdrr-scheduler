@@ -351,14 +351,12 @@ impl PostgresClaimRepository {
             }
             return Ok(ClaimOutcome::UserRateUnavailable);
         }
-        let lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(timing.lease_us()))
-            .ok_or(ClaimError::InvalidLimits)?
-            .min(expires_at);
-        let max_lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(timing.max_lease_us()))
-            .ok_or(ClaimError::InvalidLimits)?
-            .min(expires_at);
+        // Even a valid i64 microsecond duration can exceed Chrono's range
+        // when added to the clock. Bound both durations before addition.
+        let remaining = expires_at - now;
+        let deadline = |us| now + chrono::Duration::microseconds(us).min(remaining);
+        let lease_end = deadline(timing.lease_us());
+        let max_lease_end = deadline(timing.max_lease_us());
         let handoff_end = now
             .checked_add_signed(chrono::Duration::microseconds(timing.handoff_us()))
             .ok_or(ClaimError::InvalidLimits)?;
@@ -505,21 +503,28 @@ async fn lock_head(
         .map_err(inconsistent)?
         .ok_or(ClaimError::InconsistentState)?;
     let job = sqlx::query(
-        "SELECT job_id, state, ready_at, expires_at, cancellation_requested, cost, \
+        "SELECT user_sequence, job_id, state, ready_at, expires_at, cancellation_requested, cost, \
          original_user, application_reference, payload_kind, payload_version, \
          payload_bytes, payload_reference, previous_attempts \
          FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
-         AND effective_user = $4 AND user_sequence = $5 FOR UPDATE",
+         AND effective_user = $4 AND state IN ('pending', 'leased', 'retry_wait') \
+         ORDER BY user_sequence LIMIT 1 FOR UPDATE",
     )
     .bind(key.namespace.as_str())
     .bind(key.tenant.as_str())
     .bind(key.provider.as_str())
     .bind(candidate.effective_user.as_str())
-    .bind(sequence)
     .fetch_optional(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?
     .ok_or(ClaimError::InconsistentState)?;
+    if job
+        .try_get::<i64, _>("user_sequence")
+        .map_err(inconsistent)?
+        != sequence
+    {
+        return Err(ClaimError::InconsistentState.into());
+    }
     // A concurrent rate writer can open the slot while we wait. Anchor
     // eligibility and the lease to the time after all blocking row locks.
     let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
@@ -541,12 +546,10 @@ fn inconsistent(_: sqlx::Error) -> ClaimError {
     ClaimError::InconsistentState
 }
 fn job_update_error(error: sqlx::Error) -> TransactionFailure<ClaimError> {
-    if let sqlx::Error::Database(ref database) = error
-        && database.constraint() == Some("scheduler_jobs_unique_lease_token")
-    {
-        ClaimError::DuplicateLeaseToken.into()
-    } else {
-        TransactionFailure::Storage(error)
+    match error.as_database_error().and_then(|db| db.constraint()) {
+        Some("scheduler_jobs_unique_lease_token") => ClaimError::DuplicateLeaseToken.into(),
+        Some("scheduler_jobs_one_lease_per_fifo") => ClaimError::InconsistentState.into(),
+        _ => TransactionFailure::Storage(error),
     }
 }
 fn positive_u32(value: i32) -> Result<u32, ClaimError> {

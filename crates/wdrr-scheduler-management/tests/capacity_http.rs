@@ -145,6 +145,14 @@ async fn bounded_observations_and_closed_inputs() {
             400
         );
     }
+    let path = "/repair?dry_run=true";
+    let body = r#"{"limit":100,"reason":"operator-request"}"#;
+    assert_eq!(send(&a, "POST", path, "check", body).await.0, 403);
+    assert_eq!(send(&a, "POST", path, "repair", body).await.0, 400);
+    assert_eq!(
+        send(&a, "POST", path, "repair", &"x".repeat(5000)).await.0,
+        400
+    );
     for b in [
         json!({"limit":100,"reason":"operator-request","actor":"spoof"}),
         json!({"limit":0,"reason":"operator-request"}),

@@ -1,5 +1,7 @@
 #[path = "../../wdrr-scheduler-postgres/tests/support/postgres.rs"]
 mod postgres;
+#[path = "../../wdrr-scheduler-postgres/tests/support/release.rs"]
+mod release;
 
 use std::{
     num::NonZeroU16,
@@ -122,14 +124,7 @@ async fn single_slot_claim(
     panic!("ready user must become a candidate within bounded ring visits")
 }
 
-async fn single_slot_recovery(started: bool) -> Result<(), Box<dyn std::error::Error>> {
-    use wdrr_scheduler_core::{HandoffRecoveryRepository, StartedLeaseRecoveryRepository};
-    use wdrr_scheduler_postgres::{
-        PostgresHandoffRecoveryRepository, PostgresStartedLeaseRecoveryRepository,
-    };
-
-    let fixture = PostgresFixture::start().await?;
-    let lost = seed_and_claim(&fixture).await?;
+async fn admit_other_user(fixture: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
     let other = NewJob {
         id: JobId::new("other-job")?,
         partition: key(),
@@ -149,6 +144,18 @@ async fn single_slot_recovery(started: bool) -> Result<(), Box<dyn std::error::E
             .await?,
         AdmissionOutcome::Accepted
     );
+    Ok(())
+}
+
+async fn single_slot_recovery(started: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{HandoffRecoveryRepository, StartedLeaseRecoveryRepository};
+    use wdrr_scheduler_postgres::{
+        PostgresHandoffRecoveryRepository, PostgresStartedLeaseRecoveryRepository,
+    };
+
+    let fixture = PostgresFixture::start().await?;
+    let lost = seed_and_claim(&fixture).await?;
+    admit_other_user(&fixture).await?;
     if started {
         assert!(matches!(
             PostgresAttemptStartRepository::new(fixture.pool.clone())
@@ -654,6 +661,13 @@ async fn handler_budget_exhaustion_leaves_started_lease_for_recovery()
         run(&fixture, &claim, &handler).await?,
         ClaimExecutionOutcome::HandlerTimedOut
     );
+    // The original call has an uncertain result. Replaying this token
+    // must recognize the start marker without invoking the handler again.
+    assert_eq!(
+        run(&fixture, &claim, &handler).await?,
+        ClaimExecutionOutcome::StartAmbiguous
+    );
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
     let (state, marked, in_flight): (String, bool, i32) = sqlx::query_as(
         "SELECT j.state, j.attempt_started_at IS NOT NULL, p.in_flight FROM scheduler_jobs j CROSS JOIN scheduler_partitions p WHERE j.job_id = 'job-1'",
     ).fetch_one(&fixture.pool).await?;
@@ -832,6 +846,125 @@ async fn blocked_prestart_declines_without_calling_handler()
         (state.as_str(), token, in_flight, unstarted),
         ("pending", None, 0, 0)
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn worker_declines_displaced_handoff_behind_a_restored_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    decline_displaced_handoff(false).await
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn worker_declines_displaced_handoff_after_the_restored_head_leaves()
+-> Result<(), Box<dyn std::error::Error>> {
+    decline_displaced_handoff(true).await
+}
+
+async fn decline_displaced_handoff(remove_head: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        ActorId, QueueRepairCommand, QueueRepairOutcome, QueueRepairRepository, ReconciliationLimit,
+    };
+    use wdrr_scheduler_postgres::PostgresQueueRepairRepository;
+    let f = PostgresFixture::start().await?;
+    let claim = seed_and_claim(&f).await?;
+    // Reproduce a legacy handoff on the second active job. The job ID and
+    // token remain valid, but repair discards the visit that paid for it.
+    sqlx::raw_sql(
+        "UPDATE scheduler_jobs SET user_sequence=3 WHERE job_id='job-1';
+         UPDATE scheduler_user_queues SET next_sequence=4, head_sequence=3;",
+    )
+    .execute(&f.pool)
+    .await?;
+    let repair = PostgresQueueRepairRepository::new(f.pool.clone())
+        .repair_queue(&QueueRepairCommand {
+            partition: key(),
+            effective_user: claim.job.effective_user.clone(),
+            actor: ActorId::new("operator")?,
+            reason: ErrorCode::new("drift")?,
+            limit: ReconciliationLimit::new(2)?,
+        })
+        .await?;
+    assert!(
+        matches!(repair, QueueRepairOutcome::Repaired { corrected, .. } if corrected.head == Some(2))
+    );
+    if remove_head {
+        let cancelled = PostgresCancellationRepository::new(f.pool.clone())
+            .cancel(
+                &CancellationCommand {
+                    job_id: JobId::new("job-2")?,
+                    actor: ActorId::new("application")?,
+                    reason: ErrorCode::new("cancelled")?,
+                },
+                &CompletionEvent {
+                    event_type: EventType::new("job.cancelled")?,
+                    payload_version: NonZeroU16::MIN,
+                    body: vec![],
+                },
+                OutboxLimits::new(1024)?,
+            )
+            .await?;
+        assert!(matches!(cancelled, CancellationOutcome::Cancelled { .. }));
+    }
+    admit_other_user(&f).await?;
+    let handler = handler(&f, HandlerOutcome::Succeeded, false);
+    let mut stale = claim.clone();
+    stale.lease_token = LeaseToken::new("wrong-token")?;
+    assert_eq!(
+        run(&f, &stale, &handler).await?,
+        ClaimExecutionOutcome::StaleLease
+    );
+    assert_eq!(
+        single_slot_claim(&f, 1).await?,
+        ClaimOutcome::CapacityUnavailable
+    );
+    // Decline must finish even when the pool cannot clean up a dropped
+    // start transaction. Its partition, rate, queue and job locks must be free.
+    let (pool, cleanup) = release::gated_pool(&f).await?;
+    let start = PostgresAttemptStartRepository::new(pool.clone());
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        run_with_start(
+            &f,
+            &claim,
+            &handler,
+            RetryPolicy::new(2)?,
+            &Decisions,
+            &start,
+        ),
+    )
+    .await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    assert_eq!(
+        result??,
+        ClaimExecutionOutcome::Declined {
+            block: wdrr_scheduler_core::AttemptStartBlock::DisplacedHandoff,
+            truncated_credit: 1,
+        }
+    );
+    assert_eq!(
+        run(&f, &claim, &handler).await?,
+        ClaimExecutionOutcome::StaleLease
+    );
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+    let state: (i32, i32, i64, i64, bool, i64) = sqlx::query_as(
+        "SELECT in_flight, unstarted, head_sequence, deficit,
+            provider_next_slot_at IS NULL AND NOT EXISTS
+                (SELECT FROM scheduler_user_rates WHERE next_allowed_at IS NOT NULL),
+            (SELECT count(*) FROM scheduler_audit WHERE action='unstarted_decline'
+                AND reason='truncated_credit=1' AND actor='worker')
+         FROM scheduler_partitions CROSS JOIN scheduler_user_queues WHERE effective_user='user'",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(state, (0, 0, if remove_head { 3 } else { 2 }, 0, true, 1));
+    let ClaimOutcome::Claimed(next) = single_slot_claim(&f, 2).await? else {
+        panic!("the waiting user must acquire the released slot without a recovery pass")
+    };
+    assert_eq!(next.job.id.as_str(), "other-job");
     Ok(())
 }
 

@@ -116,6 +116,14 @@ async fn audit_failure_rolls_back_head_repair() -> Result<(), Box<dyn std::error
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     seed(&fixture).await?;
+    sqlx::raw_sql(
+        "UPDATE scheduler_partitions SET in_flight=1, unstarted=1;
+         UPDATE scheduler_jobs SET state='leased', lease_owner='worker', lease_token='token',
+           claimed_at=now(), handoff_expires_at=now()+interval '1 minute',
+           lease_expires_at=now()+interval '2 minutes' WHERE user_sequence=2;",
+    )
+    .execute(&fixture.pool)
+    .await?;
     fixture.reject_audit_inserts().await?;
     let repository = PostgresHeadRepairRepository::new(fixture.pool.clone());
     assert_eq!(
@@ -126,6 +134,11 @@ async fn audit_failure_rolls_back_head_repair() -> Result<(), Box<dyn std::error
         "SELECT head_sequence, deficit, visit_funded FROM scheduler_user_queues WHERE effective_user = 'user'"
     ).fetch_one(&fixture.pool).await?;
     assert_eq!(queue, (Some(2), 1, true));
+    let displaced: bool =
+        sqlx::query_scalar("SELECT handoff_displaced FROM scheduler_jobs WHERE user_sequence=2")
+            .fetch_one(&fixture.pool)
+            .await?;
+    assert!(!displaced);
     Ok(())
 }
 

@@ -2,6 +2,7 @@
 
 mod head_repair;
 mod hold;
+pub(crate) mod lease;
 mod repair;
 mod weight;
 

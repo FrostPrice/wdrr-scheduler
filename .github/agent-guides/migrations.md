@@ -23,7 +23,10 @@ decisions before editing tables that carry scheduler state.
 - The initial schema migration was corrected while this repository had no
   application users. The pre-release correction for decision 0115 also put
   `ring_turn_end` and its cursor constraint in the baseline and removed the
-  separate column migration. This exception only covers that correction.
+  separate column migration. The unreleased baseline also names the
+  original payload and concurrency checks so migrations `20261201160000`
+  and `20261112000200` can drop them directly even with
+  `quote_all_identifiers=on`. These corrections assume a fresh database.
   A disposable database that applied its old contents
   must be recreated before using the corrected baseline. For a database
   whose data must be retained, stop and plan a reviewed transition from its
@@ -66,7 +69,38 @@ contains the ordered source files. SQLx embeds that directory relative to the
 PostgreSQL crate's `Cargo.toml`.
 
 
+## One lease per FIFO upgrade
+
+When upgrading existing databases, keep new claims quiesced and use the
+[leased FIFO preflight, bounded repair and fenced drain](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
+Hold SQLx's advisory lock on one session from before the preflight through
+the last migration. Release it on errors and discard the session on
+cancellation. For direct SQL, exclude concurrent migrations and run the
+same check explicitly. A missing jobs table with successful SQLx history
+must block startup. Compare the schema of each visible scheduler table
+and the SQLx ledger with `current_schema()` before trusting names resolved
+by `search_path`. When adding a scheduler table, include it in that check.
+
+Before trusting the unique lease index, check its schema, table, validity,
+uniqueness, key definitions and predicate. Refuse a missing index when
+SQLx has recorded migration `20261216182700`. Check leased FIFOs on both
+sides of that migration. A lease outside the first two active sequences
+proves a minimum of three jobs even if the stored head is correct.
+
+Verify the definition of any existing displacement column and validated
+check constraint. Require both once SQLx records `20261216202653`. Before a
+manual recovery or drain, run that file and `20261217130415` together in
+one transaction. A matching constraint can predate the backfill.
+`schema_postgres` exercises refusal, preservation of tokens, incomplete and
+complete queue repair, recovery, SQLx replay and enforcement after upgrade.
+
 ## Audit reporting capture upgrade (0107)
+
+Validate the enqueue column before allowing migration `20261216173000`
+to reuse an existing definition and on subsequent migrations. It must be
+a non-null, full-precision `timestamptz` with the built-in
+`statement_timestamp()` default. Keep the preflight and forward validation
+consistent. See the [repair guidance](../../crates/wdrr-scheduler-postgres/migrations/README.md#audit-delivery-eligibility).
 
 The reporting migration takes a writer-conflicting lock on `scheduler_audit`, adds
 its capture ledger and freezes the historical boundary without bulk backfill.

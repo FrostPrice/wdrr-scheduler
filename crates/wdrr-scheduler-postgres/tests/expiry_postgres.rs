@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
     pub mod transaction_retry;
 }
 
@@ -804,6 +805,47 @@ async fn expiry_backoff_drop_and_competing_transitions_revalidate()
         assert_eq!(future.await?, expected);
         assert_eq!(snapshot(&f).await?, committed);
         assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn expiry_replays_and_refusals_release_lifecycle_locks()
+-> Result<(), Box<dyn std::error::Error>> {
+    use support::release::{check_lifecycle_locks, gated_pool};
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let limits = OutboxLimits::new(2)?;
+    let repo = PostgresExpiryRepository::new(f.pool.clone());
+    let JobExpiryOutcome::Expired(receipt) =
+        repo.expire_job(&command("job-1"), &event(), limits).await?
+    else {
+        panic!("expected expiry")
+    };
+    let before = snapshot(&f).await?;
+    for (id, limit, expected) in [
+        (
+            "job-1",
+            limits,
+            Ok(JobExpiryOutcome::AlreadyExpired(receipt)),
+        ),
+        ("job-leased", limits, Ok(JobExpiryOutcome::Leased)),
+        ("job-2", limits, Ok(JobExpiryOutcome::NotDue)),
+        (
+            "job-3",
+            OutboxLimits::new(1)?,
+            Err(ExpiryError::BodyTooLarge),
+        ),
+    ] {
+        let (pool, gate) = gated_pool(&f).await?;
+        let result = PostgresExpiryRepository::new(pool.clone())
+            .expire_job(&command(id), &event(), limit)
+            .await;
+        check_lifecycle_locks(&f, pool, gate, id).await?;
+        assert_eq!(result, expected);
+        assert_eq!(snapshot(&f).await?, before);
     }
     Ok(())
 }

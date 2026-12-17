@@ -2,12 +2,14 @@
 
 This ignored PostgreSQL comparison runs the same configured synthetic workload
 with maintenance disabled and enabled in separate fresh PostgreSQL 17 containers.
-It defaults to two trials: off/on first, then on/off.
+The suite refuses both `WDRR_TEST_DATABASE_URL` and
+`WDRR_TEST_DISPOSABLE_CLUSTER_URL`. By default the two trials run
+maintenance off then on, followed by on then off.
 It exercises the real admission, cancellation, outbox dispatch and retention
 adapters. It does not run provider workers or an external publication transport.
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   cargo test -p wdrr-scheduler-postgres --test retention_load_postgres \
   -- --ignored --nocapture
 ```
@@ -45,7 +47,7 @@ inputs are reconstructed for admission retries in every mode and trial.
 A larger reproducible profile is:
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   WDRR_RETENTION_LOAD_JOBS=512 \
   WDRR_RETENTION_LOAD_HISTORY=2048 \
   WDRR_RETENTION_LOAD_PRODUCERS=4 \
@@ -184,7 +186,7 @@ collection after dependency changes without relying on a latency threshold.
 ## Longer paced/settling run
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   WDRR_RETENTION_LOAD_ENTROPY=mixed \
   WDRR_RETENTION_LOAD_TRIALS=1 \
   WDRR_RETENTION_LOAD_JOBS=128 \
@@ -241,7 +243,7 @@ conservative lock-wait observations. The high profile uses 256 new jobs, 1,024
 history jobs, four producers, 4,096-byte content and batch 32:
 
 ```sh
-env -u WDRR_TEST_DATABASE_URL \
+env -u WDRR_TEST_DATABASE_URL -u WDRR_TEST_DISPOSABLE_CLUSTER_URL \
   WDRR_RETENTION_LOAD_ENTROPY=high WDRR_RETENTION_LOAD_TRIALS=2 \
   WDRR_RETENTION_LOAD_JOBS=256 WDRR_RETENTION_LOAD_HISTORY=1024 \
   WDRR_RETENTION_LOAD_PRODUCERS=4 WDRR_RETENTION_LOAD_PAYLOAD_BYTES=4096 \

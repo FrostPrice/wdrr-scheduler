@@ -11,15 +11,15 @@ use wdrr_scheduler_core::{
     ApplicationReferenceId, AttemptStartFuture, AttemptStartOutcome, AttemptStartRepository,
     CancellationCommand, CancellationEvent, CancellationFuture, CancellationOutcome,
     CancellationRepository, ClaimTiming, ClaimedJob, CoordinatorError, CoordinatorFuture,
-    CoordinatorId, CoordinatorRepository, CreditDecision, CursorMove, DeclineFuture,
-    DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode, EventType,
-    ExecutionTiming, ExecutionTimingError, ExhaustedLeaseEvent, ExhaustedLeaseRecoveryBatch,
-    ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository, ExpiryBatch, ExpiryEvent,
-    ExpiryFuture, ExpiryRepository, FailureCompletionFuture, FailureCompletionOutcome,
-    FailureCompletionRepository, FailureEvent, HandlerFuture, HandlerOutcome, HandoffLimits,
-    HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture, HandoffRecoveryRepository,
-    InspectionFuture, InspectionPage, InspectionRepository, InsufficientWindowEvent,
-    InsufficientWindowRecoveryBatch, InsufficientWindowRecoveryFuture,
+    CoordinatorId, CoordinatorLease, CoordinatorRepository, CreditDecision, CursorMove,
+    DeclineFuture, DeclineOutcome, DeclineRepository, DeliveryId, EffectiveUserId, ErrorCode,
+    EventType, ExecutionTiming, ExecutionTimingError, ExhaustedLeaseEvent,
+    ExhaustedLeaseRecoveryBatch, ExhaustedLeaseRecoveryFuture, ExhaustedLeaseRecoveryRepository,
+    ExpiryBatch, ExpiryEvent, ExpiryFuture, ExpiryRepository, FailureCompletionFuture,
+    FailureCompletionOutcome, FailureCompletionRepository, FailureEvent, HandlerFuture,
+    HandlerOutcome, HandoffLimits, HandoffLimitsError, HandoffRecoveryBatch, HandoffRecoveryFuture,
+    HandoffRecoveryRepository, InspectionFuture, InspectionPage, InspectionRepository,
+    InsufficientWindowEvent, InsufficientWindowRecoveryBatch, InsufficientWindowRecoveryFuture,
     InsufficientWindowRecoveryRepository, JobCost, JobHandler, JobId, JobPayload,
     LeaseRenewalFuture, LeaseRenewalOutcome, LeaseRenewalRepository, LeaseToken,
     LeasedCancellationBatch, LeasedCancellationFuture, LeasedCancellationRecoveryRepository,
@@ -515,6 +515,25 @@ impl CoordinatorRepository for EmptyCoordinatorRepository {
         _: Duration,
     ) -> CoordinatorFuture<'a> {
         Box::pin(async { Ok(None) })
+    }
+}
+
+#[test]
+fn coordinator_lease_requires_exact_positive_signed_microseconds() {
+    assert_eq!(
+        CoordinatorLease::duration_micros(Duration::from_micros(1)),
+        Ok(1)
+    );
+    for duration in [
+        Duration::ZERO,
+        Duration::new(1, 1),
+        Duration::from_secs(315_537_897_600),
+        Duration::from_micros(i64::MAX as u64 + 1),
+    ] {
+        assert_eq!(
+            CoordinatorLease::duration_micros(duration),
+            Err(CoordinatorError::InvalidDuration)
+        );
     }
 }
 

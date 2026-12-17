@@ -1,7 +1,7 @@
 //! Fenced, once-only release of an unstarted claim.
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     ClaimedJob, DeclineError, DeclineFuture, DeclineOutcome, DeclineRepository, EffectiveUserId,
     JobCost, JobId, LeaseToken, PartitionKey, WdrConfig, WdrCredit, WorkerId,
@@ -93,6 +93,36 @@ impl PostgresDeclineRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::release_locked(
+            &mut tx,
+            key,
+            user,
+            job_id,
+            worker,
+            lease_token,
+            expired_only,
+        )
+        .await;
+        match &result {
+            Ok(ReleaseOutcome::Released(_)) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => {
+                tx.rollback().await.map_err(unavailable)?;
+            }
+        }
+        result
+    }
+
+    async fn release_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        key: &PartitionKey,
+        user: &EffectiveUserId,
+        job_id: &JobId,
+        worker: &WorkerId,
+        lease_token: &LeaseToken,
+        expired_only: bool,
+    ) -> Result<ReleaseOutcome, TransactionFailure<DeclineError>> {
         let partition = sqlx::query(
             "SELECT base_quantum, max_weight, max_job_cost, max_deficit, \
              in_flight, unstarted FROM scheduler_partitions \
@@ -101,7 +131,7 @@ impl PostgresDeclineRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
@@ -116,7 +146,7 @@ impl PostgresDeclineRepository {
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(user.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
@@ -125,11 +155,11 @@ impl PostgresDeclineRepository {
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
              lease_owner, lease_token, attempt_started_at, handoff_expires_at, \
-             expires_at, cancellation_requested, cost \
+             expires_at, cancellation_requested, cost, handoff_displaced \
              FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
         )
         .bind(job_id.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
@@ -169,7 +199,7 @@ impl PostgresDeclineRepository {
         }
         if expired_only {
             let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(TransactionFailure::Storage)?;
             if job
@@ -184,18 +214,13 @@ impl PostgresDeclineRepository {
                 return Ok(ReleaseOutcome::NotDue);
             }
         }
-        if queue
-            .try_get::<Option<i64>, _>("head_sequence")
+        let position =
+            crate::queue::lease::position(tx, &queue, &job, DeclineError::InconsistentState)
+                .await?;
+        if partition
+            .try_get::<i32, _>("in_flight")
             .map_err(inconsistent)?
-            != Some(job.try_get("user_sequence").map_err(inconsistent)?)
-            || queue
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
-            || partition
-                .try_get::<i32, _>("in_flight")
-                .map_err(inconsistent)?
-                <= 0
+            <= 0
             || partition
                 .try_get::<i32, _>("unstarted")
                 .map_err(inconsistent)?
@@ -235,13 +260,19 @@ impl PostgresDeclineRepository {
             config,
         )
         .map_err(|_| DeclineError::InconsistentState)?;
-        let truncated = credit
-            .refund_unstarted(config, cost)
-            .map_err(|_| DeclineError::InconsistentState)?
-            + (old_deficit - bounded_deficit);
+        // The restored head may already have left. Returning to the front
+        // does not restore the funded visit discarded by repair.
+        let displaced: bool = job.try_get("handoff_displaced").map_err(inconsistent)?;
+        let truncated = if position.is_head && !displaced {
+            credit
+                .refund_unstarted(config, cost)
+                .map_err(|_| DeclineError::InconsistentState)?
+        } else {
+            u64::from(cost.get())
+        } + (old_deficit - bounded_deficit);
 
         let changed = sqlx::query(
-            "UPDATE scheduler_jobs SET state = 'pending', lease_owner = NULL, \
+            "UPDATE scheduler_jobs SET state = 'pending', handoff_displaced = false, lease_owner = NULL, \
              lease_token = NULL, claimed_at = NULL, lease_expires_at = NULL, \
              handoff_expires_at = NULL, max_lease_expires_at = NULL, start_budget_us = NULL, \
              claim_rate_scope = NULL, claim_rate_policy_version = NULL, \
@@ -251,7 +282,7 @@ impl PostgresDeclineRepository {
         )
         .bind(job_id.as_str())
         .bind(lease_token.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -266,7 +297,7 @@ impl PostgresDeclineRepository {
         .bind(key.provider.as_str())
         .bind(user.as_str())
         .bind(i64::try_from(credit.deficit()).map_err(|_| DeclineError::InconsistentState)?)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query(
@@ -277,7 +308,7 @@ impl PostgresDeclineRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         sqlx::query(
@@ -290,10 +321,9 @@ impl PostgresDeclineRepository {
         .bind(job_id.as_str())
         .bind(if expired_only { "handoff_reaper" } else { worker.as_str() })
         .bind(format!("truncated_credit={truncated}"))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(ReleaseOutcome::Released(truncated))
     }
 }

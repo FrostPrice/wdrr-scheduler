@@ -46,9 +46,35 @@ impl PostgresRingPreparationRepository {
     ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::prepare_locked(&mut tx, key, owner, fence, budget, timing).await;
+        match &result {
+            Ok(
+                RingPreparationOutcome::Candidate(_)
+                | RingPreparationOutcome::Continue
+                | RingPreparationOutcome::NoActiveQueue,
+            ) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => {
+                // Drop only queues rollback. Release all locks and discard
+                // any earlier visits before another dispatch or a retry.
+                tx.rollback().await.map_err(unavailable)?;
+            }
+        }
+        result
+    }
+
+    async fn prepare_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        key: &PartitionKey,
+        owner: &CoordinatorId,
+        fence: SchedulerFence,
+        budget: NonZeroU16,
+        timing: ClaimTiming,
+    ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
         let partition = sqlx::query(
             "SELECT mode, coordinator_owner, coordinator_fence, coordinator_expires_at, \
              base_quantum, max_weight, max_job_cost, max_deficit, user_rate_scope, \
@@ -59,15 +85,14 @@ impl PostgresRingPreparationRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
-            tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         };
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let expires_at: Option<DateTime<Utc>> = partition
@@ -83,21 +108,14 @@ impl PostgresRingPreparationRepository {
                 != fence.get() as i64
             || expires_at.is_none_or(|expiry| expiry <= now)
         {
-            // Drop only queues SQLx rollback; release the row lock before a
-            // current coordinator can immediately prepare on another connection.
-            tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::StaleCoordinator);
         }
         if !matches!(
             partition.try_get::<&str, _>("mode").map_err(inconsistent)?,
             "active" | "draining"
         ) {
-            tx.rollback().await.map_err(TransactionFailure::Storage)?;
             return Ok(RingPreparationOutcome::PartitionUnavailable);
         }
-        let required_end = now
-            .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
-            .ok_or(RingPreparationError::InvalidLimits)?;
         let config = WdrConfig::new(
             positive_u32(partition.try_get("base_quantum").map_err(inconsistent)?)?,
             positive_u32(partition.try_get("max_weight").map_err(inconsistent)?)?,
@@ -112,12 +130,12 @@ impl PostgresRingPreparationRepository {
         let mut cursor = Cursor::read(&partition).map_err(inconsistent)?;
         let old = cursor.position;
         let mut selected = cursor
-            .seek(&mut tx, key, false, RingPreparationError::InconsistentState)
+            .seek(tx, key, false, RingPreparationError::InconsistentState)
             .await?;
         if let Some(position) = old
             && old != cursor.position
         {
-            clear_visit(&mut tx, key, position).await?;
+            clear_visit(tx, key, position).await?;
         }
         let mut first = cursor.position;
         let mut lowest = first;
@@ -125,7 +143,7 @@ impl PostgresRingPreparationRepository {
         let mut needs_credit = false;
         for _ in 0..budget.get() {
             let Some((position, user)) = selected else {
-                return finish(
+                return persist_visit(
                     tx,
                     key,
                     owner,
@@ -136,19 +154,20 @@ impl PostgresRingPreparationRepository {
                 .await;
             };
             lowest = lowest.min(Some(position));
-            // This is a provisional read. A later claim must lock and recheck
-            // the scoped rate row before it can debit credit or reserve capacity.
-            let rate_due = user_rate_due(&mut tx, key, scope, &user, now).await?;
             let queue = sqlx::query(
-                "SELECT weight, deficit, visit_funded, pending_count, head_sequence, held \
-                 FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
+                "SELECT weight, deficit, visit_funded, pending_count, head_sequence, held,
+                    EXISTS (SELECT FROM scheduler_jobs j
+                            WHERE j.namespace=q.namespace AND j.tenant=q.tenant
+                            AND j.provider=q.provider AND j.effective_user=q.effective_user
+                            AND j.state='leased') AS fifo_leased
+                 FROM scheduler_user_queues q WHERE namespace = $1 AND tenant = $2
                  AND provider = $3 AND ring_position = $4 FOR UPDATE",
             )
             .bind(key.namespace.as_str())
             .bind(key.tenant.as_str())
             .bind(key.provider.as_str())
             .bind(position)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
             let weight = Weight::new(positive_u32(
@@ -165,28 +184,65 @@ impl PostgresRingPreparationRepository {
             let held: bool = queue.try_get("held").map_err(inconsistent)?;
             let head_sequence: Option<i64> =
                 queue.try_get("head_sequence").map_err(inconsistent)?;
-            let head = if pending > 0 && !held && rate_due {
+            let head = if pending > 0 && !held {
                 let sequence = head_sequence.ok_or(RingPreparationError::InconsistentState)?;
-                sqlx::query(
-                    "SELECT job_id, cost, state, ready_at, expires_at, cancellation_requested \
-                     FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 \
-                     AND provider = $3 AND effective_user = $4 AND user_sequence = $5 \
-                     FOR UPDATE",
-                )
-                .bind(key.namespace.as_str())
-                .bind(key.tenant.as_str())
-                .bind(key.provider.as_str())
-                .bind(&user)
-                .bind(sequence)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(TransactionFailure::Storage)?
-                .ok_or(RingPreparationError::InconsistentState)?
-                .into()
+                // Check for a closed slot after waiting on the queue. A
+                // blocked FIFO still needs a sequence check, but no job
+                // lock or credit, regardless of who holds the job lock.
+                let leased: bool = queue.try_get("fifo_leased").map_err(inconsistent)?;
+                let blocked = leased || !user_rate_due(tx, key, scope, &user, None).await?;
+                let lookup = if blocked {
+                    "SELECT user_sequence FROM scheduler_jobs
+                     WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4
+                       AND state IN ('pending', 'leased', 'retry_wait')
+                     ORDER BY user_sequence LIMIT 1"
+                } else {
+                    // Sample the clock only after the materialized head is locked.
+                    "WITH head AS MATERIALIZED (
+                         SELECT user_sequence, job_id, cost, state, ready_at, expires_at, cancellation_requested
+                         FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2
+                         AND provider = $3 AND effective_user = $4
+                         AND state IN ('pending', 'leased', 'retry_wait')
+                         ORDER BY user_sequence LIMIT 1 FOR UPDATE
+                     ) SELECT head.*, clock_timestamp() AS observed_at FROM head"
+                };
+                let job = sqlx::query(lookup)
+                    .bind(key.namespace.as_str())
+                    .bind(key.tenant.as_str())
+                    .bind(key.provider.as_str())
+                    .bind(&user)
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .map_err(TransactionFailure::Storage)?
+                    .ok_or(RingPreparationError::InconsistentState)?;
+                if job
+                    .try_get::<i64, _>("user_sequence")
+                    .map_err(inconsistent)?
+                    != sequence
+                {
+                    return Err(RingPreparationError::InconsistentState.into());
+                }
+                (!blocked).then_some(job)
             } else {
                 None
             };
-            let readiness = readiness(head.as_ref(), now, required_end)?;
+            // A peer may have taken the slot while this retry became
+            // ready behind a lock. Read a fresh snapshot after the clock
+            // sample, without taking a rate lock out of order. Claim still
+            // locks and rechecks the rate before reserving capacity.
+            let mut readiness = readiness(head.as_ref(), timing)?;
+            if let (Some(job), QueueReadiness::Ready(_)) = (&head, readiness)
+                && !user_rate_due(
+                    tx,
+                    key,
+                    scope,
+                    &user,
+                    Some(job.try_get("observed_at").map_err(inconsistent)?),
+                )
+                .await?
+            {
+                readiness = QueueReadiness::Blocked;
+            }
             let before = credit;
             let decision = credit
                 .visit(config, weight, readiness)
@@ -195,11 +251,11 @@ impl PostgresRingPreparationRepository {
                 credit.advance();
             }
             if before != credit {
-                save_credit(&mut tx, key, position, credit).await?;
+                save_credit(tx, key, position, credit).await?;
             }
             if decision == CreditDecision::Affordable {
                 let head = head.expect("affordable head exists");
-                return finish(
+                return persist_visit(
                     tx,
                     key,
                     owner,
@@ -219,10 +275,10 @@ impl PostgresRingPreparationRepository {
 
             needs_credit |= decision == CreditDecision::NeedsCredit;
             selected = cursor
-                .seek(&mut tx, key, true, RingPreparationError::InconsistentState)
+                .seek(tx, key, true, RingPreparationError::InconsistentState)
                 .await?;
-            // At this fixed time a blocked lap cannot earn any more credit.
-            // Persist the next position so a new transaction can observe changes.
+            // Do not spin on a fully blocked lap. Persist the next position
+            // so a new transaction can observe changes.
             if cursor.position == first {
                 if !needs_credit {
                     if cursor.end <= lap_end {
@@ -235,14 +291,14 @@ impl PostgresRingPreparationRepository {
                     first = lowest;
                     cursor.position = lap_end;
                     selected = cursor
-                        .seek(&mut tx, key, true, RingPreparationError::InconsistentState)
+                        .seek(tx, key, true, RingPreparationError::InconsistentState)
                         .await?;
                 }
                 lap_end = cursor.end;
                 needs_credit = false;
             }
         }
-        finish(
+        persist_visit(
             tx,
             key,
             owner,
@@ -295,8 +351,7 @@ fn positive_u64_or_zero(value: i64) -> Result<u64, RingPreparationError> {
 
 fn readiness(
     head: Option<&PgRow>,
-    now: DateTime<Utc>,
-    required_end: DateTime<Utc>,
+    timing: ClaimTiming,
 ) -> Result<QueueReadiness, RingPreparationError> {
     let Some(head) = head else {
         return Ok(QueueReadiness::Blocked);
@@ -305,6 +360,10 @@ fn readiness(
     if !matches!(state, "pending" | "leased" | "retry_wait") {
         return Err(RingPreparationError::InconsistentState);
     }
+    let now: DateTime<Utc> = head.try_get("observed_at").map_err(inconsistent)?;
+    let required_end = now
+        .checked_add_signed(chrono::Duration::microseconds(timing.required_us()))
+        .ok_or(RingPreparationError::InvalidLimits)?;
     if !matches!(state, "pending" | "retry_wait")
         || head
             .try_get::<bool, _>("cancellation_requested")
@@ -366,8 +425,8 @@ async fn save_credit(
     Ok(())
 }
 
-async fn finish(
-    mut tx: Transaction<'_, Postgres>,
+async fn persist_visit(
+    tx: &mut Transaction<'_, Postgres>,
     key: &PartitionKey,
     owner: &CoordinatorId,
     fence: SchedulerFence,
@@ -376,11 +435,9 @@ async fn finish(
 ) -> Result<RingPreparationOutcome, TransactionFailure<RingPreparationError>> {
     // The lease may expire while a bounded walk holds the partition lock.
     // The final write rechecks it and rolls back all queue changes on failure.
-    if !cursor.persist(&mut tx, key, owner, fence).await? {
-        tx.rollback().await.map_err(TransactionFailure::Storage)?;
+    if !cursor.persist(tx, key, owner, fence).await? {
         return Ok(RingPreparationOutcome::StaleCoordinator);
     }
-    tx.commit().await.map_err(TransactionFailure::Storage)?;
     Ok(outcome)
 }
 
@@ -389,7 +446,7 @@ async fn user_rate_due(
     key: &PartitionKey,
     scope: &str,
     user: &str,
-    now: DateTime<Utc>,
+    observed_at: Option<DateTime<Utc>>,
 ) -> Result<bool, TransactionFailure<RingPreparationError>> {
     let tenant = if scope == "namespace" {
         ""
@@ -401,8 +458,9 @@ async fn user_rate_due(
     } else {
         ""
     };
-    let due: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-        "SELECT next_allowed_at FROM scheduler_user_rates WHERE scope = $1 \
+    let due: Option<bool> = sqlx::query_scalar(
+        "SELECT next_allowed_at IS NULL OR next_allowed_at <= COALESCE($6, clock_timestamp()) \
+         FROM scheduler_user_rates WHERE scope = $1 \
          AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5",
     )
     .bind(scope)
@@ -410,8 +468,9 @@ async fn user_rate_due(
     .bind(tenant)
     .bind(provider)
     .bind(user)
+    .bind(observed_at)
     .fetch_optional(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
-    Ok(due.flatten().is_none_or(|next| next <= now))
+    Ok(due.unwrap_or(true))
 }

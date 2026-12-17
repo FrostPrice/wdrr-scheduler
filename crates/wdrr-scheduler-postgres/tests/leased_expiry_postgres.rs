@@ -100,7 +100,7 @@ async fn leased_deadline_waits_for_lease_then_releases_started_and_unstarted_res
         "SELECT pending_count, head_sequence FROM scheduler_user_queues WHERE effective_user = 'started-user'",
     ).fetch_one(&fixture.pool).await?;
     assert_eq!(queue, (1, Some(2)));
-    sqlx::query("UPDATE scheduler_jobs SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-unstarted'")
+    sqlx::query("UPDATE scheduler_jobs SET handoff_displaced = true, lease_expires_at = clock_timestamp() - interval '1 second' WHERE job_id = 'job-unstarted'")
         .execute(&fixture.pool).await?;
     let second = repo
         .expire_due(NonZeroU16::new(2).unwrap(), &event, limits)

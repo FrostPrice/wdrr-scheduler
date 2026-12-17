@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Schema } from '../../api';
+import { validIdentifier, type Schema } from '../../api';
 import { Paged } from '../../components/Paged';
 import { Table } from '../../components/Table';
 import { useLocale } from '../../i18n';
@@ -33,6 +33,7 @@ export function ActiveQueues({ path, revision, openQueue, selected }: {
   }>{data => <Table label={t('Active queues')} selected={selected} rows={data.queues} rowKey={row => row.effective_user} empty={t('No active queues on this page.')}
     columns={[
       [t('Effective user'), row => <button className="link identifier" aria-current={selected === row.effective_user ? 'true' : undefined}
+        disabled={!validIdentifier(row.effective_user)}
         onClick={event => openQueue(row.effective_user, event.currentTarget)}>
         {identityLabel(row.effective_user, row.display_alias)}
       </button>],

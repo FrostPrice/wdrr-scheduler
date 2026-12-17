@@ -296,10 +296,7 @@ async fn repairs_recount_after_waiting_for_the_partition_writer_lock()
             .fetch_one(&mut *tx)
             .await?;
         let task = tokio::spawn(async move { repair(&app, path, 100).await });
-        tokio::time::timeout(std::time::Duration::from_secs(10),async{loop{
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT %FROM scheduler_partitions%')").fetch_one(&f.pool).await?;
-            if waiting{break Ok::<(),sqlx::Error>(());}tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }}).await??;
+        support::postgres::wait_for_lock_waiter(&mut tx).await?;
         sqlx::query("INSERT INTO scheduler_jobs SELECT (jsonb_populate_record(NULL::scheduler_jobs,to_jsonb(j)||'{\"job_id\":\"second-job\",\"user_sequence\":2}'::jsonb)).* FROM scheduler_jobs j WHERE job_id='sample-job'").execute(&mut *tx).await?;
         tx.commit().await?;
         let (s, v) = task.await?;

@@ -16,6 +16,7 @@ mod rate_slot;
 mod reconciliation;
 mod recovery;
 mod retention;
+mod timestamp;
 mod transaction_retry;
 mod user_rate;
 

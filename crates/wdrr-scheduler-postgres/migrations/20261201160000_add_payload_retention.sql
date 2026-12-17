@@ -32,17 +32,11 @@ CREATE OR REPLACE TRIGGER scheduler_terminal_time
     BEFORE INSERT OR UPDATE OF state ON scheduler_jobs
     FOR EACH ROW EXECUTE FUNCTION scheduler_record_terminal_time();
 
+ALTER TABLE scheduler_jobs
+    DROP CONSTRAINT IF EXISTS scheduler_jobs_initial_payload_check;
+
 DO $$
-DECLARE constraint_name text;
 BEGIN
-    -- Replace the original unnamed payload-shape check, not kind/version checks.
-    FOR constraint_name IN SELECT conname FROM pg_constraint
-        WHERE conrelid = 'scheduler_jobs'::regclass AND contype = 'c'
-        AND pg_get_constraintdef(oid) LIKE '%payload_bytes IS NOT NULL%'
-        AND conname <> 'scheduler_jobs_retained_payload_check'
-    LOOP
-        EXECUTE format('ALTER TABLE scheduler_jobs DROP CONSTRAINT %I', constraint_name);
-    END LOOP;
     IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'scheduler_jobs'::regclass
         AND conname = 'scheduler_jobs_retained_payload_check') THEN
         ALTER TABLE scheduler_jobs ADD CONSTRAINT scheduler_jobs_retained_payload_check CHECK (

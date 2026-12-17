@@ -1,18 +1,5 @@
-use chrono::{DateTime, Datelike, Duration, Utc};
-
-fn exportable(time: &DateTime<Utc>) -> bool {
-    (1..=9999).contains(&time.year())
-}
-
-/// Calculate the exact persisted slot at PostgreSQL microsecond precision.
-pub(crate) fn slot_after(anchor: DateTime<Utc>, interval_us: i64) -> Option<DateTime<Utc>> {
-    if !exportable(&anchor) {
-        return None;
-    }
-    anchor
-        .checked_add_signed(Duration::microseconds(interval_us))
-        .filter(exportable)
-}
+use crate::timestamp::{checked_add_micros as slot_after, exportable};
+use chrono::{DateTime, Utc};
 
 /// Preserve committed spacing. Both audit records and management views must
 /// be able to encode the anchor and both the old and corrected slots.
@@ -37,7 +24,7 @@ pub(crate) fn next_slot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{Duration, TimeZone};
 
     #[test]
     fn an_interval_can_be_exportable_only_at_policy_update_time() {

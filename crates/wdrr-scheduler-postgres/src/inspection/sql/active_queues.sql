@@ -5,12 +5,29 @@ SELECT statement_timestamp() AS observed_at,
        j.ready_at AS head_ready_at, j.expires_at AS head_expires_at
 FROM scheduler_partitions p
 LEFT JOIN LATERAL (
-    SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
+    -- Each arm is bounded before the merge, even for a generic prepared plan.
+    (SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
            pending_count, held, head_sequence
     FROM scheduler_user_queues
     WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
       AND pending_count > 0 AND ring_position > $4
-      AND ($6::text IS NULL OR effective_user = $6 OR display_alias = $6)
+      AND $6::text IS NULL
+    ORDER BY ring_position LIMIT $5)
+    UNION ALL
+    (SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
+           pending_count, held, head_sequence
+    FROM scheduler_user_queues
+    WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
+      AND pending_count > 0 AND ring_position > $4
+      AND display_alias = $6
+    ORDER BY ring_position LIMIT $5)
+    UNION ALL
+    (SELECT effective_user, display_alias, ring_position, weight, deficit, visit_funded,
+           pending_count, held, head_sequence
+    FROM scheduler_user_queues
+    WHERE namespace = p.namespace AND tenant = p.tenant AND provider = p.provider
+      AND pending_count > 0 AND ring_position > $4
+      AND effective_user = $6 AND display_alias IS DISTINCT FROM $6)
     ORDER BY ring_position LIMIT $5
 ) q ON true
 LEFT JOIN LATERAL (

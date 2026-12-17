@@ -160,39 +160,35 @@ impl PostgresAuditReportingRepository {
         .map_err(TransactionFailure::Storage)?
         .ok_or(AuditExportError::InconsistentState)?;
         check_identity(&state, identity)?;
-        let id: Option<i64> = sqlx::query_scalar("SELECT audit_id FROM scheduler_audit_reporting_deliveries WHERE published_at IS NULL AND generation < 9223372036854775807 AND (lease_expires_at IS NULL OR lease_expires_at <= clock_timestamp()) ORDER BY audit_id FOR UPDATE SKIP LOCKED LIMIT 1")
-            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+        let id: Option<i64> = sqlx::query_scalar(
+            "SELECT audit_id FROM scheduler_audit_reporting_deliveries \
+             WHERE published_at IS NULL AND generation < 9223372036854775807 \
+             AND COALESCE(lease_expires_at, enqueued_at) <= statement_timestamp() \
+             ORDER BY COALESCE(lease_expires_at, enqueued_at), audit_id \
+             FOR UPDATE SKIP LOCKED LIMIT 1",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
         let Some(id) = id else {
             return Ok(None);
         };
-        let audit_id = cursor(id)?.ok_or(AuditExportError::InconsistentState)?;
         let row = sqlx::query(include_str!("audit_reporting/sql/record_v1.sql"))
             .bind(id)
             .bind(limit.get() as i64)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(TransactionFailure::Storage)?
-            .ok_or(AuditExportError::InconsistentState)?;
-        if !row.try_get::<bool, _>("valid").map_err(inconsistent)? {
-            return Err(AuditExportError::InconsistentState.into());
-        }
-        let bytes: i64 = row.try_get("body_bytes").map_err(inconsistent)?;
-        if bytes > limit.get() as i64 {
-            return Err(AuditExportError::RecordTooLarge { audit_id }.into());
-        }
-        let body: String = row.try_get("body").map_err(inconsistent)?;
-        if bytes < 1 || bytes as usize != body.len() {
-            return Err(AuditExportError::InconsistentState.into());
-        }
-        let created_at: DateTime<Utc> = row.try_get("created_at").map_err(inconsistent)?;
-        let record = AuditRecord::new(
-            audit_id,
-            created_at.into(),
-            NonZeroU16::new(1).unwrap(),
-            body.into_bytes(),
-            limit,
-        )
-        .map_err(inconsistent)?;
+            .map_err(TransactionFailure::Storage)?;
+        let record = match decode_record(id, row, limit) {
+            Ok(record) => record,
+            Err(error) => {
+                // A subsequent claim uses SKIP LOCKED and must see the refused
+                // record even if this connection has not returned to the pool.
+                tx.rollback().await.map_err(TransactionFailure::Storage)?;
+                return Err(error.into());
+            }
+        };
+        let audit_id = record.id();
         // Install the lease after serialization; no application call occurs in
         // this transaction. The byte-cap refusal above changes no receipt.
         let receipt = sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET generation=generation+1,lease_expires_at=clock_timestamp()+$2::bigint*interval '1 microsecond' WHERE audit_id=$1 RETURNING generation,lease_expires_at")
@@ -231,21 +227,50 @@ impl PostgresAuditReportingRepository {
         .map_err(TransactionFailure::Storage)?
         .ok_or(AuditExportError::InconsistentState)?;
         check_identity(&state, identity)?;
-        let row = sqlx::query("SELECT generation,published_at IS NOT NULL AS published FROM scheduler_audit_reporting_deliveries WHERE audit_id=$1 FOR UPDATE")
-            .bind(receipt.audit_id.get() as i64).fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        let Some(row) = row else {
-            return Ok(AuditAcknowledgement::Stale);
-        };
-        let generation: i64 = row.try_get("generation").map_err(inconsistent)?;
-        if generation != receipt.generation.get() as i64 {
-            return Ok(AuditAcknowledgement::Stale);
+        let id = receipt.audit_id.get() as i64;
+        let generation = receipt.generation.get() as i64;
+        let current = sqlx::query(
+            "SELECT 1 FROM scheduler_audit_reporting_deliveries \
+             WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL \
+             AND lease_expires_at > clock_timestamp() FOR UPDATE",
+        )
+        .bind(id)
+        .bind(generation)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?;
+        if current.is_none() {
+            // A concurrent acknowledgement may have won the lock. Read the
+            // committed receipt without locking a newer generation.
+            let acknowledged: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM scheduler_audit_reporting_deliveries \
+                 WHERE audit_id=$1 AND generation=$2 AND published_at IS NOT NULL)",
+            )
+            .bind(id)
+            .bind(generation)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+            return Ok(if acknowledged {
+                AuditAcknowledgement::AlreadyAcknowledged
+            } else {
+                AuditAcknowledgement::Stale
+            });
         }
-        if row.try_get::<bool, _>("published").map_err(inconsistent)? {
-            return Ok(AuditAcknowledgement::AlreadyAcknowledged);
-        }
-        let changed = sqlx::query("UPDATE scheduler_audit_reporting_deliveries SET published_at=clock_timestamp(),lease_expires_at=NULL WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL AND lease_expires_at > clock_timestamp()")
-            .bind(receipt.audit_id.get() as i64).bind(receipt.generation.get() as i64)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?.rows_affected();
+        // A lock wait can consume the remaining lease time.
+        let changed = sqlx::query(
+            "UPDATE scheduler_audit_reporting_deliveries \
+             SET published_at=clock_timestamp(), lease_expires_at=NULL \
+             WHERE audit_id=$1 AND generation=$2 AND published_at IS NULL \
+             AND lease_expires_at > clock_timestamp()",
+        )
+        .bind(id)
+        .bind(generation)
+        .execute(&mut *tx)
+        .await
+        .map_err(TransactionFailure::Storage)?
+        .rows_affected();
         tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(if changed == 1 {
             AuditAcknowledgement::Acknowledged
@@ -310,6 +335,35 @@ impl AuditReportingRepository for PostgresAuditReportingRepository {
             .await
         })
     }
+}
+
+fn decode_record(
+    id: i64,
+    row: Option<PgRow>,
+    limit: AuditRecordLimit,
+) -> Result<AuditRecord, AuditExportError> {
+    let row = row.ok_or(AuditExportError::InconsistentState)?;
+    let audit_id = cursor(id)?.ok_or(AuditExportError::InconsistentState)?;
+    if !row.try_get::<bool, _>("valid").map_err(inconsistent)? {
+        return Err(AuditExportError::InconsistentState);
+    }
+    let bytes: i64 = row.try_get("body_bytes").map_err(inconsistent)?;
+    if bytes > limit.get() as i64 {
+        return Err(AuditExportError::RecordTooLarge { audit_id });
+    }
+    let body: String = row.try_get("body").map_err(inconsistent)?;
+    if bytes < 1 || bytes as usize != body.len() {
+        return Err(AuditExportError::InconsistentState);
+    }
+    let created_at: DateTime<Utc> = row.try_get("created_at").map_err(inconsistent)?;
+    AuditRecord::new(
+        audit_id,
+        created_at.into(),
+        NonZeroU16::new(1).unwrap(),
+        body.into_bytes(),
+        limit,
+    )
+    .map_err(inconsistent)
 }
 
 fn check_identity(row: &PgRow, identity: &AuditExportIdentity) -> Result<(), AuditExportError> {

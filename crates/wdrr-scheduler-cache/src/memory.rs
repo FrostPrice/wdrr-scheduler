@@ -4,20 +4,24 @@ use crate::{
     ProjectionValue, RefreshFailure, RefreshReport,
 };
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 use wdrr_scheduler_core::MonotonicClock;
 
 struct Entry {
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
     expires: Duration,
+    recency: u64,
 }
 #[derive(Default)]
 struct State {
     entries: BTreeMap<ProjectionIdentity, Entry>,
-    lru: VecDeque<ProjectionIdentity>,
+    // One position per entry in each index, even after repeated hits.
+    lru: BTreeMap<u64, ProjectionIdentity>,
+    expiry: BTreeSet<(Duration, u64)>,
+    sequence: u64,
     last: Option<Duration>,
     generation: u64,
     disabled: bool,
@@ -26,6 +30,8 @@ impl State {
     fn invalidate(&mut self) {
         self.entries.clear();
         self.lru.clear();
+        self.expiry.clear();
+        self.sequence = 0;
         match self.generation.checked_add(1) {
             Some(next) => self.generation = next,
             None => self.disabled = true,
@@ -36,16 +42,38 @@ impl State {
             self.invalidate();
         }
         self.last = Some(now);
-        self.entries.retain(|_, entry| entry.expires > now);
-        self.lru.retain(|id| self.entries.contains_key(id));
     }
     fn remove(&mut self, id: &ProjectionIdentity) {
-        self.entries.remove(id);
-        self.lru.retain(|other| other != id);
+        if let Some(entry) = self.entries.remove(id) {
+            self.lru.remove(&entry.recency);
+            self.expiry.remove(&(entry.expires, entry.recency));
+        }
+    }
+    fn expired(&self, now: Duration) -> Option<u64> {
+        let &(expires, recency) = self.expiry.first()?;
+        (expires <= now).then_some(recency)
+    }
+    fn evict(&mut self, recency: u64) {
+        let id = self.lru.remove(&recency).expect("indexed resident");
+        let entry = self.entries.remove(&id).expect("indexed resident");
+        self.expiry.remove(&(entry.expires, recency));
+    }
+    fn next_recency(&mut self) -> u64 {
+        if self.sequence == u64::MAX {
+            self.invalidate();
+        }
+        self.sequence += 1;
+        self.sequence
     }
     fn touch(&mut self, id: &ProjectionIdentity) {
-        self.lru.retain(|other| other != id);
-        self.lru.push_back(id.clone());
+        let recency = self.next_recency();
+        if let Some(entry) = self.entries.get_mut(id) {
+            let old = std::mem::replace(&mut entry.recency, recency);
+            let key = self.lru.remove(&old).expect("indexed resident");
+            self.lru.insert(recency, key);
+            self.expiry.remove(&(entry.expires, old));
+            self.expiry.insert((entry.expires, recency));
+        }
     }
 }
 #[derive(Clone, Copy)]
@@ -150,20 +178,29 @@ impl MemoryProjectionCache {
             return None;
         }
         let entry = state.entries.get(id)?;
-        // Decoding is bounded by the configured entry limit and holds no async lock.
-        let value = self.codec.decode(request.key(), &entry.bytes).ok();
-        let expires = entry.expires;
-        let generation = state.generation;
-        let now = self.clock.elapsed();
-        state.observe(now);
-        if state.disabled || state.generation != generation {
+        if entry.expires <= now {
+            state.remove(id);
             return None;
         }
+        // Decode outside the mutex. A concurrent refresh, clear or eviction
+        // must not let this read promote or remove a replacement entry.
+        let bytes = Arc::clone(&entry.bytes);
+        drop(state);
+        let value = self.codec.decode(request.key(), &bytes).ok();
+        let mut state = self.lock();
+        let now = self.clock.elapsed();
+        state.observe(now);
+        let entry = state.entries.get(id)?;
+        if !Arc::ptr_eq(&bytes, &entry.bytes) {
+            return None;
+        }
+        let expires = entry.expires;
         let Some(value) = value.filter(|v| Self::meets_floor(request, v)) else {
             state.remove(id);
             return None;
         };
         if expires <= now {
+            state.remove(id);
             return None;
         }
         state.touch(id);
@@ -192,6 +229,7 @@ impl MemoryProjectionCache {
         ticket: Ticket,
         deadline: Option<Instant>,
     ) -> bool {
+        let bytes = Arc::from(bytes);
         let mut state = self.lock();
         let now = self.clock.elapsed();
         state.observe(now);
@@ -210,14 +248,25 @@ impl MemoryProjectionCache {
             return false;
         };
         state.remove(&id);
-        while state.entries.len() >= self.settings.capacity() as usize {
-            let Some(oldest) = state.lru.pop_front() else {
-                return false;
-            };
-            state.entries.remove(&oldest);
+        // Prefer expired entries even when they were recently accessed. One
+        // eviction suffices, regardless of how many expired at the same time.
+        if state.entries.len() >= self.settings.capacity() as usize {
+            let victim = state
+                .expired(now)
+                .unwrap_or_else(|| *state.lru.first_key_value().expect("positive capacity").0);
+            state.evict(victim);
         }
-        state.entries.insert(id.clone(), Entry { bytes, expires });
-        state.touch(&id);
+        let recency = state.next_recency();
+        state.expiry.insert((expires, recency));
+        state.lru.insert(recency, id.clone());
+        state.entries.insert(
+            id,
+            Entry {
+                bytes,
+                expires,
+                recency,
+            },
+        );
         true
     }
     async fn fetch(
@@ -377,7 +426,11 @@ impl MemoryProjectionCache {
     /// Local resident count after expiry; never a durable scheduler count.
     pub fn entry_count(&self) -> usize {
         let mut state = self.lock();
-        state.observe(self.clock.elapsed());
+        let now = self.clock.elapsed();
+        state.observe(now);
+        while let Some(recency) = state.expired(now) {
+            state.evict(recency);
+        }
         state.entries.len()
     }
     /// Drop only this process's cache and prevent older in-flight fills.

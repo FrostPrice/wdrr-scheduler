@@ -192,18 +192,26 @@ async fn partition_reconciliation_checks_exact_and_incomplete_lease_counts()
     let fixture = PostgresFixture::start().await?;
     migrate_postgres(&fixture.pool).await?;
     seed(&fixture).await?;
+    // Exercise two simultaneous reservations on distinct FIFO heads.
+    sqlx::raw_sql(
+        "UPDATE scheduler_user_queues SET pending_count=2, next_sequence=3 WHERE effective_user='user';
+         UPDATE scheduler_user_queues SET pending_count=1, head_sequence=1, next_sequence=2 WHERE effective_user='empty';
+         UPDATE scheduler_jobs SET effective_user='empty', user_sequence=1 WHERE job_id='job-3';",
+    )
+    .execute(&fixture.pool)
+    .await?;
     sqlx::query(
         "UPDATE scheduler_jobs SET state = 'leased', lease_token = job_id, \
          lease_owner = 'worker', claimed_at = clock_timestamp(), \
          handoff_expires_at = clock_timestamp() + interval '1 minute', \
          lease_expires_at = clock_timestamp() + interval '2 minutes' \
-         WHERE job_id IN ('job-1', 'job-2')",
+         WHERE job_id IN ('job-1', 'job-3')",
     )
     .execute(&fixture.pool)
     .await?;
     sqlx::query(
         "UPDATE scheduler_jobs SET attempt_started_at = clock_timestamp(), \
-         previous_attempts = 1 WHERE job_id = 'job-2'",
+         previous_attempts = 1 WHERE job_id = 'job-3'",
     )
     .execute(&fixture.pool)
     .await?;

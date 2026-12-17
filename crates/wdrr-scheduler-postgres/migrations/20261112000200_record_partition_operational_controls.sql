@@ -1,18 +1,6 @@
 -- A reduced ceiling blocks new claims; existing reservations remain valid.
--- Locate the original unnamed check by its exact expression, not its generated
--- name, which depends on the order of checks in the baseline schema.
-DO $$
-DECLARE constraint_name text;
-BEGIN
-    FOR constraint_name IN
-        SELECT conname FROM pg_constraint
-        WHERE conrelid = 'scheduler_partitions'::regclass AND contype = 'c'
-          AND pg_get_expr(conbin, conrelid) = '(in_flight <= max_in_flight)'
-    LOOP
-        EXECUTE format('ALTER TABLE scheduler_partitions DROP CONSTRAINT %I', constraint_name);
-    END LOOP;
-END
-$$;
+ALTER TABLE scheduler_partitions
+    DROP CONSTRAINT IF EXISTS scheduler_partitions_initial_concurrency_check;
 
 ALTER TABLE scheduler_partitions
     ADD COLUMN IF NOT EXISTS provider_concurrency_version bigint NOT NULL DEFAULT 1;

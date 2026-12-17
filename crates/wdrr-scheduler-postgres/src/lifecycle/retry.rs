@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     RetryError, RetryFuture, RetryOutcome, RetryPolicy, RetryRepository, StartedAttempt,
 };
@@ -43,13 +43,31 @@ impl PostgresRetryRepository {
         if delay.num_microseconds().is_none_or(|micros| micros <= 0) {
             return Err(RetryError::InvalidDelay.into());
         }
-        let claim = attempt.claim();
-        let key = &claim.job.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::schedule_locked(&mut tx, attempt, policy, delay).await;
+        match &result {
+            Ok(RetryOutcome::Scheduled) => {
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
+            }
+            _ => {
+                tx.rollback().await.map_err(unavailable)?;
+            }
+        }
+        result
+    }
+
+    async fn schedule_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        attempt: &StartedAttempt,
+        policy: RetryPolicy,
+        delay: chrono::Duration,
+    ) -> Result<RetryOutcome, TransactionFailure<RetryError>> {
+        let claim = attempt.claim();
+        let key = &claim.job.partition;
         let partition = sqlx::query(
             "SELECT in_flight \
             FROM scheduler_partitions \
@@ -60,14 +78,14 @@ impl PostgresRetryRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
             return Ok(RetryOutcome::StaleLease);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence \
+            "SELECT head_sequence, pending_count \
             FROM scheduler_user_queues \
             WHERE namespace = $1 \
                 AND tenant = $2 AND provider = $3 \
@@ -78,7 +96,7 @@ impl PostgresRetryRepository {
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(claim.job.effective_user.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
@@ -95,7 +113,7 @@ impl PostgresRetryRepository {
             FOR UPDATE",
         )
         .bind(claim.job.id.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(job) = job else {
@@ -146,16 +164,15 @@ impl PostgresRetryRepository {
             return Ok(RetryOutcome::AttemptsExhausted);
         }
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let deadline: DateTime<Utc> = job.try_get("expires_at").map_err(inconsistent)?;
-        let ready_at = now
-            .checked_add_signed(delay)
-            .ok_or(RetryError::InvalidDelay)?;
-        if ready_at >= deadline {
+        // Even a valid BIGINT delay may exceed the timestamp range.
+        if deadline - now <= delay {
             return Ok(RetryOutcome::BusinessDeadlineElapsed);
         }
+        let ready_at = now + delay;
         if job
             .try_get::<Option<DateTime<Utc>>, _>("lease_expires_at")
             .map_err(inconsistent)?
@@ -163,14 +180,11 @@ impl PostgresRetryRepository {
         {
             return Ok(RetryOutcome::StaleLease);
         }
-        if queue
-            .try_get::<Option<i64>, _>("head_sequence")
+        crate::queue::lease::position(tx, &queue, &job, RetryError::InconsistentState).await?;
+        if partition
+            .try_get::<i32, _>("in_flight")
             .map_err(inconsistent)?
-            != Some(job.try_get("user_sequence").map_err(inconsistent)?)
-            || partition
-                .try_get::<i32, _>("in_flight")
-                .map_err(inconsistent)?
-                <= 0
+            <= 0
         {
             return Err(RetryError::InconsistentState.into());
         }
@@ -193,7 +207,7 @@ impl PostgresRetryRepository {
         .bind(claim.worker.as_str())
         .bind(ready_at)
         .bind(next_version)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -208,7 +222,7 @@ impl PostgresRetryRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -223,11 +237,11 @@ impl PostgresRetryRepository {
         .bind(key.provider.as_str())
         .bind(claim.job.id.as_str())
         .bind(claim.worker.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         if job
@@ -240,7 +254,6 @@ impl PostgresRetryRepository {
         if deadline <= after {
             return Ok(RetryOutcome::BusinessDeadlineElapsed);
         }
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(RetryOutcome::Scheduled)
     }
 }

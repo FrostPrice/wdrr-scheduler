@@ -34,6 +34,33 @@ async function submitCommand(page: Page, name: string, reason: string, field?: [
   return notice;
 }
 
+test('server-supplied dot segments cannot change the inspection scope', async ({ page, servers }) => {
+  await page.route(url => url.pathname === `${partition}/queues`, route => route.fulfill({
+    json: { queues: ['.', '..', 'user'].map(effective_user => ({
+      effective_user, display_alias: 'Imports', held: false, pending_count: 1, weight: 1, deficit: 0,
+    })) },
+  }));
+  await page.route(`**${partition}/queues/user/dispatch`, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.queue.head = { ...data.queue.head, id: '..' };
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto(servers.origin);
+  await watchSamplePartition(page);
+  await view(page, 'Queues & jobs').click();
+  const queues = panel(page, 'Active queues');
+  for (const id of ['.', '..']) {
+    await expect(queues.getByRole('button', { name: `Imports (${id})`, exact: true })).toBeDisabled();
+  }
+  await queues.getByRole('button', { name: 'Imports (user)' }).click();
+  await expect(page.getByRole('button', { name: 'Inspect head job' })).toBeDisabled();
+  const check = page.waitForRequest(request => new URL(request.url()).pathname === `${partition}/queues/user/reconciliation`);
+  await view(page, 'Reconciliation').click();
+  await check;
+  await expect(panel(page, 'Queue head and count')).toBeVisible();
+});
+
 test('filters literal aliases, pages scoped deliveries, and retains a stale observation', async ({ page, servers }) => {
   await page.goto(servers.origin);
   await watchSamplePartition(page);

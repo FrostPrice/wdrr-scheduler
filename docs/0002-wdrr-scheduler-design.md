@@ -98,9 +98,19 @@ after takeover. Existing job leases remain valid independently of coordinator
 leadership; their unique job lease tokens fence completion and renewal. A
 Kubernetes leader lease may reduce contention but cannot replace these checks.
 The PostgreSQL [coordinator lease adapter](decisions/postgres.md#decision-0026)
-acquires and renews the partition lease. The
-[fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner, fence,
-and expiry before and after creating an unstarted lease.
+acquires and renews the partition lease. Each lane checks for a positive
+signed whole-microsecond duration before dispatch and rejects spans
+that cannot fit anywhere in UTC years 0001–9999. PostgreSQL time after
+the lock determines whether the actual expiry fits that range. A renewal
+or same-owner acquisition preserves the longer live expiry and its fence.
+An expired fence cannot be renewed. If a live lease expires between the
+locked read and the write, same-owner acquisition can still claim a new
+generation under that lock. PostgreSQL rechecks both the old lease's
+expiry and the requested deadline. Acquisition and renewal finish rollback
+on refusal or pre-commit error before returning or retrying, so a rejected
+transition releases the partition for the next dispatch. The
+[fenced claim adapter](decisions/postgres.md#decision-0028) rechecks its owner,
+fence and expiry before and after creating an unstarted lease.
 
 ## Partition and rate scopes
 
@@ -219,7 +229,11 @@ acceptance and scheduler admission can be repaired.
 
 The first adapter implements this admission path against explicitly
 provisioned capacity and partition rows. It checks active mode, cost, inline
-payload size, deadline, and global/partition/user pending quotas. User-policy
+payload size, deadline, and global/partition/user pending quotas. New deadlines must fit
+UTC years 0001–9999. The adapter samples database time again after acquiring
+the queue lock to reject expired work and set initial readiness. A duplicate,
+refusal or pre-commit failure finishes rollback before returning or retrying
+so the global capacity lock is available to other partitions. User-policy
 checks, configuration mutation, and lifecycle transitions remain
 Milestone 2 or later work.
 
@@ -305,8 +319,10 @@ slot, retains only bounded residual credit, and resumes at other ready users.
 An empty queue resets its deficit and rejoins at a fresh tail position on new work.
 Preparation and claim persist the inclusive tail at turn entry.
 The pre-release schema defines the cursor and boundary together. Both must
-be absent or both present with the cursor at or below the boundary. Recreate
-disposable development databases that used the earlier baseline. See the
+be absent or both present with the cursor at or below the boundary.
+The baseline names the original concurrency and payload constraints so
+later migrations can replace them regardless of SQL identifier quoting.
+Recreate disposable development databases that used the earlier baseline. See the
 [migration guide](../.github/agent-guides/migrations.md). New positions
 wait for the next turn, including across coordinator changes. When a wrap
 exposes new positions after a blocked lap, preparation can visit them within
@@ -327,8 +343,10 @@ Requirements round up to microseconds and lease durations round down. Each
 lane validates that pairing before any token generation or coordinator
 acquisition. Both preparation and claim receive the same validated budget.
 A local per-partition mutex serializes each pool's dispatch steps through claim;
-it ends before worker execution. It reduces local `SKIP LOCKED` contention without
-granting scheduling authority or replacing durable locks and fences.
+it ends before worker execution. A queued lane rechecks shutdown after
+acquiring the mutex, before generating a token or acquiring coordinator
+authority. The mutex reduces local `SKIP LOCKED` contention without granting
+scheduling authority or replacing durable locks and fences.
 The coordinator follows a bounded ring walk after the persisted cursor.
 [Bounded wake advice](decisions/runtime.md#decision-0103) now provides database-time
 readiness/shared-slot observations through an independent read-only port. Opt-in
@@ -371,7 +389,42 @@ It returns a provisional head. Each claim attempt explicitly begins at
 partition again, then any shared user-rate row, the selected queue, and its
 FIFO head. Under those locks it revalidates mode, coordinator authority,
 rate opportunity, capacity, readiness, deadline, cost, and head identity.
-After the last blocking lock it samples database time again for the
+Preparation and claim each check the first active sequence through the FIFO
+index. A mismatch with the stored head refuses the transition. Preparation
+awaits rollback on every refusal or error, releasing locks and discarding
+earlier credit changes before the next attempt. With the
+partition locked, preparation checks for an outstanding FIFO lease while
+locking the queue. After acquiring the queue it checks the scoped user
+rate without locking. For a leased FIFO or a closed slot, it verifies the
+sequence without locking the job so a late renewal cannot stall other users.
+An open slot is provisional. For a prospective candidate it
+locks the first active job and samples database time to check readiness and the full
+claim window before funding a visit. Preparation explicitly uses
+`READ COMMITTED` and then reads the scoped rate without locking in a
+separate statement. It compares the slot with that same post-lock time,
+including peer starts committed by then. If repair exposes an earlier pending
+job ahead of an outstanding lease, preparation skips that FIFO. A partial
+unique index prevents a second lease until the first one is released.
+The [upgrade preflight](operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
+requires bounded queue repair before recovery if a leased FIFO's stored
+head or count contradicts the first two active rows and the lease. This
+check also runs when the unique index exists. Before relying on that index the
+preflight verifies its table, validity, uniqueness, keys and leased-state
+predicate. A conflicting object or a missing index after SQLx recorded its
+creation blocks startup migration. A missing jobs table with successful
+migration history also blocks startup. The library holds SQLx's migration
+advisory lock from before the preflight through migration so concurrent
+replicas observe consistent schema and history. SQLx history and visible
+scheduler tables must resolve in the current migration schema. A shadowing
+temporary table or a fallback to another installation blocks startup.
+Duplicate leases require a fenced drain before index creation.
+
+The preflight verifies any existing handoff marker column and check
+constraint. Both must exist once SQLx records their migration. A forward
+migration checks the installed definitions and backfills any unmarked,
+unstarted leases with earlier active work or a qualifying head repair
+since claim. A preinstalled constraint alone cannot certify that backfill.
+After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.
 
@@ -474,7 +527,11 @@ and any later retained slot. A result outside UTC years 0001–9999 returns
 charges. The unstarted claim remains recoverable through handoff expiry.
 Only a successful commit authorizes the handler. The outer
 handler timeout is shorter than the lease duration; renewal is bounded by a
-maximum lease lifetime. The
+maximum lease lifetime. Claim caps both the initial duration and the maximum
+lifetime at the remaining business window before adding them to database
+time. Renewal filters on leased state, owner and token
+before locking the job. It checks authority and deadlines under the lock
+and completes rollback before reporting an unchanged or refused renewal. The
 [execution timing contract](decisions/contracts.md#decision-0010) validates this
 ordering without choosing numeric defaults; the single-claim
 [runtime worker](decisions/runtime.md#decision-0044) enforces the handler timeout,
@@ -489,15 +546,43 @@ Applications own provider-client timeouts and their interpretation inside
 `ExecutionTiming::handler_timeout` bounds how long it awaits the entire handler
 future; it does not inspect a provider timeout. A caught application timeout may
 resolve through the ordinary fenced outcome path. Missing handler results keep
-the started lease for safe recovery.
+the started lease for safe recovery. A runner requires the worker timeout
+to equal the timeout used to budget its claim. Pools validate every lane
+before generating tokens or acquiring any coordinator lease.
 
 Completion, retry, cancellation, expiry, and lease recovery are idempotent
-fenced transitions. The implemented
+fenced transitions. A worker can replay a terminal receipt only when both
+the terminal outcome and the stored attempt number match. A late result
+from an earlier attempt returns a stale lease. The implemented
 [worker outcome retry extension](decisions/retries.md#decision-0093)
 adds explicit known-abort transaction retry without replaying handlers, event
 encoding or application delay selection; unknown commit outcomes remain errors.
-The job remains the queue head while leased or waiting to
-retry. A terminal transition advances the head to the next active sequence,
+Normally the job remains the queue head while leased or waiting to
+retry. If repair restores an earlier active head, the displaced lease cannot
+start a new call. Both head and queue repair mark any displaced unstarted
+handoff in `scheduler_jobs.handoff_displaced` when they reset the visit.
+The marker survives cancellation or expiry of the earlier head. A matching
+unstarted claim receives `AttemptStartBlock::DisplacedHandoff`. Attempt
+start and decline await rollback on refusals and pre-commit errors. This
+releases the locks before the next dispatch or retry. The worker can decline
+immediately and release both reservations without calling the handler. A
+cancellation request keeps the lease for terminal recovery. A stale token
+cannot authorize decline. The original token still fences decline,
+already-started outcomes and recovery. These transitions, immediate
+cancellation and individual expiry check the first two active sequences
+under the queue lock.
+A single active row requires a count of one. A lease outside the two
+sampled rows proves at least three jobs are active. Both preflight and
+release reject a count below the number of distinct known jobs. A complete
+recount remains the responsibility of bounded queue repair. Live completion,
+retry, cancellation, individual expiry and per-lease recovery await
+rollback on refusals, receipt replays and pre-commit errors before another
+operation can need the capacity or partition lock.
+Retry or decline keeps the displaced job in place. Decline records its
+entire refund as truncated even if the job is back at the head. Releasing
+the handoff clears the marker so a new claim owns its own debit.
+A terminal transition preserves a restored earlier head or advances a
+terminalized head to its first active successor,
 updates quota and in-flight counters exactly once, and inserts the lifecycle
 event in the outbox in the same transaction. Transient failure keeps the same
 head with bounded jittered backoff. The current
@@ -518,7 +603,9 @@ another start. The [exhausted-lease recovery slice](decisions/lifecycle.md#decis
 terminalizes an expired started lease when its attempt budget is spent. The
 [insufficient-window recovery slice](decisions/lifecycle.md#decision-0048)
 terminalizes an expired started lease with remaining budget when the chosen
-retry delay cannot fit before its business deadline. The
+retry delay cannot fit before its business deadline. Compare the remaining
+window with the delay before computing readiness, so even the maximum
+signed microsecond delay can be classified without timestamp overflow. The
 [leased-deadline expiry slice](decisions/lifecycle.md#decision-0039) terminalizes a
 job only after both its business deadline and worker lease have elapsed.
 The [application cancellation slice](decisions/lifecycle.md#decision-0040)
@@ -582,8 +669,14 @@ published-body windows. Identity, immutable/lifecycle metadata, delivery history
 and audit remain indefinitely. SHA-256 content comparison explicitly replaces
 byte comparison only after terminal payload scrubbing. Indexed candidate prefixes
 and independent timestamp/ID cursors prevent blocked/locked prefixes from starving
-later records. Each scrub and its actor/reason/window/size audit commit atomically;
-no scheduling counters, leases, credit or rates change. A database trigger records
+later records. Each continuation retains the database time of the first
+page. A fixed age boundary lets the sweep finish and revisit skipped records
+even as new rows become eligible. Before acquiring a connection, the adapter
+checks that both cursor timestamps have whole-microsecond precision, fit
+Chrono and PostgreSQL, and leave a representable sweep cutoff after window
+subtraction. It returns `InvalidCursor` on failure. Each scrub and its audit
+commit atomically.
+No scheduling counters, leases, credit or rates change. A database trigger records
 terminal time for legacy writers and conservatively anchors old terminal rows at
 migration time. No HTTP route, default TTL, physical row deletion or external-object
 erasure is added. Upgrade admission readers before enabling maintenance; see the
@@ -637,6 +730,9 @@ mechanism; a wake-up is never a work
 record. The [outbox dispatch adapter](decisions/lifecycle.md#decision-0035)
 uses a database claim lease and generation fence so transport calls happen
 outside transactions and stale publishers cannot acknowledge newer claims.
+Acknowledgement skips already stale receipts before taking a row lock.
+Each attempt, including a known-abort retry, rechecks generation, publication
+state and live expiry after acquiring the lock.
 [Next eligibility](decisions/lifecycle.md#decision-0116) orders new rows by
 creation and retries by claim expiry, with delivery ID breaking ties. This
 lets waiting rows progress even after a retry delay longer than the lease.
@@ -706,7 +802,10 @@ blockers, timing, and credit metadata without granting credit or authorizing a
 claim. No blockers does not establish coordinator/cursor authority or sufficient
 execution budget. The partition router exposes this snapshot under 0071; broader
 eligibility counts in [0079](decisions/operations.md#decision-0079) include
-explicit sample completeness.
+explicit sample completeness. The `head_leased` blocker covers any
+outstanding lease in the FIFO, even a later job behind a restored head.
+The reported head retains its own state. Neither eligibility counts nor
+timed wake hints treat this FIFO as available until release.
 
 The [provider start-rate control](decisions/operations.md#decision-0065) now
 updates one partition's interval with a durable version and atomic before/after
@@ -864,7 +963,9 @@ nine constructor profiles; earlier constructors retain their capabilities.
 [0078](decisions/management.md#decision-0078) adds separate read-only and
 repair-enabled global capacity constructors. Independent global check/repair
 permissions through `CapacityAuthorizer` precede parsing and repository access;
-partition/job and outbox grants imply neither. Checks preserve bounded lookahead
+partition/job and outbox grants imply neither. Global repair and user-rate
+reads and writes reject nonempty query strings after authorization, before
+body parsing or storage access. Checks preserve bounded lookahead
 and null incomplete-match semantics. Repairs recount under the singleton writer
 lock and audit the authenticated actor and actual correction atomically. Repeats
 add no audit; incomplete and over-policy counts are refused. Only global pending
@@ -893,7 +994,9 @@ during provisioning and queue-creating admission, or update them independently
 with an audited storage command. Inspection returns aliases beside canonical
 IDs and supports exact matches with stable ID-based continuation. Management
 active-queue search stays within the authorized partition and includes active
-queues only. Routes, scheduling authority, and metric labels use their existing
+queues only. Partition and queue searches merge bounded, indexed canonical
+ID and alias matches, returning each result once in the usual page order.
+Routes, scheduling authority, and metric labels use their existing
 identities. [0113](decisions/management.md#decision-0113) includes HTTP alias
 setters in the partition management write profiles, with exact-target
 permissions and audited reasons.
@@ -1036,7 +1139,9 @@ acceptance checklist tracks implementation without changing HTTP permissions.
 
 Queue hold and weight now implement 0098 explicit known-abort retry with original
 desired values and audit identity. Fresh partition/queue locks revalidate current
-state and weight maximum; leases, FIFO, earned credit and rate state are retained.
+state and weight maximum. Leases, FIFO, earned credit and rate state are retained.
+A missing queue, repeated hold or repeated release completes rollback before
+returning so the next dispatch can immediately acquire the partition lock.
 
 Partition pause and drain now share 0098 explicit known-abort retry through the
 mode repository. Fresh locked exclusions and actual before/after audit preserve
@@ -1151,7 +1256,8 @@ and regression evidence are implemented; local time never enters durable writers
 
 
 The 0104/0105 L1 implementation now provides explicit serialized-entry/capacity,
-TTL and source-timeout budgets with local LRU, exact expiry and source/memory
+TTL and source-timeout budgets with indexed LRU and expiration. Hits update
+only the requested entry. Reads report remaining residency and source/memory
 provenance. Minimum policy versions turn old cache entries into misses and refuse
 old source values. Missing rows are not cached; valid oversized source values
 succeed uncached. Exact-key bounded sequential refresh preserves prior cache-only
@@ -1164,10 +1270,11 @@ management/runtime constructors acquire no implicit cache behavior.
 
 The implemented 0104 opt-in Redis layer uses fixed exact-key bounded
 PTTL/STRLEN/GET script reads and atomic positive SET PX writes. Explicit operation
-budgets include lazy connection acquisition. L1 promotion must preserve the
+budgets include lazy connection acquisition. Each command uses its current
+read or write timeout even when reusing the connection. L1 promotion must preserve the
 smaller remaining Redis/L1 residency. Cache failures remain source misses and
 cannot fabricate empty or successful source observations. No implicit HTTP cache
-or Redis execution authority is added. Seven real Redis fixtures verify storage,
+or Redis execution authority is added. Eight real Redis fixtures verify storage,
 expiry, corruption, version floors, outage fallback and bounded rebuild from an
 explicit synthetic source. PostgreSQL-backed recovery evidence follows below.
 
@@ -1241,14 +1348,23 @@ Create-only source/destination binding now audits the caller and refuses retarge
 Bounded backfill serializes its frozen checkpoint, reads one bounded prefix plus
 lookahead, and inserts missing intents atomically without resetting receipts.
 All source adapters support explicit known-abort retry with original identity,
-limits or receipt. Claim locks one unpublished intent with SKIP LOCKED, suppresses
+limits or receipt. Claim orders by next eligibility and then audit ID.
+New intents enter at capture or backfill time and retries rejoin at lease
+expiry so one unavailable delivery cannot monopolize a sequential reporter.
+The upgrade preflight and a forward migration verify that `enqueued_at` is
+a non-null, full-precision `timestamptz` with a `statement_timestamp()`
+default. Incompatible columns require [reviewed repair](../crates/wdrr-scheduler-postgres/migrations/README.md#audit-delivery-eligibility)
+before reporting resumes.
+Claim locks one unpublished intent with SKIP LOCKED, suppresses
 oversized serialized data before transfer, and installs a database-time generation
 lease. Version-one JSON explicitly lists current audit columns; wide integers are
 decimal strings and finite UTC years 0001–9999 preserve microseconds. Unknown future
-columns are excluded. Ack requires the current live lease or returns the committed
-same-generation receipt without another write. The generic runtime AuditReporter
-now bounds one backfill/claim/sink/ack step with explicit timeout and busy/idle/retry
-delays, and stops new steps while draining one current operation. Unavailable or
+columns are excluded. Acknowledgement locks only a matching live claim and
+rechecks expiry after waiting. Replays of a committed receipt return its
+same-generation result without locking or writing the delivery. The runtime
+`AuditReporter` bounds one backfill/claim/sink/ack step with an explicit timeout
+and busy/idle/retry delays. Shutdown drains the current operation and stops
+new steps. Unavailable or
 uncertain work waits for retry; permanent source/sink refusals return for caller
 intervention. The application reference sink now demonstrates separate PostgreSQL
 store acceptance with immutable insert-or-compare semantics and only INSERT/SELECT

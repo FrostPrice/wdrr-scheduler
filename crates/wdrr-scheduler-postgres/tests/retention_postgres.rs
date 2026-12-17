@@ -102,8 +102,21 @@ async fn retained_state(pool: &PgPool) -> Result<String, sqlx::Error> {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn scrubs_inline_and_reference_content_preserving_admission_and_lifecycle_history()
 -> TestResult {
+    scrub_after_fresh_migration("off").await
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn quoted_fresh_schema_allows_inline_and_reference_scrubbing() -> TestResult {
+    scrub_after_fresh_migration("on").await
+}
+
+async fn scrub_after_fresh_migration(quoting: &str) -> TestResult {
     let fixture = PostgresFixture::start().await?;
-    let pool = &fixture.pool;
+    let options = (*fixture.pool.connect_options())
+        .clone()
+        .options([("quote_all_identifiers", quoting)]);
+    let pool = &PgPool::connect_with(options).await?;
     migrate_postgres(pool).await?;
     seed(pool).await?;
     let first = job("inline");
@@ -456,6 +469,7 @@ async fn invalid_cursor_refuses_before_storage_and_tied_timestamp_cursor_preserv
     let repository = PostgresRetentionRepository::new(pool.clone());
     let mut request = command(RetentionClass::PublishedOutboxBody, 1);
     request.after = Some(RetentionCursor {
+        sweep_started_at: UNIX_EPOCH + Duration::from_secs(253_402_300_799),
         since: UNIX_EPOCH + Duration::from_nanos(1),
         id: RetentionRecordId::new("a")?,
     });
@@ -464,6 +478,7 @@ async fn invalid_cursor_refuses_before_storage_and_tied_timestamp_cursor_preserv
         Err(RetentionError::InvalidCursor)
     );
     request.after = Some(RetentionCursor {
+        sweep_started_at: UNIX_EPOCH + Duration::from_secs(253_402_300_799),
         since: UNIX_EPOCH - Duration::from_secs(1),
         id: RetentionRecordId::new("a")?,
     });
@@ -616,18 +631,9 @@ async fn dropped_pass_rolls_back_content_and_audit_and_can_be_replayed() -> Test
     let repository = PostgresRetentionRepository::new(pool.clone());
     let request = command(RetentionClass::TerminalJobPayload, 1);
     let mut pass = Box::pin(repository.scrub(&request));
-    let wait_for_gate = async {
-        loop {
-            let waiting:bool=sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND objid=884001 AND NOT granted)").fetch_one(pool).await?;
-            if waiting {
-                return Ok::<(), sqlx::Error>(());
-            }
-            tokio::task::yield_now().await;
-        }
-    };
     tokio::select! {
         result=&mut pass => panic!("pass should wait in audit: {result:?}"),
-        result=tokio::time::timeout(Duration::from_secs(5),wait_for_gate) => result??,
+        result=support::postgres::wait_for_lock_waiter(&mut blocker) => result?,
     }
     drop(pass);
     blocker.rollback().await?;
@@ -713,10 +719,6 @@ async fn deep_candidate_pages_use_timestamp_id_index_bounds_with_generic_plans()
 
 use std::sync::{Arc, atomic::Ordering};
 use support::transaction_retry::{Samples, calls, inject, policy, snapshot};
-const CLASSES: [RetentionClass; 2] = [
-    RetentionClass::TerminalJobPayload,
-    RetentionClass::PublishedOutboxBody,
-];
 async fn retry_fixture() -> Result<(PostgresFixture, [NewJob; 2]), Box<dyn std::error::Error>> {
     let f = PostgresFixture::start().await?;
     migrate_postgres(&f.pool).await?;
@@ -752,20 +754,224 @@ async fn inject_second(
     Ok(())
 }
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn retention_abort_retries_the_entire_atomic_prefix_with_one_audit_per_scrub() -> TestResult {
-    for class in CLASSES {
-        let (f, jobs) = retry_fixture().await?;
-        inject_second(&f, class, 1).await?;
-        let samples = Arc::new(Samples::default());
-        let repo = PostgresRetentionRepository::with_transaction_retry(
-            f.pool.clone(),
-            policy(samples.clone(), 3, Duration::from_millis(1)),
+// The two retention classes and each fault need independent tables and
+// triggers, including when a dedicated database URL is used for one test.
+macro_rules! retry_case {
+    ($name:ident, $scenario:ident $(, $arg:expr)*) => {
+        mod $name {
+            use super::*;
+
+            #[tokio::test]
+            #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+            async fn terminal_job_payload() -> TestResult {
+                $scenario(RetentionClass::TerminalJobPayload $(, $arg)*).await
+            }
+
+            #[tokio::test]
+            #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+            async fn published_outbox_body() -> TestResult {
+                $scenario(RetentionClass::PublishedOutboxBody $(, $arg)*).await
+            }
+        }
+    };
+}
+
+retry_case!(
+    retention_abort_retries_the_entire_atomic_prefix_with_one_audit_per_scrub,
+    retry_atomic_prefix
+);
+
+async fn retry_atomic_prefix(class: RetentionClass) -> TestResult {
+    let (f, jobs) = retry_fixture().await?;
+    inject_second(&f, class, 1).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresRetentionRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 3, Duration::from_millis(1)),
+    );
+    let retained = retained_state(&f.pool).await?;
+    let cmd = command(class, 2);
+    let result = repo.scrub(&cmd).await?;
+    assert_eq!(
+        (
+            result.examined,
+            result.scrubbed,
+            result.skipped,
+            result.removed_bytes
+        ),
+        (
+            2,
+            2,
+            0,
+            if class == RetentionClass::TerminalJobPayload {
+                11
+            } else {
+                4
+            }
+        )
+    );
+    let cursor = result.next.unwrap();
+    let expected_id:String=match class {
+            RetentionClass::TerminalJobPayload=>"b".into(),
+            RetentionClass::PublishedOutboxBody=>sqlx::query_scalar("SELECT delivery_id FROM scheduler_outbox ORDER BY published_at DESC,delivery_id DESC LIMIT 1").fetch_one(&f.pool).await?,
+        };
+    assert_eq!(cursor.id.as_str(), expected_id);
+    assert_eq!(retained_state(&f.pool).await?, retained);
+    assert_eq!(calls(&f).await?, 2);
+    let first_attempts: i64 = sqlx::query_scalar("SELECT last_value FROM retention_first_calls")
+        .fetch_one(&f.pool)
+        .await?;
+    assert_eq!(first_attempts, 2);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    let audits:Vec<(String,String,i64,i64)>=sqlx::query_as("SELECT actor,reason,retention_window_us,retention_removed_bytes FROM scheduler_audit WHERE retention_window_us IS NOT NULL ORDER BY job_id").fetch_all(&f.pool).await?;
+    assert_eq!(audits.len(), 2);
+    assert!(
+        audits
+            .iter()
+            .all(|(actor, reason, window, _)| actor == "maintenance"
+                && reason == "retention-policy"
+                && *window == 1)
+    );
+    assert_eq!(
+        audits.iter().map(|(_, _, _, bytes)| bytes).sum::<i64>(),
+        result.removed_bytes as i64
+    );
+    for job in &jobs {
+        assert_eq!(
+            PostgresAdmissionRepository::new(f.pool.clone())
+                .admit(job)
+                .await?,
+            AdmissionOutcome::AlreadyPresent
         );
-        let retained = retained_state(&f.pool).await?;
-        let cmd = command(class, 2);
-        let result = repo.scrub(&cmd).await?;
+    }
+    let committed = snapshot(&f).await?;
+    let mut next = cmd.clone();
+    next.after = Some(cursor);
+    assert_eq!(repo.scrub(&next).await?.examined, 0);
+    assert_eq!(repo.scrub(&cmd).await?.examined, 0);
+    assert_eq!(snapshot(&f).await?, committed);
+    Ok(())
+}
+
+retry_case!(
+    retention_retry_exhaustion_preserves_all_state,
+    retry_refusal,
+    "40001",
+    true,
+    2,
+    1
+);
+retry_case!(
+    retention_nonretryable_error_preserves_all_state,
+    retry_refusal,
+    "23505",
+    true,
+    1,
+    0
+);
+retry_case!(
+    retention_legacy_deadlock_preserves_all_state,
+    retry_refusal,
+    "40P01",
+    false,
+    1,
+    0
+);
+
+async fn retry_refusal(
+    class: RetentionClass,
+    state: &str,
+    configured: bool,
+    count: i64,
+    sampled: usize,
+) -> TestResult {
+    let (f, _) = retry_fixture().await?;
+    if state == "40001" {
+        inject_second(&f, class, 10).await?;
+    } else {
+        inject(&f, "audit", state, 10).await?;
+    }
+    let samples = Arc::new(Samples::default());
+    let repo = if configured {
+        PostgresRetentionRepository::with_transaction_retry(
+            f.pool.clone(),
+            policy(samples.clone(), 2, Duration::from_millis(1)),
+        )
+    } else {
+        PostgresRetentionRepository::new(f.pool.clone())
+    };
+    let before = snapshot(&f).await?;
+    assert_eq!(
+        repo.scrub(&command(class, 2)).await,
+        Err(RetentionError::Unavailable)
+    );
+    assert_eq!(snapshot(&f).await?, before);
+    assert_eq!(calls(&f).await?, count);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), sampled);
+    Ok(())
+}
+
+retry_case!(retention_invalid_cursor_preserves_all_state, invalid_cursor);
+
+async fn invalid_cursor(class: RetentionClass) -> TestResult {
+    let (f, _) = retry_fixture().await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresRetentionRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(1)),
+    );
+    let mut cmd = command(class, 2);
+    cmd.after = Some(RetentionCursor {
+        sweep_started_at: UNIX_EPOCH + Duration::from_secs(253_402_300_799),
+        since: UNIX_EPOCH + Duration::from_nanos(1),
+        id: RetentionRecordId::new("cursor")?,
+    });
+    let before = snapshot(&f).await?;
+    assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::InvalidCursor));
+    assert_eq!(snapshot(&f).await?, before);
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+retry_case!(
+    retention_competing_pass_does_not_report_aborted_scrubs,
+    backoff,
+    false
+);
+retry_case!(
+    retention_backoff_drop_does_not_report_aborted_scrubs,
+    backoff,
+    true
+);
+
+async fn backoff(class: RetentionClass, drop_future: bool) -> TestResult {
+    let (f, _) = retry_fixture().await?;
+    inject_second(&f, class, 1).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresRetentionRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(500)),
+    );
+    let before = snapshot(&f).await?;
+    let cmd = command(class, 2);
+    let mut future = repo.scrub(&cmd);
+    tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
+    assert_eq!(snapshot(&f).await?, before);
+    if drop_future {
+        drop(future);
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        assert_eq!(snapshot(&f).await?, before);
+        assert_eq!(calls(&f).await?, 1);
+    } else {
+        assert_eq!(
+            PostgresRetentionRepository::new(f.pool.clone())
+                .scrub(&cmd)
+                .await?
+                .scrubbed,
+            2
+        );
+        let committed = snapshot(&f).await?;
+        let result = future.await?;
         assert_eq!(
             (
                 result.examined,
@@ -773,259 +979,224 @@ async fn retention_abort_retries_the_entire_atomic_prefix_with_one_audit_per_scr
                 result.skipped,
                 result.removed_bytes
             ),
-            (
-                2,
-                2,
-                0,
-                if class == RetentionClass::TerminalJobPayload {
-                    11
-                } else {
-                    4
-                }
-            )
+            (0, 0, 0, 0)
         );
-        let cursor = result.next.unwrap();
-        let expected_id:String=match class {
-            RetentionClass::TerminalJobPayload=>"b".into(),
-            RetentionClass::PublishedOutboxBody=>sqlx::query_scalar("SELECT delivery_id FROM scheduler_outbox ORDER BY published_at DESC,delivery_id DESC LIMIT 1").fetch_one(&f.pool).await?,
-        };
-        assert_eq!(cursor.id.as_str(), expected_id);
-        assert_eq!(retained_state(&f.pool).await?, retained);
-        assert_eq!(calls(&f).await?, 2);
-        let first_attempts: i64 =
-            sqlx::query_scalar("SELECT last_value FROM retention_first_calls")
-                .fetch_one(&f.pool)
-                .await?;
-        assert_eq!(first_attempts, 2);
-        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
-        let audits:Vec<(String,String,i64,i64)>=sqlx::query_as("SELECT actor,reason,retention_window_us,retention_removed_bytes FROM scheduler_audit WHERE retention_window_us IS NOT NULL ORDER BY job_id").fetch_all(&f.pool).await?;
-        assert_eq!(audits.len(), 2);
-        assert!(
-            audits
-                .iter()
-                .all(|(actor, reason, window, _)| actor == "maintenance"
-                    && reason == "retention-policy"
-                    && *window == 1)
-        );
-        assert_eq!(
-            audits.iter().map(|(_, _, _, bytes)| bytes).sum::<i64>(),
-            result.removed_bytes as i64
-        );
-        for job in &jobs {
-            assert_eq!(
-                PostgresAdmissionRepository::new(f.pool.clone())
-                    .admit(job)
-                    .await?,
-                AdmissionOutcome::AlreadyPresent
-            );
-        }
-        let committed = snapshot(&f).await?;
-        let mut next = cmd.clone();
-        next.after = Some(cursor);
-        assert_eq!(repo.scrub(&next).await?.examined, 0);
-        assert_eq!(repo.scrub(&cmd).await?.examined, 0);
+        assert_eq!(result.next, None);
         assert_eq!(snapshot(&f).await?, committed);
     }
     Ok(())
 }
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn retention_retry_exhaustion_nonretryable_legacy_and_invalid_cursor_preserve_all_state()
--> TestResult {
-    for class in CLASSES {
-        for (state, configured, count, sampled) in [
-            ("40001", true, 2, 1),
-            ("23505", true, 1, 0),
-            ("40P01", false, 1, 0),
-        ] {
-            let (f, _) = retry_fixture().await?;
-            if state == "40001" {
-                inject_second(&f, class, 10).await?;
-            } else {
-                inject(&f, "audit", state, 10).await?;
-            }
-            let samples = Arc::new(Samples::default());
-            let repo = if configured {
-                PostgresRetentionRepository::with_transaction_retry(
-                    f.pool.clone(),
-                    policy(samples.clone(), 2, Duration::from_millis(1)),
-                )
-            } else {
-                PostgresRetentionRepository::new(f.pool.clone())
-            };
-            let before = snapshot(&f).await?;
-            assert_eq!(
-                repo.scrub(&command(class, 2)).await,
-                Err(RetentionError::Unavailable)
-            );
-            assert_eq!(snapshot(&f).await?, before);
-            assert_eq!(calls(&f).await?, count);
-            assert_eq!(samples.calls.load(Ordering::SeqCst), sampled);
-        }
-        let (f, _) = retry_fixture().await?;
-        let samples = Arc::new(Samples::default());
-        let repo = PostgresRetentionRepository::with_transaction_retry(
-            f.pool.clone(),
-            policy(samples.clone(), 2, Duration::from_millis(1)),
-        );
-        let mut cmd = command(class, 2);
-        cmd.after = Some(RetentionCursor {
-            since: UNIX_EPOCH + Duration::from_nanos(1),
-            id: RetentionRecordId::new("cursor")?,
-        });
-        let before = snapshot(&f).await?;
-        assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::InvalidCursor));
-        assert_eq!(snapshot(&f).await?, before);
-        assert_eq!(samples.calls.load(Ordering::SeqCst), 0);
-    }
-    Ok(())
-}
+retry_case!(
+    retention_retry_rechecks_new_blockers_after_backoff,
+    recheck_prefix,
+    false
+);
+retry_case!(
+    retention_retry_rechecks_locked_prefix_after_backoff,
+    recheck_prefix,
+    true
+);
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn retention_backoff_drop_or_competing_pass_does_not_report_aborted_scrubs() -> TestResult {
-    for class in CLASSES {
-        for drop_future in [false, true] {
-            let (f, _) = retry_fixture().await?;
-            inject_second(&f, class, 1).await?;
-            let samples = Arc::new(Samples::default());
-            let repo = PostgresRetentionRepository::with_transaction_retry(
-                f.pool.clone(),
-                policy(samples.clone(), 2, Duration::from_millis(500)),
-            );
-            let before = snapshot(&f).await?;
-            let cmd = command(class, 2);
-            let mut future = repo.scrub(&cmd);
-            tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
-            assert_eq!(snapshot(&f).await?, before);
-            if drop_future {
-                drop(future);
-                tokio::time::sleep(Duration::from_millis(550)).await;
-                assert_eq!(snapshot(&f).await?, before);
-                assert_eq!(calls(&f).await?, 1);
-            } else {
-                assert_eq!(
-                    PostgresRetentionRepository::new(f.pool.clone())
-                        .scrub(&cmd)
-                        .await?
-                        .scrubbed,
-                    2
-                );
-                let committed = snapshot(&f).await?;
-                let result = future.await?;
-                assert_eq!(
-                    (
-                        result.examined,
-                        result.scrubbed,
-                        result.skipped,
-                        result.removed_bytes
-                    ),
-                    (0, 0, 0, 0)
-                );
-                assert_eq!(result.next, None);
-                assert_eq!(snapshot(&f).await?, committed);
-            }
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn retention_retry_rechecks_locked_prefix_and_new_blockers_after_backoff() -> TestResult {
-    for class in CLASSES {
-        for locked in [false, true] {
-            let (f, _) = retry_fixture().await?;
-            inject(&f, "audit", "40P01", 1).await?;
-            let samples = Arc::new(Samples::default());
-            let repo = PostgresRetentionRepository::with_transaction_retry(
-                f.pool.clone(),
-                policy(samples.clone(), 2, Duration::from_millis(500)),
-            );
-            let cmd = command(class, 2);
-            let mut future = repo.scrub(&cmd);
-            tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
-            let mut guard = f.pool.begin().await?;
-            if locked {
-                let sql = match class {
-                    RetentionClass::TerminalJobPayload => {
-                        "SELECT job_id FROM scheduler_jobs WHERE job_id='a' FOR UPDATE"
-                    }
-                    RetentionClass::PublishedOutboxBody => {
-                        "SELECT delivery_id FROM scheduler_outbox WHERE job_id='a' FOR UPDATE"
-                    }
-                };
-                sqlx::query(sql).execute(&mut *guard).await?;
-            } else {
-                // Fixture controls create blockers after discovery/abort. This
-                // is not a public unpublish or claim-creation command.
-                let sql = match class {
-                    RetentionClass::TerminalJobPayload => {
-                        "UPDATE scheduler_outbox SET published_at=NULL"
-                    }
-                    RetentionClass::PublishedOutboxBody => {
-                        "UPDATE scheduler_outbox SET claim_expires_at=clock_timestamp()+interval '1 hour'"
-                    }
-                };
-                sqlx::query(sql).execute(&mut *guard).await?;
-                guard.commit().await?;
-                guard = f.pool.begin().await?;
-            }
-            let result = future.await?;
-            assert_eq!(
-                (result.examined, result.scrubbed, result.skipped),
-                (2, u16::from(locked), if locked { 1 } else { 2 })
-            );
-            assert!(result.next.is_some());
-            let audits: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM scheduler_audit WHERE retention_window_us IS NOT NULL",
-            )
-            .fetch_one(&f.pool)
-            .await?;
-            assert_eq!(audits, i64::from(locked));
-            guard.rollback().await?;
-            if locked {
-                assert_eq!(repo.scrub(&cmd).await?.scrubbed, 1);
-            }
-            assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn retention_retry_uses_fresh_database_age_cutoff() -> TestResult {
-    for class in CLASSES {
-        let (f, _) = retry_fixture().await?;
-        inject(&f, "audit", "40001", 1).await?;
-        let samples = Arc::new(Samples::default());
-        let repo = PostgresRetentionRepository::with_transaction_retry(
-            f.pool.clone(),
-            policy(samples.clone(), 2, Duration::from_millis(700)),
-        );
-        let mut cmd = command(class, 2);
-        cmd.window = RetentionWindow::new(Duration::from_secs(3600))?;
-        let mut future = repo.scrub(&cmd);
-        tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
-        // Put b's cutoff after the aborted transaction's observed time and
-        // before the fresh attempt. Reusing the old time must omit b.
+async fn recheck_prefix(class: RetentionClass, locked: bool) -> TestResult {
+    let (f, _) = retry_fixture().await?;
+    inject(&f, "audit", "40P01", 1).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresRetentionRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(500)),
+    );
+    let cmd = command(class, 2);
+    let mut future = repo.scrub(&cmd);
+    tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
+    let mut guard = f.pool.begin().await?;
+    if locked {
         let sql = match class {
             RetentionClass::TerminalJobPayload => {
-                "UPDATE scheduler_jobs SET terminal_at=clock_timestamp()-interval '3599.8 seconds' WHERE job_id='b'"
+                "SELECT job_id FROM scheduler_jobs WHERE job_id='a' FOR UPDATE"
             }
             RetentionClass::PublishedOutboxBody => {
-                "UPDATE scheduler_outbox SET published_at=clock_timestamp()-interval '3599.8 seconds' WHERE job_id='b'"
+                "SELECT delivery_id FROM scheduler_outbox WHERE job_id='a' FOR UPDATE"
             }
         };
-        sqlx::query(sql).execute(&f.pool).await?;
-        let result = future.await?;
-        assert_eq!(
-            (result.examined, result.scrubbed, result.skipped),
-            (2, 2, 0)
-        );
-        assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+        sqlx::query(sql).execute(&mut *guard).await?;
+    } else {
+        // Fixture controls create blockers after discovery/abort. This
+        // is not a public unpublish or claim-creation command.
+        let sql = match class {
+            RetentionClass::TerminalJobPayload => "UPDATE scheduler_outbox SET published_at=NULL",
+            RetentionClass::PublishedOutboxBody => {
+                "UPDATE scheduler_outbox SET claim_expires_at=clock_timestamp()+interval '1 hour'"
+            }
+        };
+        sqlx::query(sql).execute(&mut *guard).await?;
+        guard.commit().await?;
+        guard = f.pool.begin().await?;
     }
+    let result = future.await?;
+    assert_eq!(
+        (result.examined, result.scrubbed, result.skipped),
+        (2, u16::from(locked), if locked { 1 } else { 2 })
+    );
+    assert!(result.next.is_some());
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduler_audit WHERE retention_window_us IS NOT NULL",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(audits, i64::from(locked));
+    guard.rollback().await?;
+    if locked {
+        assert_eq!(repo.scrub(&cmd).await?.scrubbed, 1);
+    }
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+retry_case!(
+    retention_retry_uses_fresh_database_age_cutoff,
+    retry_age_cutoff
+);
+
+async fn retry_age_cutoff(class: RetentionClass) -> TestResult {
+    let (f, _) = retry_fixture().await?;
+    inject(&f, "audit", "40001", 1).await?;
+    let samples = Arc::new(Samples::default());
+    let repo = PostgresRetentionRepository::with_transaction_retry(
+        f.pool.clone(),
+        policy(samples.clone(), 2, Duration::from_millis(700)),
+    );
+    let mut cmd = command(class, 2);
+    cmd.window = RetentionWindow::new(Duration::from_secs(3600))?;
+    let mut future = repo.scrub(&cmd);
+    tokio::select! {r=&mut future=>panic!("unexpected {r:?}"),r=tokio::time::timeout(Duration::from_secs(5),samples.sampled.notified())=>{r?;}}
+    // Put b's cutoff after the aborted transaction's observed time and
+    // before the fresh attempt. Reusing the old time must omit b.
+    let sql = match class {
+        RetentionClass::TerminalJobPayload => {
+            "UPDATE scheduler_jobs SET terminal_at=clock_timestamp()-interval '3599.8 seconds' WHERE job_id='b'"
+        }
+        RetentionClass::PublishedOutboxBody => {
+            "UPDATE scheduler_outbox SET published_at=clock_timestamp()-interval '3599.8 seconds' WHERE job_id='b'"
+        }
+    };
+    sqlx::query(sql).execute(&f.pool).await?;
+    let result = future.await?;
+    assert_eq!(
+        (result.examined, result.scrubbed, result.skipped),
+        (2, 2, 0)
+    );
+    assert_eq!(samples.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn full_pages_of_new_work_cannot_postpone_revisiting_a_skipped_payload() -> TestResult {
+    let fixture = PostgresFixture::start().await?;
+    let pool = &fixture.pool;
+    migrate_postgres(pool).await?;
+    seed(pool).await?;
+    terminal(pool, &job("blocked")).await?;
+    terminal(pool, &job("ready")).await?;
+    sqlx::query("UPDATE scheduler_outbox SET published_at=clock_timestamp() WHERE job_id='ready'")
+        .execute(pool)
+        .await?;
+    let repo = PostgresRetentionRepository::new(pool.clone());
+    let mut request = command(RetentionClass::TerminalJobPayload, 1);
+    let first = repo.scrub(&request).await?;
+    assert_eq!(first.skipped, 1);
+    let start = first.next.as_ref().unwrap().sweep_started_at;
+    request.after = first.next;
+    terminal(pool, &job("later")).await?;
+    publish(pool).await?;
+    let next = repo.scrub(&request).await?;
+    assert_eq!(next.scrubbed, 1);
+    assert_eq!(next.next.as_ref().unwrap().sweep_started_at, start);
+    request.after = next.next;
+    terminal(pool, &job("newest")).await?;
+    publish(pool).await?;
+    let end = repo.scrub(&request).await?;
+    assert_eq!(end.examined, 0);
+    assert!(end.next.is_none());
+    request.after = end.next;
+    let revisit = repo.scrub(&request).await?;
+    assert_eq!(revisit.scrubbed, 1);
+    assert_eq!(revisit.next.unwrap().id.as_str(), "blocked");
+    Ok(())
+}
+
+// PostgreSQL's first finite timestamp is Julian day zero at midnight UTC.
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn retention_accepts_the_first_finite_cutoff_and_rejects_underflow() -> TestResult {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    let earliest: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT 'J0'::timestamp AT TIME ZONE 'UTC'")
+            .fetch_one(&f.pool)
+            .await?;
+    let Some(earliest) =
+        UNIX_EPOCH.checked_sub(Duration::from_secs(earliest.timestamp().unsigned_abs()))
+    else {
+        // Some platforms cannot construct a SystemTime this far before 1970.
+        return Ok(());
+    };
+    let window = Duration::from_secs(36_500 * 86_400);
+    let repo = PostgresRetentionRepository::new(f.pool.clone());
+    for class in [
+        RetentionClass::TerminalJobPayload,
+        RetentionClass::PublishedOutboxBody,
+    ] {
+        let mut cmd = command(class, 1);
+        cmd.window = RetentionWindow::new(window)?;
+        let first = RetentionCursor {
+            sweep_started_at: earliest + window,
+            since: earliest,
+            id: RetentionRecordId::new("first")?,
+        };
+        cmd.after = Some(first.clone());
+        assert_eq!(repo.scrub(&cmd).await?.examined, 0);
+        cmd.after = Some(RetentionCursor {
+            sweep_started_at: first.sweep_started_at - Duration::from_micros(1),
+            ..first
+        });
+        assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::InvalidCursor));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_retention_dates_are_refused_even_with_a_closed_pool() -> TestResult {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new());
+    pool.close().await;
+    let repo = PostgresRetentionRepository::new(pool);
+    let mut cmd = command(RetentionClass::TerminalJobPayload, 1);
+    cmd.window = RetentionWindow::new(Duration::from_secs(36_500 * 86_400))?;
+    // The maximum window pushes a 4700 BC anchor below the PostgreSQL minimum.
+    let ancient = chrono::NaiveDate::from_ymd_opt(-4699, 1, 1)
+        .unwrap()
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_utc();
+    let before_epoch = |seconds| UNIX_EPOCH.checked_sub(Duration::from_secs(seconds));
+    for (sweep_started_at, since) in [
+        before_epoch(ancient.timestamp().unsigned_abs()).map(|t| (t, UNIX_EPOCH)),
+        before_epoch(211_000_000_000).map(|t| (UNIX_EPOCH, t)),
+        Some((UNIX_EPOCH + Duration::from_nanos(100), UNIX_EPOCH)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        cmd.after = Some(RetentionCursor {
+            sweep_started_at,
+            since,
+            id: RetentionRecordId::new("cursor")?,
+        });
+        assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::InvalidCursor));
+    }
+    cmd.after = None;
+    assert_eq!(repo.scrub(&cmd).await, Err(RetentionError::Unavailable));
     Ok(())
 }

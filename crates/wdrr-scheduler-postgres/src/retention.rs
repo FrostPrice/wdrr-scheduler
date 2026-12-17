@@ -50,12 +50,17 @@ impl PostgresRetentionRepository {
         &self,
         command: &RetentionCommand,
     ) -> Result<RetentionBatch, TransactionFailure<RetentionError>> {
+        let window_us = command.window.duration().as_micros() as i64;
         let after = command
             .after
             .as_ref()
-            .map(|cursor| cursor_time(cursor.since).map(|time| (time, cursor.id.as_str())))
+            .map(|cursor| cursor_time(cursor.since, 0).map(|time| (time, cursor.id.as_str())))
             .transpose()?;
-        let window_us = command.window.duration().as_micros() as i64;
+        let started = command
+            .after
+            .as_ref()
+            .map(|cursor| cursor_time(cursor.sweep_started_at, window_us))
+            .transpose()?;
         let mut tx = self
             .pool
             .begin()
@@ -73,8 +78,11 @@ impl PostgresRetentionRepository {
                 include_str!("retention/sql/outbox_candidates.sql")
             }
         };
+        // A cursor may narrow discovery, never make a young record eligible.
+        // The post-lock updates still enforce the window using current DB time.
+        let sweep_started_at = started.unwrap_or(now).min(now);
         let candidates = sqlx::query(select)
-            .bind(now)
+            .bind(sweep_started_at)
             .bind(window_us)
             .bind(after.map(|(time, _)| time))
             .bind(after.map(|(_, id)| id))
@@ -92,6 +100,7 @@ impl PostgresRetentionRepository {
         if candidates.len() == usize::from(command.limit.get()) {
             let last = candidates.last().expect("positive limit");
             batch.next = Some(RetentionCursor {
+                sweep_started_at: sweep_started_at.into(),
                 since: last
                     .try_get::<DateTime<Utc>, _>("since")
                     .map_err(|_| RetentionError::CorruptRow)?
@@ -197,7 +206,10 @@ impl PostgresRetentionRepository {
     }
 }
 
-fn cursor_time(value: std::time::SystemTime) -> Result<DateTime<Utc>, RetentionError> {
+fn cursor_time(
+    value: std::time::SystemTime,
+    subtract_us: i64,
+) -> Result<DateTime<Utc>, RetentionError> {
     let (duration, negative) = match value.duration_since(std::time::UNIX_EPOCH) {
         Ok(duration) => (duration, false),
         Err(error) => (error.duration(), true),
@@ -209,6 +221,16 @@ fn cursor_time(value: std::time::SystemTime) -> Result<DateTime<Utc>, RetentionE
         i64::try_from(duration.as_micros()).map_err(|_| RetentionError::InvalidCursor)?;
     if negative {
         micros = micros.checked_neg().ok_or(RetentionError::InvalidCursor)?;
+    }
+    // PostgreSQL starts at Julian day zero, 2,440,588 days before the
+    // Unix epoch. Chrono has a lower minimum and a stricter upper bound.
+    // Only the sweep anchor has a window subtracted in the candidate SQL.
+    const POSTGRES_MIN_UNIX_MICROS: i64 = -2_440_588 * 86_400_000_000;
+    if micros
+        .checked_sub(subtract_us)
+        .is_none_or(|cutoff| cutoff < POSTGRES_MIN_UNIX_MICROS)
+    {
+        return Err(RetentionError::InvalidCursor);
     }
     DateTime::from_timestamp_micros(micros).ok_or(RetentionError::InvalidCursor)
 }

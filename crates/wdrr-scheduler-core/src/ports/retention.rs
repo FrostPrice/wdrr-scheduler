@@ -67,6 +67,9 @@ impl RetentionLimit {
 /// A cursor is an ordering hint, never authority or a completeness certificate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetentionCursor {
+    /// Database time at the first page. Freeze age eligibility for the sweep
+    /// so an ongoing stream of new records cannot postpone revisits forever.
+    pub sweep_started_at: SystemTime,
     pub since: SystemTime,
     pub id: RetentionRecordId,
 }

@@ -183,3 +183,44 @@ async fn dispatch_snapshot_supports_empty_missing_and_read_only_scopes()
     pool.close().await;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn later_lease_blocks_dispatch_eligibility_and_timed_wakes_even_after_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{
+        EligibilityLimit, HandoffRecoveryRepository, PartitionEligibilityInspectionRepository,
+        PartitionWakeInspectionRepository,
+    };
+    use wdrr_scheduler_postgres::PostgresHandoffRecoveryRepository;
+    let f = PostgresFixture::start().await?;
+    seed(&f).await?;
+    sqlx::raw_sql(
+        "UPDATE scheduler_capacity SET pending_count=2;
+         UPDATE scheduler_partitions SET pending_count=2,in_flight=1,unstarted=1;
+         UPDATE scheduler_user_queues SET next_sequence=3,pending_count=2;
+         INSERT INTO scheduler_jobs(job_id,namespace,tenant,provider,effective_user,user_sequence,
+         application_reference,cost,payload_kind,payload_version,payload_bytes,expires_at,state,
+         lease_owner,lease_token,claimed_at,handoff_expires_at,lease_expires_at)
+         VALUES ('later','sample','tenant','provider','user',2,'later',1,'inline',1,''::bytea,
+         clock_timestamp()+interval '1 hour','leased','worker','later-token',clock_timestamp()-interval '3 minutes',
+         clock_timestamp()-interval '2 minutes',clock_timestamp()-interval '1 minute');",
+    ).execute(&f.pool).await?;
+    let repo = PostgresInspectionRepository::new(f.pool.clone());
+    let limit = EligibilityLimit::new(1)?;
+    let snapshot = repo.queue_dispatch(&key(), &user()).await?.unwrap();
+    assert_eq!(snapshot.queue.head.unwrap().state, StoredJobState::Pending);
+    assert_eq!(snapshot.blockers, [Block::HeadLeased]);
+    let eligibility = repo.partition_eligibility(&key(), limit).await?.unwrap();
+    assert_eq!(eligibility.eligible_count, 0);
+    assert_eq!(eligibility.blockers[0].blocker, Block::HeadLeased);
+    let hint = repo.partition_wake_hint(&key(), limit).await?.unwrap();
+    assert!(hint.complete);
+    assert!(hint.next_timed_opportunity_at.is_none());
+    PostgresHandoffRecoveryRepository::new(f.pool)
+        .recover_expired(std::num::NonZeroU16::MIN)
+        .await?;
+    let hint = repo.partition_wake_hint(&key(), limit).await?.unwrap();
+    assert_eq!(hint.next_timed_opportunity_at, Some(hint.observed_at));
+    Ok(())
+}

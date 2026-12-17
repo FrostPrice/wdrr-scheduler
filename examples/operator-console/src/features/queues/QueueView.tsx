@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { segment } from '../../api';
+import { segment, validIdentifier } from '../../api';
 import type { Schema } from '../../api';
 import { IdentifierLookup } from '../../components/IdentifierLookup';
 import { Details, Fields, Panel, Status } from '../../components/Observations';
@@ -79,7 +79,7 @@ export function QueueView({ path, target, displayTarget, user, setUser, job, set
           <h3>{t('Head job')}</h3>
           {head ? <>
             <Fields data={{ job_id: head.id, state: head.state, ready_at: head.ready_at, business_deadline: head.expires_at }} />
-            <button onClick={() => setJob(head.id)}>{t('Inspect head job')}</button>
+            <button disabled={!validIdentifier(head.id)} onClick={() => setJob(head.id)}>{t('Inspect head job')}</button>
           </> : <p className="status">{t('No head job observed.')}</p>}
           {control && <div className="actions">
             <Action control={control} title={queue.held ? 'Release queue' : 'Hold queue'} target={queueTarget}

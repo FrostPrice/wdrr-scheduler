@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
     pub mod transaction_retry;
 }
 
@@ -524,5 +525,57 @@ async fn cancellation_retry_rechecks_a_new_attempt_marker() -> Result<(), Box<dy
     let totals: (i64,i32,i64,i64) = sqlx::query_as("SELECT pending_count, in_flight, (SELECT count(*) FROM scheduler_outbox), (SELECT count(*) FROM scheduler_audit) FROM scheduler_partitions").fetch_one(&f.pool).await?;
     assert_eq!(totals, (4, 1, 0, 1));
     assert_eq!(calls(&f).await?, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn cancellation_replays_and_errors_release_lifecycle_locks()
+-> Result<(), Box<dyn std::error::Error>> {
+    use support::release::{check_lifecycle_locks, gated_pool};
+    let f = retry_fixture().await?;
+    let limits = OutboxLimits::new(2)?;
+    let repo = PostgresCancellationRepository::new(f.pool.clone());
+    let CancellationOutcome::Cancelled {
+        delivery_id,
+        transition_version,
+    } = repo.cancel(&command("job-1"), &event(), limits).await?
+    else {
+        panic!("expected cancellation")
+    };
+    assert_eq!(
+        repo.cancel(&command("job-leased"), &event(), limits)
+            .await?,
+        CancellationOutcome::Requested
+    );
+    let before = snapshot(&f).await?;
+    for (id, limit, expected) in [
+        (
+            "job-1",
+            limits,
+            Ok(CancellationOutcome::AlreadyCancelled {
+                delivery_id,
+                transition_version,
+            }),
+        ),
+        (
+            "job-leased",
+            limits,
+            Ok(CancellationOutcome::AlreadyRequested),
+        ),
+        (
+            "job-2",
+            OutboxLimits::new(1)?,
+            Err(CancellationError::BodyTooLarge),
+        ),
+    ] {
+        let (pool, gate) = gated_pool(&f).await?;
+        let result = PostgresCancellationRepository::new(pool.clone())
+            .cancel(&command(id), &event(), limit)
+            .await;
+        check_lifecycle_locks(&f, pool, gate, id).await?;
+        assert_eq!(result, expected);
+        assert_eq!(snapshot(&f).await?, before);
+    }
     Ok(())
 }

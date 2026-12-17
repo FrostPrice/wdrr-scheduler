@@ -147,16 +147,40 @@ impl PostgresOutboxDispatcher {
         retry_transaction(
             self.transaction_retry.as_ref(),
             || async {
-                let result = sqlx::query(
-                    "UPDATE scheduler_outbox SET published_at = clock_timestamp(), \
-             claim_expires_at = NULL WHERE delivery_id = $1 AND claim_generation = $2 \
-             AND published_at IS NULL AND claim_expires_at > clock_timestamp()",
+                // A lock-only waiter can resume an UPDATE without re-evaluating
+                // its WHERE clause. Take the lock before testing the live lease.
+                let mut tx = self
+                    .pool
+                    .begin()
+                    .await
+                    .map_err(TransactionFailure::Storage)?;
+                // Discard receipts already known to be stale without waiting
+                // for a newer publisher or a retention transaction.
+                let current = sqlx::query(
+                    "SELECT 1 FROM scheduler_outbox WHERE delivery_id = $1 \
+                     AND claim_generation = $2 AND published_at IS NULL \
+                     AND claim_expires_at > clock_timestamp() FOR UPDATE",
                 )
                 .bind(delivery_id.as_str())
                 .bind(generation)
-                .execute(&self.pool)
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(TransactionFailure::Storage)?;
+                if current.is_none() {
+                    tx.rollback().await.map_err(TransactionFailure::Storage)?;
+                    return Ok(false);
+                }
+                let result = sqlx::query(
+                    "UPDATE scheduler_outbox SET published_at = clock_timestamp(), \
+                     claim_expires_at = NULL WHERE delivery_id = $1 AND claim_generation = $2 \
+                     AND published_at IS NULL AND claim_expires_at > clock_timestamp()",
+                )
+                .bind(delivery_id.as_str())
+                .bind(generation)
+                .execute(&mut *tx)
+                .await
+                .map_err(TransactionFailure::Storage)?;
+                tx.commit().await.map_err(TransactionFailure::Storage)?;
                 Ok(result.rows_affected() == 1)
             },
             unavailable,

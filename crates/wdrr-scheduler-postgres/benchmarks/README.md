@@ -136,7 +136,10 @@ replacing the script filename. It uses the queue profiles from the diagnostic
 fixture, 10,102 shared-rate rows, and 1,000 terminal jobs before the target FIFO
 head. The same point query runs with provider, tenant, and namespace rate scopes.
 
-The [captured plans](queue-dispatch-pg17.txt) were recorded on 2026-11-12 with
+The point fixture also probes outstanding leases through
+`scheduler_jobs_one_lease_per_fifo` with a lateral limit of one. A PostgreSQL
+17 rerun used an index-only scan on that index for all three scopes. The
+[earlier captured plans](queue-dispatch-pg17.txt) predate this extra check and were recorded on 2026-11-12 with
 PostgreSQL 17.11, default container settings, warm buffers, and one session.
 All three scopes used queue and rate primary-key index scans. The bounded
 lateral head lookup used the full FIFO unique index condition, including
@@ -157,7 +160,23 @@ path. One dense FIFO has 1,000 terminal jobs before its stored head. Copied
 queries match `src/inspection/sql/partition_health.sql` and `active_queues.sql`;
 recheck them when those embedded query bodies change.
 
-The [captured plans](partition-operations-pg17.txt) were recorded on 2026-11-13
+The [filtered plans](inspection-filters-pg17.txt) were recorded on PostgreSQL
+17.10 with three exact alias matches per profile. For a one-row page and
+lookahead on the dense ring, missing and sparse filters used seven and
+sixteen shared hits respectively, including the exact ID probe. Both custom
+and generic plans used `scheduler_inspect_active_alias`. The unfiltered branch
+was never executed on a filtered request. Provider pages used both provider
+indexes. Unfiltered sparse, dense and deep continuation pages used the
+inspection ring index with 60, 50 and 50 shared hits in this run. The FIFO
+lock read one row through `scheduler_jobs_active_fifo` with five shared hits
+despite the 1,000 preceding terminal jobs. The preparation queue lock used
+`scheduler_queue_ring_position` and an index-only lookup on
+`scheduler_jobs_one_lease_per_fifo` with nine shared hits overall. The
+non-locking check for a leased FIFO read one active sequence through
+`scheduler_jobs_active_fifo` in four shared hits. Locking a prospective head
+through the same index took five shared hits.
+
+The [earlier captured plans](partition-operations-pg17.txt) were recorded on 2026-11-13
 with PostgreSQL 17.11, default container settings, warm buffers, and one session.
 Health used the partition primary key with three shared hits in both profiles.
 Active pages used `scheduler_inspect_active_queues`, including held queues,
@@ -202,7 +221,9 @@ loops, and shared buffers for 10,000 registered queues, sparse (100 active) and
 dense (10,000 active) profiles, with 10,000 terminal-history jobs. Budget 100
 returns 100/101 SQL rows, respectively, and classifies at most 100. Both profiles
 use `scheduler_inspect_active_queues` and full FIFO-key index probes under a
-per-head limit; rate lookups are also bounded lateral probes. No planner options
+per-head limit. The current regression also requires an indexed lease probe
+per sampled FIFO, including the lookahead. Rate lookups are bounded lateral
+probes. No planner options
 were overridden. The management PostgreSQL test reproduces these observations:
 
 ```sh

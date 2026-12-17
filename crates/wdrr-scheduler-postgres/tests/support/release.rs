@@ -27,3 +27,26 @@ pub async fn gated_pool(
         .await?;
     Ok((pool, cleanup))
 }
+
+/// Lifecycle commands use one connection for discovery, then one for the
+/// transaction. Probe before allowing either connection to finish cleanup.
+#[allow(dead_code)] // Included by tests of other transaction boundaries.
+pub async fn check_lifecycle_locks(
+    fixture: &PostgresFixture,
+    pool: PgPool,
+    gate: Arc<Semaphore>,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    let probe = sqlx::query(
+        "SELECT 1 FROM scheduler_partitions p JOIN scheduler_user_queues q
+         USING (namespace,tenant,provider) JOIN scheduler_jobs j
+         USING (namespace,tenant,provider,effective_user) CROSS JOIN scheduler_capacity c
+         WHERE j.job_id=$1 FOR UPDATE OF c,p,q,j NOWAIT",
+    )
+    .bind(id)
+    .fetch_one(&fixture.pool)
+    .await;
+    gate.add_permits(2);
+    pool.close().await;
+    probe.map(|_| ())
+}

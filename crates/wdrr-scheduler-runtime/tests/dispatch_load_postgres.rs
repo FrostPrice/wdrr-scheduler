@@ -20,9 +20,7 @@ fn repeated_trial_bounds_and_order_are_deterministic() {
 #[tokio::test]
 #[ignore = "requires disposable Docker PostgreSQL containers"]
 async fn bounded_producers_and_workers_preserve_durable_invariants() -> validation::Result<()> {
-    if std::env::var_os("WDRR_TEST_DATABASE_URL").is_some() {
-        return Err(std::io::Error::other("load validation refuses existing databases").into());
-    }
+    postgres::require_fresh_container()?;
     let profile = load::Profile::from_env().map_err(load::erase_error)?;
     for trial in 0..profile.trials {
         for (position, dense) in load::trial_order(trial).into_iter().enumerate() {
@@ -36,9 +34,7 @@ async fn bounded_producers_and_workers_preserve_durable_invariants() -> validati
 #[tokio::test]
 #[ignore = "requires disposable Docker PostgreSQL containers"]
 async fn sampled_lock_waits_and_pool_occupancy_detect_a_blocked_writer() -> validation::Result<()> {
-    if std::env::var_os("WDRR_TEST_DATABASE_URL").is_some() {
-        return Err(std::io::Error::other("load calibration refuses existing databases").into());
-    }
+    postgres::require_fresh_container()?;
     tokio::time::timeout(std::time::Duration::from_secs(30), load::calibrate()).await??;
     Ok(())
 }

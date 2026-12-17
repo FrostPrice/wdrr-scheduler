@@ -128,6 +128,15 @@ impl PostgresHeadRepairRepository {
         if changed.rows_affected() != 1 {
             return Err(HeadRepairError::InconsistentState.into());
         }
+        super::lease::mark_displaced_handoffs(
+            &mut tx,
+            key,
+            &command.effective_user,
+            previous,
+            corrected,
+        )
+        .await
+        .map_err(TransactionFailure::Storage)?;
         sqlx::query(
             "INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, actor, action, \
              reason, previous_head_sequence, corrected_head_sequence) \

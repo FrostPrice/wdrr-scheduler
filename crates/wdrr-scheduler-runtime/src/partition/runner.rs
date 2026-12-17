@@ -6,7 +6,7 @@ use tokio::{
     sync::{Mutex, watch},
     time,
 };
-use wdrr_scheduler_core::{ClaimTiming, LeaseToken, WorkerId};
+use wdrr_scheduler_core::{ClaimTiming, CoordinatorLease, LeaseToken, WorkerId};
 
 use crate::{
     ClaimExecutionError, ClaimWorker, DispatchError, DispatchOutcome, PartitionDispatch,
@@ -100,7 +100,10 @@ impl PartitionRunner<'_> {
         &self,
         hints: Option<&PartitionWakeHints<'_>>,
     ) -> Result<(), PartitionRunError> {
-        if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease {
+        if self.settings.dispatch_timeout >= self.dispatch.coordinator_lease
+            || CoordinatorLease::duration_micros(self.dispatch.coordinator_lease).is_err()
+            || self.worker.timing.handler_timeout() != self.dispatch.timing.handler_timeout()
+        {
             return Err(PartitionRunError::InvalidTiming);
         }
         ClaimTiming::new(self.dispatch.timing, self.dispatch.handoff)
@@ -131,15 +134,23 @@ impl PartitionRunner<'_> {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let token = self.tokens.next_token();
-            let result = time::timeout(self.settings.dispatch_timeout, async {
+            let Some(result) = time::timeout(self.settings.dispatch_timeout, async {
                 let _guard = match dispatch_lock {
                     Some(lock) => Some(lock.lock().await),
                     None => None,
                 };
-                self.dispatch.dispatch_once(self.worker_id, &token).await
+                // Shutdown or a sibling failure can arrive while this lane
+                // waits for the previous dispatch to release the partition.
+                if *stop.borrow() || stop.has_changed().is_err() {
+                    return None;
+                }
+                let token = self.tokens.next_token();
+                Some(self.dispatch.dispatch_once(self.worker_id, &token).await)
             })
-            .await;
+            .await
+            .transpose() else {
+                return Ok(());
+            };
             let mut hint_eligible = matches!(
                 &result,
                 Ok(Ok(
