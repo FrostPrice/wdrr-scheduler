@@ -520,14 +520,13 @@ async fn duplicate_fifo_leases_require_a_fenced_drain_before_the_unique_index()
     Ok(())
 }
 
-const DISPLACED_HANDOFF_DDL: &str =
-    include_str!("../migrations/20261216202653_record_displaced_handoffs.sql");
+// Match the pre-recovery procedure, including verification on direct SQL replay.
+const DISPLACED_HANDOFF_DDL: &str = concat!(
+    include_str!("../migrations/20261216202653_record_displaced_handoffs.sql"),
+    include_str!("../migrations/20261217130415_verify_and_backfill_displaced_handoffs.sql"),
+);
 
-#[tokio::test]
-#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
-async fn upgrade_preserves_displacement_after_the_earlier_job_left_the_fifo()
--> Result<(), Box<dyn std::error::Error>> {
-    use wdrr_scheduler_postgres::migrate_postgres;
+async fn returned_handoff() -> Result<PostgresFixture, Box<dyn std::error::Error>> {
     let f = PostgresFixture::start().await?;
     sqlx::migrate::Migrator::new(support::migrations::Before(20261216202653))
         .await?
@@ -546,6 +545,15 @@ async fn upgrade_preserves_displacement_after_the_earlier_job_left_the_fifo()
                 reason,previous_head_sequence,corrected_head_sequence)
          VALUES ('sample','tenant','provider','user','operator','queue-head-repaired','drift',2,1);",
     ).execute(&f.pool).await?;
+    Ok(f)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn upgrade_preserves_displacement_after_the_earlier_job_left_the_fifo()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = returned_handoff().await?;
     migrate_postgres(&f.pool).await?;
     sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
         .execute(&f.pool)
@@ -864,5 +872,175 @@ async fn cancelled_preflight_does_not_leave_a_session_lock_in_the_pool()
 
     tokio::time::timeout(std::time::Duration::from_secs(10), probe.lock()).await??;
     probe.unlock().await?;
+    Ok(())
+}
+
+const MARKER_CHECK: &str =
+    "ALTER TABLE scheduler_jobs ADD CONSTRAINT scheduler_jobs_displaced_handoff_check
+    CHECK (NOT handoff_displaced OR (state = 'leased' AND attempt_started_at IS NULL))";
+const DROP_MARKER_CHECK: &str =
+    "ALTER TABLE scheduler_jobs DROP CONSTRAINT scheduler_jobs_displaced_handoff_check";
+
+async fn assert_marker_refused(f: &PostgresFixture) -> Result<(), Box<dyn std::error::Error>> {
+    let error = wdrr_scheduler_postgres::migrate_postgres(&f.pool)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("displaced_handoff"), "{error}");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn a_namesake_constraint_cannot_suppress_displacement_during_upgrade()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = returned_handoff().await?;
+    sqlx::query("ALTER TABLE scheduler_jobs ADD CONSTRAINT scheduler_jobs_displaced_handoff_check CHECK (cost > 0)")
+        .execute(&f.pool).await?;
+    assert_marker_refused(&f).await?;
+    let recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM _sqlx_migrations WHERE version >= 20261216202653)",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert!(!recorded);
+
+    // Reproduce an old installation which already skipped the backfill.
+    sqlx::migrate::Migrator::new(support::migrations::Before(20261217130415))
+        .await?
+        .run(&f.pool)
+        .await?;
+    assert_marker_refused(&f).await?;
+    let direct = sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        direct.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("23514")
+    );
+    let unchanged: (bool, String, i32, i32) = sqlx::query_as(
+        "SELECT handoff_displaced,lease_token,in_flight,unstarted
+         FROM scheduler_jobs CROSS JOIN scheduler_partitions WHERE user_sequence=2",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(unchanged, (false, "handoff".into(), 1, 1));
+
+    sqlx::query(DROP_MARKER_CHECK).execute(&f.pool).await?;
+    assert_marker_refused(&f).await?;
+    sqlx::query(MARKER_CHECK).execute(&f.pool).await?;
+    wdrr_scheduler_postgres::migrate_postgres(&f.pool).await?;
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT handoff_displaced FROM scheduler_jobs WHERE user_sequence=2"
+        )
+        .fetch_one(&f.pool)
+        .await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn a_matching_constraint_is_not_proof_of_a_completed_backfill()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = returned_handoff().await?;
+    sqlx::query(
+        "ALTER TABLE scheduler_jobs ADD COLUMN handoff_displaced boolean NOT NULL DEFAULT false",
+    )
+    .execute(&f.pool)
+    .await?;
+    sqlx::query(MARKER_CHECK).execute(&f.pool).await?;
+    wdrr_scheduler_postgres::migrate_postgres(&f.pool).await?;
+    let flags: Vec<bool> =
+        sqlx::query_scalar("SELECT handoff_displaced FROM scheduler_jobs ORDER BY user_sequence")
+            .fetch_all(&f.pool)
+            .await?;
+    assert_eq!(flags, [false, true]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn marker_column_and_constraint_are_verified_on_every_startup()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    sqlx::query(DROP_MARKER_CHECK).execute(&f.pool).await?;
+    assert_marker_refused(&f).await?;
+    sqlx::query(&format!("{MARKER_CHECK} NOT VALID"))
+        .execute(&f.pool)
+        .await?;
+    assert_marker_refused(&f).await?;
+    sqlx::query(
+        "ALTER TABLE scheduler_jobs VALIDATE CONSTRAINT scheduler_jobs_displaced_handoff_check",
+    )
+    .execute(&f.pool)
+    .await?;
+    migrate_postgres(&f.pool).await?;
+    for change in [
+        "DROP NOT NULL",
+        "SET NOT NULL, ALTER COLUMN handoff_displaced SET DEFAULT true",
+        "DROP DEFAULT",
+    ] {
+        sqlx::query(&format!(
+            "ALTER TABLE scheduler_jobs ALTER COLUMN handoff_displaced {change}"
+        ))
+        .execute(&f.pool)
+        .await?;
+        assert_marker_refused(&f).await?;
+    }
+    sqlx::query("ALTER TABLE scheduler_jobs ALTER COLUMN handoff_displaced SET DEFAULT false")
+        .execute(&f.pool)
+        .await?;
+    migrate_postgres(&f.pool).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn direct_backfill_distinguishes_a_new_claim_and_a_count_only_repair()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = returned_handoff().await?;
+    // The earlier repair was on a different claim. A later count correction
+    // alone cannot establish that this handoff lost its funded visit.
+    sqlx::raw_sql(
+        "UPDATE scheduler_jobs SET claimed_at=clock_timestamp(),lease_token='new-token'
+         WHERE user_sequence=2;
+         INSERT INTO scheduler_audit(namespace,tenant,provider,effective_user,actor,action,
+            reason,previous_queue_head,corrected_queue_head,previous_queue_pending,corrected_queue_pending)
+         VALUES ('sample','tenant','provider','user','operator','queue-state-repaired','drift',1,1,3,2);",
+    ).execute(&f.pool).await?;
+    sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await?;
+    let snapshot = || {
+        sqlx::query_as::<_, (bool, String, String)>(
+            "SELECT handoff_displaced,lease_token,xmin::text
+             FROM scheduler_jobs WHERE user_sequence=2",
+        )
+        .fetch_one(&f.pool)
+    };
+    assert!(!snapshot().await?.0);
+
+    // Only the forward migration can fill a missed marker once the original
+    // constraint exists. Replaying it must leave a marked row untouched.
+    sqlx::query(
+        "INSERT INTO scheduler_audit(namespace,tenant,provider,effective_user,actor,action,
+            reason,previous_queue_head,corrected_queue_head,previous_queue_pending,corrected_queue_pending)
+         VALUES ('sample','tenant','provider','user','operator','queue-state-repaired','drift',2,1,2,2)",
+    ).execute(&f.pool).await?;
+    sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await?;
+    let marked = snapshot().await?;
+    assert!(marked.0);
+    assert_eq!(marked.1, "new-token");
+    sqlx::raw_sql(DISPLACED_HANDOFF_DDL)
+        .execute(&f.pool)
+        .await?;
+    wdrr_scheduler_postgres::migrate_postgres(&f.pool).await?;
+    assert_eq!(snapshot().await?, marked);
     Ok(())
 }

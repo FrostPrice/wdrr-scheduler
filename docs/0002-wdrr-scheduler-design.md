@@ -409,6 +409,12 @@ migration history also blocks startup. The library holds SQLx's migration
 advisory lock from before the preflight through migration so concurrent
 replicas observe consistent schema and history. Duplicate leases require
 a fenced drain before index creation.
+
+The preflight verifies any existing handoff marker column and check
+constraint. Both must exist once SQLx records their migration. A forward
+migration checks the installed definitions and backfills any unmarked,
+unstarted leases with earlier active work or a qualifying head repair
+since claim. A preinstalled constraint alone cannot certify that backfill.
 After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.

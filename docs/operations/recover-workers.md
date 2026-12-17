@@ -34,8 +34,8 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    migration ledger to recreate an empty jobs table.
 
    The check compares the first two active rows with the stored head and
-   count even on an indexed database. A lease
-   beyond both rows requires a count of at least three. This bounded check
+   count even on an indexed database. A lease beyond both rows requires
+   a count of at least three. This bounded check
    cannot detect every counter mismatch.
    A refusal preserves the leases and reservations. Expired tokens count until
    released.
@@ -49,16 +49,27 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    [index DDL](../../crates/wdrr-scheduler-postgres/migrations/20261216182700_enforce_one_lease_per_fifo.sql)
    once the preflight reports only the missing index. Recheck the catalog
    with the preflight. SQLx skips previously recorded migrations.
-3. On refusal, keep writers stopped. For a database immediately before or
-   after the unique index migration `20261216182700`, install the
+
+   If preflight reports a missing or incompatible handoff definition,
+   keep writers stopped. Have the database owner review dependencies and
+   restore the validated `scheduler_jobs_displaced_handoff_check` and the
+   non-null boolean `handoff_displaced` column with default `false`. Preserve
+   existing markers. If the column or its data was lost, recover it from
+   a verified backup before proceeding. For a conflicting constraint
+   before installation, resolve the name conflict first. Rerun preflight.
+3. For a leased FIFO requiring repair or drain, keep writers stopped. On
+   a database immediately before or after the unique index migration
+   `20261216182700`, apply the
    [handoff marker](../../crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql)
-   before running updated repair or recovery code. Run the following
-   from the repository root with the migration role and the target database
-   selected. Skip this step when the marker is already installed.
+   and [verified backfill](../../crates/wdrr-scheduler-postgres/migrations/20261217130415_verify_and_backfill_displaced_handoffs.sql)
+   together before running updated repair or recovery code. Run both even
+   if the constraint already exists. From the repository root with the
+   migration role and the target database selected, run
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 --single-transaction \
-     -f crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql
+     -f crates/wdrr-scheduler-postgres/migrations/20261216202653_record_displaced_handoffs.sql \
+     -f crates/wdrr-scheduler-postgres/migrations/20261217130415_verify_and_backfill_displaced_handoffs.sql
    ```
 
    This step preserves tokens, reservations and SQLx history. It marks
@@ -81,7 +92,7 @@ backfill and the unique index build. Keep claim writers stopped throughout.
    returns zero after the drain, verify queue and capacity counters, then
    repeat step 2 to handle any missing index, then run `migrate_postgres`.
    SQLx builds the unique index for pending migrations and safely replays
-   and records the marker migration. Check that the unique partial index
+   and records pending handoff migrations. Check that the unique partial index
    `scheduler_jobs_one_lease_per_fifo` is valid before restarting updated
    replicas. If recovery or reconciliation fails, keep dispatch stopped and
    investigate. Never clear tokens, edit migration history, or replay provider

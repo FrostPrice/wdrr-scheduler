@@ -3,6 +3,11 @@ DO $preflight$
 DECLARE
     jobs regclass := to_regclass('scheduler_jobs');
     lease_index oid;
+    has_history boolean := false;
+    index_recorded boolean := false;
+    marker_recorded boolean := false;
+    marker_valid boolean;
+    check_valid boolean;
 BEGIN
     -- CREATE INDEX IF NOT EXISTS only checks the name in the table's
     -- schema. Neither a namesake nor a failed concurrent build fences claims.
@@ -35,17 +40,48 @@ BEGIN
                   HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
     END IF;
 
+    -- An empty SQLx ledger can precede the first DDL on a fresh database.
+    IF to_regclass('_sqlx_migrations') IS NOT NULL THEN
+        SELECT count(*) > 0,
+               count(*) FILTER (WHERE version = 20261216182700) > 0,
+               count(*) FILTER (WHERE version = 20261216202653) > 0
+        INTO has_history, index_recorded, marker_recorded
+        FROM _sqlx_migrations WHERE success;
+    END IF;
     IF jobs IS NULL THEN
-        -- SQLx can create an empty ledger before the first DDL runs. Any
-        -- successful migration in this dedicated database requires jobs.
-        IF to_regclass('_sqlx_migrations') IS NOT NULL THEN
-            IF EXISTS (SELECT FROM _sqlx_migrations WHERE success) THEN
-                RAISE EXCEPTION 'missing scheduler_jobs table after recorded migrations'
-                    USING ERRCODE = 'check_violation',
-                          HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
-            END IF;
+        IF has_history THEN
+            RAISE EXCEPTION 'missing scheduler_jobs table after recorded migrations'
+                USING ERRCODE = 'check_violation',
+                      HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
         END IF;
         RETURN;
+    END IF;
+
+    -- The original marker DDL uses IF NOT EXISTS for the column and
+    -- tests only the constraint name. Verify both before letting it skip
+    -- work, and after SQLx has recorded it and would skip the entire file.
+    -- NULL means absent, false means present but incompatible.
+    SELECT a.atttypid = 'boolean'::regtype AND a.attnotnull AND a.attgenerated = ''
+          AND pg_get_expr(d.adbin, d.adrelid) IS NOT DISTINCT FROM 'false'
+    INTO marker_valid
+    FROM pg_attribute a
+    LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    WHERE a.attrelid = jobs AND a.attname = 'handoff_displaced' AND NOT a.attisdropped;
+
+    SELECT c.contype = 'c' AND c.convalidated AND NOT c.connoinherit
+          AND pg_get_expr(c.conbin, c.conrelid) IS NOT DISTINCT FROM format(
+              '((NOT %I) OR ((%I = %L::%s) AND (%I IS NULL)))',
+              'handoff_displaced', 'state', 'leased', 'text'::regtype, 'attempt_started_at'
+          )
+    INTO check_valid
+    FROM pg_constraint c
+    WHERE c.conrelid = jobs AND c.conname = 'scheduler_jobs_displaced_handoff_check';
+
+    IF marker_valid IS FALSE OR check_valid IS FALSE
+       OR (marker_recorded AND (marker_valid IS NULL OR check_valid IS NULL)) THEN
+        RAISE EXCEPTION 'missing or incompatible scheduler_jobs_displaced_handoff_check or handoff_displaced column'
+            USING ERRCODE = 'check_violation',
+                  HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
     END IF;
 
     -- Match queue::lease::position even when the unique index already
@@ -87,12 +123,10 @@ BEGIN
     END IF;
 
     -- SQLx will skip a migration it has already recorded.
-    IF lease_index IS NULL AND to_regclass('_sqlx_migrations') IS NOT NULL THEN
-        IF EXISTS (SELECT FROM _sqlx_migrations WHERE version = 20261216182700 AND success) THEN
-            RAISE EXCEPTION 'missing scheduler_jobs_one_lease_per_fifo after migration 20261216182700'
-                USING ERRCODE = 'check_violation',
-                      HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
-        END IF;
+    IF lease_index IS NULL AND index_recorded THEN
+        RAISE EXCEPTION 'missing scheduler_jobs_one_lease_per_fifo after migration 20261216182700'
+            USING ERRCODE = 'check_violation',
+                  HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
     END IF;
 END
 $preflight$;

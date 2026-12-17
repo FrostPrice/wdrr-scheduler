@@ -26,11 +26,14 @@ the upgrade.
 [Migration 20261216202653](20261216202653_record_displaced_handoffs.sql) marks
 unstarted leases behind earlier active jobs and handoffs identified by a
 head-changing repair audit since claim. Its constraint confines the marker
-to unstarted leases. Allow time for the backfill and constraint validation
-under the table lock. Stop prior writers before upgrading, since they cannot
-record or clear displacement.
+to unstarted leases. [Migration 20261217130415](20261217130415_verify_and_backfill_displaced_handoffs.sql)
+verifies the installed column and constraint and marks any qualifying
+handoffs missed when the constraint was already present. The preflight
+also rejects incompatible definitions on later runs. Allow time for the
+checks and backfill under the jobs table lock. Stop prior writers before
+upgrading, since they cannot record or clear displacement.
 
 If the leased FIFO preflight refuses the upgrade, follow the
 [drain procedure](../../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade)
-to install this additive DDL before running recovery. SQLx replays it after
-the drain without changing recorded handoffs.
+to apply both handoff files in one transaction before running recovery.
+SQLx can replay them after the drain without changing recorded handoffs.
