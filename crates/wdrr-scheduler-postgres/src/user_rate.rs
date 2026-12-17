@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::time::Duration;
 use wdrr_scheduler_core::{
     InspectionError, InspectionFuture, UserRateCommand, UserRateError, UserRateFuture,
@@ -34,12 +34,25 @@ impl PostgresUserRateRepository {
         &self,
         command: &UserRateCommand,
     ) -> Result<UserRateOutcome, TransactionFailure<UserRateError>> {
-        let (scope, namespace, tenant, provider, user) = identity(&command.key);
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::set_locked(&mut tx, command).await;
+        if matches!(&result, Ok(UserRateOutcome::Changed(_))) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn set_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &UserRateCommand,
+    ) -> Result<UserRateOutcome, TransactionFailure<UserRateError>> {
+        let (scope, namespace, tenant, provider, user) = identity(&command.key);
         let sql = format!(
             "SELECT {COLUMNS} FROM scheduler_user_rates WHERE scope = $1 AND namespace = $2 AND tenant = $3 AND provider = $4 AND effective_user = $5 FOR UPDATE"
         );
@@ -49,7 +62,7 @@ impl PostgresUserRateRepository {
             .bind(tenant)
             .bind(provider)
             .bind(user)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
@@ -66,7 +79,7 @@ impl PostgresUserRateRepository {
         let micros = i64::try_from(command.rate.start_interval().as_micros())
             .map_err(|_| UserRateError::InvalidInterval)?;
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let last: Option<DateTime<Utc>> = row.try_get("last_start_at").map_err(inconsistent)?;
@@ -86,7 +99,7 @@ impl PostgresUserRateRepository {
             .bind(micros)
             .bind(version)
             .bind(next)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let current = snapshot(&updated)?;
@@ -103,8 +116,7 @@ impl PostgresUserRateRepository {
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(scope)
             .bind(previous.rate.start_interval().as_micros() as i64).bind(micros)
             .bind(previous.version as i64).bind(version).bind(old_next).bind(next).bind(last)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         Ok(UserRateOutcome::Changed(current))
     }
 }

@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::time::Duration;
 use wdrr_scheduler_core::{
     InspectionError, InspectionFuture, PartitionKey, ProviderRateCommand, ProviderRateError,
@@ -34,12 +34,25 @@ impl PostgresProviderRateRepository {
         &self,
         command: &ProviderRateCommand,
     ) -> Result<ProviderRateOutcome, TransactionFailure<ProviderRateError>> {
-        let key = &command.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::set_locked(&mut tx, command).await;
+        if matches!(&result, Ok(ProviderRateOutcome::Changed(_))) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn set_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &ProviderRateCommand,
+    ) -> Result<ProviderRateOutcome, TransactionFailure<ProviderRateError>> {
+        let key = &command.partition;
         let sql = format!(
             "SELECT {COLUMNS} FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE"
         );
@@ -47,7 +60,7 @@ impl PostgresProviderRateRepository {
             .bind(key.namespace.as_str())
             .bind(key.tenant.as_str())
             .bind(key.provider.as_str())
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
@@ -64,7 +77,7 @@ impl PostgresProviderRateRepository {
         let micros = i64::try_from(command.rate.start_interval().as_micros())
             .map_err(|_| ProviderRateError::InvalidInterval)?;
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let last: Option<DateTime<Utc>> = row
@@ -84,7 +97,7 @@ impl PostgresProviderRateRepository {
             .bind(micros)
             .bind(version)
             .bind(next)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let current = snapshot(&updated)?;
@@ -100,8 +113,7 @@ impl PostgresProviderRateRepository {
             .bind(command.actor.as_str()).bind(command.reason.as_str())
             .bind(previous.rate.start_interval().as_micros() as i64).bind(micros)
             .bind(previous.version as i64).bind(version).bind(old_next).bind(next).bind(last)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         Ok(ProviderRateOutcome::Changed(current))
     }
 }

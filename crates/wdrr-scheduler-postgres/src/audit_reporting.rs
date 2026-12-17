@@ -1,6 +1,6 @@
 //! Reporting metadata is independent of scheduling locks and execution authority.
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::num::NonZeroU16;
 use wdrr_scheduler_core::{
     AuditAcknowledgement, AuditBackfillLimit, AuditBackfillReport, AuditDelivery, AuditExportError,
@@ -42,8 +42,21 @@ impl PostgresAuditReportingRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::configure_locked(&mut tx, command).await;
+        if matches!(&result, Ok(AuditReportingOutcome::Configured)) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn configure_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &AuditReportingCommand,
+    ) -> Result<AuditReportingOutcome, TransactionFailure<AuditExportError>> {
         let state = sqlx::query("SELECT source_id, destination_id FROM scheduler_audit_reporting_state WHERE singleton FOR UPDATE")
-            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?
+            .fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?
             .ok_or(AuditExportError::InconsistentState)?;
         match check_identity(&state, &command.identity) {
             Ok(()) => return Ok(AuditReportingOutcome::AlreadyConfigured),
@@ -55,12 +68,11 @@ impl PostgresAuditReportingRepository {
         }
         sqlx::query("UPDATE scheduler_audit_reporting_state SET source_id=$1,destination_id=$2 WHERE singleton")
             .bind(command.identity.source.as_str()).bind(command.identity.destination.as_str())
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         sqlx::query("INSERT INTO scheduler_audit (scope,actor,action,reason,reporting_source_id,reporting_destination_id) VALUES ('global',$1,'audit-reporting-configured',$2,$3,$4)")
             .bind(command.actor.as_str()).bind(command.reason.as_str())
             .bind(command.identity.source.as_str()).bind(command.identity.destination.as_str())
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         Ok(AuditReportingOutcome::Configured)
     }
 
@@ -89,8 +101,22 @@ impl PostgresAuditReportingRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::backfill_locked(&mut tx, identity, limit).await;
+        if result.is_ok() {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn backfill_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        identity: &AuditExportIdentity,
+        limit: AuditBackfillLimit,
+    ) -> Result<AuditBackfillReport, TransactionFailure<AuditExportError>> {
         let state = sqlx::query("SELECT source_id,destination_id,backfill_after_audit_id,backfill_through_audit_id,backfill_complete FROM scheduler_audit_reporting_state WHERE singleton FOR UPDATE")
-            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?
+            .fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?
             .ok_or(AuditExportError::InconsistentState)?;
         check_identity(&state, identity)?;
         let after: i64 = state
@@ -114,7 +140,7 @@ impl PostgresAuditReportingRepository {
         }
         let mut ids: Vec<i64> = sqlx::query_scalar("SELECT audit_id FROM scheduler_audit WHERE audit_id>$1 AND audit_id<=$2 ORDER BY audit_id LIMIT $3")
             .bind(after).bind(through).bind(i64::from(limit.get())+1)
-            .fetch_all(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .fetch_all(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         let complete = ids.len() <= usize::from(limit.get());
         ids.truncate(usize::from(limit.get()));
         let examined = ids.len() as u16;
@@ -124,14 +150,13 @@ impl PostgresAuditReportingRepository {
             *ids.last().ok_or(AuditExportError::InconsistentState)?
         };
         let enqueued = sqlx::query("INSERT INTO scheduler_audit_reporting_deliveries(audit_id) SELECT unnest($1::bigint[]) ON CONFLICT(audit_id) DO NOTHING")
-            .bind(&ids).execute(&mut *tx).await.map_err(TransactionFailure::Storage)?.rows_affected();
+            .bind(&ids).execute(&mut **tx).await.map_err(TransactionFailure::Storage)?.rows_affected();
         let enqueued = u16::try_from(enqueued).map_err(inconsistent)?;
         if enqueued > examined {
             return Err(AuditExportError::InconsistentState.into());
         }
         sqlx::query("UPDATE scheduler_audit_reporting_state SET backfill_after_audit_id=$1,backfill_complete=$2 WHERE singleton")
-            .bind(after).bind(complete).execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+            .bind(after).bind(complete).execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         Ok(AuditBackfillReport {
             examined,
             enqueued,

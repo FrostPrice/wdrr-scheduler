@@ -1,4 +1,4 @@
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::num::NonZeroU32;
 use wdrr_scheduler_core::{
     InspectionError, InspectionFuture, PartitionKey, ProviderConcurrencyCommand,
@@ -38,12 +38,26 @@ impl PostgresProviderConcurrencyRepository {
     ) -> Result<Outcome, TransactionFailure<Error>> {
         let maximum =
             i32::try_from(command.max_in_flight.get()).map_err(|_| Error::InvalidLimit)?;
-        let key = &command.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::set_locked(&mut tx, command, maximum).await;
+        if matches!(&result, Ok(Outcome::Changed(_))) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn set_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &ProviderConcurrencyCommand,
+        maximum: i32,
+    ) -> Result<Outcome, TransactionFailure<Error>> {
+        let key = &command.partition;
         let sql = format!(
             "SELECT {COLUMNS} FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE"
         );
@@ -51,7 +65,7 @@ impl PostgresProviderConcurrencyRepository {
             .bind(key.namespace.as_str())
             .bind(key.tenant.as_str())
             .bind(key.provider.as_str())
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
@@ -79,7 +93,7 @@ impl PostgresProviderConcurrencyRepository {
             .bind(key.provider.as_str())
             .bind(maximum)
             .bind(version)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
         let current = snapshot(&row)?;
@@ -87,8 +101,7 @@ impl PostgresProviderConcurrencyRepository {
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(i64::from(previous.max_in_flight.get()))
             .bind(i64::from(maximum)).bind(previous.version as i64).bind(version)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         Ok(Outcome::Changed(current))
     }
 }
