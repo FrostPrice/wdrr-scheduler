@@ -1288,10 +1288,37 @@ async fn displaced_third_handoff_requires_repair_before_cancellation()
         reason: ErrorCode::new("requested")?,
     };
     let limits = OutboxLimits::new(2)?;
-    assert_eq!(
-        cancel.cancel(&command, &event(), limits).await,
-        Err(CancellationError::InconsistentState)
-    );
+    // The two pending predecessors are already in the sample. Neither may
+    // leave a count of one while the other and the displaced lease remain.
+    for id in ["job-0", "job-2", "job-1"] {
+        let target = CancellationCommand {
+            job_id: JobId::new(id)?,
+            actor: command.actor.clone(),
+            reason: command.reason.clone(),
+        };
+        assert_eq!(
+            cancel.cancel(&target, &event(), limits).await,
+            Err(CancellationError::InconsistentState),
+            "{id}"
+        );
+    }
+    use wdrr_scheduler_core::{ExpiryError, ExpiryRepository};
+    use wdrr_scheduler_postgres::PostgresExpiryRepository;
+    sqlx::query(
+        "UPDATE scheduler_jobs SET expires_at=now()-interval '1 second' WHERE job_id='job-0'",
+    )
+    .execute(&f.pool)
+    .await?;
+    let expiry = PostgresExpiryRepository::new(f.pool.clone());
+    assert!(matches!(
+        expiry.expire_due(NonZeroU16::MIN, &event(), limits).await,
+        Err(ExpiryError::InconsistentState)
+    ));
+    sqlx::query(
+        "UPDATE scheduler_jobs SET expires_at=now()+interval '1 hour' WHERE job_id='job-0'",
+    )
+    .execute(&f.pool)
+    .await?;
     let state = async || {
         sqlx::query_as::<_, (i64, i64, i64, i64, i32, i32, Option<String>, bool, i64, i64)>(
             "SELECT head_sequence, q.pending_count, p.pending_count, c.pending_count,

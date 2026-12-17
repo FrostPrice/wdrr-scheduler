@@ -579,9 +579,11 @@ cannot authorize decline. The original token still fences decline,
 already-started outcomes and recovery. These transitions, immediate
 cancellation and individual expiry check the first two active sequences
 under the queue lock.
-A single active row requires a count of one. A lease outside the two
-sampled rows proves at least three jobs are active. Both preflight and
-release reject a count below the number of distinct known jobs. A complete
+Claim checks for an active successor before debiting credit, even if that
+successor is not ready. A single active row requires a count of one. A lease
+outside the two sampled rows proves at least three jobs are active. Both preflight and
+release reject a count below the number of distinct known jobs, including
+a separate displaced lease when cancelling or expiring a pending job. A complete
 recount remains the responsibility of bounded queue repair. Live completion,
 retry, cancellation, individual expiry and per-lease recovery await
 rollback on refusals, receipt replays and pre-commit errors before another
@@ -873,8 +875,10 @@ payloads or mutation tokens are returned. Management HTTP is supplied by 0071, b
 [Audited retry wake](decisions/operations.md#decision-0070) now shortens a future delay for
 one unleased `retry_wait` head under partition, queue, and job locks. The command
 requires the observed lifecycle transition version and refuses stale versions,
-other states, non-head work, cancellation, and elapsed deadlines. A matching
-already-due retry is a no-op. The update and before/after audit commit together,
+other states, non-head work, cancellation, and elapsed deadlines. It checks
+the stored head against the first active sequence under the queue lock.
+A matching already-due retry is a no-op. The update and before/after audit
+commit together,
 with deadline checks on the write and after audit; failure rolls back readiness.
 It preserves the retry state, lifecycle version, attempts, FIFO, credit, counters,
 leases, and rate slots and emits no terminal outbox event. Held/paused gates

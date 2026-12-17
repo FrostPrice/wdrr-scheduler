@@ -128,6 +128,26 @@ async fn wake_refuses_missing_stale_other_states_and_non_head_jobs()
         repo.wake_retry(&command(1)).await?,
         RetryWakeOutcome::NotQueueHead
     );
+    sqlx::raw_sql(
+        "UPDATE scheduler_user_queues SET head_sequence=2, pending_count=2;
+         UPDATE scheduler_partitions SET pending_count=2;
+         UPDATE scheduler_capacity SET pending_count=2;
+         INSERT INTO scheduler_jobs (job_id, namespace, tenant, provider, effective_user,
+              user_sequence, application_reference, cost, payload_kind, payload_version,
+              payload_bytes, expires_at)
+         VALUES ('earlier','sample','tenant','provider','user',1,'earlier',1,'inline',1,
+                 ''::bytea,clock_timestamp()+interval '1 hour')",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(
+        repo.wake_retry(&command(1)).await,
+        Err(RetryWakeError::InconsistentState)
+    );
+    assert_eq!(
+        repo.wake_scoped_retry(&scoped(1)).await,
+        Err(RetryWakeError::InconsistentState)
+    );
     assert_eq!(ready(&fixture).await?, original);
     let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduler_audit")
         .fetch_one(&fixture.pool)

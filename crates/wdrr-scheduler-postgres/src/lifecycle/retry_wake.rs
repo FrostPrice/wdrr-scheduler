@@ -148,13 +148,8 @@ impl PostgresRetryWakeRepository {
         {
             return Ok(Outcome::NotQueueHead);
         }
-        if queue
-            .try_get::<i64, _>("pending_count")
-            .map_err(inconsistent)?
-            <= 0
-        {
-            return Err(Error::InconsistentState.into());
-        }
+        // A matching stored pointer can still skip an earlier active job.
+        crate::queue::lease::position(&mut tx, &queue, &job, Error::InconsistentState).await?;
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await

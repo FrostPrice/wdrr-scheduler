@@ -40,7 +40,7 @@ pub(crate) struct LeasePosition {
 
 /// The caller has locked the partition, queue and active job, checked their
 /// identities and verified any required lease. The queue lock stabilizes
-/// membership. The first two active rows plus the target bound the count
+/// membership. The first two active rows, lease and target bound the count
 /// even when a queue repair has moved the head ahead of the target.
 pub(crate) async fn position<E: Copy>(
     tx: &mut Transaction<'_, Postgres>,
@@ -56,15 +56,22 @@ pub(crate) async fn position<E: Copy>(
         .ok_or(inconsistent)?;
     let pending: i64 = queue.try_get("pending_count").map_err(invalid)?;
     let active: Vec<i64> = sqlx::query_scalar(
-        "SELECT user_sequence FROM scheduler_jobs
-         WHERE namespace=$1 AND tenant=$2 AND provider=$3 AND effective_user=$4
-           AND state IN ('pending', 'leased', 'retry_wait')
-         ORDER BY user_sequence LIMIT 2",
+        "(SELECT user_sequence FROM scheduler_jobs
+          WHERE namespace=$1 AND tenant=$2 AND provider=$3 AND effective_user=$4
+            AND state IN ('pending', 'leased', 'retry_wait')
+          ORDER BY user_sequence LIMIT 2)
+         UNION
+         (SELECT user_sequence FROM scheduler_jobs
+          WHERE $5 AND namespace=$1 AND tenant=$2 AND provider=$3 AND effective_user=$4
+            AND state='leased' LIMIT 1)
+         ORDER BY user_sequence",
     )
     .bind(job.try_get::<&str, _>("namespace").map_err(invalid)?)
     .bind(job.try_get::<&str, _>("tenant").map_err(invalid)?)
     .bind(job.try_get::<&str, _>("provider").map_err(invalid)?)
     .bind(job.try_get::<&str, _>("effective_user").map_err(invalid)?)
+    // The caller already supplies the lease sequence for leased targets.
+    .bind(job.try_get::<&str, _>("state").map_err(invalid)? != "leased")
     .fetch_all(&mut **tx)
     .await
     .map_err(TransactionFailure::Storage)?;
