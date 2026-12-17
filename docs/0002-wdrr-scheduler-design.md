@@ -338,6 +338,8 @@ polls this step with one ready worker lane. The opt-in
 [bounded lane pool](decisions/delivery.md#decision-0087) supervises a fixed
 collection of these lanes, validates every lane before starting either pool
 entry point, stops siblings after errors, and drains running workers.
+The [planned availability amendment](decisions/runtime.md#decision-0118)
+will handle unavailable worker writes inside each lane.
 Core `ClaimTiming` checks the configured handoff and execution policy together.
 Requirements round up to microseconds and lease durations round down. Each
 lane validates that pairing before any token generation or coordinator
