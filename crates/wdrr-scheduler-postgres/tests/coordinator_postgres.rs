@@ -1,4 +1,5 @@
 mod support {
+    pub mod dispatch_deadline;
     pub mod postgres;
     pub mod release;
 }
@@ -226,6 +227,44 @@ async fn refused_coordinator_transitions_release_the_partition_before_returning(
             (owner.as_str().to_owned(), 1, lease.expires_at.into())
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn expiry_during_row_write_cannot_revive_a_coordinator_fence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    insert_partition(&f.pool, "provider-1").await?;
+    let repo = PostgresCoordinatorRepository::new(f.pool.clone());
+    let key = partition("provider-1");
+    let owner = CoordinatorId::new("owner")?;
+    let ttl = Duration::from_secs(30);
+    let lease = repo.acquire(&key, &owner, ttl).await?.unwrap();
+    support::dispatch_deadline::delay_write(
+        &f,
+        "coordinator_owner ON scheduler_partitions",
+        "OLD.coordinator_expires_at",
+    )
+    .await?;
+    for renew in [true, false] {
+        sqlx::query("UPDATE scheduler_partitions SET coordinator_expires_at = clock_timestamp() + interval '500 milliseconds'")
+            .execute(&f.pool).await?;
+        if renew {
+            assert_eq!(repo.renew(&key, &owner, lease.fence, ttl).await?, None);
+            let expired: bool = sqlx::query_scalar(
+                "SELECT coordinator_expires_at <= clock_timestamp() FROM scheduler_partitions",
+            )
+            .fetch_one(&f.pool)
+            .await?;
+            assert!(expired);
+        } else {
+            let next = repo.acquire(&key, &owner, ttl).await?.unwrap();
+            assert_eq!(next.fence, SchedulerFence::new(2)?);
+        }
+    }
+    assert_eq!(support::dispatch_deadline::waits(&f).await?, 2);
     Ok(())
 }
 

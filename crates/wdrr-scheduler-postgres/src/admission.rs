@@ -397,6 +397,15 @@ impl PostgresAdmissionRepository {
             .execute(&mut **tx)
             .await
             .map_err(TransactionFailure::Storage)?;
+        // The job insert and counter writes can outlast the check made
+        // under the queue lock. Roll back all admission writes together.
+        let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        if expiry <= after {
+            return Err(AdmissionError::Expired.into());
+        }
         Ok(AdmissionOutcome::Accepted)
     }
 }
