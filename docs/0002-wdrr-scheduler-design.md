@@ -530,7 +530,8 @@ start a new call. Both head and queue repair mark any displaced unstarted
 handoff in `scheduler_jobs.handoff_displaced` when they reset the visit.
 The marker survives cancellation or expiry of the earlier head. A matching
 unstarted claim receives `AttemptStartBlock::DisplacedHandoff`. Attempt
-start awaits rollback before reporting a block, so the worker can decline
+start and decline await rollback on refusals and pre-commit errors. This
+releases the locks before the next dispatch or retry. The worker can decline
 immediately and release both reservations without calling the handler. A
 cancellation request keeps the lease for terminal recovery. A stale token
 cannot authorize decline. The original token still fences decline,

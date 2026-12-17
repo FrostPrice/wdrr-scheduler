@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod release;
 }
 
 use std::num::NonZeroU16;
@@ -787,6 +788,56 @@ async fn repaired_fifo_refuses_a_late_start_but_allows_fenced_decline()
     );
     assert_eq!(repo.decline(&later).await?, DeclineOutcome::StaleLease);
     claim(&f, 2).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn stale_start_and_losing_decline_release_locks_before_the_next_dispatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{DeclineOutcome, DeclineRepository};
+    use wdrr_scheduler_postgres::PostgresDeclineRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let later = claim(&f, 1).await?;
+    displace_lease(&f).await?;
+    let probe = "SELECT 1 FROM scheduler_partitions p
+                 JOIN scheduler_user_queues q USING (namespace, tenant, provider)
+                 JOIN scheduler_jobs j USING (namespace, tenant, provider, effective_user)
+                 WHERE j.job_id='job-1' FOR UPDATE OF p, q, j NOWAIT";
+    let mut stale = later.clone();
+    stale.lease_token = LeaseToken::new("old-token")?;
+    let (pool, cleanup) = support::release::gated_pool(&f).await?;
+    let start = PostgresAttemptStartRepository::new(pool.clone())
+        .start(&stale)
+        .await;
+    let after_start = sqlx::query(probe).fetch_one(&f.pool).await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    assert_eq!(start?, AttemptStartOutcome::StaleLease);
+
+    // Another transaction releases the valid handoff before this decline.
+    assert_eq!(
+        PostgresDeclineRepository::new(f.pool.clone())
+            .decline(&later)
+            .await?,
+        DeclineOutcome::Declined {
+            truncated_credit: 1
+        }
+    );
+    let (pool, cleanup) = support::release::gated_pool(&f).await?;
+    let decline = PostgresDeclineRepository::new(pool.clone())
+        .decline(&later)
+        .await;
+    let after_decline = sqlx::query(probe).fetch_one(&f.pool).await;
+    cleanup.add_permits(1);
+    pool.close().await;
+    assert_eq!(decline?, DeclineOutcome::StaleLease);
+    assert!(
+        after_start.is_ok() && after_decline.is_ok(),
+        "locks after stale start {after_start:?}, after decline {after_decline:?}"
+    );
     Ok(())
 }
 
