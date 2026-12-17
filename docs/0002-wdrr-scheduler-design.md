@@ -404,8 +404,11 @@ head or count contradicts the first two active rows and the lease. This
 check also runs when the unique index exists. Before relying on that index the
 preflight verifies its table, validity, uniqueness, keys and leased-state
 predicate. A conflicting object or a missing index after SQLx recorded its
-creation blocks startup migration. Duplicate leases require a fenced drain
-before index creation.
+creation blocks startup migration. A missing jobs table with successful
+migration history also blocks startup. The library holds SQLx's migration
+advisory lock from before the preflight through migration so concurrent
+replicas observe consistent schema and history. Duplicate leases require
+a fenced drain before index creation.
 After the last blocking lock, claim samples database time again for the
 coordinator lease, rate slots, FIFO readiness, deadline budget and new lease
 timestamps.

@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction, migrate::Migrate};
 
 use wdrr_scheduler_core::{
     AdmissionError, AdmissionFuture, AdmissionOutcome, AdmissionRepository, DisplayAlias,
@@ -18,12 +18,23 @@ use crate::transaction_retry::{TransactionFailure, TransactionRetryPolicy, retry
 /// and fenced recovery before retrying migration.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     let mut connection = pool.acquire().await?;
-    sqlx::query(include_str!("fifo_lease_preflight.sql"))
-        .execute(&mut *connection)
-        .await?;
-    sqlx::migrate!("./migrations")
-        .run_direct(&mut *connection)
-        .await
+    // SQLx uses a session advisory lock. Never pool a session that could
+    // still hold it if the caller cancels during acquisition or migration.
+    connection.close_on_drop();
+    connection.lock().await?;
+    let result = async {
+        sqlx::query(include_str!("fifo_lease_preflight.sql"))
+            .execute(&mut *connection)
+            .await?;
+        // Hold the same lock through SQLx history validation and all DDL.
+        sqlx::migrate!("./migrations")
+            .set_locking(false)
+            .run_direct(&mut *connection)
+            .await
+    }
+    .await;
+    connection.unlock().await?;
+    result
 }
 
 /// Durable admission implementation. A missing capacity or partition policy

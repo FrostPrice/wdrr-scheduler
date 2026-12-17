@@ -36,6 +36,15 @@ BEGIN
     END IF;
 
     IF jobs IS NULL THEN
+        -- SQLx can create an empty ledger before the first DDL runs. Any
+        -- successful migration in this dedicated database requires jobs.
+        IF to_regclass('_sqlx_migrations') IS NOT NULL THEN
+            IF EXISTS (SELECT FROM _sqlx_migrations WHERE success) THEN
+                RAISE EXCEPTION 'missing scheduler_jobs table after recorded migrations'
+                    USING ERRCODE = 'check_violation',
+                          HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
+            END IF;
+        END IF;
         RETURN;
     END IF;
 

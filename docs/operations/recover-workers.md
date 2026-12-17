@@ -27,8 +27,14 @@ backfill and the unique index build. Keep claim writers stopped throughout.
 2. Run the [preflight SQL](../../crates/wdrr-scheduler-postgres/src/fifo_lease_preflight.sql)
    with `psql -X -v ON_ERROR_STOP=1 -f` and the file path, or call
    `migrate_postgres` with the migration role. The latter proceeds directly
-   to migrations if the check passes. The check compares the first two active
-   rows with the stored head and count even on an indexed database. A lease
+   to migrations if the check passes. It holds the SQLx migration lock for
+   both steps. If running SQL manually, exclude concurrent migration runs.
+   A missing `scheduler_jobs` table with successful migration history requires
+   investigation and restoration from a verified backup. Never reset the
+   migration ledger to recreate an empty jobs table.
+
+   The check compares the first two active rows with the stored head and
+   count even on an indexed database. A lease
    beyond both rows requires a count of at least three. This bounded check
    cannot detect every counter mismatch.
    A refusal preserves the leases and reservations. Expired tokens count until

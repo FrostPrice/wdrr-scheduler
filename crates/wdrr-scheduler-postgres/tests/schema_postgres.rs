@@ -765,3 +765,104 @@ async fn fifo_index_must_match_the_migration_even_after_sqlx_recorded_it()
     migrate_postgres(&f.pool).await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn preflight_waits_for_the_sqlx_migration_lock() -> Result<(), Box<dyn std::error::Error>> {
+    use sqlx::{Connection, migrate::Migrate};
+    use std::time::Duration;
+    use wdrr_scheduler_postgres::migrate_postgres;
+
+    let f = PostgresFixture::start().await?;
+    sqlx::migrate::Migrator::new(support::migrations::Before(20261216182700))
+        .await?
+        .run(&f.pool)
+        .await?;
+    let mut leader = f.pool.acquire().await?;
+    leader.lock().await?;
+    let mut tx = leader.begin().await?;
+    // Without serialization, the follower reads the old catalog, waits on
+    // the jobs scan, then sees the newly committed migration history.
+    sqlx::query("LOCK TABLE scheduler_jobs IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    let pool = f.pool.clone();
+    let follower = tokio::spawn(async move { migrate_postgres(&pool).await });
+    support::postgres::wait_for_lock_waiter(&mut tx).await?;
+    let waiting_on: String = sqlx::query_scalar(
+        "SELECT locktype FROM pg_locks WHERE NOT granted
+         AND pg_backend_pid() = ANY(pg_blocking_pids(pid))",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::migrate!("./migrations")
+        .set_locking(false)
+        .run_direct(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    leader.unlock().await?;
+    tokio::time::timeout(Duration::from_secs(10), follower).await???;
+    assert_eq!(waiting_on, "advisory");
+    // An independent backend must also be able to run the next upgrade.
+    tokio::time::timeout(Duration::from_secs(10), leader.lock()).await??;
+    leader.unlock().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn missing_jobs_table_is_only_fresh_without_migration_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    use sqlx::migrate::Migrate;
+    use wdrr_scheduler_postgres::migrate_postgres;
+
+    let f = PostgresFixture::start().await?;
+    let mut observer = f.pool.acquire().await?;
+    observer.ensure_migrations_table().await?;
+    migrate_postgres(&f.pool).await?;
+    let history = observer.list_applied_migrations().await?;
+    assert!(history.iter().any(|m| m.version == 20261216182700));
+    sqlx::query("DROP TABLE scheduler_jobs CASCADE")
+        .execute(&mut *observer)
+        .await?;
+    let error = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(
+        error.to_string().contains("missing scheduler_jobs table"),
+        "{error}"
+    );
+    assert_eq!(
+        observer.list_applied_migrations().await?.len(),
+        history.len()
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(10), observer.lock()).await??;
+    observer.unlock().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn cancelled_preflight_does_not_leave_a_session_lock_in_the_pool()
+-> Result<(), Box<dyn std::error::Error>> {
+    use sqlx::migrate::Migrate;
+    use wdrr_scheduler_postgres::migrate_postgres;
+
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    // Keep a different session for the probe so it cannot reenter a
+    // leaked advisory lock on the cancelled migration connection.
+    let mut probe = f.pool.acquire().await?;
+    let mut blocker = f.pool.begin().await?;
+    sqlx::query("LOCK TABLE scheduler_jobs IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let pool = f.pool.clone();
+    let caller = tokio::spawn(async move { migrate_postgres(&pool).await });
+    support::postgres::wait_for_lock_waiter(&mut blocker).await?;
+    caller.abort();
+    assert!(caller.await.unwrap_err().is_cancelled());
+    blocker.rollback().await?;
+
+    tokio::time::timeout(std::time::Duration::from_secs(10), probe.lock()).await??;
+    probe.unlock().await?;
+    Ok(())
+}
