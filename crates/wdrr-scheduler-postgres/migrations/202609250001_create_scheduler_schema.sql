@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS scheduler_partitions (
     CHECK (max_deficit >= max_job_cost),
     CHECK (max_deficit >= base_quantum::bigint * max_weight),
     CHECK (pending_count <= max_pending),
-    CHECK (in_flight <= max_in_flight),
+    CONSTRAINT scheduler_partitions_initial_concurrency_check CHECK (in_flight <= max_in_flight),
     CHECK (unstarted <= max_unstarted AND unstarted <= in_flight),
     CHECK (max_unstarted <= max_in_flight),
     CHECK ((coordinator_owner IS NULL) = (coordinator_expires_at IS NULL))
@@ -114,7 +114,8 @@ CREATE TABLE IF NOT EXISTS scheduler_jobs (
     UNIQUE (namespace, tenant, provider, effective_user, user_sequence),
     FOREIGN KEY (namespace, tenant, provider, effective_user)
         REFERENCES scheduler_user_queues (namespace, tenant, provider, effective_user),
-    CHECK ((payload_kind = 'inline' AND payload_bytes IS NOT NULL AND payload_reference IS NULL)
+    CONSTRAINT scheduler_jobs_initial_payload_check
+        CHECK ((payload_kind = 'inline' AND payload_bytes IS NOT NULL AND payload_reference IS NULL)
         OR (payload_kind = 'reference' AND payload_bytes IS NULL AND payload_reference IS NOT NULL
             AND octet_length(payload_reference) BETWEEN 1 AND 255)),
     CHECK ((state = 'leased') = (lease_token IS NOT NULL)),

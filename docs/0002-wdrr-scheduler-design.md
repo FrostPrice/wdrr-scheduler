@@ -319,8 +319,10 @@ slot, retains only bounded residual credit, and resumes at other ready users.
 An empty queue resets its deficit and rejoins at a fresh tail position on new work.
 Preparation and claim persist the inclusive tail at turn entry.
 The pre-release schema defines the cursor and boundary together. Both must
-be absent or both present with the cursor at or below the boundary. Recreate
-disposable development databases that used the earlier baseline. See the
+be absent or both present with the cursor at or below the boundary.
+The baseline names the original concurrency and payload constraints so
+later migrations can replace them regardless of SQL identifier quoting.
+Recreate disposable development databases that used the earlier baseline. See the
 [migration guide](../.github/agent-guides/migrations.md). New positions
 wait for the next turn, including across coordinator changes. When a wrap
 exposes new positions after a blocked lap, preparation can visit them within

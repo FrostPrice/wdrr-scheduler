@@ -23,7 +23,10 @@ decisions before editing tables that carry scheduler state.
 - The initial schema migration was corrected while this repository had no
   application users. The pre-release correction for decision 0115 also put
   `ring_turn_end` and its cursor constraint in the baseline and removed the
-  separate column migration. This exception only covers that correction.
+  separate column migration. The unreleased baseline also names the
+  original payload and concurrency checks so migrations `20261201160000`
+  and `20261112000200` can drop them directly even with
+  `quote_all_identifiers=on`. These corrections assume a fresh database.
   A disposable database that applied its old contents
   must be recreated before using the corrected baseline. For a database
   whose data must be retained, stop and plan a reviewed transition from its

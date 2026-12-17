@@ -13,7 +13,7 @@ async fn operational_upgrade_preserves_reservations_and_replays_constraints()
             sqlx::raw_sql(&migration.sql).execute(&fixture.pool).await?;
         }
     }
-    sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted, in_flight, unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 1, 1, 16, 10, 10, 1, 2, 1, 2, 1)").execute(&fixture.pool).await?;
+    seed_reservations(&fixture.pool).await?;
     assert!(
         sqlx::query("UPDATE scheduler_partitions SET max_in_flight = 1")
             .execute(&fixture.pool)
@@ -69,5 +69,48 @@ async fn operational_upgrade_preserves_reservations_and_replays_constraints()
     assert!(sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, actor, action, reason, previous_max_in_flight, corrected_max_in_flight, previous_concurrency_version, corrected_concurrency_version) VALUES ('sample', 'tenant', 'provider', 'operator', 'provider-concurrency-changed', 'maintenance', 2, 1, 1, 3)").execute(&fixture.pool).await.is_err());
     let constraints: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_constraint WHERE conname IN ('scheduler_partitions_concurrency_version_check', 'scheduler_audit_drain_values_check', 'scheduler_audit_concurrency_values_check')").fetch_one(&fixture.pool).await?;
     assert_eq!(constraints, 3);
+    Ok(())
+}
+
+async fn seed_reservations(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO scheduler_partitions (namespace, tenant, provider, default_weight, user_rate_scope, user_start_interval_us, base_quantum, max_weight, max_job_cost, max_deficit, max_inline_payload_bytes, max_pending, max_user_pending, provider_start_interval_us, max_in_flight, max_unstarted, in_flight, unstarted) VALUES ('sample', 'tenant', 'provider', 1, 'provider', 1, 1, 1, 1, 1, 16, 10, 10, 1, 2, 1, 2, 1)").execute(pool).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn quoted_fresh_schema_allows_lowering_concurrency_below_reservations()
+-> Result<(), Box<dyn std::error::Error>> {
+    lower_after_fresh_migration("on").await
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn unquoted_fresh_schema_allows_lowering_concurrency_below_reservations()
+-> Result<(), Box<dyn std::error::Error>> {
+    lower_after_fresh_migration("off").await
+}
+
+async fn lower_after_fresh_migration(quoting: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    let options = (*fixture.pool.connect_options())
+        .clone()
+        .options([("quote_all_identifiers", quoting)]);
+    let pool = sqlx::PgPool::connect_with(options).await?;
+    wdrr_scheduler_postgres::migrate_postgres(&pool).await?;
+    seed_reservations(&pool).await?;
+    let counts: (i32, i32, i32, i32) = sqlx::query_as(
+        "UPDATE scheduler_partitions SET max_in_flight=1
+         RETURNING max_in_flight,in_flight,max_unstarted,unstarted",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(counts, (1, 2, 1, 1));
+    assert!(
+        sqlx::query("UPDATE scheduler_partitions SET max_unstarted=2")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
     Ok(())
 }

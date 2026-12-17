@@ -102,8 +102,21 @@ async fn retained_state(pool: &PgPool) -> Result<String, sqlx::Error> {
 #[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
 async fn scrubs_inline_and_reference_content_preserving_admission_and_lifecycle_history()
 -> TestResult {
+    scrub_after_fresh_migration("off").await
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn quoted_fresh_schema_allows_inline_and_reference_scrubbing() -> TestResult {
+    scrub_after_fresh_migration("on").await
+}
+
+async fn scrub_after_fresh_migration(quoting: &str) -> TestResult {
     let fixture = PostgresFixture::start().await?;
-    let pool = &fixture.pool;
+    let options = (*fixture.pool.connect_options())
+        .clone()
+        .options([("quote_all_identifiers", quoting)]);
+    let pool = &PgPool::connect_with(options).await?;
     migrate_postgres(pool).await?;
     seed(pool).await?;
     let first = job("inline");
