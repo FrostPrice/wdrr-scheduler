@@ -200,55 +200,58 @@ struct PartitionWakeHintWire {
 }
 object_record!(PartitionWakeHintWire, PartitionWakeHint);
 
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "PartitionMode", rename_all = "snake_case")]
-enum PartitionModeWire {
-    Active,
-    Paused,
-    Draining,
+// A unit enum normally accepts both "name" and {"name": null}.
+// Keep both directions of the cache format on the same string labels.
+macro_rules! labels {
+    ($wire:ident, $ty:ident, $($variant:ident => $name:literal),+ $(,)?) => {
+        struct $wire;
+        impl $wire {
+            fn serialize<S: Serializer>(v: &$ty, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_str(match v {
+                    $($ty::$variant => $name,)+
+                })
+            }
+            fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<$ty, D::Error> {
+                match String::deserialize(d)?.as_str() {
+                    $($name => Ok($ty::$variant),)+
+                    _ => Err(serde::de::Error::custom("unknown cache label")),
+                }
+            }
+        }
+    };
 }
-
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "UserRateScope", rename_all = "snake_case")]
-enum UserRateScopeWire {
-    #[serde(rename = "provider")]
-    ProviderOnly,
-    #[serde(rename = "tenant")]
-    TenantGlobal,
-    #[serde(rename = "namespace")]
-    NamespaceGlobal,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "CoordinatorStatus", rename_all = "snake_case")]
-enum CoordinatorStatusWire {
-    Unowned,
-    Live,
-    Expired,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "PartitionDispatchBlock", rename_all = "snake_case")]
-enum PartitionDispatchBlockWire {
-    Paused,
-    NoPendingWork,
-    ProviderConcurrency,
-    UnstartedCapacity,
-    ProviderRate,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "StoredJobState", rename_all = "snake_case")]
-enum StoredJobStateWire {
-    Pending,
-    Leased,
-    RetryWait,
-    Succeeded,
-    Failed,
-    Expired,
-    Cancelled,
-    Sidelined,
-}
+labels!(PartitionModeWire, PartitionMode,
+    Active => "active",
+    Paused => "paused",
+    Draining => "draining",
+);
+labels!(UserRateScopeWire, UserRateScope,
+    ProviderOnly => "provider",
+    TenantGlobal => "tenant",
+    NamespaceGlobal => "namespace",
+);
+labels!(CoordinatorStatusWire, CoordinatorStatus,
+    Unowned => "unowned",
+    Live => "live",
+    Expired => "expired",
+);
+labels!(PartitionDispatchBlockWire, PartitionDispatchBlock,
+    Paused => "paused",
+    NoPendingWork => "no_pending_work",
+    ProviderConcurrency => "provider_concurrency",
+    UnstartedCapacity => "unstarted_capacity",
+    ProviderRate => "provider_rate",
+);
+labels!(StoredJobStateWire, StoredJobState,
+    Pending => "pending",
+    Leased => "leased",
+    RetryWait => "retry_wait",
+    Succeeded => "succeeded",
+    Failed => "failed",
+    Expired => "expired",
+    Cancelled => "cancelled",
+    Sidelined => "sidelined",
+);
 
 #[derive(Serialize, Deserialize)]
 struct Head(#[serde(with = "Object::<HeadJobSummaryWire>")] HeadJobSummary);
@@ -319,73 +322,63 @@ mod health {
         Object::<PartitionHealthWire>::deserialize(d).map(Box::new)
     }
 }
+// Internal tagging forces a string family identifier. Serde's adjacent
+// tagging also accepts an externally tagged unit object as a family.
 #[derive(Serialize, Deserialize)]
-pub(super) struct ProviderRatePayload(
-    #[serde(with = "Object::<ProviderRateSnapshotWire>")] ProviderRateSnapshot,
-);
-#[derive(Serialize, Deserialize)]
-pub(super) struct UserRatePayload(
-    #[serde(with = "Object::<UserRateSnapshotWire>")] UserRateSnapshot,
-);
-#[derive(Serialize, Deserialize)]
-pub(super) struct ProviderConcurrencyPayload(
-    #[serde(with = "Object::<ProviderConcurrencySnapshotWire>")] ProviderConcurrencySnapshot,
-);
-#[derive(Serialize, Deserialize)]
-pub(super) struct UnstartedCapacityPayload(
-    #[serde(with = "Object::<UnstartedCapacitySnapshotWire>")] UnstartedCapacitySnapshot,
-);
-#[derive(Serialize, Deserialize)]
-pub(super) struct PartitionHealthPayload(#[serde(with = "health")] Box<PartitionHealth>);
-#[derive(Serialize, Deserialize)]
-pub(super) struct ActiveQueuesPayload(
-    #[serde(with = "Object::<ActiveQueueSnapshotWire>")] ActiveQueueSnapshot,
-);
-#[derive(Serialize, Deserialize)]
-pub(super) struct WakePayload(#[serde(with = "Object::<PartitionWakeHintWire>")] PartitionWakeHint);
-#[derive(Serialize, Deserialize)]
-#[serde(
-    tag = "family",
-    content = "data",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
+#[serde(tag = "family", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum WireValue {
-    ProviderRate(ProviderRatePayload),
-    UserRate(UserRatePayload),
-    ProviderConcurrency(ProviderConcurrencyPayload),
-    UnstartedCapacity(UnstartedCapacityPayload),
-    PartitionHealth(PartitionHealthPayload),
-    ActiveQueues(ActiveQueuesPayload),
-    Wake(WakePayload),
+    ProviderRate {
+        #[serde(with = "Object::<ProviderRateSnapshotWire>")]
+        data: ProviderRateSnapshot,
+    },
+    UserRate {
+        #[serde(with = "Object::<UserRateSnapshotWire>")]
+        data: UserRateSnapshot,
+    },
+    ProviderConcurrency {
+        #[serde(with = "Object::<ProviderConcurrencySnapshotWire>")]
+        data: ProviderConcurrencySnapshot,
+    },
+    UnstartedCapacity {
+        #[serde(with = "Object::<UnstartedCapacitySnapshotWire>")]
+        data: UnstartedCapacitySnapshot,
+    },
+    PartitionHealth {
+        #[serde(with = "health")]
+        data: Box<PartitionHealth>,
+    },
+    ActiveQueues {
+        #[serde(with = "Object::<ActiveQueueSnapshotWire>")]
+        data: ActiveQueueSnapshot,
+    },
+    Wake {
+        #[serde(with = "Object::<PartitionWakeHintWire>")]
+        data: PartitionWakeHint,
+    },
 }
 impl From<ProjectionValue> for WireValue {
     fn from(v: ProjectionValue) -> Self {
         match v {
-            ProjectionValue::ProviderRate(v) => Self::ProviderRate(ProviderRatePayload(v)),
-            ProjectionValue::UserRate(v) => Self::UserRate(UserRatePayload(v)),
-            ProjectionValue::ProviderConcurrency(v) => {
-                Self::ProviderConcurrency(ProviderConcurrencyPayload(v))
-            }
-            ProjectionValue::UnstartedCapacity(v) => {
-                Self::UnstartedCapacity(UnstartedCapacityPayload(v))
-            }
-            ProjectionValue::PartitionHealth(v) => Self::PartitionHealth(PartitionHealthPayload(v)),
-            ProjectionValue::ActiveQueues(v) => Self::ActiveQueues(ActiveQueuesPayload(v)),
-            ProjectionValue::Wake(v) => Self::Wake(WakePayload(v)),
+            ProjectionValue::ProviderRate(data) => Self::ProviderRate { data },
+            ProjectionValue::UserRate(data) => Self::UserRate { data },
+            ProjectionValue::ProviderConcurrency(data) => Self::ProviderConcurrency { data },
+            ProjectionValue::UnstartedCapacity(data) => Self::UnstartedCapacity { data },
+            ProjectionValue::PartitionHealth(data) => Self::PartitionHealth { data },
+            ProjectionValue::ActiveQueues(data) => Self::ActiveQueues { data },
+            ProjectionValue::Wake(data) => Self::Wake { data },
         }
     }
 }
 impl From<WireValue> for ProjectionValue {
     fn from(v: WireValue) -> Self {
         match v {
-            WireValue::ProviderRate(v) => Self::ProviderRate(v.0),
-            WireValue::UserRate(v) => Self::UserRate(v.0),
-            WireValue::ProviderConcurrency(v) => Self::ProviderConcurrency(v.0),
-            WireValue::UnstartedCapacity(v) => Self::UnstartedCapacity(v.0),
-            WireValue::PartitionHealth(v) => Self::PartitionHealth(v.0),
-            WireValue::ActiveQueues(v) => Self::ActiveQueues(v.0),
-            WireValue::Wake(v) => Self::Wake(v.0),
+            WireValue::ProviderRate { data } => Self::ProviderRate(data),
+            WireValue::UserRate { data } => Self::UserRate(data),
+            WireValue::ProviderConcurrency { data } => Self::ProviderConcurrency(data),
+            WireValue::UnstartedCapacity { data } => Self::UnstartedCapacity(data),
+            WireValue::PartitionHealth { data } => Self::PartitionHealth(data),
+            WireValue::ActiveQueues { data } => Self::ActiveQueues(data),
+            WireValue::Wake { data } => Self::Wake(data),
         }
     }
 }

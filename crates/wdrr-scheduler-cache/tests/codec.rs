@@ -16,6 +16,7 @@ fn values() -> Vec<(ProjectionKey, ProjectionValue)> {
     let mut h = health(key());
     h.observed_at = before;
     h.partition.pending_count = 9007199254740993;
+    h.dispatch_blockers.clear();
     h.partition.max_pending = i64::MAX as u64;
     h.provider_rate_version = i64::MAX as u64;
     let mut p = ready_page();
@@ -174,13 +175,18 @@ fn mode_scope_status_and_blocker_enums_roundtrip_without_core_serde_dependencies
                             SystemTime::UNIX_EPOCH - Duration::from_secs(1)
                         });
                 }
+                h.partition.pending_count = 3;
+                h.partition.in_flight = 3;
+                h.partition.unstarted = 1;
+                h.provider_next_slot_at = Some(h.observed_at + Duration::from_secs(1));
                 h.dispatch_blockers = vec![
-                    PartitionDispatchBlock::Paused,
-                    PartitionDispatchBlock::NoPendingWork,
                     PartitionDispatchBlock::ProviderConcurrency,
                     PartitionDispatchBlock::UnstartedCapacity,
                     PartitionDispatchBlock::ProviderRate,
                 ];
+                if mode == PartitionMode::Paused {
+                    h.dispatch_blockers.push(PartitionDispatchBlock::Paused);
+                }
                 let value = ProjectionValue::PartitionHealth(Box::new(h));
                 assert_eq!(
                     codec
@@ -395,7 +401,7 @@ fn encoded_values_exclude_payload_credentials_and_mutation_token_fields() {
 fn malformed_health_and_duplicate_queue_identity_are_not_valid_cache_observations() {
     let c = codec(8192);
     let k = ProjectionKey::PartitionHealth(key());
-    for scenario in 0..5 {
+    for scenario in 0..11 {
         let mut h = health(key());
         match scenario {
             0 => h.partition.max_in_flight = 0,
@@ -408,6 +414,18 @@ fn malformed_health_and_duplicate_queue_identity_are_not_valid_cache_observation
             }
             3 => h.partition.pending_count = u64::MAX,
             4 => h.provider_start_interval = Duration::ZERO,
+            5 => h.dispatch_blockers.clear(),
+            6 => h.partition.mode = PartitionMode::Paused,
+            7 => h.partition.in_flight = h.partition.max_in_flight,
+            8 => {
+                h.partition.in_flight = 1;
+                h.partition.unstarted = 1;
+            }
+            9 => h.provider_next_slot_at = Some(h.observed_at + Duration::from_secs(1)),
+            10 => {
+                h.partition.pending_count = h.partition.max_pending + 1;
+                h.dispatch_blockers.clear();
+            }
             _ => unreachable!(),
         }
         assert_eq!(
@@ -417,6 +435,12 @@ fn malformed_health_and_duplicate_queue_identity_are_not_valid_cache_observation
     }
     let v = ProjectionValue::PartitionHealth(Box::new(health(key())));
     let mut wire: Value = serde_json::from_slice(&c.encode(&k, &v).unwrap()).unwrap();
+    wire["value"]["data"]["dispatch_blockers"] = json!(["no_pending_work", "provider_rate"]);
+    assert_eq!(
+        c.decode(&k, &bytes(&wire)),
+        Err(CacheCodecError::InvalidProjection)
+    );
+    wire["value"]["data"]["dispatch_blockers"] = json!(["no_pending_work"]);
     wire["value"]["data"]["coordinator_status"] = json!("live");
     assert_eq!(
         c.decode(&k, &bytes(&wire)),
@@ -433,6 +457,48 @@ fn malformed_health_and_duplicate_queue_identity_are_not_valid_cache_observation
     assert_eq!(
         c.decode(&k, &bytes(&wire)),
         Err(CacheCodecError::InvalidProjection)
+    );
+}
+
+#[test]
+fn enum_labels_cannot_be_replaced_with_objects() {
+    let c = codec(8192);
+    let health_key = ProjectionKey::PartitionHealth(key());
+    let encoded = c
+        .encode(
+            &health_key,
+            &ProjectionValue::PartitionHealth(Box::new(health(key()))),
+        )
+        .unwrap();
+    let original: Value = serde_json::from_slice(&encoded).unwrap();
+    for path in [
+        "/value/family",
+        "/value/data/partition/mode",
+        "/value/data/partition/user_rate_scope",
+        "/value/data/coordinator_status",
+        "/value/data/dispatch_blockers/0",
+    ] {
+        let mut wire = original.clone();
+        let label = wire.pointer_mut(path).unwrap();
+        *label = json!({ (label.as_str().unwrap()): null });
+        assert_eq!(
+            c.decode(&health_key, &bytes(&wire)),
+            Err(CacheCodecError::Malformed),
+            "{path}"
+        );
+    }
+    let queues_key = ProjectionKey::ActiveQueues {
+        partition: key(),
+        page: ActiveQueuePage::new(None, 6).unwrap(),
+    };
+    let encoded = c
+        .encode(&queues_key, &ProjectionValue::ActiveQueues(ready_page()))
+        .unwrap();
+    let mut wire: Value = serde_json::from_slice(&encoded).unwrap();
+    wire["value"]["data"]["queues"][0]["head"]["state"] = json!({"pending": null});
+    assert_eq!(
+        c.decode(&queues_key, &bytes(&wire)),
+        Err(CacheCodecError::Malformed)
     );
 }
 

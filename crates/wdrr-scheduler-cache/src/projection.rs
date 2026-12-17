@@ -89,11 +89,6 @@ impl ProjectionValue {
                     && version(v.provider_rate_version)
                     && version(v.provider_concurrency_version)
                     && version(v.unstarted_capacity_version)
-                    && v.dispatch_blockers.len() <= 5
-                    && v.dispatch_blockers
-                        .iter()
-                        .enumerate()
-                        .all(|(i, b)| !v.dispatch_blockers[..i].contains(b))
             }
             (ProjectionKey::ActiveQueues { partition, page }, Self::ActiveQueues(v)) => {
                 valid_page(partition, page, v)
@@ -182,6 +177,7 @@ fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueS
             || queue.pending_count == 0
             || queue.pending_count > i64::MAX as u64
             || queue.deficit > i64::MAX as u64
+            || queue.weight.get() > i32::MAX as u32
         {
             return false;
         }
@@ -190,6 +186,7 @@ fn valid_page(key: &PartitionKey, request: &ActiveQueuePage, page: &ActiveQueueS
         };
         if head.sequence == 0
             || head.sequence > i64::MAX as u64
+            || head.cost.get() > i32::MAX as u32
             || !matches!(
                 head.state,
                 StoredJobState::Pending | StoredJobState::RetryWait | StoredJobState::Leased
@@ -220,14 +217,35 @@ fn interval(v: Duration) -> bool {
 }
 
 fn valid_health(key: &PartitionKey, v: &PartitionHealth) -> bool {
+    use PartitionDispatchBlock as Block;
     let p = &v.partition;
     if p.key != *key
-        || p.pending_count > i64::MAX as u64
+        || p.pending_count > p.max_pending
         || p.max_pending == 0
         || p.max_pending > i64::MAX as u64
         || p.max_user_pending == 0
         || p.max_user_pending > i64::MAX as u64
         || !capacity(p.max_in_flight, p.max_unstarted, p.in_flight, p.unstarted)
+    {
+        return false;
+    }
+    // These gates are all part of the same snapshot. Require each
+    // observed blocker exactly once without imposing a wire order.
+    let gates = [
+        (Block::Paused, p.mode == PartitionMode::Paused),
+        (Block::NoPendingWork, p.pending_count == 0),
+        (Block::ProviderConcurrency, p.in_flight >= p.max_in_flight),
+        (Block::UnstartedCapacity, p.unstarted >= p.max_unstarted),
+        (
+            Block::ProviderRate,
+            v.provider_next_slot_at
+                .is_some_and(|slot| slot > v.observed_at),
+        ),
+    ];
+    if gates.iter().filter(|(_, blocked)| *blocked).count() != v.dispatch_blockers.len()
+        || gates
+            .iter()
+            .any(|(gate, blocked)| *blocked != v.dispatch_blockers.contains(gate))
     {
         return false;
     }
