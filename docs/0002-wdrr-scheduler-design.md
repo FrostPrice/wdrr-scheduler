@@ -379,7 +379,9 @@ partition again, then any shared user-rate row, the selected queue, and its
 FIFO head. Under those locks it revalidates mode, coordinator authority,
 rate opportunity, capacity, readiness, deadline, cost, and head identity.
 Preparation and claim each check the first active sequence through the FIFO
-index. A mismatch with the stored head refuses the transition. With the
+index. A mismatch with the stored head refuses the transition. Preparation
+awaits rollback on every refusal or error, releasing locks and discarding
+earlier credit changes before the next attempt. With the
 partition locked, preparation checks for an outstanding FIFO lease while
 locking the queue. On a leased FIFO it verifies the sequence without locking
 the job, so renewal cannot stall other users. For a prospective candidate it

@@ -1,5 +1,6 @@
 mod support {
     pub mod postgres;
+    pub mod queue_drift;
     pub mod release;
 }
 
@@ -566,5 +567,58 @@ async fn renewal_lock_on_a_rate_blocked_lease_does_not_block_the_next_user()
     .fetch_all(&f.pool)
     .await?;
     assert_eq!(credit, [(1, false), (1, true)]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn fifo_drift_releases_preparation_locks_before_returning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PostgresFixture::start().await?;
+    migrate_postgres(&fixture.pool).await?;
+    support::queue_drift::seed(&fixture).await?;
+    let owner = CoordinatorId::new("owner")?;
+    let fence = PostgresCoordinatorRepository::new(fixture.pool.clone())
+        .acquire(&key(), &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    for case in ["skipped", "missing"] {
+        if case == "missing" {
+            sqlx::query("UPDATE scheduler_jobs SET state='cancelled'")
+                .execute(&fixture.pool)
+                .await?;
+        }
+        let (pool, cleanup) = support::release::gated_pool(&fixture).await?;
+        let outcome = PostgresRingPreparationRepository::new(pool.clone())
+            .prepare(
+                &key(),
+                &owner,
+                fence,
+                NonZeroU16::MIN,
+                support::postgres::dispatch_limits(),
+            )
+            .await;
+        // Drop-based rollback cannot run until this independent probe finishes.
+        let probe = sqlx::query(
+            "SELECT 1 FROM scheduler_partitions p
+             JOIN scheduler_user_queues q USING (namespace, tenant, provider)
+             JOIN scheduler_jobs j USING (namespace, tenant, provider, effective_user)
+             WHERE j.user_sequence=1 FOR UPDATE OF p, q, j NOWAIT",
+        )
+        .fetch_one(&fixture.pool)
+        .await;
+        cleanup.add_permits(1);
+        pool.close().await;
+        assert_eq!(
+            outcome,
+            Err(RingPreparationError::InconsistentState),
+            "{case}"
+        );
+        assert!(
+            probe.is_ok(),
+            "{case} left preparation locks held: {probe:?}"
+        );
+    }
     Ok(())
 }
