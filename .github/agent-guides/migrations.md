@@ -70,13 +70,21 @@ PostgreSQL crate's `Cargo.toml`.
 
 When upgrading existing databases, keep new claims quiesced and use the
 [leased FIFO preflight, bounded repair and fenced drain](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
-The library runs the check before the SQLx migrator. When running migration
-SQL directly on an existing database, run the same check explicitly.
+Hold SQLx's advisory lock on one session from before the preflight through
+the last migration. Release it on errors and discard the session on
+cancellation. For direct SQL, exclude concurrent migrations and run the
+same check explicitly. A missing jobs table with successful SQLx history
+must block startup.
 Before trusting the unique lease index, check its schema, table, validity,
 uniqueness, key definitions and predicate. Refuse a missing index when
 SQLx has recorded migration `20261216182700`. Check leased FIFOs on both
 sides of that migration. A lease outside the first two active sequences
 proves a minimum of three jobs even if the stored head is correct.
+
+Verify the definition of any existing displacement column and validated
+check constraint. Require both once SQLx records `20261216202653`. Before a
+manual recovery or drain, run that file and `20261217130415` together in
+one transaction. A matching constraint can predate the backfill.
 `schema_postgres` exercises refusal, preservation of tokens, incomplete and
 complete queue repair, recovery, SQLx replay and enforcement after upgrade.
 

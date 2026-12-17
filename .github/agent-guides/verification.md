@@ -71,6 +71,9 @@ fixture accepts `WDRR_TEST_DISPOSABLE_CLUSTER_URL` pointing at its admin databas
 It creates a fresh database per fixture, including for tests with multiple
 fixtures. This requires CREATEDB and takes precedence over the single database
 URL. Use only an isolated disposable cluster and discard it after the run.
+The databases accumulate until the cluster is discarded. If temporary space
+is limited, use nextest's `--partition slice:1/2` and `--partition slice:2/2`
+with the same filters, discarding each cluster before starting the next.
 Separate reporting-store and cache fixtures still use their own connections.
 PostgreSQL activity and lock views cover the whole cluster. Use
 `wait_for_lock_waiter` on the blocking connection or restrict observations
@@ -186,6 +189,16 @@ the additive marker and require a complete bounded repair
 before recovery when the head or count contradicts the known active jobs.
 Drain via fenced recovery and replay the upgrade. Check the displacement
 backfill after the restored head leaves and verify the constraint definition.
+Exercise an unrelated check with the same name, an unvalidated check, a
+preinstalled valid check with a missing backfill and a recorded migration
+with incompatible column defaults or nullability. Replay both handoff
+files together. Confirm that an older claim's repair and a count-only
+repair leave the current handoff unchanged.
+
+Block a second migration while installing the FIFO lease index and verify
+that it waits for the SQLx advisory lock before checking the schema.
+Verify a second session can acquire the lock after success, refusal and
+cancellation. Test an empty history and a missing jobs table after upgrade.
 Use `head_repair_postgres` to check rollback of both head and marker on
 audit insertion failure.
 
