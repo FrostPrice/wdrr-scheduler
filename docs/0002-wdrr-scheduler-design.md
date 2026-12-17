@@ -528,8 +528,13 @@ Normally the job remains the queue head while leased or waiting to
 retry. If repair restores an earlier active head, the displaced lease cannot
 start a new call. Both head and queue repair mark any displaced unstarted
 handoff in `scheduler_jobs.handoff_displaced` when they reset the visit.
-The marker survives cancellation or expiry of the earlier head. The original
-token still fences decline, already-started outcomes and recovery. These
+The marker survives cancellation or expiry of the earlier head. A matching
+unstarted claim receives `AttemptStartBlock::DisplacedHandoff`. Attempt
+start awaits rollback before reporting a block, so the worker can decline
+immediately and release both reservations without calling the handler. A
+cancellation request keeps the lease for terminal recovery. A stale token
+cannot authorize decline. The original token still fences decline,
+already-started outcomes and recovery. These
 transitions check the first two active sequences under the queue lock.
 Retry or decline keeps the displaced job in place. Decline records its
 entire refund as truncated even if the job is back at the head. Releasing

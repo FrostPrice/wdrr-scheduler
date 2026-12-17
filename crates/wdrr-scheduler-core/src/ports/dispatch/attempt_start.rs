@@ -11,6 +11,9 @@ use crate::{ClaimedJob, StartedAttempt};
 pub enum AttemptStartBlock {
     PartitionMode,
     QueueHeld,
+    /// Queue repair discarded the visit behind this current handoff.
+    /// Decline it promptly without restoring credit, even if it is head again.
+    DisplacedHandoff,
     ProviderRate,
     UserRate,
     PolicyChanged,

@@ -7,15 +7,16 @@ use std::time::{Duration, SystemTime};
 
 use support::postgres::PostgresFixture;
 use wdrr_scheduler_core::{
-    ActorId, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartOutcome,
-    AttemptStartRepository, CancellationCommand, CancellationOutcome, CancellationRepository,
-    ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CoordinatorId, CoordinatorRepository,
-    EffectiveUserId, ErrorCode, EventType, ExecutionTiming, FailureCompletionOutcome,
-    FailureCompletionRepository, HandoffLimits, JobCost, JobId, JobPayload, LeaseToken,
-    NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId, ProviderLimits,
-    RingPreparationOutcome, RingPreparationRepository, StartedAttempt, StartedCancellationError,
-    StartedCancellationOutcome, StartedCancellationRepository, SuccessCompletionError,
-    SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent, TenantId, WorkerId,
+    ActorId, AdmissionOutcome, AdmissionRepository, ApplicationReferenceId, AttemptStartBlock,
+    AttemptStartOutcome, AttemptStartRepository, CancellationCommand, CancellationOutcome,
+    CancellationRepository, ClaimOutcome, ClaimRepository, ClaimTiming, ClaimedJob, CoordinatorId,
+    CoordinatorRepository, EffectiveUserId, ErrorCode, EventType, ExecutionTiming,
+    FailureCompletionOutcome, FailureCompletionRepository, HandoffLimits, JobCost, JobId,
+    JobPayload, LeaseToken, NamespaceId, NewJob, OutboxLimits, PartitionKey, ProviderId,
+    ProviderLimits, RingPreparationOutcome, RingPreparationRepository, StartedAttempt,
+    StartedCancellationError, StartedCancellationOutcome, StartedCancellationRepository,
+    SuccessCompletionError, SuccessCompletionOutcome, SuccessCompletionRepository, SuccessEvent,
+    TenantId, WorkerId,
 };
 use wdrr_scheduler_postgres::{
     PostgresAdmissionRepository, PostgresAttemptStartRepository, PostgresCancellationRepository,
@@ -762,11 +763,17 @@ async fn repaired_fifo_refuses_a_late_start_but_allows_fenced_decline()
     seed(&f).await?;
     let later = claim(&f, 1).await?;
     displace_lease(&f).await?;
+    let starts = PostgresAttemptStartRepository::new(f.pool.clone());
+    let mut wrong_worker = later.clone();
+    wrong_worker.worker = WorkerId::new("other-worker")?;
+    let mut wrong_snapshot = later.clone();
+    wrong_snapshot.previous_attempts += 1;
+    for stale in [wrong_worker, wrong_snapshot] {
+        assert_eq!(starts.start(&stale).await?, AttemptStartOutcome::StaleLease);
+    }
     assert_eq!(
-        PostgresAttemptStartRepository::new(f.pool.clone())
-            .start(&later)
-            .await?,
-        AttemptStartOutcome::StaleLease
+        starts.start(&later).await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::DisplacedHandoff)
     );
     let repo = PostgresDeclineRepository::new(f.pool.clone());
     let mut stale = later.clone();
@@ -780,6 +787,44 @@ async fn repaired_fifo_refuses_a_late_start_but_allows_fenced_decline()
     );
     assert_eq!(repo.decline(&later).await?, DeclineOutcome::StaleLease);
     claim(&f, 2).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires Docker or WDRR_TEST_DATABASE_URL"]
+async fn cancellation_takes_precedence_over_displaced_handoff_release()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_core::{DeclineOutcome, DeclineRepository};
+    use wdrr_scheduler_postgres::PostgresDeclineRepository;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let later = claim(&f, 1).await?;
+    displace_lease(&f).await?;
+    // Model an outstanding cancellation request from a prior writer.
+    sqlx::query("UPDATE scheduler_jobs SET cancellation_requested=true WHERE job_id='job-1'")
+        .execute(&f.pool)
+        .await?;
+    assert_eq!(
+        PostgresAttemptStartRepository::new(f.pool.clone())
+            .start(&later)
+            .await?,
+        AttemptStartOutcome::Blocked(AttemptStartBlock::Cancellation)
+    );
+    assert_eq!(
+        PostgresDeclineRepository::new(f.pool.clone())
+            .decline(&later)
+            .await?,
+        DeclineOutcome::CancellationRequested
+    );
+    let reserved: (i32, i32, bool) = sqlx::query_as(
+        "SELECT in_flight,unstarted,handoff_displaced FROM scheduler_partitions
+         CROSS JOIN scheduler_jobs WHERE job_id='job-1' AND lease_token=$1",
+    )
+    .bind(later.lease_token.as_str())
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(reserved, (1, 1, true));
     Ok(())
 }
 
@@ -863,7 +908,7 @@ async fn expiring_the_restored_head_cannot_revive_displaced_start_or_credit()
         PostgresAttemptStartRepository::new(f.pool.clone())
             .start(&later)
             .await?,
-        AttemptStartOutcome::StaleLease
+        AttemptStartOutcome::Blocked(AttemptStartBlock::DisplacedHandoff)
     );
     assert_eq!(
         PostgresDeclineRepository::new(f.pool.clone())

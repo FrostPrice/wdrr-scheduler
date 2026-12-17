@@ -3,7 +3,7 @@
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     AttemptStartBlock, AttemptStartError, AttemptStartFuture, AttemptStartOutcome,
     AttemptStartRepository, ClaimedJob, JobCost, PreparedHead, StartedAttempt,
@@ -65,9 +65,7 @@ impl PostgresAttemptStartRepository {
         };
         let mode: &str = partition.try_get("mode").map_err(inconsistent)?;
         if !matches!(mode, "active" | "draining") {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::PartitionMode,
-            ));
+            return blocked(tx, AttemptStartBlock::PartitionMode).await;
         }
         let scope: &str = partition.try_get("user_rate_scope").map_err(inconsistent)?;
         let (rate_tenant, rate_provider) = match scope {
@@ -170,9 +168,6 @@ impl PostgresAttemptStartRepository {
                 .try_get::<Option<&str>, _>("lease_token")
                 .map_err(inconsistent)?
                 != Some(claim.lease_token.as_str())
-            || job
-                .try_get::<bool, _>("handoff_displaced")
-                .map_err(inconsistent)?
         {
             return Ok(AttemptStartOutcome::StaleLease);
         }
@@ -221,18 +216,34 @@ impl PostgresAttemptStartRepository {
                     .map_err(inconsistent)?,
             ) != claim.job.expires_at
             || queue
+                .try_get::<i64, _>("pending_count")
+                .map_err(inconsistent)?
+                <= 0
+        {
+            return Ok(AttemptStartOutcome::StaleLease);
+        }
+        // Only a matching claim may decline a displaced handoff. Its old
+        // token remains current whether or not the earlier head has left.
+        let displaced: bool = job.try_get("handoff_displaced").map_err(inconsistent)?;
+        if !displaced
+            && queue
                 .try_get::<Option<i64>, _>("head_sequence")
                 .map_err(inconsistent)?
                 != Some(
                     job.try_get::<i64, _>("user_sequence")
                         .map_err(inconsistent)?,
                 )
-            || queue
-                .try_get::<i64, _>("pending_count")
-                .map_err(inconsistent)?
-                <= 0
         {
             return Ok(AttemptStartOutcome::StaleLease);
+        }
+        if job
+            .try_get::<bool, _>("cancellation_requested")
+            .map_err(inconsistent)?
+        {
+            return blocked(tx, AttemptStartBlock::Cancellation).await;
+        }
+        if displaced {
+            return blocked(tx, AttemptStartBlock::DisplacedHandoff).await;
         }
         let budget: i64 = job
             .try_get::<Option<i64>, _>("start_budget_us")
@@ -247,15 +258,7 @@ impl PostgresAttemptStartRepository {
             .await
             .map_err(TransactionFailure::Storage)?;
         if queue.try_get::<bool, _>("held").map_err(inconsistent)? {
-            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::QueueHeld));
-        }
-        if job
-            .try_get::<bool, _>("cancellation_requested")
-            .map_err(inconsistent)?
-        {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::Cancellation,
-            ));
+            return blocked(tx, AttemptStartBlock::QueueHeld).await;
         }
         // The locked job has already matched all three claim deadlines.
         let deadline_block = |at: DateTime<Utc>| -> Result<_, AttemptStartError> {
@@ -273,7 +276,7 @@ impl PostgresAttemptStartRepository {
             })
         };
         if let Some(block) = deadline_block(now)? {
-            return Ok(AttemptStartOutcome::Blocked(block));
+            return blocked(tx, block).await;
         }
         if job
             .try_get::<Option<&str>, _>("claim_rate_scope")
@@ -288,22 +291,18 @@ impl PostgresAttemptStartRepository {
                 )
             || (user_version == 1 && user_interval != initial_user_interval)
         {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::PolicyChanged,
-            ));
+            return blocked(tx, AttemptStartBlock::PolicyChanged).await;
         }
         let provider_next: Option<DateTime<Utc>> = partition
             .try_get("provider_next_slot_at")
             .map_err(inconsistent)?;
         if provider_next.is_some_and(|due| due > now) {
-            return Ok(AttemptStartOutcome::Blocked(
-                AttemptStartBlock::ProviderRate,
-            ));
+            return blocked(tx, AttemptStartBlock::ProviderRate).await;
         }
         let user_next: Option<DateTime<Utc>> =
             rate.try_get("next_allowed_at").map_err(inconsistent)?;
         if user_next.is_some_and(|due| due > now) {
-            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::UserRate));
+            return blocked(tx, AttemptStartBlock::UserRate).await;
         }
         if job
             .try_get::<i32, _>("previous_attempts")
@@ -316,8 +315,7 @@ impl PostgresAttemptStartRepository {
         {
             return Err(AttemptStartError::InconsistentState.into());
         }
-        // This final job write checks the live clock again. A blocked result
-        // drops the transaction, rolling back any provisional rate-row insert.
+        // This final job write checks the live clock again.
         let marker: Option<DateTime<Utc>> = sqlx::query_scalar(
             "UPDATE scheduler_jobs SET attempt_started_at = clock_timestamp(), \
              previous_attempts = previous_attempts + 1 \
@@ -336,7 +334,7 @@ impl PostgresAttemptStartRepository {
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(marker) = marker else {
-            return Ok(AttemptStartOutcome::Blocked(AttemptStartBlock::LeaseBudget));
+            return blocked(tx, AttemptStartBlock::LeaseBudget).await;
         };
         // A trigger or slow database write can delay this transaction beyond
         // the WHERE-clause clock checks. Recheck after the write and roll it
@@ -347,8 +345,7 @@ impl PostgresAttemptStartRepository {
             .map_err(TransactionFailure::Storage)?;
         let rate_anchor = post_write_now.max(marker);
         if let Some(block) = deadline_block(rate_anchor)? {
-            tx.rollback().await.map_err(TransactionFailure::Storage)?;
-            return Ok(AttemptStartOutcome::Blocked(block));
+            return blocked(tx, block).await;
         }
         // An interval accepted earlier can now cross the exportable year limit.
         // Preserve committed spacing even if the database clock moved backwards.
@@ -403,8 +400,7 @@ impl PostgresAttemptStartRepository {
             .await
             .map_err(TransactionFailure::Storage)?;
         if let Some(block) = deadline_block(after_rates)? {
-            tx.rollback().await.map_err(TransactionFailure::Storage)?;
-            return Ok(AttemptStartOutcome::Blocked(block));
+            return blocked(tx, block).await;
         }
         tx.commit().await.map_err(TransactionFailure::Storage)?;
         let started = StartedAttempt::from_committed_start(claim.clone())
@@ -421,6 +417,16 @@ impl AttemptStartRepository for PostgresAttemptStartRepository {
             unavailable,
         ))
     }
+}
+
+// A blocked worker can immediately need the same locks for fenced decline.
+// Finish rollback, including any provisional rate insert, before returning.
+async fn blocked(
+    tx: Transaction<'_, Postgres>,
+    reason: AttemptStartBlock,
+) -> Result<AttemptStartOutcome, TransactionFailure<AttemptStartError>> {
+    tx.rollback().await.map_err(unavailable)?;
+    Ok(AttemptStartOutcome::Blocked(reason))
 }
 
 fn unavailable(_: sqlx::Error) -> AttemptStartError {
