@@ -351,14 +351,12 @@ impl PostgresClaimRepository {
             }
             return Ok(ClaimOutcome::UserRateUnavailable);
         }
-        let lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(timing.lease_us()))
-            .ok_or(ClaimError::InvalidLimits)?
-            .min(expires_at);
-        let max_lease_end = now
-            .checked_add_signed(chrono::Duration::microseconds(timing.max_lease_us()))
-            .ok_or(ClaimError::InvalidLimits)?
-            .min(expires_at);
+        // Even a valid i64 microsecond duration can exceed Chrono's range
+        // when added to the clock. Bound both durations before addition.
+        let remaining = expires_at - now;
+        let deadline = |us| now + chrono::Duration::microseconds(us).min(remaining);
+        let lease_end = deadline(timing.lease_us());
+        let max_lease_end = deadline(timing.max_lease_us());
         let handoff_end = now
             .checked_add_signed(chrono::Duration::microseconds(timing.handoff_us()))
             .ok_or(ClaimError::InvalidLimits)?;

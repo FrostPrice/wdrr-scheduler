@@ -28,12 +28,11 @@ fn key() -> PartitionKey {
 }
 
 fn limits() -> ClaimTiming {
-    let timing = ExecutionTiming::new(
-        Duration::from_millis(10),
-        Duration::from_secs(30),
-        Duration::from_secs(60),
-    )
-    .unwrap();
+    claim_limits(Duration::from_secs(30), Duration::from_secs(60))
+}
+
+fn claim_limits(lease: Duration, maximum: Duration) -> ClaimTiming {
+    let timing = ExecutionTiming::new(Duration::from_millis(10), lease, maximum).unwrap();
     let handoff = HandoffLimits::new(
         2,
         Duration::from_secs(2),
@@ -629,5 +628,75 @@ async fn repairing_a_skipped_head_cannot_create_a_second_lease()
             .await?,
         ClaimOutcome::Claimed(_)
     ));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn extreme_lease_durations_are_capped_by_the_job_deadline()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::query("UPDATE scheduler_user_queues SET head_sequence=1")
+        .execute(&f.pool)
+        .await?;
+    let partition = key();
+    let owner = CoordinatorId::new("coordinator")?;
+    let fence = PostgresCoordinatorRepository::new(f.pool.clone())
+        .acquire(&partition, &owner, Duration::from_secs(30))
+        .await?
+        .unwrap()
+        .fence;
+    use wdrr_scheduler_core::{DeclineOutcome, DeclineRepository};
+    use wdrr_scheduler_postgres::PostgresDeclineRepository;
+    let maximum = Duration::from_micros(i64::MAX as u64);
+    let ring = PostgresRingPreparationRepository::new(f.pool.clone());
+    let claims = PostgresClaimRepository::new(f.pool.clone());
+    for (lease, token) in [(Duration::from_secs(30), "short"), (maximum, "long")] {
+        let timing = claim_limits(lease, maximum);
+        let RingPreparationOutcome::Candidate(head) = ring
+            .prepare(
+                &partition,
+                &owner,
+                fence,
+                NonZeroU16::new(3).unwrap(),
+                timing,
+            )
+            .await?
+        else {
+            panic!("job must be eligible")
+        };
+        let ClaimOutcome::Claimed(claim) = claims
+            .claim(
+                &partition,
+                &owner,
+                fence,
+                &head,
+                &WorkerId::new("worker")?,
+                &LeaseToken::new(token)?,
+                timing,
+            )
+            .await?
+        else {
+            panic!("expected claim")
+        };
+        let bounds: (bool, bool) = sqlx::query_as(
+            "SELECT max_lease_expires_at = expires_at,
+                    lease_expires_at = CASE WHEN $2 THEN expires_at ELSE claimed_at + interval '30 seconds' END
+             FROM scheduler_jobs WHERE lease_token=$1"
+        ).bind(token).bind(lease == maximum).fetch_one(&f.pool).await?;
+        assert_eq!(bounds, (true, true));
+        assert_eq!(
+            claim.lease_expires_at == claim.job.expires_at,
+            lease == maximum
+        );
+        assert!(matches!(
+            PostgresDeclineRepository::new(f.pool.clone())
+                .decline(&claim)
+                .await?,
+            DeclineOutcome::Declined { .. }
+        ));
+    }
     Ok(())
 }
