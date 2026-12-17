@@ -1,5 +1,4 @@
 use std::{
-    future::pending,
     num::NonZeroU16,
     sync::{
         Arc, Mutex,
@@ -43,6 +42,7 @@ struct State {
     ack: Mutex<Result<AuditAcknowledgement, AuditExportError>>,
     sink: Mutex<Result<(), AuditSinkError>>,
     hang: AtomicU8,
+    release: Notify,
     entered: Notify,
 }
 impl State {
@@ -50,7 +50,7 @@ impl State {
         self.events.lock().unwrap().push(name);
         if self.hang.load(Ordering::SeqCst) == stage {
             self.entered.notify_one();
-            pending::<()>().await;
+            self.release.notified().await;
         }
     }
     fn events(&self) -> Vec<&'static str> {
@@ -91,6 +91,7 @@ fn fixture() -> (Source, Sink, Arc<State>) {
         ack: Mutex::new(Ok(AuditAcknowledgement::Acknowledged)),
         sink: Mutex::new(Ok(())),
         hang: AtomicU8::new(0),
+        release: Notify::new(),
         entered: Notify::new(),
     });
     (Source(state.clone()), Sink(state.clone()), state)
@@ -226,6 +227,29 @@ async fn step_orders_backfill_claim_sink_ack_and_preserves_receipt_replay_or_los
         .unwrap();
     assert_eq!(result.delivery, AuditDeliveryOutcome::Idle);
     assert_eq!(state.events(), ["backfill", "claim"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn delayed_poll_after_timeout_cannot_start_the_sink_or_acknowledge() {
+    for stage in [2, 3] {
+        let (source, sink, state) = fixture();
+        state.hang.store(stage, Ordering::SeqCst);
+        let reporter = AuditReporter::new(source, identity(), settings());
+        let (result, ()) = tokio::join!(
+            biased;
+            reporter.step(&sink),
+            async {
+                state.entered.notified().await;
+                state.release.notify_one();
+                tokio::time::advance(Duration::from_millis(150)).await;
+            }
+        );
+        assert_eq!(result, Err(AuditReportingError::TimedOut));
+        assert_eq!(
+            state.events(),
+            &["backfill", "claim", "sink"][..usize::from(stage)]
+        );
+    }
 }
 
 #[tokio::test]

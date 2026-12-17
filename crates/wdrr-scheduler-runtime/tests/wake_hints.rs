@@ -508,15 +508,19 @@ async fn earlier_continuations_resume_promptly_without_reading_hints() {
 
 #[tokio::test(start_paused = true)]
 async fn pool_releases_dispatch_lock_before_a_stalled_hint_and_drains_on_stop() {
-    let (result, calls, times) = run(Mode::Idle, true, 2, 1, true).await;
-    assert_eq!(result, Ok(()));
-    assert!(calls >= 1);
-    assert_eq!(times.len(), 2);
-    assert_eq!(
-        times[1] - times[0],
-        Duration::ZERO,
-        "sibling dispatch waited for hint I/O"
-    );
+    for mode in [Mode::Idle, Mode::Rate, Mode::Continue, Mode::StaleCandidate] {
+        let (result, calls, times) = run(mode, true, 2, 1, true).await;
+        assert_eq!(result, Ok(()));
+        // The second lane requests shutdown in its dispatch poll. Only
+        // the first lane may begin a hint read.
+        assert_eq!(calls, 1, "{mode:?}");
+        assert_eq!(times.len(), 2);
+        assert_eq!(
+            times[1] - times[0],
+            Duration::ZERO,
+            "sibling dispatch waited for hint I/O"
+        );
+    }
 }
 #[tokio::test(start_paused = true)]
 async fn pool_validates_every_lane_before_any_dispatch() {

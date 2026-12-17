@@ -1,6 +1,6 @@
 //! Opt-in global content maintenance with independent bounded sweeps.
 use std::time::Duration;
-use tokio::{sync::watch, time};
+use tokio::sync::watch;
 use wdrr_scheduler_core::{
     ActorId, ErrorCode, RetentionClass, RetentionCommand, RetentionError, RetentionLimit,
     RetentionRepository, RetentionWindow,
@@ -109,7 +109,10 @@ impl<R: RetentionRepository> RetentionRunner<R> {
                 actor: self.actor.clone(),
                 reason: self.reason.clone(),
             };
-            let pass = time::timeout(self.settings.pass_timeout, self.repository.scrub(&command));
+            let pass = crate::polling::timeout(
+                self.settings.pass_timeout,
+                self.repository.scrub(&command),
+            );
             #[cfg(feature = "tracing")]
             let pass =
                 tracing::Instrument::instrument(pass, tracing::info_span!("wdrr.retention.pass"));

@@ -2,10 +2,7 @@
 
 use std::{num::NonZeroU16, time::Duration};
 
-use tokio::{
-    sync::{Mutex, watch},
-    time,
-};
+use tokio::sync::{Mutex, watch};
 use wdrr_scheduler_core::{ClaimTiming, CoordinatorLease, LeaseToken, WorkerId};
 
 use crate::{
@@ -137,7 +134,7 @@ impl PartitionRunner<'_> {
             if stopping(stop, external_stop) {
                 return Ok(());
             }
-            let Some(result) = time::timeout(self.settings.dispatch_timeout, async {
+            let Some(result) = crate::polling::timeout(self.settings.dispatch_timeout, async {
                 let _guard = match dispatch_lock {
                     Some(lock) => Some(lock.lock().await),
                     None => None,
@@ -223,6 +220,11 @@ impl PartitionRunner<'_> {
                 }
                 Ok(Err(error)) => return Err(PartitionRunError::Dispatch(error)),
             };
+            // An external stop can arrive in the dispatch poll itself.
+            // Avoid starting hint I/O before the pool forwards it.
+            if stopping(stop, external_stop) {
+                return Ok(());
+            }
             if hint_eligible && let Some(hints) = hints {
                 if hints.wait(self.dispatch.partition, delay, stop).await? {
                     return Ok(());

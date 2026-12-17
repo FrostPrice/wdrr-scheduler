@@ -282,7 +282,10 @@ impl AttemptStartRepository for WorkerPorts {
 }
 impl JobHandler for WorkerPorts {
     fn execute<'a>(&'a self, _: &'a StartedAttempt) -> HandlerFuture<'a> {
-        Box::pin(std::future::pending())
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            panic!("resumed a handler after its budget elapsed")
+        })
     }
 }
 macro_rules! unused_port {($port:ident,fn $method:ident<$lt:lifetime>($($args:tt)*)->$ret:ty)=>{impl $port for WorkerPorts {fn $method<$lt>($($args)*)->$ret {unreachable!("timed-out synthetic handler cannot complete or decline")}}};}
@@ -361,14 +364,14 @@ async fn actual_handler_timeout_closes_child_and_worker_spans_without_terminal_a
         retry_policy: RetryPolicy::new(2).unwrap(),
         outbox_limits: OutboxLimits::new(16).unwrap(),
     };
-    assert_eq!(
+    let (result, ()) = tokio::join!(
+        biased;
         worker
             .execute(&claim)
-            .with_subscriber(tracing_subscriber::registry().with(layer))
-            .await
-            .unwrap(),
-        ClaimExecutionOutcome::HandlerTimedOut
+            .with_subscriber(tracing_subscriber::registry().with(layer)),
+        tokio::time::advance(Duration::from_millis(30))
     );
+    assert_eq!(result.unwrap(), ClaimExecutionOutcome::HandlerTimedOut);
     assert_eq!(
         counts(&provider, &exporter),
         BTreeMap::from([("handler".into(), 1), ("worker_execute".into(), 1)])
