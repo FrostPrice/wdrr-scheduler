@@ -88,7 +88,9 @@ Milestone 0 and record the decision before coding around it.
   [0017 handoff policy](../../docs/decisions/contracts.md#decision-0017).
   Decline an unstarted lease promptly if its slot or mode changed, refund only
   its bounded WDRR cost under the current cap, audit truncation, and release
-  reservations once. A late worker must fail the token check. Numeric limits
+  reservations once. A matching displaced handoff blocks start and requires
+  a prompt fenced decline with full credit truncation, even after the
+  restored head leaves. A late worker must fail the token check. Numeric limits
   still require Milestone 0 validation.
 - Do not call the handler after an ambiguous or stale attempt start. A
   cancellation request blocks prompt decline and keeps the lease for terminal
@@ -249,13 +251,14 @@ cancellation and individual expiry adapters currently retry those aborts.
 Coordinator renewal must retain and revalidate its original fence after backoff;
 aborted writes mint no fence. Drop the old transaction before jitter/backoff
 and re-run normal locks, immutable-input and database-time policy/deadline
-checks. Claims must await outer rollback on pre-commit errors and refusals
-that have no durable effect. A savepoint rollback can retain the partition
-lock. Preserve the original SQLSTATE after a successful rollback and return
-`Unavailable` without retrying if rollback fails. Never retry arbitrary
-storage errors or publish/call handlers in the transaction loop. The attempt
-limit includes the first try. Exhaustion consumes no extra jitter. A claim
-retry retains the original candidate, fence, worker and token. Token reuse
+checks. Preparation, claim, attempt start, handoff release and queue
+hold or release must await outer rollback on pre-commit errors and
+outcomes with no durable effect. A savepoint rollback can retain the
+partition lock. Preserve the original SQLSTATE after a successful rollback
+and return `Unavailable` without retrying if rollback fails. Never retry
+arbitrary storage errors or publish/call handlers in the transaction loop.
+The attempt limit includes the first try. Exhaustion consumes no extra jitter.
+A claim retry retains the original candidate, fence, worker and token. Token reuse
 is allowed only inside the known-abort loop. After an unavailable result
 escapes, new dispatches still require fresh tokens. Preserve duplicate-token
 domain errors and never prepare a replacement head inside retry.

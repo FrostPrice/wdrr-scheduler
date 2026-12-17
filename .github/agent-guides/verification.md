@@ -165,11 +165,15 @@ can still receive its own refund.
 Verify head, counters, outbox and subsequent dispatch.
 Use `schema_postgres` to verify the unique partial FIFO lease index and the
 [upgrade procedure](../../docs/operations/recover-workers.md#duplicate-fifo-leases-before-upgrade).
-Seed two distinct tokens on the preceding schema, check unchanged leases
-on preflight refusal, install the additive marker, drain via fenced recovery
-and replay the upgrade. Check the displacement backfill after the restored
-head leaves and verify the constraint definition. Use `head_repair_postgres`
-to check rollback of both head and marker on audit insertion failure.
+Seed two distinct tokens on the preceding schema. Also check a single
+handoff on a skipped head before index creation and one started lease after
+index creation. Verify that refusal preserves tokens, counters and migration
+history. Install the additive marker and require a complete bounded repair
+before recovery when the first active sequence or singleton count differs.
+Drain via fenced recovery and replay the upgrade. Check the displacement
+backfill after the restored head leaves and verify the constraint definition.
+Use `head_repair_postgres` to check rollback of both head and marker on
+audit insertion failure.
 
 Use `attempt_start_postgres` for marker and provider/shared-user rate
 serialization, prompt decline, once-only release, expired-handoff recovery,
@@ -181,10 +185,12 @@ test for migrations.
 The ring preparation regression `rejected_preparation_releases_partition_lock_before_returning`
 pauses SQLx pool-release cleanup with an `after_release` gate. An independent
 `FOR UPDATE NOWAIT` probe must acquire the partition immediately after normal
-stale-owner/fence/expiry, mid-walk expiry or paused-mode refusal. The
-`claim_postgres` regression uses the same gate to probe the partition, queue
-and job after a stale candidate. Preparation and claim await rollback before
-returning a refusal so the next dispatch can acquire these locks immediately.
+stale-owner/fence/expiry, mid-walk expiry or paused-mode refusal. Probe the
+partition, queue and first job together after refusing a mismatched or
+missing FIFO head. Use the same gate and probe in `claim_postgres` after a
+stale candidate and in `completion_postgres` after a stale start and a
+losing decline. Each must await rollback before returning so the next
+dispatch can acquire these locks immediately.
 
 Run `durable_dispatch_postgres` for turn boundaries across arrivals and takeover,
 reactivation order, blocked lap bounds, terminal FIFO gaps, shared-slot races
@@ -240,6 +246,8 @@ representative load profile or contention measurements.
   expiry, durable acknowledgement, publication outside the claim transaction,
   expiry during a lock-only wait, and stale-claim takeover. Already stale
   receipts must return `LeaseLost` even with the delivery locked elsewhere.
+  Race publisher entry against dispatch completion and a bounded timeout.
+  Check early idle and error returns and abort a stalled task.
   The schema test checks safe replay and the outbox claim columns.
 - Run `expiry_postgres` for bounded due-job discovery, head and non-head FIFO
   transitions, exact counters, leased-job exclusion, concurrent reapers, and
@@ -300,6 +308,8 @@ unchanged; generated artifact drift checks suffice without new live workflows.
 
 Run `queue_hold_postgres` for idempotent hold and release, unchanged FIFO and
 quota, ring exclusion and reentry, and audited actor, target, and reason.
+Gate pool cleanup and probe partition and queue locks after missing-queue,
+repeated hold and repeated release outcomes.
 Run `reconciliation_postgres` for exact and incomplete counts,
 head drift, count drift, missing and empty queues, and read-only behavior. It
 also checks exact and incomplete partition pending, in-flight, and unstarted
@@ -644,9 +654,12 @@ with a restarted publisher. Check the idle discovery plans using
   outbox, retry and exhausted budget, handler timeout and same-token replay
   without another handler invocation, blocked prestart decline,
   prompt started cancellation acknowledgement, confirmed-success precedence, and
-  cancellation-preserving decline. Rerun the PostgreSQL attempt-start test when
-  changing decline, and check the standalone runtime library build after runtime
-  changes.
+  cancellation-preserving decline. With one slot, displace a valid handoff
+  and verify prompt decline both before and after the earlier head leaves.
+  Gate SQLx cleanup after blocked start, check full refund truncation and
+  unchanged rates, and immediately claim for a waiting user. Rerun the
+  PostgreSQL attempt-start test when changing decline, and check the
+  standalone runtime library build after runtime changes.
 - Run `dispatch_postgres` to verify bounded ring continuation, exclusive
   coordinator ownership, and a prestart claim without a start-rate charge.
 - Run `partition_runner` to verify resumed bounded visits, two sequential worker
