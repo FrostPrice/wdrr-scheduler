@@ -153,7 +153,7 @@ impl PostgresStartedLeaseRecoveryRepository {
             return Ok(false);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence, pending_count FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
+            "SELECT head_sequence, next_sequence, pending_count FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
              AND provider = $3 AND effective_user = $4 FOR UPDATE",
         )
         .bind(&c.namespace)
@@ -226,8 +226,10 @@ impl PostgresStartedLeaseRecoveryRepository {
         }
         let ready_at = now + delay;
         let version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
+        // Retain a version for terminal expiry if the retry cannot be claimed.
         let next_version = version
             .checked_add(1)
+            .filter(|value| *value < i64::MAX)
             .ok_or(StartedLeaseRecoveryError::VersionExhausted)?;
         let changed = sqlx::query(
             "UPDATE scheduler_jobs SET state = 'retry_wait', ready_at = $3, lease_owner = NULL, \

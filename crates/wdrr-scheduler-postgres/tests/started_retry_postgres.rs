@@ -228,3 +228,31 @@ async fn started_retry_later_candidate_exhaustion_keeps_the_first_commit()
     assert_eq!(calls(&f).await?, 2);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn recovery_preserves_the_last_transition_version_for_terminal_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = fixture(true, false).await?;
+    sqlx::query("UPDATE scheduler_jobs SET transition_version=$1 WHERE job_id='job-a'")
+        .bind(i64::MAX - 1)
+        .execute(&f.pool)
+        .await?;
+    let before = snapshot(&f).await?;
+    let repo = PostgresStartedLeaseRecoveryRepository::new(f.pool.clone());
+    assert_eq!(
+        repo.recover_expired(one(), RetryPolicy::new(2)?, Duration::from_secs(1))
+            .await,
+        Err(StartedLeaseRecoveryError::VersionExhausted)
+    );
+    assert_eq!(snapshot(&f).await?, before);
+    sqlx::query("UPDATE scheduler_jobs SET expires_at=clock_timestamp() WHERE job_id='job-a'")
+        .execute(&f.pool)
+        .await?;
+    let batch = PostgresLeasedExpiryRepository::new(f.pool.clone())
+        .expire_due(one(), &event(), OutboxLimits::new(2)?)
+        .await?;
+    assert_eq!(batch.expired.len(), 1);
+    assert_eq!(batch.expired[0].transition_version.get(), i64::MAX as u64);
+    Ok(())
+}

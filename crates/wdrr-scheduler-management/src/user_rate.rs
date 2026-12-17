@@ -106,6 +106,7 @@ impl FromRequestParts<UserRateState> for AuthorizedUserRate {
                 .extensions
                 .get::<(UserRateScope, UserRateOperation)>()
                 .ok_or_else(ApiError::inconsistent)?;
+            crate::parameters::validate_encoding(parts.uri.path())?;
             let key = match scope {
                 UserRateScope::NamespaceGlobal => {
                     let Path(p) = Path::<NamespaceUserRatePath>::from_request_parts(parts, state)

@@ -26,11 +26,11 @@ impl Cursor {
         owner: &CoordinatorId,
         fence: SchedulerFence,
     ) -> Result<bool, TransactionFailure<E>> {
-        let updated = sqlx::query(
+        let expiry: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
             "UPDATE scheduler_partitions SET ring_cursor = $4, ring_turn = $5, ring_turn_end=$8 \
                  WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
                  AND coordinator_owner = $6 AND coordinator_fence = $7 \
-                 AND coordinator_expires_at > clock_timestamp()",
+                 AND coordinator_expires_at > clock_timestamp() RETURNING coordinator_expires_at",
         )
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
@@ -40,10 +40,18 @@ impl Cursor {
         .bind(owner.as_str())
         .bind(fence.get() as i64)
         .bind(self.end)
-        .execute(&mut **tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        Ok(updated.rows_affected() == 1)
+        let Some(expiry) = expiry else {
+            return Ok(false);
+        };
+        // A cursor write can stall after its WHERE-clause fence check.
+        let after: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        Ok(expiry > after)
     }
 
     /// Resume at the saved position or advance past it. Snapshot the tail

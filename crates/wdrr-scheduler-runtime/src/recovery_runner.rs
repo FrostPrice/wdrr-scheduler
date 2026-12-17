@@ -2,7 +2,7 @@
 
 use std::{num::NonZeroU16, time::Duration};
 
-use tokio::{sync::watch, time};
+use tokio::sync::watch;
 use wdrr_scheduler_core::{
     CancellationEvent, CompletionEvent, ExhaustedLeaseRecoveryError,
     ExhaustedLeaseRecoveryRepository, ExpiryError, ExpiryRepository, HandoffRecoveryError,
@@ -230,7 +230,7 @@ impl RecoveryRunner<'_> {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let delay = match time::timeout(
+            let delay = match crate::polling::timeout(
                 self.settings.cycle_timeout,
                 self.recover_once_observed(observer),
             )

@@ -1,4 +1,5 @@
 mod support {
+    pub mod dispatch_deadline;
     pub mod postgres;
     pub mod release;
 }
@@ -183,6 +184,34 @@ async fn admission_rechecks_expiry_after_queue_lock_and_preserves_quota()
     pool.close().await;
     assert_eq!(result, Err(AdmissionError::Expired));
     assert_eq!(state?, (1, 1, 1, 2, 1));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn admission_rolls_back_if_deadline_passes_during_capacity_write()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = configured().await?;
+    support::dispatch_deadline::delay_write(
+        &f,
+        "pending_count ON scheduler_capacity",
+        "(SELECT expires_at FROM scheduler_jobs)",
+    )
+    .await?;
+    let mut request = job("waiting", "user");
+    let deadline: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT clock_timestamp() + interval '500 milliseconds'")
+            .fetch_one(&f.pool)
+            .await?;
+    request.expires_at = deadline.into();
+    let repo = PostgresAdmissionRepository::new(f.pool.clone());
+    assert_eq!(repo.admit(&request).await, Err(AdmissionError::Expired));
+    assert_eq!(support::dispatch_deadline::waits(&f).await?, 1);
+    let state: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT c.pending_count, p.pending_count, (SELECT count(*) FROM scheduler_user_queues),
+         (SELECT count(*) FROM scheduler_jobs) FROM scheduler_capacity c CROSS JOIN scheduler_partitions p",
+    ).fetch_one(&f.pool).await?;
+    assert_eq!(state, (0, 0, 0, 0));
     Ok(())
 }
 

@@ -169,7 +169,7 @@ fn projection_validation_rejects_wrong_families_scopes_limits_and_page_order() {
         page: ActiveQueuePage::new(None, 6).unwrap(),
     };
     let original = ready_page();
-    for scenario in 0..9 {
+    for scenario in 0..11 {
         let mut page = original.clone();
         match scenario {
             0 => page.queues.push(page.queues[0].clone()),
@@ -183,6 +183,11 @@ fn projection_validation_rejects_wrong_families_scopes_limits_and_page_order() {
             8 => {
                 page.queues[1].head.as_mut().unwrap().id =
                     page.queues[0].head.as_ref().unwrap().id.clone()
+            }
+            9 => page.queues[0].weight = Weight::new(i32::MAX as u32 + 1).unwrap(),
+            10 => {
+                page.queues[0].head.as_mut().unwrap().cost =
+                    JobCost::new(i32::MAX as u32 + 1).unwrap()
             }
             _ => unreachable!(),
         }

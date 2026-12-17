@@ -85,11 +85,34 @@ fn partition(p: &PartitionSummary) -> Result<dto::PartitionSummary, ApiError> {
         coordinator_expires_at: optional_time(p.coordinator_expires_at)?,
     })
 }
+fn positive_bigint(value: u64) -> bool {
+    (1..=i64::MAX as u64).contains(&value)
+}
+fn valid_capacity(in_flight: u32, max_in_flight: u32, unstarted: u32, max_unstarted: u32) -> bool {
+    // A policy decrease can leave more live reservations than the new ceiling.
+    max_in_flight <= i32::MAX as u32
+        && in_flight <= i32::MAX as u32
+        && max_unstarted > 0
+        && max_unstarted <= max_in_flight
+        && unstarted <= max_unstarted
+        && unstarted <= in_flight
+}
 pub(crate) fn queue(q: &UserQueueSummary) -> Result<dto::Queue, ApiError> {
+    if !positive_bigint(q.ring_position)
+        || q.pending_count > i64::MAX as u64
+        || q.deficit > i64::MAX as u64
+        || q.weight.get() > i32::MAX as u32
+        || (q.pending_count == 0) != q.head.is_none()
+    {
+        return Err(ApiError::inconsistent());
+    }
     let head = q
         .head
         .as_ref()
         .map(|h| {
+            if !positive_bigint(h.sequence) || h.cost.get() > i32::MAX as u32 {
+                return Err(ApiError::inconsistent());
+            }
             let state = match h.state {
                 StoredJobState::Pending => dto::HeadState::Pending,
                 StoredJobState::Leased => dto::HeadState::Leased,
@@ -119,7 +142,55 @@ pub(crate) fn queue(q: &UserQueueSummary) -> Result<dto::Queue, ApiError> {
         head,
     })
 }
-pub(crate) fn health(h: &PartitionHealth) -> Result<dto::PartitionHealth, ApiError> {
+pub(crate) fn health(
+    target: &PartitionKey,
+    h: &PartitionHealth,
+) -> Result<dto::PartitionHealth, ApiError> {
+    use PartitionDispatchBlock as Block;
+    let p = &h.partition;
+    if p.key != *target
+        || p.pending_count > p.max_pending
+        || !positive_bigint(p.max_pending)
+        || !positive_bigint(p.max_user_pending)
+        || !valid_capacity(p.in_flight, p.max_in_flight, p.unstarted, p.max_unstarted)
+        || !positive_bigint(h.provider_rate_version)
+        || !positive_bigint(h.provider_concurrency_version)
+        || !positive_bigint(h.unstarted_capacity_version)
+    {
+        return Err(ApiError::inconsistent());
+    }
+    let coordinator_status = match (&h.coordinator_owner, p.coordinator_expires_at) {
+        (None, None) => CoordinatorStatus::Unowned,
+        (Some(_), Some(expiry)) if p.coordinator_fence.is_some() => {
+            if expiry > h.observed_at {
+                CoordinatorStatus::Live
+            } else {
+                CoordinatorStatus::Expired
+            }
+        }
+        _ => return Err(ApiError::inconsistent()),
+    };
+    // Validate the blockers against this observation only. No queue or
+    // lease recount is required, and the adapter may use any order.
+    let gates = [
+        (Block::Paused, p.mode == PartitionMode::Paused),
+        (Block::NoPendingWork, p.pending_count == 0),
+        (Block::ProviderConcurrency, p.in_flight >= p.max_in_flight),
+        (Block::UnstartedCapacity, p.unstarted >= p.max_unstarted),
+        (
+            Block::ProviderRate,
+            h.provider_next_slot_at
+                .is_some_and(|slot| slot > h.observed_at),
+        ),
+    ];
+    if h.coordinator_status != coordinator_status
+        || gates.iter().filter(|(_, blocked)| *blocked).count() != h.dispatch_blockers.len()
+        || gates
+            .iter()
+            .any(|(gate, blocked)| *blocked != h.dispatch_blockers.contains(gate))
+    {
+        return Err(ApiError::inconsistent());
+    }
     let dispatch_blockers = h
         .dispatch_blockers
         .iter()
@@ -160,6 +231,12 @@ pub(crate) fn active_queues(s: &ActiveQueueSnapshot) -> Result<dto::ActiveQueues
     })
 }
 pub(crate) fn dispatch(s: &QueueDispatchSnapshot) -> Result<dto::QueueDispatch, ApiError> {
+    if !valid_capacity(s.in_flight, s.max_in_flight, s.unstarted, s.max_unstarted)
+        || !positive_bigint(s.quantum)
+        || !positive_bigint(s.max_deficit)
+    {
+        return Err(ApiError::inconsistent());
+    }
     let blockers = s.blockers.iter().map(dispatch_block).collect();
     Ok(dto::QueueDispatch {
         queue: queue(&s.queue)?,

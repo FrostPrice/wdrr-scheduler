@@ -1,6 +1,6 @@
 //! Bounded audit export through an application-owned durable sink.
 use std::{fmt, time::Duration};
-use tokio::{sync::watch, time};
+use tokio::sync::watch;
 use wdrr_scheduler_core::{
     AuditAcknowledgement, AuditBackfillLimit, AuditBackfillReport, AuditExportError,
     AuditExportIdentity, AuditExportLease, AuditExportRepository, AuditId, AuditRecordLimit,
@@ -117,7 +117,7 @@ impl<R: AuditExportRepository> AuditReporter<R> {
         &self,
         sink: &S,
     ) -> Result<AuditReportingStep, AuditReportingError> {
-        time::timeout(self.settings.operation_timeout, self.step_inner(sink))
+        crate::polling::timeout(self.settings.operation_timeout, self.step_inner(sink))
             .await
             .map_err(|_| AuditReportingError::TimedOut)?
     }

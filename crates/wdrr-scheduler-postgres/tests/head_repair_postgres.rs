@@ -172,3 +172,30 @@ async fn repair_rechecks_after_a_partition_locked_head_change()
     assert_eq!(audits, 0);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn head_repair_refuses_an_active_tail_beyond_the_allocator()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let repo = PostgresHeadRepairRepository::new(f.pool.clone());
+    // The earliest sequence is valid, but promoting its successor would
+    // violate the queue's head_sequence < next_sequence constraint.
+    sqlx::query("UPDATE scheduler_jobs SET user_sequence=3 WHERE job_id='job-2'")
+        .execute(&f.pool)
+        .await?;
+    assert_eq!(
+        repo.repair_head(&command(2)).await,
+        Err(HeadRepairError::InconsistentState)
+    );
+    let state: (i64, i64, bool, i64) = sqlx::query_as(
+        "SELECT head_sequence, deficit, visit_funded, (SELECT count(*) FROM scheduler_audit)
+         FROM scheduler_user_queues",
+    )
+    .fetch_one(&f.pool)
+    .await?;
+    assert_eq!(state, (2, 1, true, 0));
+    Ok(())
+}

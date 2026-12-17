@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use tokio::time;
 use wdrr_scheduler_core::{
     AttemptStartBlock, AttemptStartError, AttemptStartOutcome, AttemptStartRepository, ClaimedJob,
     CompletionEvent, DeclineError, DeclineOutcome, DeclineRepository, ErrorCode, ExecutionTiming,
@@ -159,7 +158,7 @@ impl ClaimWorker<'_> {
         // The application owns provider-client timeouts and their classification.
         // This outer budget covers the whole handler future; exhaustion yields
         // no reported outcome and leaves the started lease for safe recovery.
-        let handler_result = time::timeout(
+        let handler_result = crate::polling::timeout(
             self.timing.handler_timeout(),
             self.handler.execute(&attempt),
         );

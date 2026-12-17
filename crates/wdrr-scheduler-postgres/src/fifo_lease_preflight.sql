@@ -7,6 +7,10 @@ DECLARE
     jobs regclass;
     lease_index oid;
     has_history boolean := false;
+    timestamps_recorded boolean := false;
+    timestamp_columns text;
+    capture_recorded boolean := false;
+    retention_recorded boolean := false;
     enqueue_recorded boolean := false;
     enqueue_valid boolean;
     index_recorded boolean := false;
@@ -39,6 +43,13 @@ BEGIN
             RAISE EXCEPTION '% resolves outside the current migration schema', relation_name
                 USING ERRCODE = 'check_violation',
                       HINT = 'Select the scheduler schema explicitly and check for missing or shadowed tables.';
+        END IF;
+        IF EXISTS (
+            SELECT FROM pg_class WHERE oid = to_regclass(relation_name)
+              AND (relkind NOT IN ('r', 'p') OR relpersistence <> 'p')
+        ) THEN
+            RAISE EXCEPTION '% is not a permanent table in the migration schema', relation_name
+                USING ERRCODE = 'check_violation';
         END IF;
         IF to_regclass(relation_name) IS NULL AND to_regclass('_sqlx_migrations') IS NOT NULL THEN
             IF EXISTS (SELECT FROM _sqlx_migrations WHERE success AND version = created_by) THEN
@@ -82,16 +93,51 @@ BEGIN
     -- An empty SQLx ledger can precede the first DDL on a fresh database.
     IF to_regclass('_sqlx_migrations') IS NOT NULL THEN
         SELECT count(*) > 0,
+               count(*) FILTER (WHERE version = 20261217193010) > 0,
+               count(*) FILTER (WHERE version = 20261207163821) > 0,
+               count(*) FILTER (WHERE version = 20261201160000) > 0,
                count(*) FILTER (WHERE version = 20261216173000) > 0,
                count(*) FILTER (WHERE version = 20261216182700) > 0,
                count(*) FILTER (WHERE version = 20261216202653) > 0
-        INTO has_history, enqueue_recorded, index_recorded, marker_recorded
+        INTO has_history, timestamps_recorded, capture_recorded, retention_recorded, enqueue_recorded, index_recorded, marker_recorded
         FROM _sqlx_migrations WHERE success;
     END IF;
     IF jobs IS NULL AND has_history THEN
         RAISE EXCEPTION 'missing scheduler_jobs table after recorded migrations'
             USING ERRCODE = 'check_violation',
                   HINT = 'Keep dispatch stopped and follow docs/operations/recover-workers.md.';
+    END IF;
+
+    -- SQLx skips successful migrations. A disabled or missing trigger would
+    -- silently omit new reporting deliveries or break terminal transitions.
+    IF capture_recorded THEN
+        IF NOT EXISTS (SELECT FROM scheduler_audit_reporting_state WHERE singleton) THEN
+            RAISE EXCEPTION 'missing scheduler_audit_reporting_state singleton'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF NOT EXISTS (
+            SELECT FROM pg_trigger t
+            WHERE t.tgrelid = to_regclass('scheduler_audit')
+              AND t.tgname = 'scheduler_audit_capture_reporting'
+              AND t.tgfoid = to_regprocedure(format('%I.scheduler_capture_audit_reporting()', target_schema))
+              AND t.tgenabled IN ('O','A') AND t.tgqual IS NULL
+              AND t.tgtype = 5 -- AFTER INSERT FOR EACH ROW
+        ) THEN
+            RAISE EXCEPTION 'missing or incompatible scheduler_audit_capture_reporting trigger'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    IF retention_recorded AND NOT EXISTS (
+        SELECT FROM pg_trigger t
+        JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attname = 'state'
+        WHERE t.tgrelid = jobs AND t.tgname = 'scheduler_terminal_time'
+          AND t.tgfoid = to_regprocedure(format('%I.scheduler_record_terminal_time()', target_schema))
+          AND t.tgenabled IN ('O','A') AND t.tgqual IS NULL
+          AND t.tgtype = 23 -- BEFORE INSERT OR UPDATE OF state FOR EACH ROW
+          AND a.attnum = ANY(t.tgattr)
+    ) THEN
+        RAISE EXCEPTION 'missing or incompatible scheduler_terminal_time trigger'
+            USING ERRCODE = 'check_violation';
     END IF;
 
     -- A NULL enqueue time can hide a delivery from discovery indefinitely.
@@ -109,6 +155,35 @@ BEGIN
         RAISE EXCEPTION 'missing or incompatible scheduler_audit_reporting_deliveries.enqueued_at'
             USING ERRCODE = 'check_violation',
                   HINT = 'Check the column and preserve receipts. See migrations/README.md.';
+    END IF;
+
+    -- A dropped column removes its CHECK as well. Recreating the column
+    -- alone cannot restore the decoding bounds after SQLx recorded them.
+    IF timestamps_recorded THEN
+        FOR relation_name, timestamp_columns IN VALUES
+            ('scheduler_jobs', 'ready_at expires_at admitted_at lease_expires_at handoff_expires_at claimed_at attempt_started_at max_lease_expires_at terminal_at'),
+            ('scheduler_partitions', 'provider_next_slot_at provider_last_start_at coordinator_expires_at'),
+            ('scheduler_user_rates', 'next_allowed_at last_start_at'),
+            ('scheduler_outbox', 'created_at published_at claim_expires_at'),
+            ('scheduler_audit_reporting_deliveries', 'enqueued_at lease_expires_at published_at')
+        LOOP
+            SELECT string_agg(quote_ident(col), ', ' ORDER BY pos) INTO timestamp_columns
+            FROM unnest(string_to_array(timestamp_columns, ' ')) WITH ORDINALITY AS cols(col, pos);
+            IF NOT EXISTS (
+                SELECT FROM pg_constraint c
+                WHERE c.conrelid = to_regclass(relation_name)
+                  AND c.conname = relation_name || '_timestamp_range'
+                  AND c.contype = 'c' AND c.convalidated AND c.conislocal AND NOT c.connoinherit
+                  AND pg_get_expr(c.conbin, c.conrelid) = format(
+                      '((LEAST(%1$s) > %2$L::%4$s) AND (GREATEST(%1$s) < %3$L::%4$s))',
+                      timestamp_columns, '-infinity'::timestamptz,
+                      TIMESTAMPTZ '262143-01-01 00:00:00+00', 'timestamptz'::regtype)
+            ) THEN
+                RAISE EXCEPTION 'missing or incompatible %_timestamp_range', relation_name
+                    USING ERRCODE = 'check_violation',
+                          HINT = 'Verify the stored values and restore the operational timestamp checks.';
+            END IF;
+        END LOOP;
     END IF;
 
     IF jobs IS NULL THEN
@@ -149,7 +224,7 @@ BEGIN
         SELECT FROM scheduler_jobs leased
         JOIN scheduler_user_queues q USING (namespace, tenant, provider, effective_user)
         CROSS JOIN LATERAL (
-            SELECT min(user_sequence) AS head, count(*) AS sampled,
+            SELECT min(user_sequence) AS head, max(user_sequence) AS tail, count(*) AS sampled,
                    1 + count(*) FILTER (WHERE user_sequence <> leased.user_sequence) AS minimum_pending
             FROM (
                 SELECT j.user_sequence FROM scheduler_jobs j
@@ -161,6 +236,9 @@ BEGIN
         ) fifo
         WHERE leased.state = 'leased'
           AND (q.head_sequence IS DISTINCT FROM fifo.head
+               OR leased.user_sequence >= q.next_sequence
+               OR fifo.tail >= q.next_sequence
+               OR (fifo.sampled = 2 AND q.pending_count - 1 > q.next_sequence - fifo.tail)
                OR q.pending_count < fifo.minimum_pending
                OR (fifo.sampled = 1 AND q.pending_count <> 1))
     ) THEN

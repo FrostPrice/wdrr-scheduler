@@ -1,5 +1,33 @@
-use std::time::Duration;
+use std::{future::poll_fn, pin::pin, task::Poll, time::Duration};
 use tokio::{sync::watch, time};
+
+/// Tokio polls the operation before its timer. Check elapsed time before
+/// each poll so a delayed wake cannot resume a handler or start another
+/// side effect after timeout. Preserve results returned within a single poll.
+pub(crate) async fn timeout<T>(
+    budget: Duration,
+    operation: impl Future<Output = T>,
+) -> Result<T, ()> {
+    let Some(deadline) = time::Instant::now().checked_add(budget) else {
+        // Match Tokio for a budget beyond the monotonic clock's range.
+        return Ok(operation.await);
+    };
+    timeout_at(deadline, operation).await
+}
+
+pub(crate) async fn timeout_at<T>(
+    deadline: time::Instant,
+    operation: impl Future<Output = T>,
+) -> Result<T, ()> {
+    let mut timed = pin!(time::timeout_at(deadline, operation));
+    poll_fn(|cx| {
+        if time::Instant::now() >= deadline {
+            return Poll::Ready(Err(()));
+        }
+        timed.as_mut().poll(cx).map_err(|_| ())
+    })
+    .await
+}
 
 /// Return true for shutdown or sender loss. A repeated false value cannot
 /// cancel the pending sleep or move its original deadline.

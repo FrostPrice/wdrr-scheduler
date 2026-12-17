@@ -321,9 +321,21 @@ impl PostgresClaimRepository {
             credit.advance();
             CursorMove::Advance
         } else {
-            let pending: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
+            // Leave room for both the claim and its terminal settlement,
+            // and for the worker to record the next attempt.
+            if job
+                .try_get::<i64, _>("transition_version")
+                .map_err(inconsistent)?
+                >= i64::MAX - 1
+                || job
+                    .try_get::<i32, _>("previous_attempts")
+                    .map_err(inconsistent)?
+                    == i32::MAX
+            {
+                return Err(ClaimError::InconsistentState.into());
+            }
             let next_cost =
-                next_ready_cost(tx, key, candidate, sequence, pending, now, required_end).await?;
+                next_ready_cost(tx, key, candidate, sequence, &queue, now, required_end).await?;
             credit
                 .commit_claim(config, cost, next_cost)
                 .map_err(|_| ClaimError::InconsistentState)?
@@ -428,6 +440,20 @@ impl PostgresClaimRepository {
             )
             .map_err(|_| ClaimError::InconsistentState)?,
         };
+        // A slow reservation write can consume the remaining fence,
+        // handoff or business window after its WHERE clause succeeded.
+        let after: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(TransactionFailure::Storage)?;
+        if expiry.is_none_or(|value| value <= after) {
+            return Ok(ClaimOutcome::StaleCoordinator);
+        }
+        if handoff_end <= after
+            || expires_at - after <= chrono::Duration::microseconds(timing.required_us())
+        {
+            return Ok(ClaimOutcome::StaleCandidate);
+        }
         Ok(ClaimOutcome::Claimed(Box::new(claimed)))
     }
 }
@@ -475,7 +501,7 @@ async fn lock_head(
     cursor: &Cursor,
 ) -> Result<Option<LockedHead>, TransactionFailure<ClaimError>> {
     let queue = sqlx::query(
-        "SELECT ring_position, head_sequence, pending_count, held, weight, deficit, \
+        "SELECT ring_position, head_sequence, next_sequence, pending_count, held, weight, deficit, \
          visit_funded FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
          AND provider = $3 AND effective_user = $4 FOR UPDATE",
     )
@@ -506,7 +532,7 @@ async fn lock_head(
     let job = sqlx::query(
         "SELECT user_sequence, job_id, state, ready_at, expires_at, cancellation_requested, cost, \
          original_user, application_reference, payload_kind, payload_version, \
-         payload_bytes, payload_reference, previous_attempts \
+         payload_bytes, payload_reference, previous_attempts, transition_version \
          FROM scheduler_jobs WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
          AND effective_user = $4 AND state IN ('pending', 'leased', 'retry_wait') \
          ORDER BY user_sequence LIMIT 1 FOR UPDATE",
@@ -573,12 +599,12 @@ async fn next_ready_cost(
     key: &PartitionKey,
     candidate: &PreparedHead,
     sequence: i64,
-    pending: i64,
+    queue: &PgRow,
     now: DateTime<Utc>,
     required_end: DateTime<Utc>,
 ) -> Result<Option<JobCost>, TransactionFailure<ClaimError>> {
     let next = sqlx::query(
-        "SELECT cost, state, ready_at, expires_at, cancellation_requested FROM scheduler_jobs \
+        "SELECT user_sequence, cost, state, ready_at, expires_at, cancellation_requested FROM scheduler_jobs \
          WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 \
          AND user_sequence > $5 AND state IN ('pending', 'retry_wait', 'leased') \
          ORDER BY user_sequence LIMIT 1",
@@ -593,7 +619,14 @@ async fn next_ready_cost(
     .map_err(TransactionFailure::Storage)?;
     // Even an unready successor counts toward the FIFO's active population.
     // Reject a lease that the same bounded check would refuse to settle.
-    if (pending > 1) != next.is_some() {
+    let pending: i64 = queue.try_get("pending_count").map_err(inconsistent)?;
+    let end: i64 = queue.try_get("next_sequence").map_err(inconsistent)?;
+    let successor = next
+        .as_ref()
+        .map(|row| row.try_get("user_sequence"))
+        .transpose()
+        .map_err(inconsistent)?;
+    if !crate::queue::lease::valid_prefix(sequence, successor, end, pending) {
         return Err(ClaimError::InconsistentState.into());
     }
     let Some(next) = next else { return Ok(None) };

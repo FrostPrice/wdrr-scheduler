@@ -82,13 +82,16 @@ impl<'a> PartitionWakeHints<'a> {
         let result = tokio::select! {
             biased;
             _ = stop_requested(stop) => return Ok(true),
-            result = time::timeout_at(read_until, self.repository.partition_wake_hint(partition, self.limit)) => result,
+            result = crate::polling::timeout_at(read_until, self.repository.partition_wake_hint(partition, self.limit)) => result,
         };
         let mut wake_at = poll_at;
+        // A read can finish late within one poll. Ignore that response too.
+        let received = Instant::now();
         if let Ok(Ok(Some(hint))) = result
+            && received < read_until
             && let Some(delta) = self.relative_delay(&hint)
             && let Some(candidate) = began.checked_add(delta)
-            && let Some(floor) = Instant::now().checked_add(self.minimum_delay)
+            && let Some(floor) = received.checked_add(self.minimum_delay)
         {
             wake_at = candidate.max(floor).min(poll_at);
         }
@@ -134,6 +137,7 @@ mod tests {
         delay: Duration,
         result: Result<Option<PartitionWakeHint>, InspectionError>,
         calls: AtomicUsize,
+        completed: AtomicUsize,
     }
     impl PartitionWakeInspectionRepository for Source {
         fn partition_wake_hint<'a>(
@@ -144,6 +148,7 @@ mod tests {
             Box::pin(async move {
                 self.calls.fetch_add(1, Ordering::SeqCst);
                 time::sleep(self.delay).await;
+                self.completed.fetch_add(1, Ordering::SeqCst);
                 self.result.clone()
             })
         }
@@ -168,6 +173,7 @@ mod tests {
             delay: Duration::from_millis(read_ms),
             result,
             calls: AtomicUsize::new(0),
+            completed: AtomicUsize::new(0),
         }
     }
     async fn wait(s: &Source, timeout: u64, floor: u64) -> Duration {
@@ -266,6 +272,20 @@ mod tests {
     async fn timeout_includes_read_time_and_is_capped_by_polling_interval() {
         elapsed(wait(&source(Ok(Some(hint(0))), 1000), 30, 2).await, 100);
         elapsed(wait(&source(Ok(Some(hint(0))), 1000), 300, 2).await, 100);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn late_response_ready_alongside_timeout_keeps_original_poll() {
+        let s = source(Ok(Some(hint(0))), 40);
+        // Simulate a delayed poll at which both the hint and its timer
+        // are ready. The configured read budget has already elapsed.
+        let (actual, ()) = tokio::join!(
+            biased;
+            wait(&s, 30, 2),
+            time::advance(Duration::from_millis(50))
+        );
+        elapsed(actual, 100);
+        assert_eq!(s.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(s.completed.load(Ordering::SeqCst), 0);
     }
     #[tokio::test(start_paused = true)]
     async fn shutdown_interrupts_read_or_sleep_and_closed_sender_is_stop() {

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use tokio::{sync::watch, time};
+use tokio::sync::watch;
 use wdrr_scheduler_core::OutboxPublisher;
 use wdrr_scheduler_postgres::{
     OutboxDispatchError, OutboxDispatchOutcome, PostgresOutboxDispatcher,
@@ -90,7 +90,7 @@ impl OutboxRunner {
             if *stop.borrow() || stop.has_changed().is_err() {
                 return Ok(());
             }
-            let dispatch = time::timeout(
+            let dispatch = crate::polling::timeout(
                 self.settings.dispatch_timeout,
                 self.dispatcher.dispatch_one(publisher, self.settings.lease),
             );

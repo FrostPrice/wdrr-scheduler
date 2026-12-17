@@ -1,6 +1,6 @@
 //! Audited counter correction after bounded verification under normal writer locks.
 
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use wdrr_scheduler_core::{
     CounterRepairError, CounterRepairFuture, CounterRepairOutcome, GlobalCapacityRepairCommand,
     GlobalCapacityRepairRepository, PartitionCounterRepairCommand,
@@ -36,12 +36,26 @@ impl PostgresCounterRepairRepository {
         command: &PartitionCounterRepairCommand,
     ) -> Result<CounterRepairOutcome<PartitionCounterValues>, TransactionFailure<CounterRepairError>>
     {
-        let key = &command.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::repair_partition_locked(&mut tx, command).await;
+        if matches!(&result, Ok(CounterRepairOutcome::Repaired { .. })) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn repair_partition_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &PartitionCounterRepairCommand,
+    ) -> Result<CounterRepairOutcome<PartitionCounterValues>, TransactionFailure<CounterRepairError>>
+    {
+        let key = &command.partition;
         // Every normal writer of these counters locks the partition first.
         // Take the lock before the sample so verification remains exact until commit.
         let stored = sqlx::query(
@@ -53,7 +67,7 @@ impl PostgresCounterRepairRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(stored) = stored else {
@@ -80,7 +94,7 @@ impl PostgresCounterRepairRepository {
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(i64::from(command.limit.get()) + 1)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let corrected = partition_values(&sampled)?;
@@ -112,7 +126,7 @@ impl PostgresCounterRepairRepository {
         .bind(corrected.pending as i64)
         .bind(corrected.in_flight as i32)
         .bind(corrected.unstarted as i32)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -135,10 +149,9 @@ impl PostgresCounterRepairRepository {
         .bind(i64::from(corrected.in_flight))
         .bind(i64::from(previous.unstarted))
         .bind(i64::from(corrected.unstarted))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(CounterRepairOutcome::Repaired {
             previous,
             corrected,
@@ -154,13 +167,26 @@ impl PostgresCounterRepairRepository {
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::repair_global_locked(&mut tx, command).await;
+        if matches!(&result, Ok(CounterRepairOutcome::Repaired { .. })) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn repair_global_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &GlobalCapacityRepairCommand,
+    ) -> Result<CounterRepairOutcome<u64>, TransactionFailure<CounterRepairError>> {
         // All normal active-pending membership changes take the global lock.
         // Claims and retries may proceed: they do not change this membership.
         let stored = sqlx::query(
             "SELECT pending_count, max_pending FROM scheduler_capacity \
              WHERE singleton = true FOR UPDATE",
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(stored) = stored else {
@@ -178,7 +204,7 @@ impl PostgresCounterRepairRepository {
              ORDER BY job_id LIMIT $1) active_jobs",
         )
         .bind(i64::from(command.limit.get()) + 1)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let corrected = u64::try_from(corrected).map_err(inconsistent)?;
@@ -199,7 +225,7 @@ impl PostgresCounterRepairRepository {
              WHERE singleton = true",
         )
         .bind(corrected as i64)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
@@ -213,10 +239,9 @@ impl PostgresCounterRepairRepository {
         .bind(command.reason.as_str())
         .bind(previous as i64)
         .bind(corrected as i64)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(CounterRepairOutcome::Repaired {
             previous,
             corrected,

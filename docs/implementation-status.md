@@ -26,6 +26,31 @@ for domain directories.
 | N7 | Terminal state, counters, head and outbox commit together | `terminal_recovery_retry_postgres` checks atomic release and publication intent through aborted transactions. `concurrent_resilience_postgres` verifies replay after a lost completion response without rerunning the handler. |
 | N8 | Cache/process/transport are not authority | PostgreSQL remains authoritative. `cache_postgres` verifies that stale hints cannot bypass holds, FIFO, fences or attempt start. `memory`, `redis_store` and `redis_layers` cover eviction, operation timeouts, expiry and fallback. Cached advice implements no authoritative port. |
 
+### Crate correctness review on 2026-12-17
+
+- `admission_postgres`, `coordinator_postgres`, `claim_postgres` and
+  `attempt_start_postgres` delay successful row writes through their
+  deadlines. They verify rollback or acquisition of a fresh fence.
+  `control_locks_postgres` checks immediate lock release after refused
+  and unchanged controls with SQLx pool cleanup paused.
+- The FIFO tests cover impossible counts, unallocated successors, drift
+  between claim and attempt start, and preserving the final lifecycle
+  version for terminal settlement. Schema and audit tests cover missing
+  triggers, dropped checks and the timestamp decoder's boundaries.
+- Runtime and cache tests cover delayed polls, shutdown before hint I/O,
+  malformed labels and both Redis promotion limits with a fixed local
+  clock. HTTP tests cover opaque identifiers, authorized response scope,
+  page limits, cursor progress and inconsistent health observations.
+
+Workspace nextest passed 764 default-feature and 786 all-feature tests,
+including ignored functional suites using disposable PostgreSQL 17 and
+Redis. Each configuration ran in two sequential batches. Formatting,
+workspace and standalone library checks, Clippy, eight doctests and
+OpenAPI verification passed. The nine `wake_hints` tests passed 100
+consecutive runs in each configuration. The tracing-only test also passed.
+`retention_load_postgres` and `dispatch_load_postgres` remain deferred under
+[0094](decisions/delivery.md#decision-0094).
+
 ### Worker resilience and queue correctness on 2026-12-17
 
 Under [0118](decisions/runtime.md#decision-0118), `wake_hints` verifies

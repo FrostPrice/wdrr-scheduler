@@ -1,5 +1,5 @@
 //! Audited queue weight updates serialized with scheduling decisions.
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     PolicyControlError, PolicyControlFuture, QueueWeightCommand, QueueWeightOutcome,
     QueueWeightRepository, Weight,
@@ -31,22 +31,35 @@ impl PostgresQueueWeightRepository {
         &self,
         command: &QueueWeightCommand,
     ) -> Result<QueueWeightOutcome, TransactionFailure<PolicyControlError>> {
-        let key = &command.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::set_locked(&mut tx, command).await;
+        if matches!(&result, Ok(QueueWeightOutcome::Changed { .. })) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn set_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &QueueWeightCommand,
+    ) -> Result<QueueWeightOutcome, TransactionFailure<PolicyControlError>> {
+        let key = &command.partition;
         let row = sqlx::query("SELECT max_weight FROM scheduler_partitions WHERE namespace = $1 AND tenant = $2 AND provider = $3 FOR UPDATE")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str())
-            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         let Some(row) = row else {
             return Ok(QueueWeightOutcome::NotFound);
         };
         let maximum = weight(row.try_get("max_weight").map_err(inconsistent)?)?;
         let queue = sqlx::query("SELECT weight FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4 FOR UPDATE")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str()).bind(command.effective_user.as_str())
-            .fetch_optional(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .fetch_optional(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
             return Ok(QueueWeightOutcome::NotFound);
         };
@@ -61,15 +74,14 @@ impl PostgresQueueWeightRepository {
         // visit earns quantum under the new weight.
         let changed = sqlx::query("UPDATE scheduler_user_queues SET weight = $5 WHERE namespace = $1 AND tenant = $2 AND provider = $3 AND effective_user = $4")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str()).bind(command.effective_user.as_str()).bind(command.weight.get() as i32)
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
             return Err(PolicyControlError::InconsistentState.into());
         }
         sqlx::query("INSERT INTO scheduler_audit (namespace, tenant, provider, effective_user, actor, action, reason, previous_queue_weight, corrected_queue_weight) VALUES ($1, $2, $3, $4, $5, 'queue-weight-changed', $6, $7, $8)")
             .bind(key.namespace.as_str()).bind(key.tenant.as_str()).bind(key.provider.as_str()).bind(command.effective_user.as_str())
             .bind(command.actor.as_str()).bind(command.reason.as_str()).bind(i64::from(previous.get())).bind(i64::from(command.weight.get()))
-            .execute(&mut *tx).await.map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
+            .execute(&mut **tx).await.map_err(TransactionFailure::Storage)?;
         Ok(QueueWeightOutcome::Changed {
             previous,
             current: command.weight,

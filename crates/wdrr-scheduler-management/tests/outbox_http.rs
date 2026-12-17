@@ -200,6 +200,8 @@ async fn queries_are_closed_bounded_and_cursor_pairs_are_lossless() {
         "after_created_at=1970-01-01T00%3A00%3A00.000000001Z&after_delivery_id=id",
         "after_created_at=2016-12-31T23%3A59%3A60Z&after_delivery_id=id",
         "after_created_at=1970-01-01T00%3A00%3A00Z&after_delivery_id=",
+        "after_created_at=1970-01-01T00%3A00%3A00Z&after_delivery_id=%ff",
+        "after_created_at=1970-01-01T00%3A00%3A00Z&after_delivery_id=%G1",
         "after_created_at=1970-01-01T00%3A00%3A00Z&after_delivery_id=a&after_delivery_id=b",
     ] {
         assert_eq!(
@@ -244,6 +246,17 @@ async fn queries_are_closed_bounded_and_cursor_pairs_are_lossless() {
     );
     assert_eq!(read(&app, "/v1/outbox/health?limit=1000").await.0, 200);
     assert_eq!(repo.limits.lock().unwrap().as_slice(), [1000]);
+    let path = "/v1/outbox/unpublished?after_created_at=1970-01-01T00%3A00%3A00Z&after_delivery_id=%EF%BF%BD%25";
+    assert_eq!(read(&app, path).await.0, 200);
+    assert_eq!(
+        repo.pages.lock().unwrap()[2]
+            .after
+            .as_ref()
+            .unwrap()
+            .delivery_id
+            .as_str(),
+        "\u{fffd}%"
+    );
 }
 #[tokio::test]
 async fn full_pages_hint_continuation_short_and_empty_pages_do_not() {
@@ -323,6 +336,23 @@ async fn health_reports_only_the_bounded_sample_with_explicit_completeness() {
     assert_eq!(repo.pages.lock().unwrap()[0].limit(), 50);
 }
 #[tokio::test]
+async fn backlog_rejects_the_input_cursor_anywhere_in_a_timestamp_tie() {
+    let app = app(
+        Arc::new(Repo {
+            rows: vec![delivery("b"), delivery("a")],
+            ..Repo::default()
+        }),
+        Arc::new(Policy::default()),
+    );
+    let path = "/v1/outbox/unpublished?limit=2&after_created_at=1969-12-31T23%3A59%3A59.999999Z&after_delivery_id=";
+    assert_eq!(
+        read(&app, &format!("{path}a")).await,
+        (500, json!({"error":{"code":"inconsistent_state"}}))
+    );
+    // Equal timestamp IDs are ordered by the repository collation.
+    assert_eq!(read(&app, &format!("{path}c")).await.0, 200);
+}
+#[tokio::test]
 async fn adapter_errors_and_inconsistent_ordering_are_sanitized() {
     for (error, status, code) in [
         (InspectionError::InvalidCursor, 400, "invalid_request"),
@@ -351,11 +381,11 @@ async fn adapter_errors_and_inconsistent_ordering_are_sanitized() {
     published.published_at = Some(UNIX_EPOCH);
     let mut earlier = delivery("a");
     earlier.created_at -= Duration::from_micros(1);
-    for rows in [
-        vec![delivery("b"), earlier],
-        vec![delivery("a"), delivery("a")],
-        vec![published],
-        vec![delivery("a"), delivery("b")],
+    for (limit, rows) in [
+        (2, vec![delivery("b"), earlier]),
+        (2, vec![delivery("a"), delivery("a")]),
+        (1, vec![published]),
+        (1, vec![delivery("a"), delivery("b")]),
     ] {
         let app = app(
             Arc::new(Repo {
@@ -364,7 +394,8 @@ async fn adapter_errors_and_inconsistent_ordering_are_sanitized() {
             }),
             Arc::new(Policy::default()),
         );
-        assert_eq!(read(&app, "/v1/outbox/unpublished?limit=1").await.0, 500);
+        let path = format!("/v1/outbox/unpublished?limit={limit}");
+        assert_eq!(read(&app, &path).await.0, 500);
     }
     let mut health = Repo::default().health;
     health.complete = false;

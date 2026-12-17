@@ -13,7 +13,19 @@ use wdrr_scheduler_core::MonotonicClock;
 struct Entry {
     bytes: Arc<[u8]>,
     expires: Duration,
+    #[cfg(feature = "redis")]
+    redis_deadline: Option<Instant>,
     recency: u64,
+}
+impl Entry {
+    fn remaining(&self, now: Duration) -> Duration {
+        let local = self.expires.saturating_sub(now);
+        #[cfg(feature = "redis")]
+        if let Some(deadline) = self.redis_deadline {
+            return local.min(deadline.saturating_duration_since(Instant::now()));
+        }
+        local
+    }
 }
 #[derive(Default)]
 struct State {
@@ -21,6 +33,10 @@ struct State {
     // One position per entry in each index, even after repeated hits.
     lru: BTreeMap<u64, ProjectionIdentity>,
     expiry: BTreeSet<(Duration, u64)>,
+    // A coarse local clock can stay unchanged past Redis expiry. Keep
+    // Redis deadlines independently indexed for eviction and resident counts.
+    #[cfg(feature = "redis")]
+    redis_expiry: BTreeSet<(Instant, u64)>,
     sequence: u64,
     last: Option<Duration>,
     generation: u64,
@@ -31,6 +47,8 @@ impl State {
         self.entries.clear();
         self.lru.clear();
         self.expiry.clear();
+        #[cfg(feature = "redis")]
+        self.redis_expiry.clear();
         self.sequence = 0;
         match self.generation.checked_add(1) {
             Some(next) => self.generation = next,
@@ -44,12 +62,17 @@ impl State {
         self.last = Some(now);
     }
     fn remove(&mut self, id: &ProjectionIdentity) {
-        if let Some(entry) = self.entries.remove(id) {
-            self.lru.remove(&entry.recency);
-            self.expiry.remove(&(entry.expires, entry.recency));
+        if let Some(entry) = self.entries.get(id) {
+            self.evict(entry.recency);
         }
     }
     fn expired(&self, now: Duration) -> Option<u64> {
+        #[cfg(feature = "redis")]
+        if let Some(&(deadline, recency)) = self.redis_expiry.first()
+            && deadline <= Instant::now()
+        {
+            return Some(recency);
+        }
         let &(expires, recency) = self.expiry.first()?;
         (expires <= now).then_some(recency)
     }
@@ -57,6 +80,10 @@ impl State {
         let id = self.lru.remove(&recency).expect("indexed resident");
         let entry = self.entries.remove(&id).expect("indexed resident");
         self.expiry.remove(&(entry.expires, recency));
+        #[cfg(feature = "redis")]
+        if let Some(deadline) = entry.redis_deadline {
+            self.redis_expiry.remove(&(deadline, recency));
+        }
     }
     fn next_recency(&mut self) -> u64 {
         if self.sequence == u64::MAX {
@@ -73,6 +100,11 @@ impl State {
             self.lru.insert(recency, key);
             self.expiry.remove(&(entry.expires, old));
             self.expiry.insert((entry.expires, recency));
+            #[cfg(feature = "redis")]
+            if let Some(deadline) = entry.redis_deadline {
+                self.redis_expiry.remove(&(deadline, old));
+                self.redis_expiry.insert((deadline, recency));
+            }
         }
     }
 }
@@ -178,7 +210,7 @@ impl MemoryProjectionCache {
             return None;
         }
         let entry = state.entries.get(id)?;
-        if entry.expires <= now {
+        if entry.remaining(now).is_zero() {
             state.remove(id);
             return None;
         }
@@ -194,12 +226,12 @@ impl MemoryProjectionCache {
         if !Arc::ptr_eq(&bytes, &entry.bytes) {
             return None;
         }
-        let expires = entry.expires;
         let Some(value) = value.filter(|v| Self::meets_floor(request, v)) else {
             state.remove(id);
             return None;
         };
-        if expires <= now {
+        let remaining = entry.remaining(now);
+        if remaining.is_zero() {
             state.remove(id);
             return None;
         }
@@ -207,7 +239,7 @@ impl MemoryProjectionCache {
         Some(ProjectionRead {
             value: Some(value),
             origin: ProjectionOrigin::Memory,
-            remaining_ttl: Some(expires - now),
+            remaining_ttl: Some(remaining),
         })
     }
     fn publish(
@@ -236,11 +268,15 @@ impl MemoryProjectionCache {
         if state.disabled || state.generation != ticket.generation || now < ticket.started {
             return false;
         }
-        let ttl = deadline.map_or(self.settings.ttl(), |deadline| {
-            self.settings
-                .ttl()
-                .min(deadline.saturating_duration_since(Instant::now()))
+        // A promoted entry must respect both TTLs even if the injected
+        // clock has coarser resolution than either lifetime.
+        let ttl = self.settings.ttl();
+        let deadline = deadline.map(|remote| {
+            Instant::now()
+                .checked_add(ttl)
+                .map_or(remote, |local| local.min(remote))
         });
+        let ttl = deadline.map_or(ttl, |end| end.saturating_duration_since(Instant::now()));
         if ttl.is_zero() {
             return false;
         }
@@ -258,12 +294,18 @@ impl MemoryProjectionCache {
         }
         let recency = state.next_recency();
         state.expiry.insert((expires, recency));
+        #[cfg(feature = "redis")]
+        if let Some(deadline) = deadline {
+            state.redis_expiry.insert((deadline, recency));
+        }
         state.lru.insert(recency, id.clone());
         state.entries.insert(
             id,
             Entry {
                 bytes,
                 expires,
+                #[cfg(feature = "redis")]
+                redis_deadline: deadline,
                 recency,
             },
         );
@@ -274,7 +316,7 @@ impl MemoryProjectionCache {
         request: &ProjectionRequest,
     ) -> Result<(ProjectionRead, bool), CacheReadError> {
         let ticket = self.ticket();
-        let value = tokio::time::timeout(
+        let value = crate::read::timeout(
             self.settings.source_timeout(),
             self.source.load(request.key()),
         )
@@ -374,13 +416,15 @@ impl MemoryProjectionCache {
     ) -> Option<ProjectionRead> {
         let store = self.redis.as_ref()?;
         let ticket = self.ticket();
-        let entry = store.read(id, self.codec.entry_limit()).await.ok()??;
-        let deadline = Instant::now().checked_add(entry.remaining_ttl)?;
-        let value = self.codec.decode(request.key(), &entry.bytes).ok()?;
+        let (bytes, deadline) = store
+            .read_with_deadline(id, self.codec.entry_limit())
+            .await
+            .ok()??;
+        let value = self.codec.decode(request.key(), &bytes).ok()?;
         if !Self::meets_floor(request, &value) {
             return None;
         }
-        self.insert(id.clone(), entry.bytes, ticket, Some(deadline));
+        self.insert(id.clone(), bytes, ticket, Some(deadline));
         let remaining_ttl = deadline.saturating_duration_since(Instant::now());
         if remaining_ttl.is_zero() {
             return None;

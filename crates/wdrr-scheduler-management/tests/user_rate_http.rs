@@ -397,6 +397,12 @@ async fn read_only_router_excludes_put_and_encoded_segments_keep_exact_identity(
         .0,
         405
     );
+    assert_eq!(
+        request(a.clone(), "GET", "/users/bad%2", Some("all"), None, "")
+            .await
+            .0,
+        400
+    );
     assert!(p.seen.lock().unwrap().is_empty());
     assert_eq!(
         request(a, "GET", "/users/user%2Fother", Some("all"), None, "")

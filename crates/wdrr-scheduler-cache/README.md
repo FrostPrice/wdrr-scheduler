@@ -34,8 +34,10 @@ envelopes tied to `ProjectionIdentity`. Construct it with an explicit
 `CacheEntryLimit` (1 byte to 1 MiB); bounds apply before decoding and during
 serialization. Wide integers are decimal strings; timestamps are signed decimal
 nanoseconds from Unix epoch, preserving negative and sub-microsecond values.
-Envelopes, tagged values and their records must be JSON objects. Positional
-arrays, unknown or duplicate fields, unsupported versions, wrong deployment,
+Envelopes, tagged values and their records must be JSON objects. Family,
+mode, scope, status, blocker and job state labels must be strings.
+Partition health must include each blocker from its observed gates exactly
+once. Positional arrays, unknown or duplicate fields, unsupported versions, wrong deployment,
 key or family and invalid typed observations return sanitized errors. Encoded values
 contain no payload bodies, credentials, audit actors or mutation tokens.
 The compiled public example shows the round trip. The codec grants no freshness proof or execution authority.
@@ -112,7 +114,9 @@ hostile RESP-server parser limit. A full operation-time deduction plus a 1ms
 precision guard makes returned Redis residency conservative.
 
 Redis hits expose `Redis` provenance and promote into L1 for at most the smaller
-of configured L1 TTL and remaining Redis expiry, including promotion time. Direct
+of configured L1 TTL and remaining Redis expiry, including promotion time.
+Promoted entries retain a separate monotonic Redis deadline even if the
+application clock has coarse resolution. Direct
 source fills can have different configured L1/Redis residency; matching versions
 or positive TTL never prove current counters, policy or eligibility. Successful
 source results remain successful even if Redis reads/writes fail. Valid oversized

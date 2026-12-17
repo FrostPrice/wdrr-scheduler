@@ -1417,3 +1417,45 @@ async fn only_the_completing_attempt_can_replay_its_success_receipt()
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn completion_rejects_an_impossible_fifo_before_releasing_the_lease()
+-> Result<(), Box<dyn std::error::Error>> {
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    seed(&f).await?;
+    let start = PostgresAttemptStartRepository::new(f.pool.clone());
+    let AttemptStartOutcome::Started(attempt) = start.start(&claim(&f, 1).await?).await? else {
+        panic!("expected a started lease")
+    };
+    let repo = PostgresSuccessCompletionRepository::new(f.pool.clone());
+    for drift in [
+        "UPDATE scheduler_jobs SET user_sequence=3 WHERE job_id='job-2'",
+        "UPDATE scheduler_jobs SET user_sequence=2 WHERE job_id='job-2';
+         UPDATE scheduler_user_queues SET pending_count=3",
+    ] {
+        sqlx::raw_sql(drift).execute(&f.pool).await?;
+        assert_eq!(
+            repo.complete_success(&attempt, &event(), OutboxLimits::new(2)?)
+                .await,
+            Err(SuccessCompletionError::InconsistentState)
+        );
+        let state: (String, i32, i64) = sqlx::query_as(
+            "SELECT j.state, p.in_flight, (SELECT count(*) FROM scheduler_outbox)
+             FROM scheduler_jobs j CROSS JOIN scheduler_partitions p WHERE job_id='job-1'",
+        )
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!(state, ("leased".into(), 1, 0));
+    }
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=2")
+        .execute(&f.pool)
+        .await?;
+    assert!(matches!(
+        repo.complete_success(&attempt, &event(), OutboxLimits::new(2)?)
+            .await?,
+        SuccessCompletionOutcome::Completed { .. }
+    ));
+    Ok(())
+}

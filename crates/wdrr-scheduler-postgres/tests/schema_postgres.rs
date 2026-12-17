@@ -1172,3 +1172,149 @@ async fn preflight_requires_each_table_only_after_its_creating_migration()
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn preflight_rejects_unusable_tables_and_disabled_capture_after_migration()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    for (damage, name) in [
+        (
+            "ALTER TABLE scheduler_outbox RENAME TO intact;
+          CREATE VIEW scheduler_outbox AS SELECT * FROM intact LIMIT 0",
+            "scheduler_outbox",
+        ),
+        (
+            "ALTER TABLE scheduler_audit DISABLE TRIGGER scheduler_audit_capture_reporting",
+            "scheduler_audit_capture_reporting",
+        ),
+        (
+            "DROP TRIGGER scheduler_terminal_time ON scheduler_jobs",
+            "scheduler_terminal_time",
+        ),
+        (
+            "DELETE FROM scheduler_audit_reporting_state",
+            "scheduler_audit_reporting_state",
+        ),
+    ] {
+        let mut tx = f.pool.begin().await?;
+        sqlx::raw_sql(damage).execute(&mut *tx).await?;
+        let error = sqlx::query(include_str!("../src/fifo_lease_preflight.sql"))
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(name), "{error}");
+        tx.rollback().await?;
+    }
+    migrate_postgres(&f.pool).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn preflight_rejects_impossible_counts_and_unallocated_successors_of_a_lease()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::raw_sql(
+        "UPDATE scheduler_user_queues SET head_sequence=1;
+         UPDATE scheduler_jobs SET state='leased', lease_owner='worker', lease_token='token',
+             claimed_at=now(), handoff_expires_at=now()+interval '1 minute',
+             lease_expires_at=now()+interval '2 minutes' WHERE user_sequence=1;
+         UPDATE scheduler_jobs SET user_sequence=3 WHERE user_sequence=2;",
+    )
+    .execute(&f.pool)
+    .await?;
+    for (next, pending) in [(3_i64, 2_i64), (4, 3)] {
+        sqlx::query("UPDATE scheduler_user_queues SET next_sequence=$1, pending_count=$2")
+            .bind(next)
+            .bind(pending)
+            .execute(&f.pool)
+            .await?;
+        let error = migrate_postgres(&f.pool).await.unwrap_err();
+        assert!(error.to_string().contains("leased FIFO"), "{error}");
+    }
+    // An inactive gap in an otherwise valid FIFO must remain legal.
+    sqlx::query("UPDATE scheduler_user_queues SET pending_count=2")
+        .execute(&f.pool)
+        .await?;
+    migrate_postgres(&f.pool).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn scheduler_timestamps_fit_the_binary_decoder_after_install_and_replay()
+-> Result<(), Box<dyn std::error::Error>> {
+    use wdrr_scheduler_postgres::migrate_postgres;
+    let f = PostgresFixture::start().await?;
+    migrate_postgres(&f.pool).await?;
+    support::queue_drift::seed(&f).await?;
+    sqlx::raw_sql(
+        "INSERT INTO scheduler_user_rates(scope, namespace, tenant, provider, effective_user, start_interval_us)
+            VALUES ('provider','sample','tenant','provider','user',1);
+         INSERT INTO scheduler_outbox(delivery_id, job_id, transition_version, event_type, payload_version, body)
+            VALUES ('delivery','job-1',1,'job.event',1,''::bytea);
+         INSERT INTO scheduler_audit(scope, actor, action) VALUES ('global','operator','sample');
+         UPDATE scheduler_jobs SET ready_at=TIMESTAMPTZ '262142-12-31 23:59:59.999999+00';",
+    )
+    .execute(&f.pool).await?;
+    for replay in [false, true] {
+        if replay {
+            sqlx::raw_sql(include_str!(
+                "../migrations/20261217193010_bound_decoded_timestamps.sql"
+            ))
+            .execute(&f.pool)
+            .await?;
+            migrate_postgres(&f.pool).await?;
+        }
+        let ready: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("SELECT ready_at FROM scheduler_jobs WHERE job_id='job-1'")
+                .fetch_one(&f.pool)
+                .await?;
+        assert_eq!(
+            ready.timestamp_micros(),
+            chrono::DateTime::<chrono::Utc>::MAX_UTC.timestamp_micros()
+        );
+        for (table, column) in [
+            ("scheduler_jobs", "ready_at"),
+            ("scheduler_partitions", "provider_next_slot_at"),
+            ("scheduler_user_rates", "next_allowed_at"),
+            ("scheduler_outbox", "created_at"),
+            ("scheduler_audit_reporting_deliveries", "enqueued_at"),
+        ] {
+            let mut tx = f.pool.begin().await?;
+            let check = format!("{table}_timestamp_range");
+            sqlx::query(&format!(
+                "ALTER TABLE {table} DROP CONSTRAINT {check}, ADD CONSTRAINT {check} CHECK (true)"
+            ))
+            .execute(&mut *tx)
+            .await?;
+            let error = sqlx::query(include_str!("../src/fifo_lease_preflight.sql"))
+                .execute(&mut *tx)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains(&check), "{error}");
+            tx.rollback().await?;
+            for value in ["-infinity", "infinity", "262143-01-01 00:00:00+00"] {
+                let error = sqlx::query(&format!(
+                    "UPDATE {table} SET {column}=$1::text::timestamptz"
+                ))
+                .bind(value)
+                .execute(&f.pool)
+                .await
+                .unwrap_err();
+                assert_eq!(
+                    error.as_database_error().and_then(|e| e.constraint()),
+                    Some(format!("{table}_timestamp_range").as_str()),
+                    "{table}.{column} {value}: {error}",
+                );
+            }
+        }
+    }
+    Ok(())
+}

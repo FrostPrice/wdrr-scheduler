@@ -79,7 +79,16 @@ cancellation. For direct SQL, exclude concurrent migrations and run the
 same check explicitly. Require each table after its creating migration
 succeeds and the jobs table after any successful SQLx history. Compare the schema of each visible scheduler table
 and the SQLx ledger with `current_schema()` before trusting names resolved
-by `search_path`. When adding a scheduler table, include it and its creating version in that check.
+by `search_path`. Require permanent tables. When adding a scheduler table,
+include it and its creating version in that check. After the corresponding
+migrations, require the reporting state singleton and enabled reporting
+capture and terminal-time triggers on their intended tables.
+
+For new timestamps decoded directly as Chrono values, bound the database
+column to finite values before UTC year 262143. Include the column in the
+table's timestamp check and exercise the boundaries in `schema_postgres`.
+Keep preflight's expected timestamp expressions aligned with the DDL.
+Dropping and recreating a checked column also requires restoring its check.
 
 Before trusting the unique lease index, check its schema, table, validity,
 uniqueness, key definitions and predicate. Refuse a missing index when

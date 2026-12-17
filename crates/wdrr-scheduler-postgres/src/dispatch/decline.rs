@@ -138,7 +138,7 @@ impl PostgresDeclineRepository {
             return Ok(ReleaseOutcome::Stale);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence, pending_count, deficit, visit_funded \
+            "SELECT head_sequence, next_sequence, pending_count, deficit, visit_funded \
              FROM scheduler_user_queues WHERE namespace = $1 AND tenant = $2 \
              AND provider = $3 AND effective_user = $4 FOR UPDATE",
         )
@@ -155,7 +155,7 @@ impl PostgresDeclineRepository {
         let job = sqlx::query(
             "SELECT state, namespace, tenant, provider, effective_user, user_sequence, \
              lease_owner, lease_token, attempt_started_at, handoff_expires_at, \
-             expires_at, cancellation_requested, cost, handoff_displaced \
+             expires_at, cancellation_requested, cost, handoff_displaced, transition_version \
              FROM scheduler_jobs WHERE job_id = $1 FOR UPDATE",
         )
         .bind(job_id.as_str())
@@ -217,10 +217,15 @@ impl PostgresDeclineRepository {
         let position =
             crate::queue::lease::position(tx, &queue, &job, DeclineError::InconsistentState)
                 .await?;
-        if partition
-            .try_get::<i32, _>("in_flight")
+        // A pending job still needs at least one terminal transition.
+        if job
+            .try_get::<i64, _>("transition_version")
             .map_err(inconsistent)?
-            <= 0
+            >= i64::MAX - 1
+            || partition
+                .try_get::<i32, _>("in_flight")
+                .map_err(inconsistent)?
+                <= 0
             || partition
                 .try_get::<i32, _>("unstarted")
                 .map_err(inconsistent)?

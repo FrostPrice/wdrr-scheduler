@@ -179,22 +179,48 @@ async fn expire(
             | ExpiryError::VersionExhausted
             | ExpiryError::InconsistentState => ApiError::inconsistent(),
         })?;
-    Ok(Json(match outcome {
-        JobExpiryOutcome::Expired(job) => expiry_result(dto::ExpiryState::Expired, job),
-        JobExpiryOutcome::AlreadyExpired(job) => {
-            expiry_result(dto::ExpiryState::AlreadyExpired, job)
-        }
+    expiry_result(&command.scope.job_id, outcome).map(Json)
+}
+
+fn expiry_result(
+    expected: &JobId,
+    result: JobExpiryOutcome,
+) -> Result<dto::JobExpiryResult, ApiError> {
+    let (outcome, job) = match result {
+        JobExpiryOutcome::Expired(job) => (dto::ExpiryState::Expired, job),
+        JobExpiryOutcome::AlreadyExpired(job) => (dto::ExpiryState::AlreadyExpired, job),
         JobExpiryOutcome::NotDue => return Err(ApiError::conflict(Code::NotDue)),
         JobExpiryOutcome::Leased => return Err(ApiError::conflict(Code::Leased)),
         JobExpiryOutcome::AlreadyTerminal => return Err(ApiError::conflict(Code::AlreadyTerminal)),
         JobExpiryOutcome::NotFound => return Err(ApiError::missing()),
-    }))
-}
-
-fn expiry_result(outcome: dto::ExpiryState, job: ExpiredJob) -> dto::JobExpiryResult {
-    dto::JobExpiryResult {
+    };
+    if job.job_id != *expected {
+        return Err(ApiError::inconsistent());
+    }
+    Ok(dto::JobExpiryResult {
         outcome,
         delivery_id: job.delivery_id.as_str().to_owned(),
         transition_version: job.transition_version.get().to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mismatched_expiry_results_never_return_another_jobs_delivery() {
+        let job = ExpiredJob {
+            job_id: JobId::new("other").unwrap(),
+            delivery_id: DeliveryId::new("other-delivery").unwrap(),
+            transition_version: TransitionVersion::new(1).unwrap(),
+        };
+        let expected = JobId::new("authorized").unwrap();
+        for result in [
+            JobExpiryOutcome::Expired(job.clone()),
+            JobExpiryOutcome::AlreadyExpired(job),
+        ] {
+            assert!(expiry_result(&expected, result).is_err());
+        }
     }
 }

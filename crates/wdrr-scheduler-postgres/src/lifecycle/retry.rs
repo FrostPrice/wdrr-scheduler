@@ -85,7 +85,7 @@ impl PostgresRetryRepository {
             return Ok(RetryOutcome::StaleLease);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence, pending_count \
+            "SELECT head_sequence, next_sequence, pending_count \
             FROM scheduler_user_queues \
             WHERE namespace = $1 \
                 AND tenant = $2 AND provider = $3 \
@@ -189,7 +189,11 @@ impl PostgresRetryRepository {
             return Err(RetryError::InconsistentState.into());
         }
         let version: i64 = job.try_get("transition_version").map_err(inconsistent)?;
-        let next_version = version.checked_add(1).ok_or(RetryError::VersionExhausted)?;
+        // Retain a version for a terminal transition even if no claim follows.
+        let next_version = version
+            .checked_add(1)
+            .filter(|value| *value < i64::MAX)
+            .ok_or(RetryError::VersionExhausted)?;
         let changed = sqlx::query(
             "UPDATE scheduler_jobs \
             SET state = 'retry_wait', ready_at = $4, lease_owner = NULL, \

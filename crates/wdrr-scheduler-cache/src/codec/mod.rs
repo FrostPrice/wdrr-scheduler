@@ -28,7 +28,7 @@ impl fmt::Display for CacheCodecError {
 }
 impl Error for CacheCodecError {}
 
-// Derived structs and adjacently tagged enums also accept positional
+// Derived structs and tagged enums also accept positional
 // sequences. Hand their visitors the original map so duplicate fields
 // remain visible, including when data precedes the family tag.
 struct Object<W>(std::marker::PhantomData<W>);

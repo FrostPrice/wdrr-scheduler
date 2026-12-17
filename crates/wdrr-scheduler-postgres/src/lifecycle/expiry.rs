@@ -231,7 +231,7 @@ impl PostgresExpiryRepository {
             return Ok(JobExpiryOutcome::NotFound);
         };
         let queue = sqlx::query(
-            "SELECT head_sequence, pending_count FROM scheduler_user_queues \
+            "SELECT head_sequence, next_sequence, pending_count FROM scheduler_user_queues \
              WHERE namespace = $1 AND tenant = $2 AND provider = $3 \
              AND effective_user = $4 FOR UPDATE",
         )

@@ -1,6 +1,6 @@
 //! Audited atomic repair of one FIFO head and pending counter.
 
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use wdrr_scheduler_core::{
     QueueRepairCommand, QueueRepairError, QueueRepairFuture, QueueRepairOutcome,
     QueueRepairRepository, QueueRepairValues,
@@ -34,12 +34,25 @@ impl PostgresQueueRepairRepository {
         &self,
         command: &QueueRepairCommand,
     ) -> Result<QueueRepairOutcome, TransactionFailure<QueueRepairError>> {
-        let key = &command.partition;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(TransactionFailure::Storage)?;
+        let result = Self::repair_locked(&mut tx, command).await;
+        if matches!(&result, Ok(QueueRepairOutcome::Repaired { .. })) {
+            tx.commit().await.map_err(TransactionFailure::Storage)?;
+        } else {
+            tx.rollback().await.map_err(unavailable)?;
+        }
+        result
+    }
+
+    async fn repair_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        command: &QueueRepairCommand,
+    ) -> Result<QueueRepairOutcome, TransactionFailure<QueueRepairError>> {
+        let key = &command.partition;
         // All normal writers of the FIFO take the partition before the queue.
         // Holding both makes the bounded verification valid until commit.
         let partition = sqlx::query(
@@ -49,7 +62,7 @@ impl PostgresQueueRepairRepository {
         .bind(key.namespace.as_str())
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(partition) = partition else {
@@ -70,7 +83,7 @@ impl PostgresQueueRepairRepository {
         .bind(key.tenant.as_str())
         .bind(key.provider.as_str())
         .bind(command.effective_user.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let Some(queue) = queue else {
@@ -91,7 +104,7 @@ impl PostgresQueueRepairRepository {
         .bind(key.provider.as_str())
         .bind(command.effective_user.as_str())
         .bind(i64::from(command.limit.get()) + 1)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         let observed_count: i64 = sampled.try_get("observed_count").map_err(inconsistent)?;
@@ -135,14 +148,14 @@ impl PostgresQueueRepairRepository {
         .bind(corrected)
         .bind(previous)
         .bind(observed_count)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
         if changed.rows_affected() != 1 {
             return Err(QueueRepairError::InconsistentState.into());
         }
         super::lease::mark_displaced_handoffs(
-            &mut tx,
+            tx,
             key,
             &command.effective_user,
             previous,
@@ -165,10 +178,9 @@ impl PostgresQueueRepairRepository {
         .bind(corrected)
         .bind(stored_count)
         .bind(observed_count)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(TransactionFailure::Storage)?;
-        tx.commit().await.map_err(TransactionFailure::Storage)?;
         Ok(QueueRepairOutcome::Repaired {
             previous: previous_values,
             corrected: corrected_values,

@@ -521,6 +521,14 @@ async fn audit_enqueue_definition_is_checked_after_sqlx_has_recorded_the_migrati
     sqlx::query("ALTER TABLE scheduler_audit_reporting_deliveries ALTER COLUMN enqueued_at TYPE timestamptz(6)")
         .execute(&f.pool).await?;
     sqlx::raw_sql(VERIFY_ENQUEUE).execute(&f.pool).await?;
+    // DROP COLUMN also removed the recorded timestamp range check.
+    let error = migrate_postgres(&f.pool).await.unwrap_err();
+    assert!(error.to_string().contains("timestamp_range"), "{error}");
+    sqlx::raw_sql(include_str!(
+        "../migrations/20261217193010_bound_decoded_timestamps.sql"
+    ))
+    .execute(&f.pool)
+    .await?;
     migrate_postgres(&f.pool).await?;
     Ok(())
 }

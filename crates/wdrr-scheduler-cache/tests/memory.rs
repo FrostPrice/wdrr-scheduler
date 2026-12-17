@@ -304,6 +304,24 @@ fn pending_source() -> Arc<PendingSource> {
     })
 }
 #[tokio::test(start_paused = true)]
+async fn delayed_poll_after_timeout_does_not_publish_a_ready_source_result() {
+    let source = pending_source();
+    let cache = cache(source.clone(), Arc::new(Clock::default()), 2, 4096);
+    let key = request("p");
+    let (result, ()) = tokio::join!(
+        biased;
+        cache.read(&key),
+        async {
+            source.entered.notified().await;
+            source.release.notify_one();
+            tokio::time::advance(Duration::from_secs(2)).await;
+        }
+    );
+    assert_eq!(result, Err(CacheReadError::SourceTimeout));
+    assert_eq!(source.dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(cache.entry_count(), 0);
+}
+#[tokio::test(start_paused = true)]
 async fn source_timeout_drops_future_without_background_fill() {
     let source = pending_source();
     let cache = cache(source.clone(), Arc::new(Clock::default()), 2, 4096);

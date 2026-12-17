@@ -1,6 +1,23 @@
 use crate::{ProjectionKey, ProjectionValue};
-use std::{error::Error, fmt, time::Duration};
+use std::{error::Error, fmt, future::poll_fn, pin::pin, task::Poll, time::Duration};
 use wdrr_scheduler_core::InspectionError;
+
+/// Keep the entire operation inside its cooperative timeout. When a late
+/// poll finds both futures ready, Tokio would otherwise prefer the operation.
+pub(crate) async fn timeout<T>(
+    budget: Duration,
+    operation: impl Future<Output = T>,
+) -> Result<T, ()> {
+    let start = tokio::time::Instant::now();
+    let mut timed = pin!(tokio::time::timeout(budget, operation));
+    poll_fn(|cx| {
+        if start.elapsed() >= budget {
+            return Poll::Ready(Err(()));
+        }
+        timed.as_mut().poll(cx).map_err(|_| ())
+    })
+    .await
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectionOrigin {
